@@ -345,7 +345,7 @@ String packTracking(trackingData *td) {
     t["heading"] = td->heading;
     t["track"] = td->onlineTracking;
     t["tLastMsg"] = td->timestamp;
-    if(td->state < trck_state_names->length()){
+    if(td->state >= state_Other && td->state < TRCK_STATE_COUNT){
         t["state"] = trck_state_names[td->state];
     } else {
         t["state"] = "-";}
