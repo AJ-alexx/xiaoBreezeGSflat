@@ -76,7 +76,7 @@ using a stock Heltec Wireless Stick V3 Lite:
 **Requirements:**
 - VSCode with PlatformIO extension
 - Python 3.x
-- NodeJS (optional, for minifying web UI)
+- NodeJS (used to minify the web UI during the build)
 
 **Steps:**
 
@@ -155,10 +155,11 @@ Once configured and connected to your WiFi, open the groundstation IP in your br
 
 The dashboard is split into two pages that can be switched with the tabs below the header:
 - **Settings**: WiFi, settings, info, FANET tables and tools (unchanged)
-- **Tracking Map**: live positions and flight tracks of received FANET aircraft on an OpenStreetMap map.
-  Without internet access the map falls back to an offline plot that shows the tracks relative to the groundstation.
+- **Tracking Map**: live positions and flight tracks of received FANET aircraft. When opened, it loads Leaflet from unpkg and OpenStreetMap tiles, so the browser needs internet access for the online map.
+  Aircraft are blue markers with optional blue flight tracks; the groundstation is shown in red. Weather stations appear in the weather table; stations with valid positions are also shown, when **Weather stations** is enabled, as green wind arrows on the map. The arrow points in the reported wind direction (0° up/north, 90° right/east); its popup shows the station name or ID and any available temperature, wind, gust, and direction values.
+  If Leaflet fails to load (typically when the browser is offline), the dashboard uses a local canvas plot relative to the configured groundstation. It includes aircraft, optional tracks, and enabled weather-station wind arrows, but has no map tiles, geographic labels, or marker popups. Tile failures after Leaflet has loaded are not detected as a switch to this fallback, so OpenStreetMap tiles may remain blank if they are unavailable.
 
-Dashboard code is available in the [xiao-breezeGS-handymap](https://github.com/AJ-alexx/xiao-breezeGS-handymap) repository for development and enhancement.
+The dashboard source is maintained in this repository's [`www/`](www) directory and is minified and copied to `data/` during a PlatformIO build.
 
 ## 🔧 Remote Configuration Updates
 
@@ -211,13 +212,13 @@ pio run -e seeed_xiao_esp32s3 -t uploadfs
 **Requirements:**
 - VSCode with PlatformIO installed
 - Python 3.x
-- NodeJS (for minifying HTML, optional)
+- NodeJS (used to minify the web UI during the build)
 
 **Steps:**
 1. Clone and open the repository in VSCode with PlatformIO
 2. PlatformIO will install all dependencies automatically
 3. (Optional) Edit `src/config.h` to set default values
-4. Select the target environment (`seeed_xiao_esp32s3` or `heltec_wireless_stick_lite`)
+4. Select a target environment from `platformio.ini` (for example, `seeed_xiao_esp32s3` or `heltec_wifi_lora_32_V3`)
 5. Click `Upload` and `Upload Filesystem Image`
 
 **Command-line:**
@@ -228,15 +229,15 @@ pio run -e seeed_xiao_esp32s3
 pio run -e seeed_xiao_esp32s3 -t upload
 pio run -e seeed_xiao_esp32s3 -t uploadfs
 
-# For Heltec (if supported in future)
-pio run -e heltec_wireless_stick_lite
-pio run -e heltec_wireless_stick_lite -t upload
-pio run -e heltec_wireless_stick_lite -t uploadfs
+# For Heltec Wireless Stick V3
+pio run -e heltec_wifi_lora_32_V3
+pio run -e heltec_wifi_lora_32_V3 -t upload
+pio run -e heltec_wifi_lora_32_V3 -t uploadfs
 ```
 
 > [!NOTE]
 > To skip HTML/JS minification, comment out `pre:minify.py` in platformio.ini with a semicolon.
-> `pre:install_deps.py` runs `npm i` in `/bundle` for minifying.
+> `pre:install_deps.py` runs `npm i` in `bundle/` for minifying.
 
 > [!NOTE]
 > `post:copy_firmware.py` runs automatically after each build and generates firmware files for web updates.
