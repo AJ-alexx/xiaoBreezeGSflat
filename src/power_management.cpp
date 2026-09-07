@@ -76,28 +76,21 @@ static void disableBluetoothForPowerSaveImpl() {
 }
 
 static float readBatteryMeasurement() {
-  // The XIAO ESP32-S3 has no onboard battery voltage divider.
+  // XIAO ESP32-S3 is USB-powered only (no battery).
+  // Battery monitoring is disabled.
   filteredBatteryVoltage = NAN;
   aprs.setBattVoltage(NAN);
   return NAN;
 }
 
 static void updateBatteryMeasurement() {
-  if (!settings.batteryPowered) {
-    if (!isnan(filteredBatteryVoltage)) {
-      filteredBatteryVoltage = NAN;
-      aprs.setBattVoltage(NAN);
-    }
-    return;
+  // Battery monitoring disabled for USB-powered devices.
+  // Always set battery voltage to NAN.
+  if (!isnan(filteredBatteryVoltage)) {
+    filteredBatteryVoltage = NAN;
+    aprs.setBattVoltage(NAN);
   }
-
-  if (lastBatteryMeasurementMs != 0 && (millis() - lastBatteryMeasurementMs) < BATTERY_MEASUREMENT_INTERVAL_MS) {
-    return;
-  }
-
-  lastBatteryMeasurementMs = millis();
-  readBatteryMeasurement();
-  Serial.printf("Battery voltage: %.2f V\n", filteredBatteryVoltage);
+  return;
 }
 
 static String formatHm(uint16_t totalMinutes) {
@@ -163,8 +156,9 @@ static void enterDeepSleepForSeconds(uint64_t sleepSeconds, const String& reason
 
 void initPowerManagementHardware() {
   setCpuFrequencyMhz(80); // power saving, LoRa and WiFi can work fine at 80MHz
-  disableBluetoothForPowerSaveImpl();
+  disableBluetoothForPowerSaveImpl(); // Disable BLE/Bluetooth immediately
   esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+  webconsole_print("Power Management: BT disabled, USB-powered mode (no battery monitoring)");
 }
 
 void disableBluetoothForPowerSave() {
@@ -180,58 +174,15 @@ float getBatteryVoltage() {
 }
 
 void handleBatteryAndSleep() {
-  if (!settings.batteryPowered || otaUploadInProgress) {
-    return;
-  }
-
-  updateBatteryMeasurement();
-  if (!isnan(filteredBatteryVoltage) && filteredBatteryVoltage < BATTERY_UNDERVOLTAGE_THRESHOLD) {
-    char reason[24];
-    snprintf(reason, sizeof(reason), "LOWBAT:%.2fV", filteredBatteryVoltage);
-    enterDeepSleepForSeconds(LOW_BATTERY_SLEEP_SECONDS, String(reason));
-    return;
-  }
-
-  if (!settings.sleepScheduleEnabled) {
-    return;
-  }
-
-  if (lastBatterySleepCheckMs != 0 && (millis() - lastBatterySleepCheckMs) < 10000UL) {
-    return;
-  }
-  lastBatterySleepCheckMs = millis();
-
-  time_t now = time(nullptr);
-  if (now < 100000) {
-    return;
-  }
-
-  struct tm localTime;
-  localtime_r(&now, &localTime);
-  uint16_t nowMinutes = (uint16_t)(localTime.tm_hour * 60 + localTime.tm_min);
-  if (!isWithinScheduledSleepWindow(nowMinutes, settings.sleepOffMinutes, settings.sleepOnMinutes)) {
-    return;
-  }
-
-  uint64_t sleepSeconds = computeSecondsUntilWake(settings.sleepOnMinutes, localTime, now);
-  String reason = "SLEEP:" + formatHm(settings.sleepOffMinutes) + "-" + formatHm(settings.sleepOnMinutes);
-  enterDeepSleepForSeconds(sleepSeconds, reason);
+  // Battery monitoring is disabled for USB-powered devices.
+  // No low-battery checks or sleep scheduling.
+  // This function is kept as a stub for API compatibility.
+  return;
 }
 
 void handleLowBatteryAtStartup() {
-  if (!settings.batteryPowered) {
-    return;
-  }
-
-  float startupVoltage = readBatteryMeasurement();
-  if (!isnan(startupVoltage)) {
-    Serial.printf("Battery voltage (startup): %.2f V\n", startupVoltage);
-  }
-
-  if (!isnan(startupVoltage) && startupVoltage < BATTERY_UNDERVOLTAGE_THRESHOLD) {
-    char reason[24];
-    snprintf(reason, sizeof(reason), "LOWBAT:%.2fV", startupVoltage);
-    Serial.printf("Startup low-battery guard active (%s) -> deep sleep\n", reason);
-    enterDeepSleepForSeconds(LOW_BATTERY_SLEEP_SECONDS, String(reason));
-  }
+  // Battery monitoring is disabled for USB-powered devices.
+  // No startup battery checks.
+  // This function is kept as a stub for API compatibility.
+  return;
 }
