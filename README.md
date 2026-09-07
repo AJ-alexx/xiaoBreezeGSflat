@@ -6,12 +6,12 @@ Basic FANET OGN Groundstation based on ESP32 + SX1262
 Currently, the main groundstation options are [GxAirCom](https://github.com/gereic/GXAirCom) and [SDR-based OGN](https://github.com/glidernet/ogn-rf) receivers.  
 As long as the OGN receiver software remains closed source and does some shady deals with FLARM, I will not support it. FLARM reception is also not intended in this project.
 
-Both GxAirCom and SDR-based solutions only publish data to OGN, which has some disadvantages — such as reduced accuracy (e.g., windspeed conversion to integer knots) and missing data like battery state of charge.  
+Both GxAirCom and SDR-based solutions only publish data to OGN, which has some disadvantages — such as reduced accuracy (e.g., windspeed conversion to integer knots) and missing data like battery[...]
 
-GxAirCom technically has features to address these issues, but it is overloaded: it can be used as a variometer, flying device, display unit, and cellular modem. The result is a bloated codebase with limited maintenance. Some features are broken or hard to fix.
+GxAirCom technically has features to address these issues, but it is overloaded: it can be used as a variometer, flying device, display unit, and cellular modem. The result is a bloated codebase w[...]
 
 So, why not start from scratch?  
-This project is a **simple groundstation** that acts purely as a **gateway for FANET data to the internet** — nothing more. It includes useful features like over-the-air updates via a web interface and live viewing of received data.
+This project is a **simple groundstation** that acts purely as a **gateway for FANET data to the internet** — nothing more. It includes useful features like over-the-air updates via a web interf[...]
 
 ## ⚙️ Hardware support
 
@@ -31,6 +31,8 @@ The onboard LED is GPIO21 and is active-low. GPIO0 is used as the user/BOOT
 button. The XIAO has no onboard battery voltage divider, so battery voltage
 and low-battery protection are unavailable; leave battery-powered mode
 disabled in the web interface.
+
+### Heltec Wireless Stick V3 Lite
 
 Currently designed for the **[Heltec Wireless Stick V3 Lite](https://heltec.org/project/wireless-stick-lite-v2/)** a **ESP32-S3 + SX1262** board.  
 Where to buy:    
@@ -63,32 +65,95 @@ using a stock Heltec Wireless Stick V3 Lite:
 - BreezedudeGS AP+STA: avg. 124mA @ 5V
 - BreezedudeGS STA: avg. 59mA @ 5V
 
+## 📥 Installation
 
-## Installing Using WebFlasher (recommended)
-Visit [Breezedude Web Installer](https://install.breezedude.de/tools/groundstation-install.html) (requires Chrome or a [WebSerial compatible](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API#browser_compatibility) browser on desktop)
-1. Connect the XIAO ESP32-S3 to your computer using a USB C cable
-
-2. Click Connect. A popup Window opens in yur browser. You should see a CP2102 device in the list. Seldt it an continue     
-<img width="350" alt="image" src="https://github.com/user-attachments/assets/3b85e4ce-6576-4db2-aef7-6748996edf04" />
-     
-3. Wait for the installation to finish. During flashing you can enter the stations settings, it will be applied afterwards.
-<img width="350" src="https://github.com/user-attachments/assets/db24c6b9-1a39-4978-90d6-e772b184b3cb" />
-
-5. If you did not setup the WiFi directly, you should find a "BD-Groundstation" WiFi. Connect using the default password `configureme`. Continue with the Configuration
-<img width="150" alt="image" src="https://github.com/user-attachments/assets/b4301a59-db89-4be0-bde2-599cbccdac62" />
-
-## 🎚️ Configuration
-- Flash device and connect to WiFi AP `BD-Groundstation` default password is `configureme`
-- Follow captive portal or open [192.168.4.1](http://192.168.4.1) if you get not directed automatically
-- Set up your values for WiFi, name and position
-- If everything is set up correctly, enable sending data to OGN by enableing the checkbox and filling `aprs.glidernet.org` in APRS Server. Port is 14580
+### For Seeed XIAO ESP32-S3: PlatformIO (Required)
 
 > [!IMPORTANT]
-> Make sure to set a proper location and name.
+> The Breezedude WebFlasher only supports Heltec Wireless Stick V3 Lite.  
+> **For XIAO, you must use PlatformIO.**
 
-If something went wrong, you can reset to factory config by pressing and holding user button *shortly after* pressing Reset button. It will be confirmed by a short blink of the white onboard LED. If pressing user button while pressing reset button you will enter esp download mode.
+**Requirements:**
+- VSCode with PlatformIO extension
+- Python 3.x
+- NodeJS (optional, for minifying web UI)
 
-For debugging you may connect to your device using [Breezedude Web Installer](https://install.breezedude.de/) and open the console by clicking `Logs & Console`
+**Steps:**
+
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/AJ-alexx/xiao-breezeGS
+   cd xiao-breezeGS
+   ```
+
+2. Open in VSCode with PlatformIO installed
+
+3. Select the `seeed_xiao_esp32s3` environment in PlatformIO
+
+4. Build and upload firmware:
+   ```bash
+   pio run -e seeed_xiao_esp32s3 -t upload
+   ```
+
+5. Upload filesystem (web UI):
+   ```bash
+   pio run -e seeed_xiao_esp32s3 -t uploadfs
+   ```
+
+Alternatively, use PlatformIO UI: click `Upload` and `Upload Filesystem Image` under Platform tasks.
+
+### For Heltec Wireless Stick V3 Lite: WebFlasher (Recommended)
+
+Visit [Breezedude Web Installer](https://install.breezedude.de/tools/groundstation-install.html) (requires Chrome or a [WebSerial compatible](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API) browser).
+
+1. Connect the Heltec board to your computer using USB
+
+2. Click Connect and select the CP2102 device from the popup
+
+3. Wait for flashing to complete. You can optionally configure WiFi and station settings during this process.
+
+4. If WiFi was not configured, connect to `BD-Groundstation` (password: `configureme`) and continue with Configuration below.
+
+## 🎚️ Configuration
+
+After flashing (both platforms):
+
+1. Connect to the WiFi AP `BD-Groundstation` (password: `configureme`)
+
+2. Open the captive portal or navigate to `http://192.168.4.1`
+
+3. Configure the following:
+   - **Station Name:** A unique identifier (e.g., "MyGroundStation")
+   - **Position:** Latitude, Longitude, Elevation (required for distance calculations)
+   - **WiFi:** Your home/network SSID and password
+   - **APRS Server:** `aprs.glidernet.org` port `14580` (for OGN integration, optional)
+   - **Battery Mode:** Disable for XIAO (no voltage sensor)
+
+> [!IMPORTANT]
+> Set a proper location and station name before enabling data forwarding.
+
+**Reset to Factory Settings:**
+
+If configuration is corrupted or you need to reset:
+1. Press the Reset button briefly
+2. Within 1 second, hold the User/BOOT button (GPIO0) briefly
+3. The onboard LED will blink to confirm the reset
+4. Reconfigure as described above
+
+**Debugging & Logs:**
+
+For VSCode/PlatformIO users, use the Serial Monitor to view debug output and system logs in real-time.
+
+## 📊 Dashboard
+
+Once configured and connected to your WiFi, open the groundstation IP in your browser to access the real-time dashboard:
+- Live weather data and aircraft tracking
+- Hardware info monitoring
+- System status indicators (WiFi, APRS, internet, battery, updates)
+- Live charts and trends
+- Device management (rename stations, configure remote devices)
+
+Dashboard code is available in the [xiao-breezeGS-handymap](https://github.com/AJ-alexx/xiao-breezeGS-handymap) repository for development and enhancement.
 
 ## 🔧 Remote Configuration Updates
 
@@ -100,7 +165,7 @@ The Ground Station automatically polls the Breezedude backend for pending config
 3. If any updates are pending the GS receives a signed packet and a unique `session_id`
 4. The packet is transmitted via LoRa to the target device
 5. The target device checks the signature and applies changes to flash. Acceptance is confirmed to Ground Station.
-5. GS reports the confirmation to backend using the `session_id`
+6. GS reports the confirmation to backend using the `session_id`
 
 **Security:**
 - All config packets are cryptographically signed by the backend (ECDSA P-256)
@@ -111,49 +176,66 @@ The Ground Station automatically polls the Breezedude backend for pending config
 - Config and firmware update activities are logged to serial output and web console.
 
 ## ↗ Updating
+
 ### Using Auto-update (recommended)
-Select `stable` or `beta` channel in the stations webinterface. It will automatically check for updates and install them.
+
+Select `stable` or `beta` channel in the groundstation web interface. It will automatically check for updates every 6 hours and install them.
+
 ### Manual Web Update
-Get the current version from [releases](https://github.com/thezenox/breezedudeGS/releases)
-Open configuration page of breezedude groundstation
-- (optional) Backup the settings by clicking `Export Config` in Tools
-- In Tools select 'Update' and upload `littlefs.bin`
-- In Tools select 'Update' and upload `firmware_update.bin`
 
-(optional) Restore Config if its broken/reset by uploading your backup file. Don't forget to click `Save` to write the uploaded settings
-This should work most of the time. If some changes break the updater, an clean upload with WebFlasher/PIO may be required.
+1. Get the current version from [releases](https://github.com/AJ-alexx/xiao-breezeGS/releases)
+2. Open the groundstation configuration page
+3. (Optional) Backup settings by clicking `Export Config` in Tools
+4. In Tools, select 'Update' and upload `littlefs.bin`
+5. In Tools, select 'Update' and upload `firmware_update.bin`
+6. (Optional) Restore config by uploading your backup file and clicking `Save`
 
-### Using Fresh install
-You can write a fresh firmware image for updating. Either using the [Breezedude Web Installer](https://install.breezedude.de/) or Building & Uploading with PIO. This may be required if the integrated web updater fails updating.
+This method works most of the time. If an update breaks the updater, use a fresh PlatformIO build.
 
-## 🛠 Build from source using VSCode & PIO
+### Fresh Install via PlatformIO
 
-Requirements: 
-- VSCode with PIO installed
-- NodeJs (for minifying HTML, optional)
-
-Steps:
-- Clone/Download this repo and open it in VSCode with PlatformIO installed
-- PIO will setup everything required. 
-- (optional) edit `src/config.h` to set your default values.
-- For the XIAO, select `seeed_xiao_esp32s3` and click `Upload`.
-- It is required to upload the SPIFFS/LittleFS image as well. For this click `Upload Filesystem Image` under `Platform` in PIO Poject Tasks.   
-
-Command-line equivalent:
+For clean installations or if the web updater is broken:
 
 ```bash
-pio run -e seeed_xiao_esp32s3
 pio run -e seeed_xiao_esp32s3 -t upload
 pio run -e seeed_xiao_esp32s3 -t uploadfs
 ```
 
-> [!NOTE]
-> If you want to skip rebundeling HTML+JS comment `pre:minify.py` in extra scripts with a semicolon   
-> `pre:install_deps.py` will run `npm i` in `/bundle` for minifying HTML+JS
+## 🛠 Build from Source
+
+**Requirements:**
+- VSCode with PlatformIO installed
+- Python 3.x
+- NodeJS (for minifying HTML, optional)
+
+**Steps:**
+1. Clone and open the repository in VSCode with PlatformIO
+2. PlatformIO will install all dependencies automatically
+3. (Optional) Edit `src/config.h` to set default values
+4. Select the target environment (`seeed_xiao_esp32s3` or `heltec_wireless_stick_lite`)
+5. Click `Upload` and `Upload Filesystem Image`
+
+**Command-line:**
+
+```bash
+# For XIAO
+pio run -e seeed_xiao_esp32s3
+pio run -e seeed_xiao_esp32s3 -t upload
+pio run -e seeed_xiao_esp32s3 -t uploadfs
+
+# For Heltec (if supported in future)
+pio run -e heltec_wireless_stick_lite
+pio run -e heltec_wireless_stick_lite -t upload
+pio run -e heltec_wireless_stick_lite -t uploadfs
+```
 
 > [!NOTE]
-> The script `post:copy_firmware.py` will run automatically on build and generate and copy the files for web-update to the project root.    
-> The custom Task `Build & Bundle all` will generate the all-in-one.bin for webflashing (saved to the project root).
+> To skip HTML/JS minification, comment out `pre:minify.py` in platformio.ini with a semicolon.
+> `pre:install_deps.py` runs `npm i` in `/bundle` for minifying.
+
+> [!NOTE]
+> `post:copy_firmware.py` runs automatically after each build and generates firmware files for web updates.
+> The custom Task `Build & Bundle all` generates an all-in-one.bin file for flashing.
 
 -----
 
