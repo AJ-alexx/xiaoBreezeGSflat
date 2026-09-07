@@ -10,8 +10,8 @@ classic Arduino IDE workflow (Sketch -> Verify/Upload).
 > stack, config sync, hardware monitoring, OTA manifests, etc.) use
 > **PlatformIO** with the main project: https://github.com/AJ-alexx/xiao-breezeGS
 >
-> The full web dashboard ("handymap") source lives at:
-> https://github.com/AJ-alexx/xiao-breezeGS-handymap
+> The full web dashboard source is maintained in the main project's
+> [`www/`](../www) directory.
 
 ## Which file should I use?
 
@@ -103,9 +103,8 @@ LittleFS - it does **not** need to be recompiled to update the UI.
        favicon.ico
        icon_512x512.png
    ```
-   Copy the contents of this repository's [`www/`](../www) folder (or a build
-   of [xiao-breezeGS-handymap](https://github.com/AJ-alexx/xiao-breezeGS-handymap))
-   into `data/`.
+   Copy the contents of this repository's [`www/`](../www) folder into
+   `data/`.
 2. Install a LittleFS upload plugin:
    - **Arduino IDE 2.x:**
      [`arduino-littlefs-upload`](https://github.com/earlephilhower/arduino-littlefs-upload) -
