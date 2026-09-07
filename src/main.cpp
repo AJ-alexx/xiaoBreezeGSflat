@@ -193,8 +193,8 @@ void configure_lora_radio(bool fastMode) {
 }
 
 
-extern weatherData weatherStore[MAX_DEVICES];
-extern trackingData trackingStore[MAX_DEVICES];
+// Note: MAX_DEVICES is the compile-time upper bound.
+// Use getEffectiveMaxDevices() for runtime limit (may be reduced under memory pressure).
 
 bool wifiConnected = false;
 unsigned long wifiLastAttempt = 0;
@@ -404,7 +404,8 @@ void webconsole_sync_client(AsyncWebSocketClient *client) {
 }
 
   String getDeviceName(uint8_t vid, uint16_t fanet_id) {
-    for (int i = 0; i < MAX_DEVICES; i++) {
+    int maxDev = getEffectiveMaxDevices();
+    for (int i = 0; i < maxDev; i++) {
       if (weatherStore[i].timestamp != 0 &&
           weatherStore[i].vid == vid &&
           weatherStore[i].fanet_id == fanet_id) {
@@ -422,7 +423,8 @@ void webconsole_sync_client(AsyncWebSocketClient *client) {
   }
 
 void setDeviceName(uint8_t vid, uint16_t fanet_id, String name) {
-    for (int i = 0; i < MAX_DEVICES; i++) {
+    int maxDev = getEffectiveMaxDevices();
+    for (int i = 0; i < maxDev; i++) {
         if (weatherStore[i].timestamp != 0 &&
             weatherStore[i].vid == vid &&
             weatherStore[i].fanet_id == fanet_id) {
@@ -432,7 +434,7 @@ void setDeviceName(uint8_t vid, uint16_t fanet_id, String name) {
             return;
         }
     }
-    for (int i = 0; i < MAX_DEVICES; i++) {
+    for (int i = 0; i < maxDev; i++) {
         if (trackingStore[i].timestamp != 0 &&
             trackingStore[i].vid == vid &&
             trackingStore[i].fanet_id == fanet_id) {
@@ -513,7 +515,8 @@ void handle_fanet(){
       static struct { uint8_t vid; uint16_t fid; uint32_t last_send; } nameDedup[MAX_DEVICES] = {};
       uint32_t now_ms = millis();
       int slot = -1, free_slot = -1;
-      for(int i = 0; i < MAX_DEVICES; i++){
+      int maxDev = getEffectiveMaxDevices();
+      for(int i = 0; i < maxDev; i++){
         if(nameDedup[i].last_send && nameDedup[i].vid == header->vendor && nameDedup[i].fid == header->address){ slot = i; break; }
         if(!nameDedup[i].last_send && free_slot < 0) free_slot = i;
       }
@@ -956,11 +959,12 @@ void setup() {
     applyFotaBranch();
     activeFota->printConfig();
 
-    // init buffers
+    // init buffers (use full MAX_DEVICES array size for physical init)
     for (int i = 0; i < MAX_DEVICES; i++) {
       weatherStore[i].timestamp = 0;
       trackingStore[i].timestamp = 0;
     }
+    logMemoryStatus();
 
   SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_CS);
   if(!init_lora_radio()){
@@ -1019,6 +1023,9 @@ void loop() {
     lastCall = millis();
     Serial.println(millis());
   }
+
+  // Periodic memory management: reduce device limit if RAM is chronically low
+  reduceMaxDevicesIfNeeded();
 
   handle_fanet();
   //handle_dummy();

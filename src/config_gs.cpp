@@ -12,6 +12,7 @@
 
 extern volatile bool receivedFlag;
 extern void webconsole_print(String in);
+// Note: Use getEffectiveMaxDevices() for runtime limit (may be reduced under memory pressure)
 extern weatherData weatherStore[MAX_DEVICES];
 extern trackingData trackingStore[MAX_DEVICES];
 
@@ -335,9 +336,10 @@ static void processConfigUpdate(const String& fanetId, uint32_t nonce = 0u) {
 
 static String getUniqueDeviceIds(String* deviceIds, size_t maxDevices) {
   size_t count = 0;
+  int maxDev = getEffectiveMaxDevices();
   
   // Collect unique device IDs from weather stations
-  for(int i = 0; i < MAX_DEVICES && count < maxDevices; i++) {
+  for(int i = 0; i < maxDev && count < maxDevices; i++) {
     if(weatherStore[i].timestamp == 0 || weatherStore[i].vid == 0) {
       continue;
     }
@@ -361,7 +363,7 @@ static String getUniqueDeviceIds(String* deviceIds, size_t maxDevices) {
   }
   
   // Collect unique device IDs from tracking stations  
-  for(int i = 0; i < MAX_DEVICES && count < maxDevices; i++) {
+  for(int i = 0; i < maxDev && count < maxDevices; i++) {
     if(trackingStore[i].timestamp == 0 || trackingStore[i].vid == 0) {
       continue;
     }
