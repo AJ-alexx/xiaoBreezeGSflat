@@ -9,6 +9,7 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <RadioLib.h>
+#include <esp_heap_caps.h>
 #include <memory>
 #include <new>
 #include <vector>
@@ -69,6 +70,14 @@ static constexpr uint32_t OTA_GS_ACK_TIMEOUT_MS = 4000UL;
 static constexpr uint16_t OTA_GS_POST_ACK_DELAY_MS = 35u;
 static constexpr uint16_t OTA_GS_RETRY_BACKOFF_MS = 80u;
 static constexpr uint8_t OTA_GS_CHUNK_MAX_ATTEMPTS = 15u;
+static constexpr size_t OTA_GS_MIN_FREE_INTERNAL_HEAP = 64u * 1024u;
+
+struct FirmwareImageDeleter {
+  void operator()(uint8_t* image) const {
+    heap_caps_free(image);
+  }
+};
+using FirmwareImage = std::unique_ptr<uint8_t, FirmwareImageDeleter>;
 
 // Per-chunk transfer stats are reported as two parallel 4-bit-per-chunk
 // nibble arrays (2 chunks packed per byte, high nibble = first chunk of the
@@ -544,7 +553,7 @@ static void notifyNoUpdate(const OtaAnnouncement& ann) {
   applyRadioMode(false);
 }
 
-static bool downloadFirmwareImage(const OtaManifest& manifest, std::unique_ptr<uint8_t[]>& firmwareImage) {
+static bool downloadFirmwareImage(const OtaManifest& manifest, FirmwareImage& firmwareImage) {
   HTTPClient http;
   http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   int code = -1;
@@ -567,7 +576,16 @@ static bool downloadFirmwareImage(const OtaManifest& manifest, std::unique_ptr<u
     return false;
   }
 
-  firmwareImage.reset(new (std::nothrow) uint8_t[manifest.imageSize]);
+  const bool usePsram = psramFound();
+  const uint32_t capabilities = MALLOC_CAP_8BIT | (usePsram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL);
+  const size_t largestBlock = heap_caps_get_largest_free_block(capabilities);
+  if(!usePsram && (largestBlock <= OTA_GS_MIN_FREE_INTERNAL_HEAP ||
+                   manifest.imageSize > largestBlock - OTA_GS_MIN_FREE_INTERNAL_HEAP)) {
+    ota_status("OTA: insufficient internal RAM for firmware buffer");
+    http.end();
+    return false;
+  }
+  firmwareImage.reset(static_cast<uint8_t*>(heap_caps_malloc(manifest.imageSize, capabilities)));
   if(!firmwareImage) {
     ota_status("OTA: insufficient RAM for firmware buffer");
     http.end();
@@ -583,7 +601,7 @@ static bool downloadFirmwareImage(const OtaManifest& manifest, std::unique_ptr<u
   while(received < manifest.imageSize) {
     if(stream->available()) {
       const size_t want = min((size_t)4096u, (size_t)(manifest.imageSize - received));
-      const int got = stream->read(&firmwareImage[received], (int)want);
+      const int got = stream->read(&firmwareImage.get()[received], (int)want);
       if(got > 0) {
         received += (size_t)got;
         stallDeadline = millis() + 15000UL;
@@ -944,7 +962,7 @@ void ota_gs_try_update(const hwInfoData& info) {
     return;
   }
 
-  std::unique_ptr<uint8_t[]> firmwareImage;
+  FirmwareImage firmwareImage;
   if(!downloadFirmwareImage(manifest, firmwareImage)) {
     ota_status("OTA: firmware preload failed, aborting");
     s_busy = false;

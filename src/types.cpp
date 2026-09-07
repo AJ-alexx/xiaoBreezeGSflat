@@ -299,6 +299,23 @@ bool unpack_weatherdata(const uint8_t *buffer, size_t len, weatherData *wData, f
         return false;
     }
 
+    *wData = {};
+    wData->bTemp = false;
+    wData->bWind = false;
+    wData->bHumidity = false;
+    wData->bBaro = false;
+    wData->bStateOfCharge = false;
+    wData->bRain = false;
+    wData->temp = 0.0f;
+    wData->wHeading = 0.0f;
+    wData->wSpeed = 0.0f;
+    wData->wGust = 0.0f;
+    wData->Humidity = 0.0f;
+    wData->Baro = 0.0f;
+    wData->Charge = 0.0f;
+    wData->rain1h = 0.0f;
+    wData->rain24h = 0.0f;
+
     const fanet_header *header = (const fanet_header *)buffer;
     size_t idx = sizeof(fanet_header);
     const uint8_t flags = buffer[idx++];

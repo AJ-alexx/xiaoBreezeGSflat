@@ -457,7 +457,11 @@ void handle_fanet(){
     receivedFlag = false;
       
     int numBytes = radio_phy->getPacketLength();
-    byte byteArr[numBytes];
+    if(numBytes <= 0 || numBytes > FANET_MAX_PACKET_LEN || numBytes < (int)sizeof(fanet_header)) {
+      radio_phy->startReceive();
+      return;
+    }
+    byte byteArr[FANET_MAX_PACKET_LEN];
     int state = radio_phy->readData(byteArr, numBytes);
     
     if (state == RADIOLIB_ERR_NONE) {
@@ -481,7 +485,7 @@ void handle_fanet(){
 
     fanet_header *header = (fanet_header *)byteArr;
     if(header->type == FANET_PCK_TYPE_WEATHER){
-      weatherData wd;
+      weatherData wd = {};
       if(unpack_weatherdata(byteArr, (size_t)numBytes, &wd, radio_phy->getSNR(), radio_phy->getRSSI())){
         //print_weatherData(&wd);
         int i = storeWeatherData(wd);
@@ -507,9 +511,12 @@ void handle_fanet(){
     }
 
     else if(header->type == FANET_PCK_TYPE_NAME){
-      char name [numBytes-3];
-      memset(name,'\0', numBytes-3);
-      memcpy(name, &byteArr[4], numBytes-4);
+      const size_t nameLen = (size_t)numBytes - sizeof(fanet_header);
+      if(nameLen == 0 || nameLen > FANET_NAME_MAX_LEN) {
+        return;
+      }
+      char name[FANET_NAME_MAX_LEN + 1] = {};
+      memcpy(name, &byteArr[sizeof(fanet_header)], nameLen);
       setDeviceName(header->vendor, header->address, name);
       // filter forwarded duplicates (3s window per device)
       static struct { uint8_t vid; uint16_t fid; uint32_t last_send; } nameDedup[MAX_DEVICES] = {};
@@ -562,8 +569,11 @@ void handle_fanet(){
       }
     }
     else if(header->type == FANET_PCK_TYPE_TRACKING){
+      if(numBytes < FANET_TRACKING_MIN_LEN) {
+        return;
+      }
       trackingData td;
-      if(unpack_trackingdata(byteArr, &td, radio_phy->getSNR(), radio_phy->getRSSI())){
+      if(unpack_trackingdata(byteArr, &td, radio_phy->getRSSI(), radio_phy->getSNR())){
         int i = storeTrackingData(td); // sort and get position
         if (millis() - trackingStore[i].last_send > 800){ // filter forwareded duplicates
             trackingStore[i].last_send = millis();
@@ -574,8 +584,11 @@ void handle_fanet(){
         }
       }
     } else if(header->type == FANET_PCK_TYPE_GROUND_TRACKING){
+      if(numBytes < FANET_GROUND_TRACKING_MIN_LEN) {
+        return;
+      }
       trackingData td;
-      if(unpack_ground_trackingdata(byteArr, &td, radio_phy->getSNR(), radio_phy->getRSSI())){
+      if(unpack_ground_trackingdata(byteArr, &td, radio_phy->getRSSI(), radio_phy->getSNR())){
         int i = storeTrackingData(td); // sort and get position
         if (millis() - trackingStore[i].last_send > 800){ // filter forwareded duplicates
             trackingStore[i].last_send = millis();

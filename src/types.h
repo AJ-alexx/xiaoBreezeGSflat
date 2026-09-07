@@ -68,7 +68,8 @@ typedef enum trck_state_ {
 
   
 
-const String trck_state_names [17] = {"Other","Walking","Vehicle","Bike","Boot","5", "6","7","Need a ride","Landed well","10", "11","Need technical support","Need medical help","Distress call","Distress call automatically","Flying"};
+#define TRCK_STATE_COUNT 17
+const String trck_state_names[TRCK_STATE_COUNT] = {"Other","Walking","Vehicle","Bike","Boot","5", "6","7","Need a ride","Landed well","10", "11","Need technical support","Need medical help","Distress call","Distress call automatically","Flying"};
 
 typedef enum trck_acft_type_ {
     acft_Other = 0,
@@ -337,6 +338,10 @@ struct hwInfoStationHistory {
 String FANET2String(uint8_t vid, uint16_t fid);
 
 #define MAX_DEVICES 30
+#define FANET_MAX_PACKET_LEN 250
+#define FANET_NAME_MAX_LEN 64
+#define FANET_TRACKING_MIN_LEN (sizeof(fanet_header) + 11u)
+#define FANET_GROUND_TRACKING_MIN_LEN (sizeof(fanet_header) + 7u)
 
 // Memory management thresholds for XIAO ESP32-S3
 #define MIN_FREE_HEAP_BYTES (50 * 1024)  // 50 KB minimum free RAM
