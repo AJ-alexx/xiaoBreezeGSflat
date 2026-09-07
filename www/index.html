@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Breezedude Groundstation</title>
+  <link rel="stylesheet" href="style.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+   
+  </style>
+</head>
+<body>
+
+  <!-- Theme Toggle Switch -->
+  <div class="theme-toggle">
+    <label class="switch">
+      <input type="checkbox" id="themeSwitch">
+      <span class="slider">
+        <svg class="theme-icon theme-icon--sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+          <circle cx="8" cy="8" r="3.5"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.06 1.06M11.89 11.89l1.06 1.06M3.05 12.95l1.06-1.06M11.89 4.11l1.06-1.06"/>
+        </svg>
+        <svg class="theme-icon theme-icon--moon" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M13.5 10.5A7 7 0 0 1 5.5 2.5a7 7 0 1 0 8 8z"/>
+        </svg>
+      </span>
+    </label>
+  </div>
+
+  <script>
+    const prefersDarkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+    const currentTheme = localStorage.getItem("theme");
+    const body = document.body;
+    const themeSwitch = document.getElementById("themeSwitch");
+
+    // Apply stored or system theme
+    if (currentTheme === "dark") {
+      body.setAttribute("data-theme", "dark");
+      themeSwitch.checked = true;
+    } else if (currentTheme === "light") {
+      body.setAttribute("data-theme", "light");
+      themeSwitch.checked = false;
+    } else if (prefersDarkScheme.matches) {
+      body.setAttribute("data-theme", "dark");
+      themeSwitch.checked = true;
+    }
+
+    // Manual override toggle
+    themeSwitch.addEventListener("change", () => {
+      if (themeSwitch.checked) {
+        body.setAttribute("data-theme", "dark");
+        localStorage.setItem("theme", "dark");
+      } else {
+        body.setAttribute("data-theme", "light");
+        localStorage.setItem("theme", "light");
+      }
+    });
+
+    // React to system theme changes if no override set
+    prefersDarkScheme.addEventListener("change", e => {
+      if (!localStorage.getItem("theme")) {
+        body.setAttribute("data-theme", e.matches ? "dark" : "light");
+        themeSwitch.checked = e.matches;
+      }
+    });
+  </script>
+
+  <script src="app.js"></script>
+
+  <div class="page-shell">
+
+  <!-- Top Bar with Title and WS Status -->
+  <div class="page-header">
+    <div class="title-block">
+      <img class="app-logo" src="icon_512x512.png" alt="Breezedude logo">
+      <div>
+      <!-- Main Title -->
+      <h1>Breezedude Groundstation</h1>
+      <h2 id="deviceNamedisplay">Loading...</h2>
+      </div>
+    </div>
+    <div class="status-panel">
+      <div id="wsStatus" style="font-size: 0.9em; color: green;">Connecting...</div>
+      <div id="wsError" style="font-size: 0.8em; color: red;"></div>
+    </div>
+  </div>
+
+<!-- WiFi Section -->
+<div class="section">
+  <div class="section-header" onclick="toggleSection(this)">WiFi</div>
+  <div id="div_wifi" class="section-content">
+    <div class="form-grid">
+
+      <div class="form-card form-card--full" style="display:none;">
+        <div class="wifi-scan-row">
+          <span class="wifi-scan-hint">Type manually or</span>
+          <button id="wifiScanBtn" onclick="scanWiFi()">Scan WiFi</button>
+          <select id="wifiScanResults" onchange="applySelectedWiFi()" style="display:none">
+          </select>
+        </div>
+      </div>
+
+      <div class="form-card">
+        <span class="info-label">WiFi Network</span>
+        <input type="text" id="sta_ssid" name="sta_ssid" placeholder="STA SSID" oninput="validateMaxLength(this)">
+        <small id="sta_ssid_error" style="color:red; display:none;">Max. length is 64 characters</small>
+      </div>
+
+      <div class="form-card">
+        <span class="info-label">Password</span>
+        <div class="password-row">
+          <input type="password" id="sta_password" name="sta_password" placeholder="Password" oninput="validateMaxLength(this)">
+          <button type="button" class="pw-toggle" aria-label="Passwort anzeigen" title="Passwort anzeigen" onclick="togglePasswordVisibility('sta_password', this)"><span class="eye-glyph" aria-hidden="true">👁</span></button>
+        </div>
+        <small id="sta_password_error" style="color:red; display:none;">Max. length is 64 characters</small>
+      </div>
+
+      <div class="form-section-divider">Access Point</div>
+
+      <div class="form-card">
+        <span class="info-label">Hotspot Name</span>
+        <input type="text" id="ap_ssid" name="ap_ssid" placeholder="Access Point SSID" oninput="validateMaxLength(this)">
+        <small id="ap_ssid_error" style="color:red; display:none;">Max. length is 64 characters</small>
+      </div>
+
+      <div class="form-card">
+        <span class="info-label">AP Password</span>
+        <div class="password-row">
+          <input type="password" id="ap_password" name="ap_password" placeholder="Access Point Password" oninput="validateMaxLength(this)">
+          <button type="button" class="pw-toggle" aria-label="Passwort anzeigen" title="Passwort anzeigen" onclick="togglePasswordVisibility('ap_password', this)"><span class="eye-glyph" aria-hidden="true">👁</span></button>
+        </div>
+        <small id="ap_password_error" style="color:red; display:none;">Max. length is 64 characters</small>
+      </div>
+
+      <div class="form-card form-card--full">
+        <label class="checkbox-label">
+          <input type="checkbox" id="keepAP" name="keepAP" onchange="checkBatteryApWarning()"> Keep the Access Point active even when connected to the WiFi network
+        </label>
+        <small id="batteryApWarning" style="display:none; color: #e67e22; margin-top:4px; display:none;">&#9888; Keeping AP active nearly doubles power consumption (+50mA). Not recommended when battery-powered.</small>
+      </div>
+
+    </div>
+    <button onclick="saveWiFi()">Save WiFi Settings</button>
+  </div>
+</div>
+
+<!-- Settings Section -->
+<div class="section">
+  <div class="section-header" onclick="toggleSection(this)">Settings</div>
+  <div id="div_settings" class="section-content">
+    <div class="form-grid">
+
+      <div class="form-card form-card--full">
+        <span class="info-label">Device Name</span>
+        <input type="text" id="deviceName" name="deviceName" placeholder="Name">
+        <small id="deviceNameError" style="color:red; display:none;">Invalid device name. Length 3-9 characters, chars and numbers only (A-Z, a-z and 0-9)</small>
+      </div>
+
+      <div class="form-card">
+        <span class="info-label">Longitude</span>
+        <input type="number" step="any" id="lon" name="lon" placeholder="Longitude">
+      </div>
+
+      <div class="form-card">
+        <span class="info-label">Latitude</span>
+        <input type="number" step="any" id="lat" name="lat" placeholder="Latitude">
+      </div>
+
+      <div class="form-card form-card--full">
+        <span class="info-label">Elevation (MSL)</span>
+        <input type="number" step="any" id="elevation" name="elevation" placeholder="Elevation (MSL)">
+      </div>
+
+      <div class="form-card form-card--full">
+        <label class="checkbox-label">
+          <input type="checkbox" id="batteryPowered" name="batteryPowered" onchange="toggleBatteryModeUi()"> Battery-powered
+        </label>
+        <small id="batteryApWarningSettings" style="display:none; color: #e67e22; margin-top:4px;">&#9888; "Keep AP active" is still enabled in WiFi section. Not recommended when battery-powered.</small>
+      </div>
+
+      <div class="form-card form-card--full" id="batterySleepCard" style="display:none;">
+        <label class="checkbox-label">
+          <input type="checkbox" id="sleepScheduleEnabled" name="sleepScheduleEnabled" onchange="toggleSleepScheduleUi()"> Time-based shutdown (local time)
+        </label>
+        <div id="sleepScheduleInputs" style="display:none; flex-direction:column; gap:6px; margin-top:6px; margin-left:22px;">
+          <div>
+            <span class="info-label">Power off at</span>
+            <input type="time" id="sleepOffTime" name="sleepOffTime">
+          </div>
+          <div>
+            <span class="info-label">Power on at</span>
+            <input type="time" id="sleepOnTime" name="sleepOnTime">
+          </div>
+        </div>
+      </div>
+
+      <div class="form-card form-card--full">
+        <label class="checkbox-label">
+          <input type="checkbox" id="sendAPRS" name="sendAPRS" onchange="toggleAPRSInputs()"> Send data to APRS server (e.g. OGN)
+        </label>
+        <small id="aprsSetupHint" style="display:none; color: var(--muted-text);">APRS and Send-to-Breezedude are locked while default values are set. Please set device name and position (lat/lon) carefully.</small>
+        <div id="aprsInputs" style="display:flex; flex-direction:column; gap:6px; margin-top:6px; margin-left:22px;">
+          <div>
+            <span class="info-label">APRS Server</span>
+            <input type="text" id="aprsServer" name="aprsServer" placeholder="APRS Server">
+          </div>
+          <div>
+            <span class="info-label">APRS Port</span>
+            <input type="number" id="aprsPort" name="aprsPort" placeholder="APRS Port">
+          </div>
+        </div>
+      </div>
+
+      <div class="form-card form-card--full">
+        <label class="checkbox-label">
+          <input type="checkbox" id="sendBreezedude" name="sendBreezedude"> <div class="tooltip">Send FANET data to Breezedude <span class="tooltiptext">This is required for detailed information such as battery charge</span></div>
+        </label>
+      </div>
+
+      <div class="form-section-divider">Firmware Updates</div>
+
+      <div class="form-card">
+        <label class="checkbox-label">
+          <input type="checkbox" id="autoUpdate" name="autoUpdate"> <div class="tooltip">Automatic updates<span class="tooltiptext">Automatically update firmware over internet when new release is avaliable</span></div>
+        </label>
+      </div>
+
+      <div class="form-card">
+        <span class="info-label">Update Branch</span>
+        <select id="updateBranch" name="updateBranch" onchange="document.getElementById('betaWarning').style.display = this.value === 'beta' ? '' : 'none'">
+          <option value="stable">stable</option>
+          <option value="beta">beta</option>
+        </select>
+        <small id="betaWarning" style="display:none; color: var(--muted-text);">⚠ Beta branch may contain experimental features and bugs which may lead to unavailability and manual intervention. Use with caution.</small>
+      </div>
+
+    </div>
+    <button id="saveSettingsBtn" onclick="saveSettings()">Save Settings</button>
+  </div>
+</div>
+
+<!-- Info Section -->
+<div class="section">
+  <div class="section-header" onclick="toggleSection(this)">Info</div>
+  <div class="section-content">
+    <div class="info-grid">
+
+      <div class="info-card">
+        <span class="info-label">Firmware Version</span>
+        <span class="info-value">
+          <span id="version">-</span>
+          <a id="update_link" href="https://github.com/Breezedude/breezedudeGS/releases/latest" target="_blank" rel="noopener" style="display:none"><span id="update_notice"></span></a>
+        </span>
+      </div>
+
+      <div class="info-card">
+        <span class="info-label">Build Time</span>
+        <span class="info-value" id="compileTime">-</span>
+      </div>
+
+      <div class="info-card">
+        <span class="info-label">Uptime</span>
+        <span class="info-value" id="uptime">-</span>
+      </div>
+
+      <div class="info-card">
+        <span class="info-label">WiFi</span>
+        <span class="info-value" id="sta_status">-</span>
+      </div>
+
+      <div class="info-card">
+        <span class="info-label">IP Address</span>
+        <span class="info-value" id="sta_ip">-</span>
+      </div>
+
+      <div class="info-card">
+        <span class="info-label">WiFi RSSI</span>
+        <span class="info-value" id="sta_rssi">-</span>
+      </div>
+
+      <div class="info-card">
+        <span class="info-label">Internet Access</span>
+        <span class="info-value" id="internet_connection">-</span>
+      </div>
+
+      <div class="info-card">
+        <span class="info-label">APRS</span>
+        <span class="info-value" id="aprs_status">-</span>
+      </div>
+
+      <div class="info-card">
+        <span class="info-label">FANET Packets RX</span>
+        <span class="info-value" id="fanet_rx">-</span>
+      </div>
+
+      <div class="info-card" id="batteryInfoCard" style="display:none;">
+        <span class="info-label">Battery</span>
+        <span class="info-value" id="batteryVoltage">-</span>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+  <!-- FANET Section -->
+  <div class="section">
+    <div class="section-header" onclick="toggleSection(this)">FANET</div>
+    <div class="section-content">
+
+
+      <h3>Weather Stations</h3>
+      <table class="fanet-table">
+        <thead>
+          <tr>
+            <th>ID</th><th>Name</th><th>Dist</th>
+            <th>Temp</th><th>Wind Dir</th><th>Wind Spd</th><th>Gust</th>
+            <th>Hum. %</th><th>Baro</th><th>SoC</th><th>RSSI</th><th>Last Seen</th>
+          </tr>
+        </thead>
+        <tbody id="weatherTable">
+        </tbody>
+      </table>
+
+      <h3>Live Tracking</h3>
+      <table class="fanet-table">
+        <thead>
+          <tr>
+            <th>ID</th><th>Name</th><th>Type</th><th>State</th>
+            <th>Dist</th><th>Alt</th><th>Speed</th><th>Climb</th><th>Heading</th>
+            <th>RSSI</th><th>Last Seen</th>
+          </tr>
+        </thead>
+        <tbody id="trackingTable">
+        </tbody>
+      </table>
+
+
+    </div>
+  </div>
+
+  <!-- Tools Section -->
+<div class="section">
+  <div class="section-header" onclick="toggleSection(this)">Tools</div>
+  <div class="section-content">
+    <button id="reboot" onclick="sendReboot()">↺ Reboot</button> <br>
+    <hr>
+
+    <input type="file" id="fwfile" style="display:none"  accept=".bin"  onchange="uploadFirmware()">
+    <button onclick="document.getElementById('fwfile').click()">🗸 Software Update</button> <br>
+    <div id="otaStatus" style="font-size: 0.8em;"></div>
+    <hr>
+    <button onclick="downloadUserData()">🖫 Export Config</button><br>
+    <input id='restore_config' type="file" accept="application/json" style="display:none" onchange="importUserData(event)">
+    <button id='import_config' onclick="document.getElementById('restore_config').click()">🗁 Import Config</button>
+    <button id="btn_save_all" style="display:none" onclick="save_all()">Save</button>
+    <span id="import_status"></span>
+    <hr>
+    <h4>Console</h4>
+
+    <div id="otaLiveSection" class="ota-live" style="display:none;">
+      <div class="ota-live-head">
+        <span class="ota-live-title">🚀 OTA-Übertragung</span>
+        <span id="otaLiveProgress" class="ota-live-chip">0 / 0</span>
+        <span id="otaLiveSnr" class="ota-live-chip ota-live-chip--snr">SNR GS: – dB</span>
+        <span id="otaLiveDeviceSnr" class="ota-live-chip ota-live-chip--device-snr">SNR Device: – dB</span>
+        <span id="otaLiveDeviceRssi" class="ota-live-chip ota-live-chip--device-rssi">RSSI Device: – dBm</span>
+        <span id="otaLiveRetries" class="ota-live-chip ota-live-chip--retry">Retries: –</span>
+        <span id="otaLiveAckResends" class="ota-live-chip ota-live-chip--ackresend">ACK-Resends: –</span>
+      </div>
+      <div class="ota-live-chart">
+        <canvas id="otaLiveCanvas"></canvas>
+        <div class="ota-live-axis-label ota-live-axis-label--top">SNR GS (dB)</div>
+        <div class="ota-live-axis-label ota-live-axis-label--zero">0</div>
+        <div class="ota-live-axis-label ota-live-axis-label--bottom">SNR Device (dB)</div>
+        <div class="ota-live-axis-label ota-live-axis-label--rssi">RSSI Device</div>
+      </div>
+      <div class="ota-live-chart ota-live-chart--retry">
+        <canvas id="otaLiveRetryCanvas"></canvas>
+        <div class="ota-live-axis-label ota-live-axis-label--bottom">Retries / ACK-Resends</div>
+      </div>
+      <div id="otaLiveStatus" class="ota-live-status"></div>
+    </div>
+
+    <details open>
+      <summary>System Console</summary>
+      <div style="margin-top:8px;">
+        <button id="clearGeneralConsole">🪠 Clear</button>
+        <label class="ota-verbose-toggle" title="Zeigt alle einzelnen OTA-Paket-Status (nur für diese Sitzung, wird beim Trennen der Verbindung zurückgesetzt)">
+          <input type="checkbox" id="otaVerboseToggle"> OTA Verbose
+        </label>
+        <textarea class="console" id="webconsole" rows="16" readonly wrap="off"></textarea>
+      </div>
+    </details>
+
+    <details style="margin-top:10px;">
+      <summary>APRS Console</summary>
+      <div style="margin-top:8px;">
+        <button id="clearAprsConsole">🪠 Clear</button>
+        <textarea class="console" id="aprsconsole" rows="12" readonly wrap="off"></textarea>
+      </div>
+    </details>
+
+  </div>
+</div>
+  <p id="status"></p>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+</body>
+</html>
