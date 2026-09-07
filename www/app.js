@@ -1716,8 +1716,7 @@ function mapPopupContent(entry) {
     `Type: ${aircraftTypeName(entry.acft)}`,
     Number.isFinite(entry.alt) ? `Alt: ${entry.alt.toFixed(0)} m` : null,
     Number.isFinite(entry.spd) ? `Speed: ${entry.spd.toFixed(1)} km/h` : null,
-    Number.isFinite(entry.climb) ? `Climb: ${entry.climb.toFixed(1)} m/s` : null,
-    `${entry.lat.toFixed(5)}, ${entry.lon.toFixed(5)}`
+    Number.isFinite(entry.climb) ? `Climb: ${entry.climb.toFixed(1)} m/s` : null
   ].filter(Boolean);
   return lines.join('<br>');
 }
