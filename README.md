@@ -153,6 +153,11 @@ Once configured and connected to your WiFi, open the groundstation IP in your br
 - Live charts and trends
 - Device management (rename stations, configure remote devices)
 
+The dashboard is split into two pages that can be switched with the tabs below the header:
+- **Settings**: WiFi, settings, info, FANET tables and tools (unchanged)
+- **Tracking Map**: live positions and flight tracks of received FANET aircraft on an OpenStreetMap map.
+  Without internet access the map falls back to an offline plot that shows the tracks relative to the groundstation.
+
 Dashboard code is available in the [xiao-breezeGS-handymap](https://github.com/AJ-alexx/xiao-breezeGS-handymap) repository for development and enhancement.
 
 ## 🔧 Remote Configuration Updates

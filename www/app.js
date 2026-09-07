@@ -1233,6 +1233,7 @@ function initWebSocket() {
           }
 
           upsertWeatherRow(rowData);
+          mapUpdateWeather(station, stationId);
       }); // {"weather":[{"vid":189,"fanet_id":50097,"name":"","rssi":-103,"snr":-9,"lat":47.74839,"lon":12.25035,"tLastMsg":1760421160,"temp":2,"wHeading":237.6563,"wSpeed":4.4,"wGust":8.6,"humidity":99.2,"baro":1028,"charge":93.33334}]}
 
     } else if (data.tracking && Array.isArray(data.tracking)) {
@@ -1260,6 +1261,8 @@ function initWebSocket() {
           upsertRow("trackingTable", rowData, liveTracking, [
               "id", "name", "acft", "state", "dist", "alt", "spd", "climb", "heading", "rssi", "lastSeen" // "lat", "lon",
           ]);
+
+          mapUpdateTracking(trk, rowData.id);
       });
     }
     else if (data.hwinfo && Array.isArray(data.hwinfo)) {
@@ -1451,3 +1454,476 @@ function uploadFirmware() {
     };
     xhr.send(formData);
 }
+/* --- PAGE SWITCHER & TRACKING MAP --- */
+
+const LEAFLET_CSS_URL = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+const LEAFLET_JS_URL = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+const MAP_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const MAP_TILE_ATTRIBUTION = "&copy; OpenStreetMap contributors";
+const MAP_TRACK_MAX_POINTS = 500;
+const MAP_ENTRY_MAX_AGE_MS = 30 * 60 * 1000; // drop aircraft not seen for 30 min
+const MAP_AUTOFIT_INTERVAL_MS = 2000;
+const AIRCRAFT_TYPE_NAMES = [
+  "Other", "Paraglider", "Hangglider", "Balloon",
+  "Glider", "Powered", "Helicopter", "UAV"
+];
+
+const PAGES = {
+  settings: { page: "page-settings", button: "navSettings" },
+  map: { page: "page-map", button: "navMap" }
+};
+
+const mapState = {
+  activePage: "settings",
+  requested: false,
+  ready: false,
+  fallback: false,
+  canvas: null,
+  map: null,
+  trackLayer: null,
+  weatherLayer: null,
+  gsMarker: null,
+  aircraft: new Map(),
+  weather: new Map(),
+  lastFit: 0
+};
+
+function mapSetStatus(text) {
+  const el = getEl('mapStatus');
+  if (el) el.textContent = text;
+}
+
+function aircraftTypeName(acft) {
+  const idx = Number(acft);
+  return Number.isInteger(idx) && AIRCRAFT_TYPE_NAMES[idx] ? AIRCRAFT_TYPE_NAMES[idx] : "Unknown";
+}
+
+function showPage(name) {
+  const target = PAGES[name] ? name : "settings";
+  Object.keys(PAGES).forEach(key => {
+    const page = document.getElementById(PAGES[key].page);
+    const button = document.getElementById(PAGES[key].button);
+    const active = key === target;
+    if (page) page.classList.toggle('page--active', active);
+    if (button) {
+      button.classList.toggle('page-nav-btn--active', active);
+      button.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+  });
+  mapState.activePage = target;
+  try { localStorage.setItem('dashboardPage', target); } catch (e) { /* storage disabled */ }
+  if (target === 'map') loadMapLibrary();
+}
+
+function loadMapLibrary() {
+  if (mapState.ready) {
+    if (mapState.map) {
+      mapState.map.invalidateSize();
+      mapFitBounds(true);
+    }
+    return;
+  }
+  if (mapState.fallback) {
+    mapDrawFallback();
+    return;
+  }
+  if (mapState.requested) return;
+  mapState.requested = true;
+
+  const css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = LEAFLET_CSS_URL;
+  document.head.appendChild(css);
+
+  const script = document.createElement('script');
+  script.src = LEAFLET_JS_URL;
+  script.onload = () => initMap();
+  script.onerror = () => {
+    mapState.requested = false;
+    initFallbackMap();
+  };
+  document.head.appendChild(script);
+}
+
+function initMap() {
+  if (mapState.ready || typeof L === 'undefined') return;
+  const container = getEl('mapView');
+  if (!container) return;
+
+  const placeholder = getEl('mapPlaceholder');
+  if (placeholder) placeholder.remove();
+
+  mapState.map = L.map(container).setView([REQUIRED_DEFAULTS.lat, REQUIRED_DEFAULTS.lon], 9);
+  L.tileLayer(MAP_TILE_URL, { maxZoom: 18, attribution: MAP_TILE_ATTRIBUTION }).addTo(mapState.map);
+  mapState.trackLayer = L.layerGroup().addTo(mapState.map);
+  mapState.weatherLayer = L.layerGroup().addTo(mapState.map);
+  mapState.ready = true;
+
+  mapUpdateGroundStation();
+  mapState.aircraft.forEach(entry => mapRenderAircraft(entry));
+  mapState.weather.forEach(entry => mapRenderWeather(entry));
+  mapState.map.invalidateSize();
+  mapFitBounds(true);
+  mapUpdateStatus();
+}
+
+/* Offline fallback: simple canvas plot relative to the groundstation. */
+function initFallbackMap() {
+  if (mapState.fallback) return;
+  const container = getEl('mapView');
+  if (!container) return;
+
+  const placeholder = getEl('mapPlaceholder');
+  if (placeholder) placeholder.remove();
+
+  const canvas = document.createElement('canvas');
+  canvas.className = 'map-fallback-canvas';
+  container.appendChild(canvas);
+  mapState.fallback = true;
+  mapState.canvas = canvas;
+  mapSetStatus("Offline plot (no map tiles available)");
+  mapDrawFallback();
+}
+
+function mapDrawFallback() {
+  if (!mapState.fallback || mapState.activePage !== 'map') return;
+  const canvas = mapState.canvas;
+  if (!canvas || !canvas.getContext) return;
+
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const width = Math.max(1, Math.round(rect.width));
+  const height = Math.max(1, Math.round(rect.height));
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+
+  const style = getComputedStyle(document.body);
+  const fg = style.color || '#000';
+  ctx.strokeStyle = fg;
+  ctx.fillStyle = fg;
+
+  const centerLat = parseFloat(getVal('lat'));
+  const centerLon = parseFloat(getVal('lon'));
+  const points = [];
+  mapState.aircraft.forEach(entry => entry.points.forEach(p => points.push(p)));
+  if (!Number.isFinite(centerLat) || !Number.isFinite(centerLon) || points.length === 0) {
+    ctx.globalAlpha = 0.7;
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('No tracking data to plot', width / 2, height / 2);
+    return;
+  }
+
+  let maxDist = 1;
+  points.forEach(p => {
+    maxDist = Math.max(maxDist, calculateDistanceKm(centerLat, centerLon, p.lat, p.lon));
+  });
+  const radiusPx = Math.min(width, height) / 2 - 20;
+  const scale = radiusPx / (maxDist * 1.1);
+  const cx = width / 2;
+  const cy = height / 2;
+  const project = (lat, lon) => {
+    const x = calculateDistanceKm(centerLat, centerLon, centerLat, lon) * (lon >= centerLon ? 1 : -1);
+    const y = calculateDistanceKm(centerLat, centerLon, lat, centerLon) * (lat >= centerLat ? 1 : -1);
+    return [cx + x * scale, cy - y * scale];
+  };
+
+  ctx.globalAlpha = 0.25;
+  ctx.font = '11px sans-serif';
+  ctx.textAlign = 'left';
+  for (let i = 1; i <= 3; i++) {
+    const ringKm = (maxDist * 1.1) * i / 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringKm * scale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillText(`${ringKm.toFixed(1)} km`, cx + 4, cy - ringKm * scale - 4);
+  }
+
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const showTracks = mapTrackVisible();
+  mapState.aircraft.forEach(entry => {
+    if (!Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) return;
+    if (showTracks && entry.points.length > 1) {
+      ctx.strokeStyle = '#3b82f6';
+      ctx.beginPath();
+      entry.points.forEach((p, idx) => {
+        const [x, y] = project(p.lat, p.lon);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+    const [x, y] = project(entry.lat, entry.lon);
+    ctx.fillStyle = '#3b82f6';
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = fg;
+    ctx.font = '12px sans-serif';
+    ctx.fillText(entry.name || entry.id, x + 7, y + 4);
+  });
+
+  if (mapWeatherVisible()) {
+    ctx.fillStyle = '#2faa75';
+    mapState.weather.forEach(entry => {
+      if (!Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) return;
+      const [x, y] = project(entry.lat, entry.lon);
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+}
+
+function mapUpdateGroundStation() {
+  if (!mapState.ready) return;
+  const lat = parseFloat(getVal('lat'));
+  const lon = parseFloat(getVal('lon'));
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+
+  if (!mapState.gsMarker) {
+    mapState.gsMarker = L.circleMarker([lat, lon], {
+      radius: 7, color: '#dc2626', weight: 2, fillColor: '#dc2626', fillOpacity: 0.8
+    }).bindTooltip('Groundstation').addTo(mapState.map);
+  } else {
+    mapState.gsMarker.setLatLng([lat, lon]);
+  }
+}
+
+function mapTrackVisible() {
+  const el = getEl('mapShowTracks');
+  return !el || el.checked;
+}
+
+function mapWeatherVisible() {
+  const el = getEl('mapShowWeather');
+  return !el || el.checked;
+}
+
+function mapPopupContent(entry) {
+  const lines = [
+    `<b>${entry.name || entry.id}</b>`,
+    `ID: ${entry.id}`,
+    `Type: ${aircraftTypeName(entry.acft)}`,
+    Number.isFinite(entry.alt) ? `Alt: ${entry.alt.toFixed(0)} m` : null,
+    Number.isFinite(entry.spd) ? `Speed: ${entry.spd.toFixed(1)} km/h` : null,
+    Number.isFinite(entry.climb) ? `Climb: ${entry.climb.toFixed(1)} m/s` : null,
+    `${entry.lat.toFixed(5)}, ${entry.lon.toFixed(5)}`
+  ].filter(Boolean);
+  return lines.join('<br>');
+}
+
+function mapRenderAircraft(entry) {
+  if (!mapState.ready || !Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) return;
+
+  if (!entry.marker) {
+    entry.marker = L.circleMarker([entry.lat, entry.lon], {
+      radius: 6, color: '#1d4ed8', weight: 2, fillColor: '#3b82f6', fillOpacity: 0.9
+    }).addTo(mapState.trackLayer);
+  } else {
+    entry.marker.setLatLng([entry.lat, entry.lon]);
+  }
+  entry.marker.bindTooltip(entry.name || entry.id, { permanent: false });
+  entry.marker.bindPopup(mapPopupContent(entry));
+
+  const latlngs = entry.points.map(p => [p.lat, p.lon]);
+  if (!entry.line) {
+    entry.line = L.polyline(latlngs, { color: '#3b82f6', weight: 2, opacity: 0.8 }).addTo(mapState.trackLayer);
+  } else {
+    entry.line.setLatLngs(latlngs);
+  }
+  const showTrack = mapTrackVisible() && latlngs.length > 1;
+  entry.line.setStyle({ opacity: showTrack ? 0.8 : 0 });
+}
+
+function mapRenderWeather(entry) {
+  if (!mapState.ready || !Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) return;
+
+  if (!entry.marker) {
+    entry.marker = L.circleMarker([entry.lat, entry.lon], {
+      radius: 5, color: '#2faa75', weight: 2, fillColor: '#2faa75', fillOpacity: 0.7
+    }).addTo(mapState.weatherLayer);
+  } else {
+    entry.marker.setLatLng([entry.lat, entry.lon]);
+  }
+  const details = [
+    `<b>${entry.name || entry.id}</b>`,
+    Number.isFinite(entry.temp) ? `Temp: ${entry.temp.toFixed(1)} °C` : null,
+    Number.isFinite(entry.wSpeed) ? `Wind: ${entry.wSpeed.toFixed(1)} km/h` : null,
+    Number.isFinite(entry.wGust) ? `Gust: ${entry.wGust.toFixed(1)} km/h` : null,
+    Number.isFinite(entry.wHeading) ? `Dir: ${entry.wHeading.toFixed(0)}°` : null
+  ].filter(Boolean);
+  entry.marker.bindPopup(details.join('<br>'));
+
+  if (mapState.weatherLayer) {
+    if (mapWeatherVisible()) {
+      if (!mapState.map.hasLayer(mapState.weatherLayer)) mapState.weatherLayer.addTo(mapState.map);
+    } else if (mapState.map.hasLayer(mapState.weatherLayer)) {
+      mapState.map.removeLayer(mapState.weatherLayer);
+    }
+  }
+}
+
+function mapRemoveEntry(collection, id) {
+  const entry = collection.get(id);
+  if (!entry) return;
+  if (entry.marker && entry.marker.remove) entry.marker.remove();
+  if (entry.line && entry.line.remove) entry.line.remove();
+  collection.delete(id);
+}
+
+function mapPruneOldEntries() {
+  const now = Date.now();
+  [mapState.aircraft, mapState.weather].forEach(collection => {
+    for (const [id, entry] of collection.entries()) {
+      if (now - Number(entry.lastSeen || now) > MAP_ENTRY_MAX_AGE_MS) {
+        mapRemoveEntry(collection, id);
+      }
+    }
+  });
+}
+
+function mapUpdateStatus() {
+  mapPruneOldEntries();
+  const count = mapState.aircraft.size;
+  if (mapState.fallback) {
+    mapSetStatus(count === 0
+      ? "Offline plot (no map tiles available)"
+      : `Offline plot - ${count} aircraft tracked`);
+  } else if (count === 0) {
+    mapSetStatus("No tracking data yet");
+  } else {
+    mapSetStatus(`${count} aircraft tracked`);
+  }
+}
+
+function mapFitBounds(force) {
+  if (!mapState.ready || mapState.activePage !== 'map') return;
+  const follow = getEl('mapFollow');
+  if (follow && !follow.checked) return;
+
+  const now = Date.now();
+  if (!force && now - mapState.lastFit < MAP_AUTOFIT_INTERVAL_MS) return;
+
+  const points = [];
+  mapState.aircraft.forEach(entry => {
+    entry.points.forEach(p => points.push([p.lat, p.lon]));
+  });
+  if (mapState.gsMarker) points.push(mapState.gsMarker.getLatLng());
+  if (points.length === 0) return;
+
+  mapState.lastFit = now;
+  mapState.map.fitBounds(L.latLngBounds(points).pad(0.2), { maxZoom: 14 });
+}
+
+function mapUpdateTracking(trk, id) {
+  const lat = Number(trk.lat);
+  const lon = Number(trk.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
+
+  const rawTs = Number(trk.tLastMsg) * 1000;
+  const ts = rawTs > 100000000 ? rawTs : Date.now();
+
+  let entry = mapState.aircraft.get(id);
+  if (!entry) {
+    entry = { id, points: [], marker: null, line: null };
+    mapState.aircraft.set(id, entry);
+  }
+  entry.name = trk.name || id;
+  entry.acft = trk.acft;
+  entry.alt = Number(trk.alt);
+  entry.spd = Number(trk.spd);
+  entry.climb = Number(trk.climb);
+  entry.lat = lat;
+  entry.lon = lon;
+  entry.lastSeen = ts;
+
+  const last = entry.points[entry.points.length - 1];
+  if (!last || last.lat !== lat || last.lon !== lon) {
+    entry.points.push({ lat, lon, ts });
+    if (entry.points.length > MAP_TRACK_MAX_POINTS) entry.points.shift();
+  }
+
+  mapUpdateGroundStation();
+  mapRenderAircraft(entry);
+  mapUpdateStatus();
+  mapFitBounds(false);
+  mapDrawFallback();
+}
+
+function mapUpdateWeather(station, id) {
+  const lat = Number(station.lat);
+  const lon = Number(station.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
+
+  const rawTs = Number(station.tLastMsg) * 1000;
+  let entry = mapState.weather.get(id);
+  if (!entry) {
+    entry = { id, marker: null };
+    mapState.weather.set(id, entry);
+  }
+  entry.name = station.name || id;
+  entry.lat = lat;
+  entry.lon = lon;
+  entry.temp = Number(station.temp);
+  entry.wSpeed = Number(station.wSpeed);
+  entry.wGust = Number(station.wGust);
+  entry.wHeading = Number(station.wHeading);
+  entry.lastSeen = rawTs > 100000000 ? rawTs : Date.now();
+
+  mapRenderWeather(entry);
+  mapDrawFallback();
+}
+
+function mapClearTracks() {
+  mapState.aircraft.forEach(entry => {
+    entry.points = entry.lat !== undefined ? [{ lat: entry.lat, lon: entry.lon, ts: Date.now() }] : [];
+    if (entry.line) entry.line.setLatLngs(entry.points.map(p => [p.lat, p.lon]));
+  });
+  mapUpdateStatus();
+  mapDrawFallback();
+}
+
+window.addEventListener('load', () => {
+  let storedPage = null;
+  try { storedPage = localStorage.getItem('dashboardPage'); } catch (e) { /* storage disabled */ }
+  showPage(storedPage === 'map' ? 'map' : 'settings');
+
+  const clearBtn = getEl('mapClearTracks');
+  if (clearBtn) clearBtn.addEventListener('click', mapClearTracks);
+
+  const showTracks = getEl('mapShowTracks');
+  if (showTracks) {
+    showTracks.addEventListener('change', () => {
+      mapState.aircraft.forEach(entry => mapRenderAircraft(entry));
+      mapDrawFallback();
+    });
+  }
+
+  const showWeather = getEl('mapShowWeather');
+  if (showWeather) {
+    showWeather.addEventListener('change', () => {
+      mapDrawFallback();
+      if (!mapState.ready || !mapState.weatherLayer) return;
+      if (showWeather.checked) {
+        mapState.weatherLayer.addTo(mapState.map);
+      } else {
+        mapState.map.removeLayer(mapState.weatherLayer);
+      }
+    });
+  }
+
+  const follow = getEl('mapFollow');
+  if (follow) follow.addEventListener('change', () => mapFitBounds(true));
+
+  window.addEventListener('resize', () => mapDrawFallback());
+});
