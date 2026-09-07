@@ -84,6 +84,14 @@
     </div>
   </div>
 
+  <!-- Page Switcher -->
+  <nav class="page-nav" role="tablist" aria-label="Dashboard pages">
+    <button type="button" class="page-nav-btn page-nav-btn--active" id="navSettings" role="tab" aria-selected="true" aria-controls="page-settings" onclick="showPage('settings')">⚙ Settings</button>
+    <button type="button" class="page-nav-btn" id="navMap" role="tab" aria-selected="false" aria-controls="page-map" onclick="showPage('map')">🗺 Tracking Map</button>
+  </nav>
+
+  <div id="page-settings" class="page page--active" role="tabpanel" aria-labelledby="navSettings">
+
 <!-- WiFi Section -->
 <div class="section">
   <div class="section-header" onclick="toggleSection(this)">WiFi</div>
@@ -402,6 +410,23 @@
   </div>
 </div>
   <p id="status"></p>
+  </div>
+
+  <div id="page-map" class="page" role="tabpanel" aria-labelledby="navMap">
+    <div class="section map-section">
+      <div class="map-toolbar">
+        <label class="checkbox-label"><input type="checkbox" id="mapFollow" checked> Auto zoom</label>
+        <label class="checkbox-label"><input type="checkbox" id="mapShowTracks" checked> Flight track</label>
+        <label class="checkbox-label"><input type="checkbox" id="mapShowWeather" checked> Weather stations</label>
+        <button type="button" id="mapClearTracks">🪠 Clear tracks</button>
+        <span id="mapStatus" class="map-status">No tracking data yet</span>
+      </div>
+      <div id="mapView" class="map-view">
+        <div id="mapPlaceholder" class="map-placeholder">Loading map…</div>
+      </div>
+    </div>
+  </div>
+
   </div>
 
   <div id="toastContainer" class="toast-container"></div>
