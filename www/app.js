@@ -1673,14 +1673,27 @@ function mapDrawFallback() {
   });
 
   if (mapWeatherVisible()) {
-    ctx.fillStyle = '#2faa75';
     mapState.weather.forEach(entry => {
       if (!Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) return;
       const [x, y] = project(entry.lat, entry.lon);
+      const heading = Number.isFinite(entry.wHeading) ? entry.wHeading : 0;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(heading * Math.PI / 180);
+      ctx.fillStyle = '#2faa75';
+      ctx.strokeStyle = '#1b6b48';
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.moveTo(0, -7);
+      ctx.lineTo(5, 6);
+      ctx.lineTo(0, 3);
+      ctx.lineTo(-5, 6);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     });
+    ctx.fillStyle = fg;
   }
 }
 
@@ -1744,15 +1757,39 @@ function mapRenderAircraft(entry) {
   entry.line.setStyle({ opacity: showTrack ? 0.8 : 0 });
 }
 
+function mapWindArrowHtml(heading) {
+  const rotation = Number.isFinite(heading) ? ((heading % 360) + 360) % 360 : 0;
+  return `<div class="wind-arrow" style="transform: rotate(${rotation}deg);">`
+    + '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">'
+    + '<path d="M12 2 L19 20 L12 16 L5 20 Z" fill="#2faa75" stroke="#1b6b48" stroke-width="1.5" stroke-linejoin="round"/>'
+    + '</svg></div>';
+}
+
+function mapWindArrowIcon(heading) {
+  return L.divIcon({
+    className: 'wind-arrow-icon',
+    html: mapWindArrowHtml(heading),
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+    popupAnchor: [0, -12]
+  });
+}
+
 function mapRenderWeather(entry) {
   if (!mapState.ready || !Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) return;
 
+  const heading = Number.isFinite(entry.wHeading) ? entry.wHeading : null;
   if (!entry.marker) {
-    entry.marker = L.circleMarker([entry.lat, entry.lon], {
-      radius: 5, color: '#2faa75', weight: 2, fillColor: '#2faa75', fillOpacity: 0.7
+    entry.marker = L.marker([entry.lat, entry.lon], {
+      icon: mapWindArrowIcon(heading)
     }).addTo(mapState.weatherLayer);
+    entry.markerHeading = heading;
   } else {
     entry.marker.setLatLng([entry.lat, entry.lon]);
+    if (entry.markerHeading !== heading) {
+      entry.marker.setIcon(mapWindArrowIcon(heading));
+      entry.markerHeading = heading;
+    }
   }
   const details = [
     `<b>${entry.name || entry.id}</b>`,
