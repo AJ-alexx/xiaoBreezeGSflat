@@ -5,12 +5,125 @@ trackingData trackingStore[MAX_DEVICES];
 hwInfoData hwInfoStore[HWINFO_MAX_STATIONS];
 hwInfoStationHistory hwInfoHistory[HWINFO_MAX_STATIONS];
 
+// Dynamic device limit - starts at MAX_DEVICES, can be reduced if memory is chronically low
+static int effectiveMaxDevices = MAX_DEVICES;
+static uint32_t lastMemoryCheck = 0;
+static uint32_t lowMemorySince = 0;
+static bool memoryWarningLogged = false;
+
+uint32_t getFreeHeapBytes() {
+    return ESP.getFreeHeap();
+}
+
+int getEffectiveMaxDevices() {
+    return effectiveMaxDevices;
+}
+
+bool isMemoryLow() {
+    return getFreeHeapBytes() < MIN_FREE_HEAP_BYTES;
+}
+
+// Evict oldest entry from a store to free memory
+template <typename T>
+static void evictOldestEntry(T* store, int maxSize) {
+    int oldestIndex = -1;
+    time_t oldest = 0;
+    for (int i = 0; i < maxSize; ++i) {
+        if (store[i].timestamp != 0 && (oldestIndex < 0 || store[i].timestamp < oldest)) {
+            oldest = store[i].timestamp;
+            oldestIndex = i;
+        }
+    }
+    if (oldestIndex >= 0) {
+        Serial.printf("[MEM] Evicting oldest entry from store (vid=%02X, id=%04X, ts=%lu)\n",
+                      store[oldestIndex].vid, store[oldestIndex].fanet_id,
+                      (unsigned long)store[oldestIndex].timestamp);
+        store[oldestIndex].timestamp = 0;
+        store[oldestIndex].name = "";
+    }
+}
+
+// Free memory by evicting oldest entries from both stores
+static void freeMemoryFromStores() {
+    evictOldestEntry(weatherStore, effectiveMaxDevices);
+    evictOldestEntry(trackingStore, effectiveMaxDevices);
+}
+
+void ensureMemoryForStores() {
+    uint32_t freeHeap = getFreeHeapBytes();
+    
+    if (freeHeap < CRITICAL_FREE_HEAP_BYTES) {
+        // Critical: aggressively free memory
+        Serial.printf("[MEM] CRITICAL: Only %u bytes free! Evicting old entries...\n", freeHeap);
+        freeMemoryFromStores();
+        freeMemoryFromStores(); // Do it twice for critical situations
+    } else if (freeHeap < MIN_FREE_HEAP_BYTES) {
+        // Low memory: free some entries
+        if (!memoryWarningLogged) {
+            Serial.printf("[MEM] WARNING: Low memory! %u bytes free (threshold: %u)\n",
+                          freeHeap, MIN_FREE_HEAP_BYTES);
+            memoryWarningLogged = true;
+        }
+        freeMemoryFromStores();
+    } else {
+        memoryWarningLogged = false;
+    }
+}
+
+void reduceMaxDevicesIfNeeded() {
+    uint32_t now = millis();
+    
+    // Check periodically
+    if (now - lastMemoryCheck < MEMORY_CHECK_INTERVAL_MS) {
+        return;
+    }
+    lastMemoryCheck = now;
+    
+    uint32_t freeHeap = getFreeHeapBytes();
+    
+    if (freeHeap < MIN_FREE_HEAP_BYTES) {
+        if (lowMemorySince == 0) {
+            lowMemorySince = now;
+        } else if (now - lowMemorySince > 60000 && effectiveMaxDevices > 10) {
+            // Memory has been low for over 60 seconds - reduce limit
+            int newLimit = effectiveMaxDevices - 5;
+            if (newLimit < 10) newLimit = 10;
+            Serial.printf("[MEM] Chronically low memory (%u bytes). Reducing MAX_DEVICES from %d to %d\n",
+                          freeHeap, effectiveMaxDevices, newLimit);
+            effectiveMaxDevices = newLimit;
+            // Evict excess entries immediately
+            for (int i = newLimit; i < MAX_DEVICES; ++i) {
+                if (weatherStore[i].timestamp != 0) {
+                    weatherStore[i].timestamp = 0;
+                    weatherStore[i].name = "";
+                }
+                if (trackingStore[i].timestamp != 0) {
+                    trackingStore[i].timestamp = 0;
+                    trackingStore[i].name = "";
+                }
+            }
+            lowMemorySince = 0;
+        }
+    } else {
+        lowMemorySince = 0;
+    }
+}
+
+void logMemoryStatus() {
+    Serial.printf("[MEM] Free heap: %u bytes, Effective MAX_DEVICES: %d/%d\n",
+                  getFreeHeapBytes(), effectiveMaxDevices, MAX_DEVICES);
+}
+
 int storeWeatherData(const weatherData& newData) {
-    return storeFanetData(weatherStore, MAX_DEVICES, newData);
+    ensureMemoryForStores();
+    reduceMaxDevicesIfNeeded();
+    return storeFanetData(weatherStore, effectiveMaxDevices, newData);
 }
 
 int storeTrackingData(const trackingData& newData) {
-    return storeFanetData(trackingStore, MAX_DEVICES, newData);
+    ensureMemoryForStores();
+    reduceMaxDevicesIfNeeded();
+    return storeFanetData(trackingStore, effectiveMaxDevices, newData);
 }
 
 int storeHwInfoData(const hwInfoData& newData) {

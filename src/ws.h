@@ -25,6 +25,7 @@ extern uint32_t fanet_rx_count;
 extern Aprs aprs;
 extern String breezedudeUrl;
 extern String breezedudeHwInfoUrl;
+// Note: Use getEffectiveMaxDevices() for runtime limit (may be reduced under memory pressure)
 extern weatherData weatherStore[MAX_DEVICES];
 extern trackingData trackingStore[MAX_DEVICES];
 extern hwInfoData hwInfoStore[HWINFO_MAX_STATIONS];
@@ -500,6 +501,8 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
         JsonDocument resp;
         resp["uptime"] = getFormattedUptime((millis()) / 1000);
         resp["freeHeap"] = ESP.getFreeHeap();
+        resp["maxDevices"] = getEffectiveMaxDevices();
+        resp["maxDevicesLimit"] = MAX_DEVICES;
         resp["sta_ip"] = WiFi.localIP().toString();
         resp["sta_rssi"] = WiFi.RSSI();
         resp["sta_status"] =  ((WiFi.status() == WL_CONNECTED) ? "connected" : "disconnected" );
@@ -558,7 +561,8 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
        time_t current_time =  time(nullptr);
        int time = doc["min"].as<int>();
        if (!time) time = 5;
-        for (int i = 0; i < MAX_DEVICES; i++) {
+        int maxDev = getEffectiveMaxDevices();
+        for (int i = 0; i < maxDev; i++) {
             if (current_time - weatherStore[i].timestamp < time*60) { // if valid packet within the last x minutes
                 client->text(packWeather(&weatherStore[i]));
             }

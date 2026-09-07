@@ -336,11 +336,25 @@ struct hwInfoStationHistory {
 
 String FANET2String(uint8_t vid, uint16_t fid);
 
-#define MAX_DEVICES 20
+#define MAX_DEVICES 30
+
+// Memory management thresholds for XIAO ESP32-S3
+#define MIN_FREE_HEAP_BYTES (50 * 1024)  // 50 KB minimum free RAM
+#define CRITICAL_FREE_HEAP_BYTES (30 * 1024)  // 30 KB critical threshold
+#define MEMORY_CHECK_INTERVAL_MS 30000  // Check memory every 30 seconds
+
 extern weatherData weatherStore[MAX_DEVICES];
 extern trackingData trackingStore[MAX_DEVICES];
 extern hwInfoData hwInfoStore[HWINFO_MAX_STATIONS];
 extern hwInfoStationHistory hwInfoHistory[HWINFO_MAX_STATIONS];
+
+// Dynamic memory management functions
+uint32_t getFreeHeapBytes();
+int getEffectiveMaxDevices();
+bool isMemoryLow();
+void ensureMemoryForStores();
+void reduceMaxDevicesIfNeeded();
+void logMemoryStatus();
 
 void pack_weatherdata(weatherData *wData, uint8_t * buffer);
 bool unpack_weatherdata(const uint8_t *buffer, size_t len, weatherData *wData, float snr, float rssi);
