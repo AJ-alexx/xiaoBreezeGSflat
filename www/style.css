@@ -1132,6 +1132,18 @@ body {
   background: var(--table-bg);
 }
 
+.map-view .wind-arrow-icon {
+  background: none;
+  border: none;
+}
+
+.wind-arrow {
+  width: 24px;
+  height: 24px;
+  line-height: 0;
+  transform-origin: 50% 50%;
+}
+
 @media (max-width: 900px) {
   .map-view {
     height: 60vh;
