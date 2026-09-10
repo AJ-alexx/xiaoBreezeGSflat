@@ -626,6 +626,11 @@ function getVal(id) {
 }
 
 function saveWiFi() {
+    if (!ws_connected) {
+      showError("WebSocket getrennt - WiFi speichern nicht möglich");
+      showToast("Speichern nicht möglich: keine Verbindung", "error");
+      return;
+    }
     const data = get_inputs_from_element('div_wifi')
     wsSend({ cmd: "save_wifi", ...data });
     setTimeout(loadFields, 150);
@@ -728,6 +733,11 @@ function get_inputs_from_element(id){
 }
 
 function saveSettings() {
+  if (!ws_connected) {
+    showError("WebSocket getrennt - Einstellungen speichern nicht möglich");
+    showToast("Speichern nicht möglich: keine Verbindung", "error");
+    return;
+  }
   const data = get_inputs_from_element('div_settings')
   if (!isRequiredSetupCompleteFromInputs()) {
     data.sendAPRS = false;
@@ -1009,6 +1019,7 @@ function updateFieldsFromData(data) {
 
 window.addEventListener('load', () => {
   //document.getElementById("getLocationBtn").addEventListener("click", getUserLocation);
+    updateWsStatus(false);
     onWsReady(() => {
        // console.log("WebSocket connected, initializing requests...");
         loadFields();
@@ -1109,6 +1120,10 @@ function updateWsStatus(connected) {
     const wsStatus = document.getElementById('wsStatus');
     wsStatus.textContent = connected ? "Connected" : "Disconnected";
     wsStatus.style.color = connected ? "green" : "red";
+    const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+    if (saveSettingsBtn) saveSettingsBtn.disabled = !connected;
+    const saveWiFiBtn = document.getElementById('saveWiFiBtn');
+    if (saveWiFiBtn) saveWiFiBtn.disabled = !connected;
 }
 
 // Display temporary error/status message
