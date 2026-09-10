@@ -183,6 +183,29 @@ WiFiClient aprsClient;
 DNSServer dnsServer;
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
+Preferences preferences;
+
+struct RuntimeSettings {
+  char wifi_ssid[65];
+  char wifi_password[65];
+  char ap_ssid[65];
+  char ap_password[65];
+  bool keepAP;
+  char deviceName[16];
+  float latitude;
+  float longitude;
+  int elevation;
+  bool sendAPRS;
+  char aprsServer[65];
+  int aprsPort;
+  bool batteryPowered;
+  bool sleepScheduleEnabled;
+  char sleepOffTime[6];
+  char sleepOnTime[6];
+  bool sendBreezedude;
+  bool autoUpdate;
+  char updateBranch[8];
+} settings;
 
 void IRAM_ATTR onRadioIrq() {
   receivedFlag = true;
@@ -209,6 +232,125 @@ the LittleFS upload tool - see the comments at the top of this .ino file.</p>
 <p>Meanwhile, live status is available at <a href="/api/status">/api/status</a>.</p>
 </body></html>
 )HTML";
+
+void copyText(char* dst, size_t dstSize, const char* src) {
+  if (!dst || dstSize == 0) return;
+  strncpy(dst, src ? src : "", dstSize - 1);
+  dst[dstSize - 1] = '\0';
+}
+
+void applyDefaultSettings() {
+  copyText(settings.wifi_ssid, sizeof(settings.wifi_ssid), Config::WIFI_SSID);
+  copyText(settings.wifi_password, sizeof(settings.wifi_password), Config::WIFI_PASSWORD);
+  copyText(settings.ap_ssid, sizeof(settings.ap_ssid), Config::AP_SSID);
+  copyText(settings.ap_password, sizeof(settings.ap_password), Config::AP_PASSWORD);
+  settings.keepAP = true;
+  copyText(settings.deviceName, sizeof(settings.deviceName), Config::DEVICE_NAME);
+  settings.latitude = Config::LATITUDE;
+  settings.longitude = Config::LONGITUDE;
+  settings.elevation = Config::ELEVATION_M;
+  settings.sendAPRS = Config::SEND_APRS;
+  copyText(settings.aprsServer, sizeof(settings.aprsServer), Config::APRS_SERVER);
+  settings.aprsPort = Config::APRS_PORT;
+  settings.batteryPowered = false;
+  settings.sleepScheduleEnabled = false;
+  copyText(settings.sleepOffTime, sizeof(settings.sleepOffTime), "23:00");
+  copyText(settings.sleepOnTime, sizeof(settings.sleepOnTime), "06:00");
+  settings.sendBreezedude = false;
+  settings.autoUpdate = false;
+  copyText(settings.updateBranch, sizeof(settings.updateBranch), "stable");
+}
+
+void loadSettings() {
+  applyDefaultSettings();
+  preferences.begin("gs_config", true);
+  String value = preferences.getString("wifi_ssid", settings.wifi_ssid);
+  copyText(settings.wifi_ssid, sizeof(settings.wifi_ssid), value.c_str());
+  value = preferences.getString("wifi_password", settings.wifi_password);
+  copyText(settings.wifi_password, sizeof(settings.wifi_password), value.c_str());
+  value = preferences.getString("ap_ssid", settings.ap_ssid);
+  copyText(settings.ap_ssid, sizeof(settings.ap_ssid), value.c_str());
+  value = preferences.getString("ap_password", settings.ap_password);
+  copyText(settings.ap_password, sizeof(settings.ap_password), value.c_str());
+  settings.keepAP = preferences.getBool("keepAP", settings.keepAP);
+  value = preferences.getString("deviceName", settings.deviceName);
+  copyText(settings.deviceName, sizeof(settings.deviceName), value.c_str());
+  settings.latitude = preferences.getFloat("lat", settings.latitude);
+  settings.longitude = preferences.getFloat("lon", settings.longitude);
+  settings.elevation = preferences.getInt("elevation", settings.elevation);
+  settings.sendAPRS = preferences.getBool("sendAPRS", settings.sendAPRS);
+  value = preferences.getString("aprsServer", settings.aprsServer);
+  copyText(settings.aprsServer, sizeof(settings.aprsServer), value.c_str());
+  settings.aprsPort = preferences.getInt("aprsPort", settings.aprsPort);
+  settings.batteryPowered = preferences.getBool("batteryPowered", settings.batteryPowered);
+  settings.sleepScheduleEnabled = preferences.getBool("sleepScheduleEnabled", settings.sleepScheduleEnabled);
+  value = preferences.getString("sleepOffTime", settings.sleepOffTime);
+  copyText(settings.sleepOffTime, sizeof(settings.sleepOffTime), value.c_str());
+  value = preferences.getString("sleepOnTime", settings.sleepOnTime);
+  copyText(settings.sleepOnTime, sizeof(settings.sleepOnTime), value.c_str());
+  settings.sendBreezedude = preferences.getBool("sendBreezedude", settings.sendBreezedude);
+  settings.autoUpdate = preferences.getBool("autoUpdate", settings.autoUpdate);
+  value = preferences.getString("updateBranch", settings.updateBranch);
+  copyText(settings.updateBranch, sizeof(settings.updateBranch), value.c_str());
+  preferences.end();
+}
+
+void saveSettings() {
+  preferences.begin("gs_config", false);
+  preferences.putString("wifi_ssid", settings.wifi_ssid);
+  preferences.putString("wifi_password", settings.wifi_password);
+  preferences.putString("ap_ssid", settings.ap_ssid);
+  preferences.putString("ap_password", settings.ap_password);
+  preferences.putBool("keepAP", settings.keepAP);
+  preferences.putString("deviceName", settings.deviceName);
+  preferences.putFloat("lat", settings.latitude);
+  preferences.putFloat("lon", settings.longitude);
+  preferences.putInt("elevation", settings.elevation);
+  preferences.putBool("sendAPRS", settings.sendAPRS);
+  preferences.putString("aprsServer", settings.aprsServer);
+  preferences.putInt("aprsPort", settings.aprsPort);
+  preferences.putBool("batteryPowered", settings.batteryPowered);
+  preferences.putBool("sleepScheduleEnabled", settings.sleepScheduleEnabled);
+  preferences.putString("sleepOffTime", settings.sleepOffTime);
+  preferences.putString("sleepOnTime", settings.sleepOnTime);
+  preferences.putBool("sendBreezedude", settings.sendBreezedude);
+  preferences.putBool("autoUpdate", settings.autoUpdate);
+  preferences.putString("updateBranch", settings.updateBranch);
+  preferences.end();
+}
+
+void sendSettingsPayload(AsyncWebSocketClient* client) {
+  JsonDocument resp;
+  resp["deviceName"] = settings.deviceName;
+  resp["lon"] = settings.longitude;
+  resp["lat"] = settings.latitude;
+  resp["elevation"] = settings.elevation;
+  resp["batteryPowered"] = settings.batteryPowered;
+  resp["sleepScheduleEnabled"] = settings.sleepScheduleEnabled;
+  resp["sleepOffTime"] = settings.sleepOffTime;
+  resp["sleepOnTime"] = settings.sleepOnTime;
+  resp["sendAPRS"] = settings.sendAPRS;
+  resp["aprsServer"] = settings.aprsServer;
+  resp["aprsPort"] = settings.aprsPort;
+  resp["sendBreezedude"] = settings.sendBreezedude;
+  resp["autoUpdate"] = settings.autoUpdate;
+  resp["updateBranch"] = settings.updateBranch;
+  String out;
+  serializeJson(resp, out);
+  client->text(out);
+}
+
+void sendWifiPayload(AsyncWebSocketClient* client) {
+  JsonDocument resp;
+  resp["ap_ssid"] = settings.ap_ssid;
+  resp["ap_password"] = settings.ap_password;
+  resp["sta_ssid"] = settings.wifi_ssid;
+  resp["sta_password"] = settings.wifi_password;
+  resp["keepAP"] = settings.keepAP;
+  String out;
+  serializeJson(resp, out);
+  client->text(out);
+}
 
 // -----------------------------------------------------------------------------
 // LoRa / FANET radio init
@@ -283,13 +425,13 @@ void handleRadioPacket() {
 // -----------------------------------------------------------------------------
 void initWiFi() {
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(Config::AP_SSID, Config::AP_PASSWORD);
+  WiFi.softAP(settings.ap_ssid, settings.ap_password);
   Serial.printf("[WiFi] AP started: %s (IP: %s)\n",
-                Config::AP_SSID, WiFi.softAPIP().toString().c_str());
+                settings.ap_ssid, WiFi.softAPIP().toString().c_str());
 
-  if (strlen(Config::WIFI_SSID) > 0) {
-    WiFi.begin(Config::WIFI_SSID, Config::WIFI_PASSWORD);
-    Serial.printf("[WiFi] Connecting to %s ...\n", Config::WIFI_SSID);
+  if (strlen(settings.wifi_ssid) > 0) {
+    WiFi.begin(settings.wifi_ssid, settings.wifi_password);
+    Serial.printf("[WiFi] Connecting to %s ...\n", settings.wifi_ssid);
   }
 
   // Simple captive-portal style DNS redirect on the AP interface
@@ -300,7 +442,7 @@ void initWiFi() {
 // OTA (wireless firmware update via Arduino IDE / arduino-cli)
 // -----------------------------------------------------------------------------
 void initOTA() {
-  ArduinoOTA.setHostname(Config::DEVICE_NAME);
+  ArduinoOTA.setHostname(settings.deviceName);
   ArduinoOTA.onStart([]() {
     Serial.println("[OTA] Update starting...");
     ws.textAll("{\"type\":\"ota_progress\",\"percent\":0}");
@@ -328,17 +470,17 @@ void initOTA() {
 // Config::SEND_APRS is true and the device is connected to WiFi (STA).
 // -----------------------------------------------------------------------------
 void sendAprsBeaconIfDue() {
-  if (!Config::SEND_APRS) return;
+  if (!settings.sendAPRS) return;
   if (WiFi.status() != WL_CONNECTED) return;
   if (millis() - lastAprsBeaconMs < 5UL * 60UL * 1000UL && lastAprsBeaconMs != 0) return;
 
-  if (!aprsClient.connect(Config::APRS_SERVER, Config::APRS_PORT)) {
+  if (!aprsClient.connect(settings.aprsServer, settings.aprsPort)) {
     Serial.println("[APRS] connect failed");
     return;
   }
 
   aprsClient.printf("user %s pass -1 vers xiao-breezeGS-full %s\r\n",
-                     Config::DEVICE_NAME, FW_VERSION);
+                     settings.deviceName, FW_VERSION);
 
   auto toAprsLat = [](float lat) {
     char dir = lat >= 0 ? 'N' : 'S';
@@ -360,9 +502,9 @@ void sendAprsBeaconIfDue() {
   };
 
   aprsClient.printf(">%s/%s>APRS,TCPIP*:!%s/%sOBreezeGS full v%s\r\n",
-                     Config::DEVICE_NAME, Config::DEVICE_NAME,
-                     toAprsLat(Config::LATITUDE).c_str(),
-                     toAprsLon(Config::LONGITUDE).c_str(),
+                     settings.deviceName, settings.deviceName,
+                     toAprsLat(settings.latitude).c_str(),
+                     toAprsLon(settings.longitude).c_str(),
                      FW_VERSION);
 
   aprsClient.stop();
@@ -379,6 +521,88 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client,
     Serial.printf("[WS] client #%u connected\n", client->id());
   } else if (type == WS_EVT_DISCONNECT) {
     Serial.printf("[WS] client #%u disconnected\n", client->id());
+  } else if (type == WS_EVT_DATA) {
+    AwsFrameInfo* info = static_cast<AwsFrameInfo*>(arg);
+    if (!info || info->opcode != WS_TEXT || !info->final || info->index != 0 || info->len != len) return;
+
+    String payload;
+    payload.reserve(len + 1);
+    for (size_t i = 0; i < len; i++) payload += static_cast<char>(data[i]);
+
+    JsonDocument doc;
+    if (deserializeJson(doc, payload) != DeserializationError::Ok) {
+      client->text("{\"error\":\"Invalid JSON\"}");
+      return;
+    }
+
+    const char* cmd = doc["cmd"] | "";
+    if (strcmp(cmd, "get_info") == 0) {
+      JsonDocument resp;
+      resp["version"] = FW_VERSION;
+      resp["compileTime"] = String(__DATE__) + " " + String(__TIME__);
+      resp["uptime"] = String(millis() / 1000) + " s";
+      resp["sta_status"] = WiFi.status() == WL_CONNECTED ? "connected" : "disconnected";
+      resp["sta_ip"] = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
+      resp["sta_rssi"] = WiFi.status() == WL_CONNECTED ? String(WiFi.RSSI()) + " dBm" : "-";
+      resp["internet_connection"] = WiFi.status() == WL_CONNECTED ? "connected" : "disconnected";
+      resp["aprs_status"] = settings.sendAPRS ? "enabled" : "disabled";
+      resp["fanet_rx"] = rxCount;
+      String out;
+      serializeJson(resp, out);
+      client->text(out);
+    } else if (strcmp(cmd, "get_wifi") == 0) {
+      sendWifiPayload(client);
+    } else if (strcmp(cmd, "get_settings") == 0) {
+      sendSettingsPayload(client);
+    } else if (strcmp(cmd, "save_wifi") == 0) {
+      const char* staSsid = doc["sta_ssid"] | settings.wifi_ssid;
+      const char* staPass = doc["sta_password"] | settings.wifi_password;
+      const char* apSsid = doc["ap_ssid"] | settings.ap_ssid;
+      const char* apPass = doc["ap_password"] | settings.ap_password;
+      copyText(settings.wifi_ssid, sizeof(settings.wifi_ssid), staSsid);
+      copyText(settings.wifi_password, sizeof(settings.wifi_password), staPass);
+      copyText(settings.ap_ssid, sizeof(settings.ap_ssid), apSsid);
+      copyText(settings.ap_password, sizeof(settings.ap_password), apPass);
+      settings.keepAP = doc["keepAP"].isNull() ? settings.keepAP : doc["keepAP"].as<bool>();
+      saveSettings();
+      WiFi.softAPdisconnect(true);
+      delay(50);
+      WiFi.softAP(settings.ap_ssid, settings.ap_password);
+      if (strlen(settings.wifi_ssid) > 0) {
+        WiFi.disconnect();
+        delay(50);
+        WiFi.begin(settings.wifi_ssid, settings.wifi_password);
+      }
+      client->text("{\"msg\":\"WiFi settings saved\"}");
+      sendWifiPayload(client);
+    } else if (strcmp(cmd, "save_settings") == 0) {
+      copyText(settings.deviceName, sizeof(settings.deviceName), doc["deviceName"] | settings.deviceName);
+      settings.longitude = doc["lon"].isNull() ? settings.longitude : doc["lon"].as<float>();
+      settings.latitude = doc["lat"].isNull() ? settings.latitude : doc["lat"].as<float>();
+      settings.elevation = doc["elevation"].isNull() ? settings.elevation : doc["elevation"].as<int>();
+      settings.batteryPowered = doc["batteryPowered"].isNull() ? settings.batteryPowered : doc["batteryPowered"].as<bool>();
+      settings.sleepScheduleEnabled = doc["sleepScheduleEnabled"].isNull() ? settings.sleepScheduleEnabled : doc["sleepScheduleEnabled"].as<bool>();
+      copyText(settings.sleepOffTime, sizeof(settings.sleepOffTime), doc["sleepOffTime"] | settings.sleepOffTime);
+      copyText(settings.sleepOnTime, sizeof(settings.sleepOnTime), doc["sleepOnTime"] | settings.sleepOnTime);
+      settings.sendAPRS = doc["sendAPRS"].isNull() ? settings.sendAPRS : doc["sendAPRS"].as<bool>();
+      copyText(settings.aprsServer, sizeof(settings.aprsServer), doc["aprsServer"] | settings.aprsServer);
+      settings.aprsPort = doc["aprsPort"].isNull() ? settings.aprsPort : doc["aprsPort"].as<int>();
+      settings.sendBreezedude = doc["sendBreezedude"].isNull() ? settings.sendBreezedude : doc["sendBreezedude"].as<bool>();
+      settings.autoUpdate = doc["autoUpdate"].isNull() ? settings.autoUpdate : doc["autoUpdate"].as<bool>();
+      copyText(settings.updateBranch, sizeof(settings.updateBranch), doc["updateBranch"] | settings.updateBranch);
+      saveSettings();
+      ArduinoOTA.setHostname(settings.deviceName);
+      client->text("{\"msg\":\"Settings saved\"}");
+      sendSettingsPayload(client);
+    } else if (strcmp(cmd, "wifi_scan") == 0) {
+      client->text("{\"error\":\"WiFi scan not supported in this firmware build\"}");
+    } else if (strcmp(cmd, "reboot") == 0) {
+      client->text("{\"msg\":\"rebooting...\"}");
+      delay(20);
+      ESP.restart();
+    } else {
+      client->text("{\"error\":\"Unknown command\"}");
+    }
   }
 }
 
@@ -392,13 +616,13 @@ void initWebServer() {
   server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest* request) {
     JsonDocument doc;
     doc["fw_version"] = FW_VERSION;
-    doc["device_name"] = Config::DEVICE_NAME;
+    doc["device_name"] = settings.deviceName;
     doc["uptime_s"] = millis() / 1000;
     doc["wifi_connected"] = (WiFi.status() == WL_CONNECTED);
     doc["ip"] = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
-    doc["lat"] = Config::LATITUDE;
-    doc["lon"] = Config::LONGITUDE;
-    doc["elevation"] = Config::ELEVATION_M;
+    doc["lat"] = settings.latitude;
+    doc["lon"] = settings.longitude;
+    doc["elevation"] = settings.elevation;
     doc["lora_rx_count"] = rxCount;
     doc["lora_rssi"] = lastRssi;
     doc["lora_snr"] = lastSnr;
@@ -407,6 +631,27 @@ void initWebServer() {
     String out;
     serializeJson(doc, out);
     request->send(200, "application/json", out);
+  });
+
+  server.on("/api/config", HTTP_GET, [](AsyncWebServerRequest* request) {
+    JsonDocument doc;
+    doc["deviceName"] = settings.deviceName;
+    doc["lat"] = settings.latitude;
+    doc["lon"] = settings.longitude;
+    doc["elevation"] = settings.elevation;
+    doc["ap_ssid"] = settings.ap_ssid;
+    doc["sta_ssid"] = settings.wifi_ssid;
+    doc["keepAP"] = settings.keepAP;
+    doc["sendAPRS"] = settings.sendAPRS;
+    doc["aprsServer"] = settings.aprsServer;
+    doc["aprsPort"] = settings.aprsPort;
+    String out;
+    serializeJson(doc, out);
+    request->send(200, "application/json", out);
+  });
+
+  server.on("/api/config", HTTP_POST, [](AsyncWebServerRequest* request) {
+    request->send(409, "application/json", "{\"ok\":false,\"error\":\"Use WebSocket /ws commands save_settings/save_wifi\"}");
   });
 
   ws.onEvent(onWsEvent);
@@ -439,6 +684,7 @@ void setup() {
   digitalWrite(PIN_LED, HIGH); // active LOW -> off
   pinMode(PIN_USERBTN, INPUT_PULLUP);
 
+  loadSettings();
   initWiFi();
   initOTA();
   initWebServer();
