@@ -53,6 +53,12 @@
 #define PIN_LORA_BUSY 40  // LoRa BUSY
 #define PIN_RF_SWITCH 38  // Wio-SX1262 RF switch
 #define LORA_SYNCWORD 0xF1 //SX1262: 0xF4 0x14 https://blog.classycode.com/LoRa-sync-word-compatibility-between-sx127x-and-sx126x-460324d1787a is handled by RadioLib
+static constexpr float FANET_FREQ_MHZ = 868.2f;
+static constexpr float FANET_BW_KHZ = 250.0f;
+static constexpr uint8_t FANET_SF = 7;
+static constexpr uint8_t FANET_CR = 5;
+static constexpr uint8_t FANET_TX_POWER_DBM = 10;
+static constexpr uint8_t FANET_PREAMBLE = 12;
 
 #define PIN_LED 21       // XIAO onboard LED, active LOW
 #define PIN_VEXT_CTRL -1 // Not available on XIAO
@@ -98,6 +104,65 @@ ICACHE_RAM_ATTR void setFlag(void) {
   receivedFlag = true;
 }
 
+static const char* radioStateToText(int state) {
+  switch (state) {
+    case RADIOLIB_ERR_NONE:
+      return "ok";
+    case RADIOLIB_ERR_CHIP_NOT_FOUND:
+      return "chip not found (SPI/CS/BUSY/RESET wiring or power)";
+    case RADIOLIB_ERR_RX_TIMEOUT:
+      return "RX timeout";
+    case RADIOLIB_ERR_CRC_MISMATCH:
+      return "CRC mismatch";
+#ifdef RADIOLIB_ERR_INVALID_BANDWIDTH
+    case RADIOLIB_ERR_INVALID_BANDWIDTH:
+      return "invalid bandwidth";
+#endif
+#ifdef RADIOLIB_ERR_INVALID_SPREADING_FACTOR
+    case RADIOLIB_ERR_INVALID_SPREADING_FACTOR:
+      return "invalid spreading factor";
+#endif
+#ifdef RADIOLIB_ERR_INVALID_CODING_RATE
+    case RADIOLIB_ERR_INVALID_CODING_RATE:
+      return "invalid coding rate";
+#endif
+#ifdef RADIOLIB_ERR_INVALID_FREQUENCY
+    case RADIOLIB_ERR_INVALID_FREQUENCY:
+      return "invalid frequency";
+#endif
+    default:
+      return "unknown";
+  }
+}
+
+static const char* fanetTypeToText(uint8_t type) {
+  switch (type) {
+    case FANET_PCK_TYPE_WEATHER:
+      return "weather";
+    case FANET_PCK_TYPE_TRACKING:
+      return "tracking";
+    case FANET_PCK_TYPE_NAME:
+      return "name";
+    case FANET_PCK_TYPE_GROUND_TRACKING:
+      return "ground-tracking";
+    case FANET_PCK_TYPE_HW_INFO:
+      return "hw-info";
+    default:
+      return "other";
+  }
+}
+
+static void logLoraConfig(bool fastMode) {
+  const float bwKhz = fastMode ? (float)OTA_GS_FAST_BW_KHZ : FANET_BW_KHZ;
+  const int sf = fastMode ? OTA_GS_FAST_SF : FANET_SF;
+  const int cr = fastMode ? OTA_GS_FAST_CR : FANET_CR;
+  const int preamble = fastMode ? OTA_GS_FAST_PREAMBLE : FANET_PREAMBLE;
+  const uint8_t syncWord = fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD;
+  Serial.printf("[LoRa] Mode=%s Region=EU868 Freq=%.3fMHz BW=%.0fkHz SF=%d CR=4/%d SyncWord=0x%02X Preamble=%d CRC=on LBT=off\n",
+                fastMode ? "OTA-fast" : "FANET",
+                FANET_FREQ_MHZ, bwKhz, sf, cr, syncWord, preamble);
+}
+
 const char* ntpServer = "pool.ntp.org";
 const long  gmtOffset_sec = 0;
 const int   daylightOffset_sec = 0;
@@ -117,36 +182,48 @@ AsyncWebSocket ws("/ws");
 bool littlefsMounted = false;
 
 bool init_lora_radio() {
+  pinMode(PIN_RF_SWITCH, OUTPUT);
+  digitalWrite(PIN_RF_SWITCH, HIGH);
+  radio_sx1262.setRfSwitchPins(PIN_RF_SWITCH, RADIOLIB_NC);
+
 #if BREEZEDUDE_RADIO_SX1276
-  if (radio_sx1276.begin(868.2f, 250.0f, 7, 5, LORA_SYNCWORD, 10, 12, 0) == RADIOLIB_ERR_NONE) {
+  const int sx1276State = radio_sx1276.begin(FANET_FREQ_MHZ, FANET_BW_KHZ, FANET_SF, FANET_CR, LORA_SYNCWORD, FANET_TX_POWER_DBM, FANET_PREAMBLE, 0);
+  if (sx1276State == RADIOLIB_ERR_NONE) {
     radio_phy = (PhysicalLayer*)&radio_sx1276;
     lora_module = RADIO_MODULE_SX1276;
     Serial.println("Radio: LoRa SX1276");
+    logLoraConfig(false);
     return true;
   }
+  Serial.printf("[LoRa] SX1276 init failed, code %d (%s)\n", sx1276State, radioStateToText(sx1276State));
 #endif
 
 #if BREEZEDUDE_RADIO_LLCC68
-  if (radio_llcc68.begin(868.2f, 250.0f, 7, 5, LORA_SYNCWORD, 10, 12) == RADIOLIB_ERR_NONE) {
+  const int llcc68State = radio_llcc68.begin(FANET_FREQ_MHZ, FANET_BW_KHZ, FANET_SF, FANET_CR, LORA_SYNCWORD, FANET_TX_POWER_DBM, FANET_PREAMBLE);
+  if (llcc68State == RADIOLIB_ERR_NONE) {
     radio_phy = (PhysicalLayer*)&radio_llcc68;
     lora_module = RADIO_MODULE_LLCC68;
     radio_phy->setOutputPower(22);
     static_cast<SX126x*>(radio_phy)->setRegulatorDCDC();
     Serial.println("Radio: LoRa LLCC68");
+    logLoraConfig(false);
     return true;
   }
+  Serial.printf("[LoRa] LLCC68 init failed, code %d (%s)\n", llcc68State, radioStateToText(llcc68State));
 #endif
 
 #if BREEZEDUDE_RADIO_SX1262
-  if (radio_sx1262.begin(868.2f, 250.0f, 7, 5, LORA_SYNCWORD, 10, 12) == RADIOLIB_ERR_NONE) {
-    radio_sx1262.setRfSwitchPins(PIN_RF_SWITCH, RADIOLIB_NC);
+  const int sx1262State = radio_sx1262.begin(FANET_FREQ_MHZ, FANET_BW_KHZ, FANET_SF, FANET_CR, LORA_SYNCWORD, FANET_TX_POWER_DBM, FANET_PREAMBLE);
+  if (sx1262State == RADIOLIB_ERR_NONE) {
     radio_phy = (PhysicalLayer*)&radio_sx1262;
     lora_module = RADIO_MODULE_SX1262;
     radio_phy->setOutputPower(22);
     static_cast<SX126x*>(radio_phy)->setRegulatorDCDC();
     Serial.println("Radio: LoRa SX1262");
+    logLoraConfig(false);
     return true;
   }
+  Serial.printf("[LoRa] SX1262 init failed, code %d (%s)\n", sx1262State, radioStateToText(sx1262State));
 #endif
 
   radio_phy = nullptr;
@@ -160,29 +237,29 @@ void configure_lora_radio(bool fastMode) {
   }
 
   radio_phy->standby();
-  radio_phy->setFrequency(868.2f);
+  radio_phy->setFrequency(FANET_FREQ_MHZ);
 
   switch (lora_module) {
     case RADIO_MODULE_SX1276:
-      radio_sx1276.setBandwidth((float)(fastMode ? OTA_GS_FAST_BW_KHZ : 250));
-      radio_sx1276.setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7);
-      radio_sx1276.setCodingRate(fastMode ? OTA_GS_FAST_CR : 5);
+      radio_sx1276.setBandwidth((float)(fastMode ? OTA_GS_FAST_BW_KHZ : FANET_BW_KHZ));
+      radio_sx1276.setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : FANET_SF);
+      radio_sx1276.setCodingRate(fastMode ? OTA_GS_FAST_CR : FANET_CR);
       radio_sx1276.setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD);
-      radio_sx1276.setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12);
+      radio_sx1276.setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : FANET_PREAMBLE);
       break;
     case RADIO_MODULE_LLCC68:
-      radio_llcc68.setBandwidth((float)(fastMode ? OTA_GS_FAST_BW_KHZ : 250));
-      radio_llcc68.setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7);
-      radio_llcc68.setCodingRate(fastMode ? OTA_GS_FAST_CR : 5);
+      radio_llcc68.setBandwidth((float)(fastMode ? OTA_GS_FAST_BW_KHZ : FANET_BW_KHZ));
+      radio_llcc68.setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : FANET_SF);
+      radio_llcc68.setCodingRate(fastMode ? OTA_GS_FAST_CR : FANET_CR);
       radio_llcc68.setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD);
-      radio_llcc68.setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12);
+      radio_llcc68.setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : FANET_PREAMBLE);
       break;
     case RADIO_MODULE_SX1262:
-      radio_sx1262.setBandwidth((float)(fastMode ? OTA_GS_FAST_BW_KHZ : 250));
-      radio_sx1262.setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7);
-      radio_sx1262.setCodingRate(fastMode ? OTA_GS_FAST_CR : 5);
+      radio_sx1262.setBandwidth((float)(fastMode ? OTA_GS_FAST_BW_KHZ : FANET_BW_KHZ));
+      radio_sx1262.setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : FANET_SF);
+      radio_sx1262.setCodingRate(fastMode ? OTA_GS_FAST_CR : FANET_CR);
       radio_sx1262.setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD);
-      radio_sx1262.setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12);
+      radio_sx1262.setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : FANET_PREAMBLE);
       break;
     default:
       break;
@@ -190,6 +267,7 @@ void configure_lora_radio(bool fastMode) {
 
   receivedFlag = false;
   radio_phy->startReceive();
+  logLoraConfig(fastMode);
 }
 
 
@@ -455,149 +533,164 @@ void handle_fanet(){
 
   if(receivedFlag) {
     receivedFlag = false;
+    do {
       
-    int numBytes = radio_phy->getPacketLength();
-    if(numBytes <= 0 || numBytes > FANET_MAX_PACKET_LEN || numBytes < (int)sizeof(fanet_header)) {
-      radio_phy->startReceive();
-      return;
-    }
-    byte byteArr[FANET_MAX_PACKET_LEN];
-    int state = radio_phy->readData(byteArr, numBytes);
+      int numBytes = radio_phy->getPacketLength();
+      if(numBytes <= 0 || numBytes > FANET_MAX_PACKET_LEN || numBytes < (int)sizeof(fanet_header)) {
+        Serial.printf("[LoRa] RX discarded invalid length: %d\n", numBytes);
+        break;
+      }
+      byte byteArr[FANET_MAX_PACKET_LEN];
+      int state = radio_phy->readData(byteArr, numBytes);
     
-    if (state == RADIOLIB_ERR_NONE) {
-      fanet_rx_count ++;
+      if (state == RADIOLIB_ERR_NONE) {
+        fanet_rx_count ++;
 
-     // Serial.println(F("[SX1262] Received packet!"));
-     //  Serial.print(F("[SX1262] Data:\t\t"));
-     //  for ( int i =0; i< numBytes; i++){
-     //    Serial.printf("%02X ", byteArr[i]);
-     //  }
-     //  Serial.println();
+      // Serial.println(F("[SX1262] Received packet!"));
+      //  Serial.print(F("[SX1262] Data:\t\t"));
+      //  for ( int i =0; i< numBytes; i++){
+      //    Serial.printf("%02X ", byteArr[i]);
+      //  }
+      //  Serial.println();
 
-    } else if (state == RADIOLIB_ERR_CRC_MISMATCH) {
-      Serial.println(F("CRC error!"));
-      return;
-    } else {
-      Serial.print(F("failed, code "));
-      Serial.println(state);
-      return;
-    }
+      } else if (state == RADIOLIB_ERR_CRC_MISMATCH) {
+        Serial.println(F("[LoRa] RX CRC mismatch"));
+        break;
+      } else {
+        Serial.printf("[LoRa] RX read failed, code %d (%s)\n", state, radioStateToText(state));
+        break;
+      }
 
-    fanet_header *header = (fanet_header *)byteArr;
-    if(header->type == FANET_PCK_TYPE_WEATHER){
-      weatherData wd = {};
-      if(unpack_weatherdata(byteArr, (size_t)numBytes, &wd, radio_phy->getSNR(), radio_phy->getRSSI())){
-        //print_weatherData(&wd);
-        int i = storeWeatherData(wd);
-        if (millis() - weatherStore[i].last_send > 3000){ // filter forwareded duplicates
-          weatherStore[i].last_send = millis()+2;
-          ws.textAll(packWeather(&weatherStore[i]));
+      fanet_header *header = (fanet_header *)byteArr;
+      Serial.printf("[LoRa] RX type=%s(0x%02X), len=%d, RSSI=%.1f dBm, SNR=%.1f dB\n",
+                    fanetTypeToText(header->type), header->type, numBytes,
+                    radio_phy->getRSSI(), radio_phy->getSNR());
+      if(header->type == FANET_PCK_TYPE_WEATHER){
+        weatherData wd = {};
+        if(unpack_weatherdata(byteArr, (size_t)numBytes, &wd, radio_phy->getSNR(), radio_phy->getRSSI())){
+          //print_weatherData(&wd);
+          int i = storeWeatherData(wd);
+          if (millis() - weatherStore[i].last_send > 3000){ // filter forwareded duplicates
+            weatherStore[i].last_send = millis()+2;
+            ws.textAll(packWeather(&weatherStore[i]));
 
-          // check if distance is withing 300km
-          if(distance(settings.latitude, settings.longitude, weatherStore[i].lat, weatherStore[i].lon) < 300){
-            if(wifiConnected && settings.sendBreezedude){
-              send_wd_to_frontend(&weatherStore[i]);
-            }
-            if(settings.sendAPRS && aprs.connected()){
-              if(!aprs.sendWeatherData(&wd)){
-                Serial.println(F("APRS submit weather failed"));
+            // check if distance is withing 300km
+            if(distance(settings.latitude, settings.longitude, weatherStore[i].lat, weatherStore[i].lon) < 300){
+              if(wifiConnected && settings.sendBreezedude){
+                send_wd_to_frontend(&weatherStore[i]);
               }
-            } else {
-              Serial.println(F("APRS not connected"));
+              if(settings.sendAPRS && aprs.connected()){
+                if(!aprs.sendWeatherData(&wd)){
+                  Serial.println(F("APRS submit weather failed"));
+                }
+              } else {
+                Serial.println(F("APRS not connected"));
+              }
+            }
+          }
+        } else {
+          Serial.println(F("[LoRa] Weather payload parse failed"));
+        }
+      }
+
+      else if(header->type == FANET_PCK_TYPE_NAME){
+        const size_t nameLen = (size_t)numBytes - sizeof(fanet_header);
+        if(nameLen == 0 || nameLen > FANET_NAME_MAX_LEN) {
+          Serial.printf("[LoRa] Name payload ignored due to invalid length: %d\n", (int)nameLen);
+          break;
+        }
+        char name[FANET_NAME_MAX_LEN + 1] = {};
+        memcpy(name, &byteArr[sizeof(fanet_header)], nameLen);
+        setDeviceName(header->vendor, header->address, name);
+        // filter forwarded duplicates (3s window per device)
+        static struct { uint8_t vid; uint16_t fid; uint32_t last_send; } nameDedup[MAX_DEVICES] = {};
+        uint32_t now_ms = millis();
+        int slot = -1, free_slot = -1;
+        int maxDev = getEffectiveMaxDevices();
+        for(int i = 0; i < maxDev; i++){
+          if(nameDedup[i].last_send && nameDedup[i].vid == header->vendor && nameDedup[i].fid == header->address){ slot = i; break; }
+          if(!nameDedup[i].last_send && free_slot < 0) free_slot = i;
+        }
+        bool name_is_dup = (slot >= 0) && (now_ms - nameDedup[slot].last_send < 3000);
+        if(!name_is_dup){
+          int use = (slot >= 0) ? slot : free_slot;
+          if(use >= 0) nameDedup[use] = {header->vendor, header->address, now_ms};
+          if(settings.sendAPRS && aprs.connected()){
+            aprs.sendNameData(FANET2String(header->vendor, header->address),name,radio_phy->getSNR());
+          }
+        }
+      }
+      else if(header->type == FANET_PCK_TYPE_HW_INFO){
+        hwInfoData hi;
+
+        /*
+        // Print raw hex to webconsole
+        String rxHex;
+        rxHex.reserve(numBytes * 3 + 16);
+        rxHex = "HWINFO RX: ";
+        char hexByte[4];
+        for (int i = 0; i < numBytes; i++) {
+          snprintf(hexByte, sizeof(hexByte), "%02X ", byteArr[i]);
+          rxHex += hexByte;
+        }
+        webconsole_print(rxHex);
+        */
+
+        if(unpack_hwinfo_t0a(byteArr, numBytes, &hi, radio_phy->getRSSI(), radio_phy->getSNR())){
+          int hi_idx = storeHwInfoData(hi);
+          if(millis() - hwInfoStore[hi_idx].last_send > 3000){ // filter forwarded duplicates
+            hwInfoStore[hi_idx].last_send = millis();
+            ws.textAll(packHwInfo(&hi));
+            if(wifiConnected && settings.sendBreezedude){
+              send_hwinfo_to_frontend(&hi);
+            }
+            // Only HW_INFO type 2 guarantees the sender remains in RX mode afterwards.
+            if(hi.rawAfterBuildDate[0] == 2) {
+              ota_gs_try_update(hi);
+              config_gs_try_update(hi);
             }
           }
         }
       }
-    }
-
-    else if(header->type == FANET_PCK_TYPE_NAME){
-      const size_t nameLen = (size_t)numBytes - sizeof(fanet_header);
-      if(nameLen == 0 || nameLen > FANET_NAME_MAX_LEN) {
-        return;
-      }
-      char name[FANET_NAME_MAX_LEN + 1] = {};
-      memcpy(name, &byteArr[sizeof(fanet_header)], nameLen);
-      setDeviceName(header->vendor, header->address, name);
-      // filter forwarded duplicates (3s window per device)
-      static struct { uint8_t vid; uint16_t fid; uint32_t last_send; } nameDedup[MAX_DEVICES] = {};
-      uint32_t now_ms = millis();
-      int slot = -1, free_slot = -1;
-      int maxDev = getEffectiveMaxDevices();
-      for(int i = 0; i < maxDev; i++){
-        if(nameDedup[i].last_send && nameDedup[i].vid == header->vendor && nameDedup[i].fid == header->address){ slot = i; break; }
-        if(!nameDedup[i].last_send && free_slot < 0) free_slot = i;
-      }
-      bool name_is_dup = (slot >= 0) && (now_ms - nameDedup[slot].last_send < 3000);
-      if(!name_is_dup){
-        int use = (slot >= 0) ? slot : free_slot;
-        if(use >= 0) nameDedup[use] = {header->vendor, header->address, now_ms};
-        if(settings.sendAPRS && aprs.connected()){
-          aprs.sendNameData(FANET2String(header->vendor, header->address),name,radio_phy->getSNR());
+      else if(header->type == FANET_PCK_TYPE_TRACKING){
+        if(numBytes < FANET_TRACKING_MIN_LEN) {
+          Serial.printf("[LoRa] Tracking payload ignored due to invalid length: %d\n", numBytes);
+          break;
         }
-      }
-    }
-    else if(header->type == FANET_PCK_TYPE_HW_INFO){
-      hwInfoData hi;
-
-      /*
-      // Print raw hex to webconsole
-      String rxHex;
-      rxHex.reserve(numBytes * 3 + 16);
-      rxHex = "HWINFO RX: ";
-      char hexByte[4];
-      for (int i = 0; i < numBytes; i++) {
-        snprintf(hexByte, sizeof(hexByte), "%02X ", byteArr[i]);
-        rxHex += hexByte;
-      }
-      webconsole_print(rxHex);
-      */
-
-      if(unpack_hwinfo_t0a(byteArr, numBytes, &hi, radio_phy->getRSSI(), radio_phy->getSNR())){
-        int hi_idx = storeHwInfoData(hi);
-        if(millis() - hwInfoStore[hi_idx].last_send > 3000){ // filter forwarded duplicates
-          hwInfoStore[hi_idx].last_send = millis();
-          ws.textAll(packHwInfo(&hi));
-          if(wifiConnected && settings.sendBreezedude){
-            send_hwinfo_to_frontend(&hi);
-          }
-          // Only HW_INFO type 2 guarantees the sender remains in RX mode afterwards.
-          if(hi.rawAfterBuildDate[0] == 2) {
-            ota_gs_try_update(hi);
-            config_gs_try_update(hi);
+        trackingData td;
+        if(unpack_trackingdata(byteArr, &td, radio_phy->getRSSI(), radio_phy->getSNR())){
+          int i = storeTrackingData(td); // sort and get position
+          if (millis() - trackingStore[i].last_send > 800){ // filter forwareded duplicates
+              trackingStore[i].last_send = millis();
+            ws.textAll(packTracking(&trackingStore[i])); // send complete set including name
+            if(aprs.connected()){
+              aprs.sendTrackingData(&td);
+            }
           }
         }
       }
-    }
-    else if(header->type == FANET_PCK_TYPE_TRACKING){
-      if(numBytes < FANET_TRACKING_MIN_LEN) {
-        return;
-      }
-      trackingData td;
-      if(unpack_trackingdata(byteArr, &td, radio_phy->getRSSI(), radio_phy->getSNR())){
-        int i = storeTrackingData(td); // sort and get position
-        if (millis() - trackingStore[i].last_send > 800){ // filter forwareded duplicates
-            trackingStore[i].last_send = millis();
-          ws.textAll(packTracking(&trackingStore[i])); // send complete set including name
-          if(aprs.connected()){
-            aprs.sendTrackingData(&td);
+      else if(header->type == FANET_PCK_TYPE_GROUND_TRACKING){
+        if(numBytes < FANET_GROUND_TRACKING_MIN_LEN) {
+          Serial.printf("[LoRa] Ground-tracking payload ignored due to invalid length: %d\n", numBytes);
+          break;
+        }
+        trackingData td;
+        if(unpack_ground_trackingdata(byteArr, &td, radio_phy->getRSSI(), radio_phy->getSNR())){
+          int i = storeTrackingData(td); // sort and get position
+          if (millis() - trackingStore[i].last_send > 800){ // filter forwareded duplicates
+              trackingStore[i].last_send = millis();
+            ws.textAll(packTracking(&trackingStore[i])); // send complete set including name
+          // if(aprs.connected()){
+          //   aprs.sendTrackingData(&td);
+          // }
           }
         }
       }
-    } else if(header->type == FANET_PCK_TYPE_GROUND_TRACKING){
-      if(numBytes < FANET_GROUND_TRACKING_MIN_LEN) {
-        return;
-      }
-      trackingData td;
-      if(unpack_ground_trackingdata(byteArr, &td, radio_phy->getRSSI(), radio_phy->getSNR())){
-        int i = storeTrackingData(td); // sort and get position
-        if (millis() - trackingStore[i].last_send > 800){ // filter forwareded duplicates
-            trackingStore[i].last_send = millis();
-          ws.textAll(packTracking(&trackingStore[i])); // send complete set including name
-        // if(aprs.connected()){
-        //   aprs.sendTrackingData(&td);
-        // }
-        }
-      }
+    } while(false);
+
+    const int restartState = radio_phy->startReceive();
+    if (restartState != RADIOLIB_ERR_NONE) {
+      Serial.printf("[LoRa] startReceive failed after RX, code %d (%s)\n", restartState, radioStateToText(restartState));
     }
   }
 }
@@ -980,16 +1073,26 @@ void setup() {
     logMemoryStatus();
 
   SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_CS);
-  if(!init_lora_radio()){
-        Serial.println("Radio not found - continuing without LoRa");
+  bool radioInitialized = false;
+  constexpr uint8_t RADIO_INIT_MAX_RETRIES = 3;
+  for (uint8_t attempt = 1; attempt <= RADIO_INIT_MAX_RETRIES && !radioInitialized; attempt++) {
+    Serial.printf("[LoRa] init attempt %u/%u\n", attempt, RADIO_INIT_MAX_RETRIES);
+    radioInitialized = init_lora_radio();
+    if (!radioInitialized && attempt < RADIO_INIT_MAX_RETRIES) {
+      delay(150);
+    }
+  }
+  if(!radioInitialized){
+        Serial.println("[LoRa] init failed after retries - continuing without LoRa");
   } else {
     radio_phy->setPacketReceivedAction(setFlag);
     int state = radio_phy->startReceive();
     if (state != RADIOLIB_ERR_NONE) {
-          Serial.print(F("radio startReceive failed, code "));
-      Serial.println(state);
+      Serial.printf("[LoRa] startReceive failed after init, code %d (%s)\n", state, radioStateToText(state));
       radio_phy = nullptr;
       receivedFlag = false;
+    } else {
+      Serial.println("[LoRa] RX listening for FANET packets");
     }
   }
 
