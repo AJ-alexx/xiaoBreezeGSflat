@@ -182,10 +182,6 @@ AsyncWebSocket ws("/ws");
 bool littlefsMounted = false;
 
 bool init_lora_radio() {
-  pinMode(PIN_RF_SWITCH, OUTPUT);
-  digitalWrite(PIN_RF_SWITCH, HIGH);
-  radio_sx1262.setRfSwitchPins(PIN_RF_SWITCH, RADIOLIB_NC);
-
 #if BREEZEDUDE_RADIO_SX1276
   const int sx1276State = radio_sx1276.begin(FANET_FREQ_MHZ, FANET_BW_KHZ, FANET_SF, FANET_CR, LORA_SYNCWORD, FANET_TX_POWER_DBM, FANET_PREAMBLE, 0);
   if (sx1276State == RADIOLIB_ERR_NONE) {
@@ -213,6 +209,9 @@ bool init_lora_radio() {
 #endif
 
 #if BREEZEDUDE_RADIO_SX1262
+  pinMode(PIN_RF_SWITCH, OUTPUT);
+  digitalWrite(PIN_RF_SWITCH, HIGH);
+  radio_sx1262.setRfSwitchPins(PIN_RF_SWITCH, RADIOLIB_NC);
   const int sx1262State = radio_sx1262.begin(FANET_FREQ_MHZ, FANET_BW_KHZ, FANET_SF, FANET_CR, LORA_SYNCWORD, FANET_TX_POWER_DBM, FANET_PREAMBLE);
   if (sx1262State == RADIOLIB_ERR_NONE) {
     radio_phy = (PhysicalLayer*)&radio_sx1262;
@@ -528,6 +527,7 @@ void setDeviceName(uint8_t vid, uint16_t fanet_id, String name) {
 
 void handle_fanet(){
   if (radio_phy == nullptr) {
+    receivedFlag = false;
     return;
   }
 
@@ -691,6 +691,8 @@ void handle_fanet(){
     const int restartState = radio_phy->startReceive();
     if (restartState != RADIOLIB_ERR_NONE) {
       Serial.printf("[LoRa] startReceive failed after RX, code %d (%s)\n", restartState, radioStateToText(restartState));
+      radio_phy = nullptr;
+      receivedFlag = false;
     }
   }
 }
