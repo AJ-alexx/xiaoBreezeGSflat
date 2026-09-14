@@ -56,7 +56,8 @@
  *  This sketch only serves whatever static files are stored in LittleFS
  *  under a "data" folder next to this .ino file. Copy the repository's
  *  prepared "data/" assets there (or regenerate them from "www/" with
- *  `python scripts/minify.py`), e.g.:
+ *  `python scripts/minify.py`, or rebuild `littlefs.bin` with
+ *  `python scripts/build_littlefs.py --tool /path/to/mklittlefs`), e.g.:
  *
  *      arduino-ino/xiao-breezeGS-full/
  *        xiao-breezeGS-full.ino

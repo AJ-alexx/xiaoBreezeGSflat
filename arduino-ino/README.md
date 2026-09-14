@@ -105,7 +105,12 @@ LittleFS - it does **not** need to be recompiled to update the UI.
    ```
    The repository root [`data/`](../data) folder already contains the current
    LittleFS-ready dashboard assets generated from [`www/`](../www). If you edit
-   `www/`, regenerate `data/` first with `python ../scripts/minify.py`.
+   `www/`, regenerate `data/` first with `python ../scripts/minify.py`. To
+   rebuild the exact uploadable image for the recovery page, run
+   `python ../scripts/build_littlefs.py --tool /path/to/mklittlefs`; this
+   writes `../littlefs.bin` using the repository partition table. That
+   `littlefs.bin` is the file you can upload through the fallback recovery
+   page.
 2. Install a LittleFS upload plugin:
    - **Arduino IDE 2.x:**
      [`arduino-littlefs-upload`](https://github.com/earlephilhower/arduino-littlefs-upload) -
