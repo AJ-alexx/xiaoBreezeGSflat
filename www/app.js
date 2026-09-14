@@ -1221,14 +1221,12 @@ function initWebSocket() {
     else if (data.weather && Array.isArray(data.weather)) {
       data.weather.forEach(station => {
           const stationId = station.vid.toString(16).toUpperCase().padStart(2, "0") + station.fanet_id.toString(16).toUpperCase().padStart(4, "0");
-          if (isHiddenStationVid(station.vid)) {
-            removeWeatherStationById(stationId);
-            return;
-          }
+          const hwInfo = stationHwInfo.get(stationId);
+          const fallbackName = hwInfo && hwInfo.merged ? hwInfo.merged.sensor_type_text : "";
 
           const rowData = {
               id: stationId,
-              name: station.name,
+              name: station.name || fallbackName || "-",
               lat: station.lat !== undefined ? station.lat.toFixed(5) : "-",
               lon: station.lon !== undefined ? station.lon.toFixed(5) : "-",
               dist: station.lat !== 0 ? calculateDistanceKm(station.lat, station.lon, getVal("lat"), getVal("lon")).toFixed(1) +" km" : "-",
@@ -1283,11 +1281,7 @@ function initWebSocket() {
     else if (data.hwinfo && Array.isArray(data.hwinfo)) {
       data.hwinfo.forEach(hi => {
         const fanetIdHex = Number(hi.fanet_id || 0).toString(16).toUpperCase().padStart(4, '0');
-        if (isHiddenStationVid(hi.vid)) {
-          const hiddenStationId = hi.vid.toString(16).toUpperCase().padStart(2, "0") + fanetIdHex;
-          removeWeatherStationById(hiddenStationId);
-          return;
-        }
+        const hiddenStationVid = isHiddenStationVid(hi.vid);
         const decodeType = Number.isFinite(Number(hi.decode_type))
           ? Number(hi.decode_type)
           : Number((Array.isArray(hi.rawBytes) && hi.rawBytes.length > 0) ? hi.rawBytes[0] : -1);
@@ -1306,6 +1300,9 @@ function initWebSocket() {
         stationHwInfo.set(stationId, { raw: hi, merged });
 
         if (!weatherStations.has(stationId)) {
+          if (hiddenStationVid) {
+            return;
+          }
           const lastSeen = newestHwTs > 0 ? newestHwTs * 1000 : Date.now();
           upsertWeatherRow({
             id: stationId,
