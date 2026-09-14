@@ -54,17 +54,18 @@
  *  LittleFS DATA UPLOAD (required for the web dashboard!)
  * -----------------------------------------------------------------------------
  *  This sketch only serves whatever static files are stored in LittleFS
- *  under a "data" folder next to this .ino file. Create it and copy the
- *  contents of the repository's "www/" folder into it, e.g.:
+ *  under a "data" folder next to this .ino file. Copy the repository's
+ *  prepared "data/" assets there (or regenerate them from "www/" with
+ *  `python scripts/minify.py`), e.g.:
  *
  *      arduino-ino/xiao-breezeGS-full/
  *        xiao-breezeGS-full.ino
  *        data/
- *          index.html
- *          style.css
- *          app.js
- *          favicon.ico
- *          icon_512x512.png
+ *          index.html.gz
+ *          style.css.gz
+ *          app.js.gz
+ *          favicon.ico.gz
+ *          icon_512x512.png.gz
  *
  *  Then upload the filesystem image:
  *   - Arduino IDE 2.x: install the "Arduino LittleFS Upload" plugin
@@ -225,10 +226,9 @@ a{color:#4ea1ff}code{background:#222;padding:2px 6px;border-radius:4px}</style>
 </head><body>
 <h1>xiao-breezeGS-full</h1>
 <p>LittleFS web UI files were not found.</p>
-<p>Upload the contents of the repository's <code>www/</code> folder (or the
-<a href="https://github.com/AJ-alexx/xiao-breezeGS-handymap">xiao-breezeGS-handymap</a>
-project) into a <code>data/</code> folder next to this sketch and flash it with
-the LittleFS upload tool - see the comments at the top of this .ino file.</p>
+<p>Copy the prepared <code>data/</code> folder from this repository (or regenerate
+it from <code>www/</code>) next to this sketch and flash it with the LittleFS upload
+tool - see the comments at the top of this .ino file.</p>
 <p>Meanwhile, live status is available at <a href="/api/status">/api/status</a>.</p>
 </body></html>
 )HTML";
