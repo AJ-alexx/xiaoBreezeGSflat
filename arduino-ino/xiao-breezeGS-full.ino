@@ -359,8 +359,28 @@ void sendWifiPayload(AsyncWebSocketClient* client) {
 bool initRadio() {
   pinMode(PIN_RF_SWITCH, OUTPUT);
   digitalWrite(PIN_RF_SWITCH, HIGH); // enable RF switch on Wio-SX1262
+  delay(10);
+
+  pinMode(PIN_LORA_BUSY, INPUT);
+  pinMode(PIN_LORA_DIO1, INPUT);
+
+  pinMode(PIN_LORA_RESET, OUTPUT);
+  digitalWrite(PIN_LORA_RESET, LOW);
+  delay(20);
+  digitalWrite(PIN_LORA_RESET, HIGH);
+  delay(30);
 
   SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_CS);
+  SPI.setFrequency(2000000);
+  SPI.setDataMode(SPI_MODE0);
+  SPI.setBitOrder(MSBFIRST);
+
+  Serial.printf("[LoRa] Pins CS=%d DIO1=%d RST=%d BUSY=%d RF_SW=%d MOSI=%d MISO=%d SCK=%d\n",
+                PIN_LORA_CS, PIN_LORA_DIO1, PIN_LORA_RESET, PIN_LORA_BUSY, PIN_RF_SWITCH,
+                PIN_LORA_MOSI, PIN_LORA_MISO, PIN_LORA_SCK);
+  Serial.printf("[LoRa] Reset released, BUSY=%d, DIO1=%d\n",
+                digitalRead(PIN_LORA_BUSY), digitalRead(PIN_LORA_DIO1));
+  Serial.println("[LoRa] SPI configured: 2MHz, MODE0, MSB-first");
 
   int state = radio.begin(Config::LORA_FREQUENCY_MHZ,
                            Config::LORA_BANDWIDTH_KHZ,
