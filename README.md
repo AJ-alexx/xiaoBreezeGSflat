@@ -164,6 +164,7 @@ The dashboard source is maintained in this repository's [`www/`](www) directory 
 ## 🔧 Remote Configuration Updates
 
 The Ground Station automatically polls the Breezedude backend for pending configuration updates for all known devices.
+In the dashboard settings, **LoRa OTA/config remote send** can be disabled to stop these LoRa transmissions while keeping FANET reception and LBT requests unaffected.
 
 **How it works:**
 1. Configuration changes and firmware selection can be made in a UI (coming soon) and will be stored in the Database
