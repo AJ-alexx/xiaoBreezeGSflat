@@ -159,7 +159,7 @@ The dashboard is split into two pages that can be switched with the tabs below t
   Aircraft are blue markers with optional blue flight tracks; the groundstation is shown in red. Weather stations appear in the weather table; stations with valid positions are also shown, when **Weather stations** is enabled, as green wind arrows on the map. The arrow points in the reported wind direction (0° up/north, 90° right/east); its popup shows the station name or ID and any available temperature, wind, gust, and direction values.
   If Leaflet fails to load (typically when the browser is offline), the dashboard uses a local canvas plot relative to the configured groundstation. It includes aircraft, optional tracks, and enabled weather-station wind arrows, but has no map tiles, geographic labels, or marker popups. Tile failures after Leaflet has loaded are not detected as a switch to this fallback, so OpenStreetMap tiles may remain blank if they are unavailable.
 
-The dashboard source is maintained in this repository's [`www/`](www) directory and is minified and copied to [`data/`](data) during a PlatformIO build. The ready-to-build `data/` assets are checked in so you can build or upload the current LittleFS image directly, and you can refresh them from `www/` with `python scripts/minify.py`.
+The dashboard source is maintained in this repository's [`www/`](www) directory and is minified and copied to [`data/`](data) during a PlatformIO build. The ready-to-build `data/` assets are checked in so you can build or upload the current LittleFS image directly, and you can refresh them from `www/` with `python scripts/minify.py`. A matching `littlefs.bin` is kept at the repository root for recovery uploads; to regenerate it, run `python scripts/build_littlefs.py --tool /path/to/mklittlefs`, which rebuilds the image from the current `www/`/`data/` tree using the XIAO partition size from [`partitions_xiao_8mb.csv`](partitions_xiao_8mb.csv).
 
 ## 🔧 Remote Configuration Updates
 
@@ -229,6 +229,7 @@ pio run -e seeed_xiao_esp32s3 -t uploadfs
 pio run -e seeed_xiao_esp32s3
 pio run -e seeed_xiao_esp32s3 -t upload
 pio run -e seeed_xiao_esp32s3 -t uploadfs
+python scripts/build_littlefs.py --tool /path/to/mklittlefs
 
 # For Heltec Wireless Stick V3
 pio run -e heltec_wifi_lora_32_V3
