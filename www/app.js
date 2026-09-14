@@ -1474,7 +1474,6 @@ const MAP_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const MAP_TILE_ATTRIBUTION = "&copy; OpenStreetMap contributors";
 const MAP_TRACK_MAX_POINTS = 500;
 const MAP_ENTRY_MAX_AGE_MS = 30 * 60 * 1000; // drop aircraft not seen for 30 min
-const MAP_AUTOFIT_INTERVAL_MS = 2000;
 const AIRCRAFT_TYPE_NAMES = [
   "Other", "Paraglider", "Hangglider", "Balloon",
   "Glider", "Powered", "Helicopter", "UAV"
@@ -1497,7 +1496,7 @@ const mapState = {
   gsMarker: null,
   aircraft: new Map(),
   weather: new Map(),
-  lastFit: 0
+  fittedBounds: null
 };
 
 function mapSetStatus(text) {
@@ -1854,23 +1853,36 @@ function mapUpdateStatus() {
   }
 }
 
+function mapCurrentBounds() {
+  const points = [];
+  mapState.aircraft.forEach(entry => {
+    if (Number.isFinite(entry.lat) && Number.isFinite(entry.lon)) {
+      points.push([entry.lat, entry.lon]);
+    }
+  });
+  if (mapState.gsMarker) points.push(mapState.gsMarker.getLatLng());
+  return points.length ? L.latLngBounds(points).pad(0.2) : null;
+}
+
 function mapFitBounds(force) {
   if (!mapState.ready || mapState.activePage !== 'map') return;
   const follow = getEl('mapFollow');
   if (follow && !follow.checked) return;
 
-  const now = Date.now();
-  if (!force && now - mapState.lastFit < MAP_AUTOFIT_INTERVAL_MS) return;
+  const bounds = mapCurrentBounds();
+  if (!bounds) return;
 
-  const points = [];
-  mapState.aircraft.forEach(entry => {
-    entry.points.forEach(p => points.push([p.lat, p.lon]));
-  });
-  if (mapState.gsMarker) points.push(mapState.gsMarker.getLatLng());
-  if (points.length === 0) return;
+  if (!force && mapState.fittedBounds
+      && mapState.fittedBounds.contains(bounds.getSouthWest())
+      && mapState.fittedBounds.contains(bounds.getNorthEast())) {
+    if (typeof mapState.map.panInsideBounds === 'function') {
+      mapState.map.panInsideBounds(bounds, { padding: [20, 20] });
+    }
+    return;
+  }
 
-  mapState.lastFit = now;
-  mapState.map.fitBounds(L.latLngBounds(points).pad(0.2), { maxZoom: 14 });
+  mapState.fittedBounds = bounds;
+  mapState.map.fitBounds(bounds, { maxZoom: 14 });
 }
 
 function mapUpdateTracking(trk, id) {
