@@ -175,6 +175,30 @@ namespace Config {
 // -----------------------------------------------------------------------------
 SX1262 radio = new Module(PIN_LORA_CS, PIN_LORA_DIO1, PIN_LORA_RESET, PIN_LORA_BUSY);
 
+struct LoRaProbeConfig {
+  const char* name;
+  int cs;
+  int reset;
+  int dio1;
+  int busy;
+  int rfSwitch;
+  int mosi;
+  int miso;
+  int sck;
+};
+
+const LoRaProbeConfig loraProbeConfigs[] = {
+  {"Seeed Wio-SX1262 docs", PIN_LORA_CS, PIN_LORA_RESET, PIN_LORA_DIO1, PIN_LORA_BUSY, PIN_RF_SWITCH, PIN_LORA_MOSI, PIN_LORA_MISO, PIN_LORA_SCK},
+  {"Seeed docs (DIO1/BUSY swapped)", PIN_LORA_CS, PIN_LORA_RESET, PIN_LORA_BUSY, PIN_LORA_DIO1, PIN_RF_SWITCH, PIN_LORA_MOSI, PIN_LORA_MISO, PIN_LORA_SCK},
+  {"XIAO alt SPI GPIO9/8/7", PIN_LORA_CS, PIN_LORA_RESET, PIN_LORA_DIO1, PIN_LORA_BUSY, PIN_RF_SWITCH, 9, 8, 7},
+  {"XIAO alt SPI GPIO9/8/7 + DIO1/BUSY swapped", PIN_LORA_CS, PIN_LORA_RESET, PIN_LORA_BUSY, PIN_LORA_DIO1, PIN_RF_SWITCH, 9, 8, 7},
+};
+
+void logRadioPins(const LoRaProbeConfig& cfg);
+bool waitForRadioBusyLow(const LoRaProbeConfig& cfg, uint32_t timeoutMs);
+bool tryInitRadio(const LoRaProbeConfig& cfg, size_t index, size_t total);
+bool initRadio();
+
 volatile bool receivedFlag = false;
 uint32_t rxCount = 0;
 float lastRssi = 0, lastSnr = 0;
@@ -356,41 +380,76 @@ void sendWifiPayload(AsyncWebSocketClient* client) {
 // -----------------------------------------------------------------------------
 // LoRa / FANET radio init
 // -----------------------------------------------------------------------------
-bool initRadio() {
-  pinMode(PIN_RF_SWITCH, OUTPUT);
-  digitalWrite(PIN_RF_SWITCH, HIGH); // enable RF switch on Wio-SX1262
+void logRadioPins(const LoRaProbeConfig& cfg) {
+  Serial.printf("[LoRa] Pins CS=%d DIO1=%d RST=%d BUSY=%d RF_SW=%d MOSI=%d MISO=%d SCK=%d\n",
+                cfg.cs, cfg.dio1, cfg.reset, cfg.busy, cfg.rfSwitch,
+                cfg.mosi, cfg.miso, cfg.sck);
+}
+
+bool waitForRadioBusyLow(const LoRaProbeConfig& cfg, uint32_t timeoutMs) {
+  const uint32_t startMs = millis();
+  while (digitalRead(cfg.busy) == HIGH) {
+    if (millis() - startMs >= timeoutMs) {
+      Serial.printf("[LoRa] BUSY timeout after %lu ms (BUSY=%d, DIO1=%d)\n",
+                    (unsigned long)(millis() - startMs),
+                    digitalRead(cfg.busy), digitalRead(cfg.dio1));
+      return false;
+    }
+    delay(1);
+  }
+
+  Serial.printf("[LoRa] BUSY became low after %lu ms (BUSY=%d, DIO1=%d)\n",
+                (unsigned long)(millis() - startMs),
+                digitalRead(cfg.busy), digitalRead(cfg.dio1));
+  return true;
+}
+
+bool tryInitRadio(const LoRaProbeConfig& cfg, size_t index, size_t total) {
+  Serial.printf("[LoRa] Probe %u/%u: %s\n",
+                (unsigned int)(index + 1), (unsigned int)total, cfg.name);
+
+  pinMode(cfg.rfSwitch, OUTPUT);
+  digitalWrite(cfg.rfSwitch, HIGH); // enable RF switch on Wio-SX1262
   delay(10);
 
-  pinMode(PIN_LORA_BUSY, INPUT);
-  pinMode(PIN_LORA_DIO1, INPUT);
+  pinMode(cfg.busy, INPUT);
+  pinMode(cfg.dio1, INPUT);
+  pinMode(cfg.reset, OUTPUT);
 
-  pinMode(PIN_LORA_RESET, OUTPUT);
-  digitalWrite(PIN_LORA_RESET, LOW);
+  logRadioPins(cfg);
+  Serial.printf("[LoRa] Before reset pulse, BUSY=%d, DIO1=%d\n",
+                digitalRead(cfg.busy), digitalRead(cfg.dio1));
+
+  digitalWrite(cfg.reset, LOW);
   delay(20);
-  digitalWrite(PIN_LORA_RESET, HIGH);
+  digitalWrite(cfg.reset, HIGH);
   delay(30);
 
-  SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_CS);
+  Serial.printf("[LoRa] Reset released, BUSY=%d, DIO1=%d\n",
+                digitalRead(cfg.busy), digitalRead(cfg.dio1));
+  if (!waitForRadioBusyLow(cfg, 200)) {
+    Serial.println("[LoRa] Continuing probe despite BUSY timeout to capture RadioLib result");
+  }
+
+  SPI.begin(cfg.sck, cfg.miso, cfg.mosi, cfg.cs);
   SPI.setFrequency(2000000);
   SPI.setDataMode(SPI_MODE0);
   SPI.setBitOrder(MSBFIRST);
-
-  Serial.printf("[LoRa] Pins CS=%d DIO1=%d RST=%d BUSY=%d RF_SW=%d MOSI=%d MISO=%d SCK=%d\n",
-                PIN_LORA_CS, PIN_LORA_DIO1, PIN_LORA_RESET, PIN_LORA_BUSY, PIN_RF_SWITCH,
-                PIN_LORA_MOSI, PIN_LORA_MISO, PIN_LORA_SCK);
-  Serial.printf("[LoRa] Reset released, BUSY=%d, DIO1=%d\n",
-                digitalRead(PIN_LORA_BUSY), digitalRead(PIN_LORA_DIO1));
   Serial.println("[LoRa] SPI configured: 2MHz, MODE0, MSB-first");
 
+  radio = SX1262(new Module(cfg.cs, cfg.dio1, cfg.reset, cfg.busy));
+  radio.setRfSwitchPins(cfg.rfSwitch, RADIOLIB_NC);
+
   int state = radio.begin(Config::LORA_FREQUENCY_MHZ,
-                           Config::LORA_BANDWIDTH_KHZ,
-                           Config::LORA_SPREADING_FACTOR,
-                           Config::LORA_CODING_RATE,
-                           LORA_SYNCWORD,
-                           Config::LORA_TX_POWER_DBM);
+                          Config::LORA_BANDWIDTH_KHZ,
+                          Config::LORA_SPREADING_FACTOR,
+                          Config::LORA_CODING_RATE,
+                          LORA_SYNCWORD,
+                          Config::LORA_TX_POWER_DBM);
 
   if (state != RADIOLIB_ERR_NONE) {
     Serial.printf("[LoRa] init failed, code %d\n", state);
+    Serial.printf("[LoRa] Probe result for %s: begin=%d\n", cfg.name, state);
     return false;
   }
 
@@ -398,11 +457,25 @@ bool initRadio() {
   state = radio.startReceive();
   if (state != RADIOLIB_ERR_NONE) {
     Serial.printf("[LoRa] startReceive failed, code %d\n", state);
+    Serial.printf("[LoRa] Probe result for %s: startReceive=%d\n", cfg.name, state);
     return false;
   }
 
+  Serial.printf("[LoRa] Selected mapping: %s\n", cfg.name);
   Serial.println("[LoRa] SX1262 initialized, listening...");
   return true;
+}
+
+bool initRadio() {
+  const size_t total = sizeof(loraProbeConfigs) / sizeof(loraProbeConfigs[0]);
+  for (size_t i = 0; i < total; ++i) {
+    if (tryInitRadio(loraProbeConfigs[i], i, total)) {
+      return true;
+    }
+  }
+  Serial.printf("[LoRa] No SX1262 probe candidate initialized successfully (%u tried)\n",
+                (unsigned int)total);
+  return false;
 }
 
 void handleRadioPacket() {
