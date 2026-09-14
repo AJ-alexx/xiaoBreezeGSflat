@@ -92,19 +92,20 @@ position (latitude/longitude/elevation), device name and APRS-IS settings.
 `xiao-breezeGS-full.ino` serves its web dashboard from files stored in
 LittleFS - it does **not** need to be recompiled to update the UI.
 
-1. Create a `data/` folder next to `xiao-breezeGS-full.ino`:
+1. Copy the prepared repository `data/` folder next to `xiao-breezeGS-full.ino`:
    ```
    arduino-ino/xiao-breezeGS-full/
      xiao-breezeGS-full.ino
      data/
-       index.html
-       style.css
-       app.js
-       favicon.ico
-       icon_512x512.png
+       index.html.gz
+       style.css.gz
+       app.js.gz
+       favicon.ico.gz
+       icon_512x512.png.gz
    ```
-   Copy the contents of this repository's [`www/`](../www) folder into
-   `data/`.
+   The repository root [`data/`](../data) folder already contains the current
+   LittleFS-ready dashboard assets generated from [`www/`](../www). If you edit
+   `www/`, regenerate `data/` first with `python ../scripts/minify.py`.
 2. Install a LittleFS upload plugin:
    - **Arduino IDE 2.x:**
      [`arduino-littlefs-upload`](https://github.com/earlephilhower/arduino-littlefs-upload) -

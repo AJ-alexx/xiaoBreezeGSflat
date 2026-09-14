@@ -1,4 +1,7 @@
-Import("env")
+try:
+    Import("env")
+except NameError:
+    pass
 print(">> Running precompress")
 
 import os
