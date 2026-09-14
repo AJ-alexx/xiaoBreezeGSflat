@@ -138,6 +138,18 @@
 #define LORA_SYNCWORD   0xF1
 
 // -----------------------------------------------------------------------------
+// Temporary RX diagnostics mode (safe to disable/remove later)
+// -----------------------------------------------------------------------------
+// Enable RX_DIAG_MODE for a troubleshooting run that logs every RX attempt,
+// RadioLib read result, FANET type, and full payload hex without changing the
+// default/normal behavior when left at 0.
+//
+// Remove later by disabling RX_DIAG_MODE again, or by deleting this block plus
+// the small #if RX_DIAG_MODE helper section and its calls in handleRadioPacket().
+#define RX_DIAG_MODE                0
+#define RX_DIAG_LOG_REJECT_REASONS  1
+
+// -----------------------------------------------------------------------------
 // CONFIGURATION - edit these values for your station. In the full dashboard
 // these can also be changed live via the "Settings" page (persisted with
 // Preferences/NVS) once the web UI files have been uploaded to LittleFS.
@@ -189,6 +201,18 @@ DNSServer dnsServer;
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
 Preferences preferences;
+
+#if RX_DIAG_MODE
+String rxDiagHexDump(const uint8_t* data, size_t len);
+const char* rxDiagFanetTypeName(uint8_t type);
+void rxDiagLogReject(const char* parser, const String& reason);
+void rxDiagInspectWeather(const uint8_t* buf, size_t len);
+void rxDiagInspectTracking(const uint8_t* buf, size_t len);
+void rxDiagInspectGroundTracking(const uint8_t* buf, size_t len);
+void rxDiagInspectName(const uint8_t* buf, size_t len);
+void rxDiagInspectHwInfo(const uint8_t* buf, size_t len);
+void rxDiagInspectPacket(const uint8_t* buf, size_t len);
+#endif
 
 struct RuntimeSettings {
   char wifi_ssid[65];
@@ -264,6 +288,226 @@ void applyDefaultSettings() {
   settings.autoUpdate = false;
   copyText(settings.updateBranch, sizeof(settings.updateBranch), "stable");
 }
+
+#if RX_DIAG_MODE
+namespace RxDiag {
+  static constexpr size_t FANET_HEADER_LEN = 4u;
+  static constexpr size_t WEATHER_BASE_LEN = FANET_HEADER_LEN + 1u + 3u + 3u;
+  static constexpr size_t TRACKING_MIN_LEN = FANET_HEADER_LEN + 11u;
+  static constexpr size_t GROUND_TRACKING_MIN_LEN = FANET_HEADER_LEN + 7u;
+  static constexpr size_t NAME_MAX_LEN = 64u;
+  static uint32_t eventCount = 0;
+}
+
+String rxDiagHexDump(const uint8_t* data, size_t len) {
+  String out;
+  if (!data || len == 0) return out;
+  out.reserve(len * 3u);
+  char chunk[4];
+  for (size_t i = 0; i < len; ++i) {
+    snprintf(chunk, sizeof(chunk), "%02X", data[i]);
+    if (i > 0) out += ' ';
+    out += chunk;
+  }
+  return out;
+}
+
+const char* rxDiagFanetTypeName(uint8_t type) {
+  switch (type) {
+    case 0x01: return "tracking";
+    case 0x02: return "name";
+    case 0x04: return "weather";
+    case 0x07: return "ground-tracking";
+    case 0x0A: return "hw-info";
+    default:   return "unknown";
+  }
+}
+
+void rxDiagLogReject(const char* parser, const String& reason) {
+#if RX_DIAG_LOG_REJECT_REASONS
+  Serial.printf("[RXDIAG] %lu ms reject %s: %s\n",
+                (unsigned long)millis(), parser, reason.c_str());
+#else
+  (void)parser;
+  (void)reason;
+#endif
+}
+
+void rxDiagInspectWeather(const uint8_t* buf, size_t len) {
+  if (!buf || len < RxDiag::WEATHER_BASE_LEN) {
+    rxDiagLogReject("weather", String("base payload too short (need at least ") +
+                                  String((unsigned)RxDiag::WEATHER_BASE_LEN) +
+                                  ", got " + String((unsigned)len) + ")");
+    return;
+  }
+
+  size_t idx = RxDiag::FANET_HEADER_LEN;
+  const uint8_t flags = buf[idx++];
+  idx += 6u;
+
+  if ((flags & 0x40u) && (idx + 1u) > len) {
+    rxDiagLogReject("weather", "temp flag set but temperature byte missing");
+    return;
+  }
+  if (flags & 0x40u) idx += 1u;
+
+  if ((flags & 0x20u) && (idx + 3u) > len) {
+    rxDiagLogReject("weather", "wind flag set but heading/speed/gust bytes missing");
+    return;
+  }
+  if (flags & 0x20u) idx += 3u;
+
+  if ((flags & 0x10u) && (idx + 1u) > len) {
+    rxDiagLogReject("weather", "humidity flag set but humidity byte missing");
+    return;
+  }
+  if (flags & 0x10u) idx += 1u;
+
+  if ((flags & 0x08u) && (idx + 2u) > len) {
+    rxDiagLogReject("weather", "baro flag set but pressure bytes missing");
+    return;
+  }
+  if (flags & 0x08u) idx += 2u;
+
+  if ((flags & 0x02u) && (idx + 1u) > len) {
+    rxDiagLogReject("weather", "state-of-charge flag set but charge byte missing");
+    return;
+  }
+  if (flags & 0x02u) idx += 1u;
+
+  Serial.printf("[RXDIAG] %lu ms weather layout OK, flags=0x%02X, parsed-bytes=%u/%u\n",
+                (unsigned long)millis(), flags, (unsigned)idx, (unsigned)len);
+}
+
+void rxDiagInspectTracking(const uint8_t* buf, size_t len) {
+  if (!buf || len < RxDiag::TRACKING_MIN_LEN) {
+    rxDiagLogReject("tracking", String("payload too short (need at least ") +
+                                   String((unsigned)RxDiag::TRACKING_MIN_LEN) +
+                                   ", got " + String((unsigned)len) + ")");
+    return;
+  }
+
+  const uint8_t speedByte = buf[12];
+  float speedKmh = (speedByte & 0x7Fu) * 0.5f;
+  if (speedByte & 0x80u) speedKmh *= 5.0f;
+  if (speedKmh > 315.0f) {
+    rxDiagLogReject("tracking", String("speed decode exceeds parser limit: ") + String(speedKmh, 1) + " km/h");
+    return;
+  }
+
+  Serial.printf("[RXDIAG] %lu ms tracking layout OK, speed=%.1f km/h\n",
+                (unsigned long)millis(), speedKmh);
+}
+
+void rxDiagInspectGroundTracking(const uint8_t* buf, size_t len) {
+  if (!buf || len < RxDiag::GROUND_TRACKING_MIN_LEN) {
+    rxDiagLogReject("ground-tracking", String("payload too short (need at least ") +
+                                          String((unsigned)RxDiag::GROUND_TRACKING_MIN_LEN) +
+                                          ", got " + String((unsigned)len) + ")");
+    return;
+  }
+
+  Serial.printf("[RXDIAG] %lu ms ground-tracking layout OK\n", (unsigned long)millis());
+}
+
+void rxDiagInspectName(const uint8_t* buf, size_t len) {
+  if (!buf || len <= RxDiag::FANET_HEADER_LEN) {
+    rxDiagLogReject("name", "payload missing name bytes");
+    return;
+  }
+
+  const size_t nameLen = len - RxDiag::FANET_HEADER_LEN;
+  if (nameLen > RxDiag::NAME_MAX_LEN) {
+    rxDiagLogReject("name", String("name too long (max ") + String((unsigned)RxDiag::NAME_MAX_LEN) +
+                             ", got " + String((unsigned)nameLen) + ")");
+    return;
+  }
+
+  Serial.printf("[RXDIAG] %lu ms name layout OK, name-bytes=%u\n",
+                (unsigned long)millis(), (unsigned)nameLen);
+}
+
+void rxDiagInspectHwInfo(const uint8_t* buf, size_t len) {
+  if (!buf || len < (RxDiag::FANET_HEADER_LEN + 1u)) {
+    rxDiagLogReject("hw-info", "payload missing subheader byte");
+    return;
+  }
+
+  size_t idx = RxDiag::FANET_HEADER_LEN;
+  const uint8_t subHeader = buf[idx++];
+
+  if ((subHeader & 0x40u) && (idx + 3u) > len) {
+    rxDiagLogReject("hw-info", "build-date flag set but device/build bytes missing");
+    return;
+  }
+  if (subHeader & 0x40u) idx += 3u;
+
+  if ((subHeader & 0x20u) && (idx + 3u) > len) {
+    rxDiagLogReject("hw-info", "ICAO flag set but ICAO bytes missing");
+    return;
+  }
+  if (subHeader & 0x20u) idx += 3u;
+
+  if ((subHeader & 0x10u) && (idx + 2u) > len) {
+    rxDiagLogReject("hw-info", "uptime flag set but uptime bytes missing");
+    return;
+  }
+  if (subHeader & 0x10u) idx += 2u;
+
+  if ((subHeader & 0x08u) && (idx + 4u) > len) {
+    rxDiagLogReject("hw-info", "RX-RSSI flag set but RSSI/source bytes missing");
+    return;
+  }
+  if (subHeader & 0x08u) idx += 4u;
+
+  if ((subHeader & 0x01u) && (idx + 1u) > len) {
+    rxDiagLogReject("hw-info", "extended-header flag set but ext-header byte missing");
+    return;
+  }
+  if (subHeader & 0x01u) idx += 1u;
+
+  Serial.printf("[RXDIAG] %lu ms hw-info layout OK, subheader=0x%02X, parsed-bytes=%u/%u\n",
+                (unsigned long)millis(), subHeader, (unsigned)idx, (unsigned)len);
+}
+
+void rxDiagInspectPacket(const uint8_t* buf, size_t len) {
+  if (!buf || len == 0) {
+    rxDiagLogReject("fanet", "empty payload after successful read");
+    return;
+  }
+
+  if (len < RxDiag::FANET_HEADER_LEN) {
+    rxDiagLogReject("fanet", String("packet shorter than FANET header: ") + String((unsigned)len) + " bytes");
+    return;
+  }
+
+  const uint8_t type = buf[0] & 0x3Fu;
+  Serial.printf("[RXDIAG] %lu ms FANET type=%s(0x%02X)\n",
+                (unsigned long)millis(), rxDiagFanetTypeName(type), type);
+
+  switch (type) {
+    case 0x01:
+      rxDiagInspectTracking(buf, len);
+      break;
+    case 0x02:
+      rxDiagInspectName(buf, len);
+      break;
+    case 0x04:
+      rxDiagInspectWeather(buf, len);
+      break;
+    case 0x07:
+      rxDiagInspectGroundTracking(buf, len);
+      break;
+    case 0x0A:
+      rxDiagInspectHwInfo(buf, len);
+      break;
+    default:
+      Serial.printf("[RXDIAG] %lu ms unhandled FANET type kept for raw analysis\n",
+                    (unsigned long)millis());
+      break;
+  }
+}
+#endif
 
 void loadSettings() {
   applyDefaultSettings();
@@ -436,9 +680,19 @@ bool initRadio() {
 void handleRadioPacket() {
   receivedFlag = false;
 
+#if RX_DIAG_MODE
+  RxDiag::eventCount++;
+  Serial.printf("[RXDIAG] %lu ms receive event #%lu\n",
+                (unsigned long)millis(), (unsigned long)RxDiag::eventCount);
+#endif
+
   uint8_t buf[256];
   int len = radio.getPacketLength();
   if (len <= 0 || len > (int)sizeof(buf)) {
+#if RX_DIAG_MODE
+    Serial.printf("[RXDIAG] %lu ms invalid packet length from radio: %d\n",
+                  (unsigned long)millis(), len);
+#endif
     radio.startReceive();
     return;
   }
@@ -452,6 +706,23 @@ void handleRadioPacket() {
     Serial.printf("[LoRa] RX #%lu, %d bytes, RSSI %.1f dBm, SNR %.1f dB\n",
                   (unsigned long)rxCount, len, lastRssi, lastSnr);
 
+#if RX_DIAG_MODE
+    const int firstByte = (len > 0) ? buf[0] : -1;
+    const uint8_t fanetType = (len > 0) ? (buf[0] & 0x3Fu) : 0xFFu;
+    Serial.printf("[RXDIAG] %lu ms readData OK: len=%d, RSSI=%.1f dBm, SNR=%.1f dB, first=0x%02X, type=%s(0x%02X)\n",
+                  (unsigned long)millis(),
+                  len,
+                  lastRssi,
+                  lastSnr,
+                  firstByte >= 0 ? firstByte : 0,
+                  rxDiagFanetTypeName(fanetType),
+                  fanetType);
+    Serial.printf("[RXDIAG] %lu ms payload hex: %s\n",
+                  (unsigned long)millis(),
+                  rxDiagHexDump(buf, (size_t)len).c_str());
+    rxDiagInspectPacket(buf, (size_t)len);
+#endif
+
     // Push a small JSON event to any connected dashboard clients over WebSocket
     JsonDocument doc;
     doc["type"] = "lora_rx";
@@ -463,7 +734,21 @@ void handleRadioPacket() {
     serializeJson(doc, out);
     ws.textAll(out);
   } else {
-    Serial.printf("[LoRa] read error, code %d\n", state);
+    if (state == RADIOLIB_ERR_CRC_MISMATCH) {
+      #if RX_DIAG_MODE
+      Serial.println("[LoRa] read error: CRC mismatch");
+      Serial.printf("[RXDIAG] %lu ms readData failed: CRC mismatch (len=%d)\n",
+                    (unsigned long)millis(), len);
+      #else
+      Serial.printf("[LoRa] read error, code %d\n", state);
+      #endif
+    } else {
+      Serial.printf("[LoRa] read error, code %d\n", state);
+#if RX_DIAG_MODE
+      Serial.printf("[RXDIAG] %lu ms readData failed: RadioLib error %d (len=%d)\n",
+                    (unsigned long)millis(), state, len);
+#endif
+    }
   }
 
   radio.startReceive();
