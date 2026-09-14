@@ -241,6 +241,15 @@
         <small id="betaWarning" style="display:none; color: var(--muted-text);">⚠ Beta branch may contain experimental features and bugs which may lead to unavailability and manual intervention. Use with caution.</small>
       </div>
 
+      <div class="form-section-divider">LoRa OTA / Remote Send</div>
+
+      <div class="form-card form-card--full">
+        <label class="checkbox-label">
+          <input type="checkbox" id="enableLoRaRemoteTx" name="enableLoRaRemoteTx"> Enable LoRa OTA/config remote send
+        </label>
+        <small style="color: var(--muted-text);">Disabling this blocks OTA/config LoRa transmissions only. FANET reception and LBT requests stay active.</small>
+      </div>
+
     </div>
     <button id="saveSettingsBtn" onclick="saveSettings()">Save Settings</button>
   </div>

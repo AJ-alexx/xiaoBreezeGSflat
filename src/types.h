@@ -26,6 +26,7 @@ struct Settings {
   bool sleepScheduleEnabled;
   uint16_t sleepOffMinutes;
   uint16_t sleepOnMinutes;
+  bool enableLoRaRemoteTx;
 
   Settings() {
    strncpy(wifi_ssid, DEFAULT_STA_SSID, sizeof(wifi_ssid));
@@ -46,6 +47,7 @@ struct Settings {
    sleepScheduleEnabled = false;
    sleepOffMinutes = 22 * 60;
    sleepOnMinutes = 6 * 60;
+   enableLoRaRemoteTx = true;
  }
 };
 

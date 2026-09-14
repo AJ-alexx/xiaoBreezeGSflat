@@ -541,6 +541,7 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
         resp["sendBreezedude"] = settings.sendBreezedude;
         resp["autoUpdate"] = settings.autoUpdate;
         resp["updateBranch"] = settings.updateBranch;
+        resp["enableLoRaRemoteTx"] = settings.enableLoRaRemoteTx;
         String output;
         serializeJson(resp, output);
         client->text(output);
@@ -702,6 +703,9 @@ else if (strcmp(cmd, "save_settings") == 0) {
     }
     settings.aprsPort      = doc["aprsPort"].as<int>();
     settings.autoUpdate    = doc["autoUpdate"].as<bool>();
+    if (doc["enableLoRaRemoteTx"].is<bool>()) {
+        settings.enableLoRaRemoteTx = doc["enableLoRaRemoteTx"].as<bool>();
+    }
     strncpy(settings.updateBranch, new_updateBranch, sizeof(settings.updateBranch));
     settings.updateBranch[sizeof(settings.updateBranch)-1] = '\0';
     

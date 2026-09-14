@@ -18,6 +18,7 @@
 #include "helper.h"
 
 extern volatile bool receivedFlag;
+extern Settings settings;
 extern void webconsole_print(String in);
 extern void ota_status_v(const String& msg);
 extern void ota_progress_start(uint32_t totalChunks);
@@ -903,7 +904,7 @@ void ota_gs_begin() {
 }
 
 void ota_gs_try_update(const hwInfoData& info) {
-  if(s_busy || WiFi.status() != WL_CONNECTED || info.vid == 0) {
+  if(s_busy || WiFi.status() != WL_CONNECTED || info.vid == 0 || !settings.enableLoRaRemoteTx) {
     return;
   }
 
