@@ -505,9 +505,7 @@ void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t now) {
   if (displayState.pilotPageCount != pageCount) {
     displayState.pilotPageCount = pageCount;
     displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
-    if (displayState.currentPilotPage >= pageCount) {
-      displayState.currentPilotPage = 0;
-    }
+    displayState.currentPilotPage = 0;
   }
   if (pageCount <= 1) {
     displayState.currentPilotPage = 0;
