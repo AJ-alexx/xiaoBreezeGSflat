@@ -1748,23 +1748,21 @@ DisplayRowLayout computeDisplayRowLayout(size_t activePilots, size_t freshWeathe
 
   uint8_t reservedRows = layout.headerRows;
   const uint8_t availableWeatherRows = reservedRows >= OLED_TEXT_ROWS ? 0 : (OLED_TEXT_ROWS - reservedRows);
-  if (availableWeatherRows == 0) {
-    layout.pilotRows = reservedRows >= OLED_TEXT_ROWS ? 0 : (OLED_TEXT_ROWS - reservedRows);
-    return layout;
+  if (availableWeatherRows > 0) {
+    // In the low-traffic layouts we keep the existing multi-row weather block
+    // (or the single WX RX: NO fallback row), then hand every remaining OLED
+    // text row to the pilot pager so extra pilot entries can fill the screen
+    // instead of leaving unused rows behind.
+    if (freshWeatherCount == 0) {
+      layout.weatherRows = 1;
+    } else {
+      layout.weatherRows = (uint8_t)min(freshWeatherCount,
+                                        (size_t)min((size_t)availableWeatherRows,
+                                                    (size_t)WEATHER_DISPLAY_MAX_ROWS));
+    }
+    reservedRows += layout.weatherRows;
   }
 
-  // In the low-traffic layouts we keep the existing multi-row weather block,
-  // then hand every remaining OLED text row to the pilot pager so extra pilot
-  // entries can fill the screen instead of leaving unused rows behind.
-  if (freshWeatherCount == 0) {
-    layout.weatherRows = availableWeatherRows > 0 ? 1 : 0;
-  } else {
-    layout.weatherRows = (uint8_t)min(freshWeatherCount,
-                                      (size_t)min((size_t)availableWeatherRows,
-                                                  (size_t)WEATHER_DISPLAY_MAX_ROWS));
-  }
-
-  reservedRows += layout.weatherRows;
   layout.pilotRows = reservedRows >= OLED_TEXT_ROWS ? 0 : (OLED_TEXT_ROWS - reservedRows);
   return layout;
 }
