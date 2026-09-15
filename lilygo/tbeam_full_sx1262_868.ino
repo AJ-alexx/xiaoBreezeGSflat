@@ -487,7 +487,7 @@ void truncatePilotNameForRow(const char* input, const char* suffix, char* output
 
   const uint16_t suffixWidth = measureTextWidth(suffix);
   if (suffixWidth >= OLED_WIDTH) {
-    snprintf(output, outputLen, "-");
+    output[0] = '\0';
     return;
   }
 
@@ -499,7 +499,11 @@ void truncatePilotNameForRow(const char* input, const char* suffix, char* output
 
   const uint16_t ellipsisWidth = measureTextWidth("...");
   if (availableNameWidth <= ellipsisWidth) {
-    snprintf(output, outputLen, "-");
+    if (measureTextWidth("-") <= availableNameWidth) {
+      snprintf(output, outputLen, "-");
+    } else {
+      output[0] = '\0';
+    }
     return;
   }
 
@@ -522,6 +526,56 @@ void truncatePilotNameForRow(const char* input, const char* suffix, char* output
   snprintf(output, outputLen, "-");
 }
 
+void formatPilotSuffix(const PilotStatus& pilot,
+                       char* distanceText,
+                       size_t distanceLen,
+                       char* altitudeText,
+                       size_t altitudeLen,
+                       char* suffixText,
+                       size_t suffixLen) {
+  const uint16_t distanceKm = pilot.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(pilot.distanceKm);
+
+  if (pilot.distanceValid) {
+    snprintf(distanceText, distanceLen, "%ukm", distanceKm);
+  } else {
+    snprintf(distanceText, distanceLen, "--km");
+  }
+  snprintf(altitudeText, altitudeLen, "%dm", pilot.altitudeM);
+  snprintf(suffixText, suffixLen, " %s %s", distanceText, altitudeText);
+  if (measureTextWidth(suffixText) < OLED_WIDTH) {
+    return;
+  }
+
+  if (pilot.distanceValid) {
+    snprintf(distanceText, distanceLen, "%uk", distanceKm);
+    snprintf(suffixText, suffixLen, " %s %s", distanceText, altitudeText);
+    if (measureTextWidth(suffixText) < OLED_WIDTH) {
+      return;
+    }
+  }
+
+  snprintf(altitudeText, altitudeLen, "%dk", (int)lroundf((float)pilot.altitudeM / 1000.0f));
+  snprintf(suffixText, suffixLen, " %s %s", distanceText, altitudeText);
+  if (measureTextWidth(suffixText) < OLED_WIDTH) {
+    return;
+  }
+
+  if (pilot.distanceValid) {
+    snprintf(distanceText, distanceLen, "%u", distanceKm);
+  } else {
+    snprintf(distanceText, distanceLen, "--");
+  }
+  snprintf(altitudeText, altitudeLen, "%d", pilot.altitudeM);
+  snprintf(suffixText, suffixLen, " %s %s", distanceText, altitudeText);
+  if (measureTextWidth(suffixText) < OLED_WIDTH) {
+    return;
+  }
+
+  snprintf(distanceText, distanceLen, "--");
+  snprintf(altitudeText, altitudeLen, "0m");
+  snprintf(suffixText, suffixLen, " %s %s", distanceText, altitudeText);
+}
+
 void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
   char safeName[FANET_NAME_MAX_LEN + 1] = "-";
   char truncatedName[FANET_NAME_MAX_LEN + 1] = "-";
@@ -532,17 +586,19 @@ void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
     pilot.name.toCharArray(safeName, sizeof(safeName));
   }
 
-  if (pilot.distanceValid) {
-    const uint16_t distanceKm = pilot.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(pilot.distanceKm);
-    snprintf(distanceText, sizeof(distanceText), "%ukm", distanceKm);
-  } else {
-    snprintf(distanceText, sizeof(distanceText), "--km");
-  }
-
-  snprintf(altitudeText, sizeof(altitudeText), "%dm", pilot.altitudeM);
-  snprintf(suffixText, sizeof(suffixText), " %s %s", distanceText, altitudeText);
+  formatPilotSuffix(pilot,
+                    distanceText,
+                    sizeof(distanceText),
+                    altitudeText,
+                    sizeof(altitudeText),
+                    suffixText,
+                    sizeof(suffixText));
   truncatePilotNameForRow(safeName, suffixText, truncatedName, sizeof(truncatedName));
-  snprintf(out, outLen, "%s %s %s", truncatedName, distanceText, altitudeText);
+  if (truncatedName[0] != '\0') {
+    snprintf(out, outLen, "%s%s", truncatedName, suffixText);
+  } else {
+    snprintf(out, outLen, "%s", suffixText[0] == ' ' ? (suffixText + 1) : suffixText);
+  }
 }
 
 bool pilotShouldSortBefore(const PilotStatus& lhs, const PilotStatus& rhs) {
