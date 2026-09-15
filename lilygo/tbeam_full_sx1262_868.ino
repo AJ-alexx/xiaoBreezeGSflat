@@ -152,8 +152,6 @@ constexpr size_t FANET_NAME_MAX_LEN = 64;
 constexpr size_t NAME_CACHE_SIZE = 12;
 constexpr size_t PILOT_CACHE_SIZE = 12;
 constexpr uint8_t OLED_TEXT_ROWS = OLED_HEIGHT / 8;
-constexpr uint8_t OLED_TEXT_COLS = OLED_WIDTH / 6;
-constexpr size_t PILOT_NAME_ELLIPSIS_LEN = 3;
 constexpr float PILOT_SORT_HYSTERESIS_KM = 0.05f;
 
 struct DisplayState {
@@ -469,29 +467,40 @@ void drawTextRow(uint8_t row, const char* text) {
   display.print(text);
 }
 
-void truncatePilotNameForRow(const char* input, char* output, size_t outputLen, size_t maxChars) {
+void truncatePilotNameForRow(const char* input, const char* suffix, char* output, size_t outputLen) {
   if (outputLen == 0) {
     return;
   }
 
-  output[0] = '\0';
-  if (maxChars == 0) {
+  const uint16_t suffixWidth = measureTextWidth(suffix);
+  if (suffixWidth >= OLED_WIDTH) {
+    snprintf(output, outputLen, "-");
     return;
   }
 
-  const size_t inputLen = strlen(input);
-  if (inputLen <= maxChars) {
+  const uint16_t availableNameWidth = OLED_WIDTH - suffixWidth;
+  if (measureTextWidth(input) <= availableNameWidth) {
     snprintf(output, outputLen, "%s", input);
     return;
   }
 
-  if (maxChars <= PILOT_NAME_ELLIPSIS_LEN) {
-    snprintf(output, outputLen, "%.*s", (int)maxChars, input);
+  const uint16_t ellipsisWidth = measureTextWidth("...");
+  if (availableNameWidth <= ellipsisWidth) {
+    snprintf(output, outputLen, "-");
     return;
   }
 
-  const size_t visibleChars = maxChars - PILOT_NAME_ELLIPSIS_LEN;
-  snprintf(output, outputLen, "%.*s...", (int)visibleChars, input);
+  const size_t inputLen = strlen(input);
+  char candidate[FANET_NAME_MAX_LEN + 1];
+  for (size_t visibleChars = inputLen; visibleChars > 0; --visibleChars) {
+    snprintf(candidate, sizeof(candidate), "%.*s...", (int)visibleChars, input);
+    if (measureTextWidth(candidate) <= availableNameWidth) {
+      snprintf(output, outputLen, "%s", candidate);
+      return;
+    }
+  }
+
+  snprintf(output, outputLen, "-");
 }
 
 void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
@@ -499,6 +508,7 @@ void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
   char truncatedName[FANET_NAME_MAX_LEN + 1] = "-";
   char distanceText[12];
   char altitudeText[16];
+  char suffixText[32];
   if (!pilot.name.isEmpty()) {
     pilot.name.toCharArray(safeName, sizeof(safeName));
   }
@@ -511,10 +521,8 @@ void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
   }
 
   snprintf(altitudeText, sizeof(altitudeText), "%dm", pilot.altitudeM);
-
-  const size_t reservedChars = 1 + strlen(distanceText) + 1 + strlen(altitudeText);
-  const size_t maxNameChars = reservedChars < OLED_TEXT_COLS ? (OLED_TEXT_COLS - reservedChars) : 1;
-  truncatePilotNameForRow(safeName, truncatedName, sizeof(truncatedName), maxNameChars);
+  snprintf(suffixText, sizeof(suffixText), " %s %s", distanceText, altitudeText);
+  truncatePilotNameForRow(safeName, suffixText, truncatedName, sizeof(truncatedName));
   snprintf(out, outLen, "%s %s %s", truncatedName, distanceText, altitudeText);
 }
 
@@ -533,7 +541,9 @@ size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
       const PilotStatus& rhs = displayState.pilots[indices[best]];
       if ((lhs.distanceValid && !rhs.distanceValid) ||
           (lhs.distanceValid && rhs.distanceValid &&
-           (lhs.distanceKm + PILOT_SORT_HYSTERESIS_KM) < rhs.distanceKm)) {
+           (((lhs.distanceKm + PILOT_SORT_HYSTERESIS_KM) < rhs.distanceKm) ||
+            (lhs.distanceKm <= rhs.distanceKm && lhs.lastUpdateMs > rhs.lastUpdateMs &&
+             fabsf(lhs.distanceKm - rhs.distanceKm) < PILOT_SORT_HYSTERESIS_KM)))) {
         best = j;
       }
     }
