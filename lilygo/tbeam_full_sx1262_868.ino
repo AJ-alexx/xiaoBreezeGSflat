@@ -554,10 +554,12 @@ void formatPilotSuffix(const PilotStatus& pilot,
     }
   }
 
-  snprintf(altitudeText, altitudeLen, "%dk", pilot.altitudeM / 1000);
-  snprintf(suffixText, suffixLen, " %s %s", distanceText, altitudeText);
-  if (measureTextWidth(suffixText) < OLED_WIDTH) {
-    return;
+  if (pilot.altitudeM <= -1000 || pilot.altitudeM >= 1000) {
+    snprintf(altitudeText, altitudeLen, "%dk", pilot.altitudeM / 1000);
+    snprintf(suffixText, suffixLen, " %s %s", distanceText, altitudeText);
+    if (measureTextWidth(suffixText) < OLED_WIDTH) {
+      return;
+    }
   }
 
   if (pilot.distanceValid) {
