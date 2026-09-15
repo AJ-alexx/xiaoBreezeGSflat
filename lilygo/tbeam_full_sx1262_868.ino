@@ -528,6 +528,10 @@ uint8_t statusRowCount(size_t activePilots) {
 }
 
 void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t now) {
+  if (displayState.nextPilotPageMs == 0) {
+    displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
+  }
+
   const size_t pageSize = pilotRows == 0 ? 1 : pilotRows;
   const size_t pageCount = activePilots == 0 ? 1 : ((activePilots + pageSize - 1) / pageSize);
   if (displayState.pilotPageCount != pageCount) {
@@ -543,9 +547,6 @@ void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t now) {
   if (displayState.currentPilotPage >= pageCount ||
       ((size_t)displayState.currentPilotPage * pageSize) >= activePilots) {
     displayState.currentPilotPage = 0;
-    displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
-  }
-  if (displayState.nextPilotPageMs == 0) {
     displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
   }
   if (deadlineReached(now, displayState.nextPilotPageMs)) {
