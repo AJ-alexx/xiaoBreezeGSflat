@@ -1738,7 +1738,7 @@ uint32_t computeActivePilotSignature(const uint8_t* indices, size_t count) {
 }
 
 DisplayRowLayout computeDisplayRowLayout(size_t activePilots, size_t freshWeatherCount) {
-  DisplayRowLayout layout;
+  DisplayRowLayout layout{};
   layout.headerRows = activePilots <= 1 ? 2 : 0;
 
   if (activePilots > 2) {
@@ -1757,7 +1757,7 @@ DisplayRowLayout computeDisplayRowLayout(size_t activePilots, size_t freshWeathe
   // then hand every remaining OLED text row to the pilot pager so extra pilot
   // entries can fill the screen instead of leaving unused rows behind.
   if (freshWeatherCount == 0) {
-    layout.weatherRows = 1;
+    layout.weatherRows = availableWeatherRows > 0 ? 1 : 0;
   } else {
     layout.weatherRows = (uint8_t)min(freshWeatherCount,
                                       (size_t)min((size_t)availableWeatherRows,
