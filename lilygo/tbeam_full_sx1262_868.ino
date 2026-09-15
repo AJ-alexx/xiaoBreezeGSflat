@@ -1742,7 +1742,7 @@ DisplayRowLayout computeDisplayRowLayout(size_t activePilots, size_t freshWeathe
   layout.headerRows = activePilots <= 1 ? 2 : 0;
 
   if (activePilots > 2) {
-    layout.pilotRows = OLED_TEXT_ROWS - layout.headerRows;
+    layout.pilotRows = OLED_TEXT_ROWS;
     return layout;
   }
 
