@@ -541,6 +541,9 @@ void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t now) {
   }
   if (pageCount <= 1) {
     displayState.currentPilotPage = 0;
+    if (deadlineReached(now, displayState.nextPilotPageMs)) {
+      displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
+    }
     return;
   }
 
