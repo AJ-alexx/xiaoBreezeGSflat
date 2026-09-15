@@ -75,6 +75,8 @@
 #define BGSC_TEXT               "1.BGSC"
 #define BGSC_TEXT_SIZE          5
 
+constexpr uint8_t OLED_TEXT_CHAR_WIDTH = 6;
+
 struct RadioProfile {
   const char* name;
   float frequencyMhz;
@@ -454,7 +456,7 @@ uint16_t measureTextWidth(const char* text) {
   if (displayReady) {
     display.getTextBounds(text, 0, 0, &x1, &y1, &textWidth, &textHeight);
   } else {
-    textWidth = (uint16_t)(strlen(text) * 6u);
+    textWidth = (uint16_t)(strlen(text) * OLED_TEXT_CHAR_WIDTH);
   }
   return textWidth;
 }
@@ -490,11 +492,12 @@ void truncatePilotNameForRow(const char* input, const char* suffix, char* output
     return;
   }
 
+  // Names are sanitized to printable ASCII in handleNamePacket(), so
+  // byte-wise truncation stays on character boundaries here.
   size_t inputLen = 0;
-  while (input[inputLen] != '\0' && ((uint8_t)input[inputLen] < 0x80u)) {
+  while (input[inputLen] != '\0' && inputLen < FANET_NAME_MAX_LEN) {
     ++inputLen;
   }
-
   char candidate[FANET_NAME_MAX_LEN + 1];
   for (size_t visibleChars = inputLen; visibleChars > 0; --visibleChars) {
     memcpy(candidate, input, visibleChars);
@@ -531,6 +534,13 @@ void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
   snprintf(out, outLen, "%s %s %s", truncatedName, distanceText, altitudeText);
 }
 
+uint32_t pilotDistanceBucket(const PilotStatus& pilot) {
+  if (!pilot.distanceValid) {
+    return UINT32_MAX;
+  }
+  return (uint32_t)lroundf(pilot.distanceKm / PILOT_SORT_HYSTERESIS_KM);
+}
+
 bool pilotShouldSortBefore(const PilotStatus& lhs, const PilotStatus& rhs) {
   if (lhs.distanceValid != rhs.distanceValid) {
     return lhs.distanceValid;
@@ -540,15 +550,17 @@ bool pilotShouldSortBefore(const PilotStatus& lhs, const PilotStatus& rhs) {
     return lhs.lastUpdateMs > rhs.lastUpdateMs;
   }
 
-  if ((lhs.distanceKm + PILOT_SORT_HYSTERESIS_KM) < rhs.distanceKm) {
-    return true;
-  }
-  if ((rhs.distanceKm + PILOT_SORT_HYSTERESIS_KM) < lhs.distanceKm) {
-    return false;
+  const uint32_t lhsBucket = pilotDistanceBucket(lhs);
+  const uint32_t rhsBucket = pilotDistanceBucket(rhs);
+  if (lhsBucket != rhsBucket) {
+    return lhsBucket < rhsBucket;
   }
 
-  if (lhs.lastUpdateMs != rhs.lastUpdateMs) {
-    return lhs.lastUpdateMs > rhs.lastUpdateMs;
+  if (lhs.lastUpdateMs > rhs.lastUpdateMs) {
+    return true;
+  }
+  if (lhs.lastUpdateMs < rhs.lastUpdateMs) {
+    return false;
   }
 
   return lhs.distanceKm < rhs.distanceKm;
@@ -683,7 +695,7 @@ void renderStatusDisplay() {
 
 void updateMarqueeTextWidth() {
   if (!displayReady) {
-    displayState.marqueeTextWidth = (uint16_t)((sizeof(BGSC_TEXT) - 1u) * 6u * BGSC_TEXT_SIZE);
+    displayState.marqueeTextWidth = (uint16_t)((sizeof(BGSC_TEXT) - 1u) * OLED_TEXT_CHAR_WIDTH * BGSC_TEXT_SIZE);
     return;
   }
   int16_t x1 = 0;
