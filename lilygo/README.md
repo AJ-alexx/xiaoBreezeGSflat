@@ -107,10 +107,15 @@ Board-specific power control for the AXP2101 PMU also uses:
   - **3 or more pilots:** hide all status rows and use the full OLED height for pilots only.
 - Lower-priority **Walking/other** pilots are kept in cache and shown only when rows/pages remain after the higher-priority **Paraglider/Hangglider** ordering.
 - If more pilots are active than fit on one screen, the OLED paginates through the priority-sorted list and switches to the next page every **10 seconds**.
-- Fresh FANET weather packets with wind data are rendered on exactly one OLED row in this format: `<name> <wind_direction_deg>° <wind_kmh>km/h <gust_kmh>km/h` (for example `HOEHENWART 247° 18km/h 31km/h`).
+- Fresh FANET weather packets with wind data stay on exactly one OLED row and alternate every **1.5 seconds** between station label mode and temperature mode:
+  - `<name> <wind_direction_deg>° <wind_kmh>km/h <gust_kmh>km/h`
+  - `<temp>°C <wind_direction_deg>° <wind_kmh>km/h <gust_kmh>km/h`
+  - Example pair: `HOEHENWART 247° 18km/h 31km/h` / `21.5°C 247° 18km/h 31km/h`
 - If the weather sender has no cached FANET name yet, the OLED uses a deterministic ASCII fallback ID in the same row format: `Vxx-xxxx <wind_direction_deg>° <wind_kmh>km/h <gust_kmh>km/h`.
-- The weather row preserves the right-side numeric wind/gust fields and truncates only the left-side station label when necessary to stay inside the single 128 px row.
+- If the weather packet has no temperature field, the alternating temperature view shows the placeholder `--.-C` while keeping the wind direction / wind / gust values.
+- The weather row preserves the right-side numeric wind/gust fields and truncates only the left-side station label or temperature field when necessary to stay inside the single 128 px row.
 - Weather reception still stays fresh for **60 seconds** after the latest valid FANET weather packet with wind data, then the weather/status row falls back to `WX RX: NO`.
+- A truly new pilot identity can trigger a short popup with a brief blink/invert wake effect and a centered large pilot label, after which the OLED automatically returns to the normal status/paging view. Repeated alerts are rate-limited by a cooldown so busy RF traffic does not keep flashing the display.
 - Every **3 minutes**, the normal OLED view is interrupted by a full-height `1.BGSC` marquee scrolling from **right to left** before the sketch returns to the dynamic pilot/status layout.
 - If the OLED cannot be initialized, the sketch falls back to **headless mode**: LoRa RX, FANET decode, serial JSON output, and weather hold logic keep running, and the serial log prints a short OLED fallback diagnostic.
 
@@ -124,6 +129,24 @@ At the top of `tbeam_full_sx1262_868.ino`, the compile-time switch below control
 
 - `1` (default): keep **Walking/other** pilots in the cache and show them only after all visible **Paraglider/Hangglider** entries.
 - `0`: still track/cache all received pilots, but reserve OLED pilot rows/pages for **Paraglider/Hangglider** only.
+
+### Weather / new-pilot UI toggles
+
+The same sketch also exposes these UI timing/configuration macros near the top of the file:
+
+```cpp
+#define WX_LINE_ALTERNATE_MS    1500UL
+#define ENABLE_NEW_PILOT_POPUP  1
+#define NEW_PILOT_POPUP_MS      1800UL
+#define NEW_PILOT_BLINK_COUNT   1
+#define NEW_PILOT_EVENT_COOLDOWN_MS 10000UL
+```
+
+- `WX_LINE_ALTERNATE_MS`: switches the weather row between `name` and `temperature` mode.
+- `ENABLE_NEW_PILOT_POPUP`: enables/disables the temporary large-name popup entirely.
+- `NEW_PILOT_POPUP_MS`: how long the popup stays on screen before normal paging resumes.
+- `NEW_PILOT_BLINK_COUNT`: how many short invert blinks happen when the popup starts.
+- `NEW_PILOT_EVENT_COOLDOWN_MS`: minimum gap between popup alerts, even if several new pilots appear in quick succession.
 
 ## Typical setup notes
 

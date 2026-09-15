@@ -177,16 +177,22 @@
 #define GPS_PUMP_BUDGET_MS      8UL
 #define DISPLAY_REFRESH_MS      250UL
 #define WX_RX_HOLD_MS           60000UL
+#define WX_LINE_ALTERNATE_MS    1500UL
 #define WX_DEBUG_INTERVAL_MS    5000UL
 #define PILOT_HOLD_MS           5000UL
 #define PILOT_PAGE_MS           10000UL
 #define ALLOW_NON_FLYING_WHEN_SPACE 1
+#define ENABLE_NEW_PILOT_POPUP  1
+#define NEW_PILOT_POPUP_MS      1800UL
+#define NEW_PILOT_BLINK_COUNT   1
+#define NEW_PILOT_EVENT_COOLDOWN_MS 10000UL
 #define BGSC_MARQUEE_PERIOD_MS  180000UL
 #define BGSC_MARQUEE_STEP_MS    30UL
 #define BGSC_MARQUEE_STEP_PX    2
 #define BGSC_TEXT               "1.BGSC"
 #define BGSC_TEXT_SIZE          5
 #define LORA_SPI_FREQUENCY_HZ   4000000UL
+constexpr uint32_t NEW_PILOT_BLINK_STEP_MS = 120UL;
 
 constexpr uint8_t OLED_TEXT_CHAR_WIDTH = 6;
 constexpr uint8_t OLED_PILOT_TEXT_SIZE = 1;
@@ -270,9 +276,18 @@ struct WeatherStatus {
   bool valid = false;
   uint8_t vendor = 0;
   uint16_t address = 0;
+  bool temperatureValid = false;
+  int16_t temperatureTenthsC = 0;
   uint16_t windDirectionDeg = 0;
   uint16_t windSpeedKmh = 0;
   uint16_t gustKmh = 0;
+};
+
+struct KnownPilotEntry {
+  bool used = false;
+  uint8_t vendor = 0;
+  uint16_t address = 0;
+  uint32_t lastSeenMs = 0;
 };
 
 constexpr uint8_t FANET_TYPE_TRACKING = 0x01;
@@ -284,15 +299,19 @@ constexpr uint8_t FANET_AIRCRAFT_WALKING = 0x03;
 constexpr size_t FANET_NAME_MAX_LEN = 64;
 constexpr size_t NAME_CACHE_SIZE = 12;
 constexpr size_t PILOT_CACHE_SIZE = 12;
+constexpr size_t KNOWN_PILOT_CACHE_SIZE = 32;
 constexpr uint8_t OLED_TEXT_ROWS = OLED_HEIGHT / 8;
 constexpr float PILOT_SORT_HYSTERESIS_KM = 0.05f;
 
 struct DisplayState {
   NameCacheEntry nameCache[NAME_CACHE_SIZE];
   PilotStatus pilots[PILOT_CACHE_SIZE];
+  KnownPilotEntry knownPilots[KNOWN_PILOT_CACHE_SIZE];
   WeatherStatus weather;
   uint32_t lastWeatherRxMs = 0;
   uint32_t lastWeatherDebugMs = 0;
+  uint32_t nextWeatherToggleMs = WX_LINE_ALTERNATE_MS;
+  bool weatherShowTemperature = false;
   uint32_t lastDisplayRefreshMs = 0;
   uint32_t nextPilotPageMs = PILOT_PAGE_MS;
   uint8_t currentPilotPage = 0;
@@ -308,14 +327,28 @@ struct DisplayState {
   int16_t marqueeX = OLED_WIDTH;
   uint16_t marqueeTextWidth = sizeof(BGSC_TEXT) - 1;
   uint32_t lastMarqueeStepMs = 0;
+  bool newPilotPopupActive = false;
+  bool newPilotPopupInverted = false;
+  uint8_t newPilotPopupBlinkTogglesRemaining = 0;
+  uint8_t newPilotPopupVendor = 0;
+  uint16_t newPilotPopupAddress = 0;
+  uint32_t newPilotPopupUntilMs = 0;
+  uint32_t nextNewPilotPopupBlinkMs = 0;
+  uint32_t lastNewPilotPopupMs = 0;
+  char newPilotPopupLabel[FANET_NAME_MAX_LEN + 1] = "";
 };
 
 DisplayState displayState;
 
 bool gpsOk();
 String lookupDeviceName(uint8_t vendor, uint16_t address);
+bool deadlineReached(uint32_t now, uint32_t deadline);
+uint16_t measureScaledTextWidth(const char* text, uint8_t textSize);
+void truncateTextToWidth(const char* input, uint8_t textSize, uint16_t maxWidth, char* output, size_t outputLen);
 void truncatePilotNameForRow(const char* input, const char* suffix, char* output, size_t outputLen);
 void truncateWeatherLabelForRow(const char* input, const char* suffix, char* output, size_t outputLen);
+void formatWeatherDeviceLabel(uint8_t vendor, uint16_t address, char* out, size_t outLen);
+void renderNewPilotPopup();
 
 constexpr char OLED_DEGREE_SYMBOL = '\xF8';
 
@@ -348,6 +381,44 @@ static const char* radioStateToText(int state) {
     default:
       return "unknown";
   }
+}
+
+void renderNewPilotPopup() {
+  if (!displayReady) {
+    return;
+  }
+
+  char popupText[FANET_NAME_MAX_LEN + 1];
+  popupText[0] = '\0';
+  uint8_t textSize = 3;
+
+  while (textSize > 1 &&
+         measureScaledTextWidth(displayState.newPilotPopupLabel, textSize) > OLED_WIDTH) {
+    --textSize;
+  }
+
+  truncateTextToWidth(displayState.newPilotPopupLabel, textSize, OLED_WIDTH, popupText, sizeof(popupText));
+  if (popupText[0] == '\0') {
+    popupText[0] = '-';
+    popupText[1] = '\0';
+  }
+
+  int16_t x1 = 0;
+  int16_t y1 = 0;
+  uint16_t textWidth = 0;
+  uint16_t textHeight = 0;
+
+  display.clearDisplay();
+  display.setFont();
+  display.setTextSize(textSize);
+  display.setTextColor(SSD1306_WHITE);
+  display.setTextWrap(false);
+  display.getTextBounds(popupText, 0, 0, &x1, &y1, &textWidth, &textHeight);
+  const int16_t cursorX = (int16_t)((OLED_WIDTH - textWidth) / 2) - x1;
+  const int16_t cursorY = (int16_t)((OLED_HEIGHT - textHeight) / 2) - y1;
+  display.setCursor(cursorX < 0 ? 0 : cursorX, cursorY < 0 ? 0 : cursorY);
+  display.print(popupText);
+  display.display();
 }
 
 bool isPinUsed(int pin) {
@@ -605,6 +676,17 @@ int findPilotEntry(uint8_t vendor, uint16_t address) {
   return -1;
 }
 
+int findKnownPilotEntry(uint8_t vendor, uint16_t address) {
+  for (size_t i = 0; i < KNOWN_PILOT_CACHE_SIZE; ++i) {
+    if (displayState.knownPilots[i].used &&
+        displayState.knownPilots[i].vendor == vendor &&
+        displayState.knownPilots[i].address == address) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
 bool isHighPriorityAircraftType(uint8_t aircraftType) {
   return aircraftType == FANET_AIRCRAFT_PARAGLIDER ||
          aircraftType == FANET_AIRCRAFT_HANGGLIDER;
@@ -787,6 +869,39 @@ String lookupDeviceName(uint8_t vendor, uint16_t address) {
   return "-";
 }
 
+bool rememberKnownPilot(uint8_t vendor, uint16_t address, uint32_t now) {
+  int slot = findKnownPilotEntry(vendor, address);
+  if (slot >= 0) {
+    displayState.knownPilots[slot].lastSeenMs = now;
+    return false;
+  }
+
+  for (size_t i = 0; i < KNOWN_PILOT_CACHE_SIZE; ++i) {
+    if (!displayState.knownPilots[i].used) {
+      displayState.knownPilots[i].used = true;
+      displayState.knownPilots[i].vendor = vendor;
+      displayState.knownPilots[i].address = address;
+      displayState.knownPilots[i].lastSeenMs = now;
+      return true;
+    }
+  }
+
+  size_t oldestSlot = 0;
+  uint32_t oldestSeenMs = UINT32_MAX;
+  for (size_t i = 0; i < KNOWN_PILOT_CACHE_SIZE; ++i) {
+    if (displayState.knownPilots[i].lastSeenMs <= oldestSeenMs) {
+      oldestSeenMs = displayState.knownPilots[i].lastSeenMs;
+      oldestSlot = i;
+    }
+  }
+
+  displayState.knownPilots[oldestSlot].used = true;
+  displayState.knownPilots[oldestSlot].vendor = vendor;
+  displayState.knownPilots[oldestSlot].address = address;
+  displayState.knownPilots[oldestSlot].lastSeenMs = now;
+  return true;
+}
+
 bool gpsOk() {
   return gps.location.isValid() && gps.location.age() < 10000;
 }
@@ -817,6 +932,127 @@ void formatWeatherDeviceLabel(uint8_t vendor, uint16_t address, char* out, size_
   snprintf(out, outLen, "V%02X-%04X", vendor, address);
 }
 
+void formatWeatherTemperatureLabel(char* out, size_t outLen) {
+  if (outLen == 0) {
+    return;
+  }
+
+  if (!displayState.weather.temperatureValid) {
+    snprintf(out, outLen, "--.-C");
+    return;
+  }
+
+  const int16_t tempTenthsC = displayState.weather.temperatureTenthsC;
+  const long tempAbsTenthsC = labs((long)tempTenthsC);
+  snprintf(out,
+           outLen,
+           "%s%ld.%ld%cC",
+           tempTenthsC < 0 ? "-" : "",
+           tempAbsTenthsC / 10L,
+           tempAbsTenthsC % 10L,
+           OLED_DEGREE_SYMBOL);
+}
+
+void updateWeatherDisplayMode(uint32_t now) {
+  if (displayState.nextWeatherToggleMs == 0) {
+    displayState.nextWeatherToggleMs = now + WX_LINE_ALTERNATE_MS;
+    return;
+  }
+
+  if (!deadlineReached(now, displayState.nextWeatherToggleMs)) {
+    return;
+  }
+
+  const uint32_t elapsed = now - displayState.nextWeatherToggleMs;
+  const uint32_t toggles = 1 + (elapsed / WX_LINE_ALTERNATE_MS);
+  if ((toggles & 0x01u) != 0u) {
+    displayState.weatherShowTemperature = !displayState.weatherShowTemperature;
+  }
+  displayState.nextWeatherToggleMs += toggles * WX_LINE_ALTERNATE_MS;
+}
+
+void setNewPilotPopupInversion(bool inverted) {
+  if (!displayReady || displayState.newPilotPopupInverted == inverted) {
+    return;
+  }
+
+  display.invertDisplay(inverted);
+  displayState.newPilotPopupInverted = inverted;
+}
+
+void stopNewPilotPopup() {
+  setNewPilotPopupInversion(false);
+  displayState.newPilotPopupActive = false;
+  displayState.newPilotPopupBlinkTogglesRemaining = 0;
+}
+
+void refreshNewPilotPopupLabel(uint8_t vendor, uint16_t address) {
+  if (!displayState.newPilotPopupActive ||
+      displayState.newPilotPopupVendor != vendor ||
+      displayState.newPilotPopupAddress != address) {
+    return;
+  }
+
+  formatWeatherDeviceLabel(vendor,
+                           address,
+                           displayState.newPilotPopupLabel,
+                           sizeof(displayState.newPilotPopupLabel));
+  displayState.lastDisplayRefreshMs = 0;
+}
+
+void startNewPilotPopup(uint8_t vendor, uint16_t address) {
+#if ENABLE_NEW_PILOT_POPUP
+  if (!displayReady) {
+    return;
+  }
+
+  const uint32_t now = millis();
+  if (displayState.lastNewPilotPopupMs != 0 &&
+      (uint32_t)(now - displayState.lastNewPilotPopupMs) < NEW_PILOT_EVENT_COOLDOWN_MS) {
+    return;
+  }
+
+  displayState.newPilotPopupActive = true;
+  displayState.newPilotPopupVendor = vendor;
+  displayState.newPilotPopupAddress = address;
+  displayState.newPilotPopupUntilMs = now + NEW_PILOT_POPUP_MS;
+  displayState.nextNewPilotPopupBlinkMs = now;
+  displayState.newPilotPopupBlinkTogglesRemaining = (uint8_t)(NEW_PILOT_BLINK_COUNT * 2u);
+  displayState.lastNewPilotPopupMs = now;
+  formatWeatherDeviceLabel(vendor,
+                           address,
+                           displayState.newPilotPopupLabel,
+                           sizeof(displayState.newPilotPopupLabel));
+  display.dim(false);
+  display.ssd1306_command(SSD1306_DISPLAYON);
+  setNewPilotPopupInversion(false);
+  displayState.lastDisplayRefreshMs = 0;
+#else
+  (void)vendor;
+  (void)address;
+#endif
+}
+
+bool updateNewPilotPopupState(uint32_t now) {
+  if (!displayState.newPilotPopupActive) {
+    return false;
+  }
+
+  while (displayState.newPilotPopupBlinkTogglesRemaining > 0 &&
+         deadlineReached(now, displayState.nextNewPilotPopupBlinkMs)) {
+    setNewPilotPopupInversion(!displayState.newPilotPopupInverted);
+    displayState.newPilotPopupBlinkTogglesRemaining--;
+    displayState.nextNewPilotPopupBlinkMs += NEW_PILOT_BLINK_STEP_MS;
+  }
+
+  if (deadlineReached(now, displayState.newPilotPopupUntilMs)) {
+    stopNewPilotPopup();
+    return false;
+  }
+
+  return true;
+}
+
 uint16_t decodeWeatherHeadingDegrees(uint8_t headingByte) {
   return (uint16_t)lroundf((headingByte * 360.0f) / 256.0f) % 360u;
 }
@@ -845,7 +1081,9 @@ bool decodeWeatherPacket(const uint8_t* data, size_t len, WeatherStatus& weather
     if ((idx + 1u) > len) {
       return false;
     }
-    idx += 1u;
+    const int8_t rawTemp = (int8_t)data[idx++];
+    weather.temperatureValid = true;
+    weather.temperatureTenthsC = (int16_t)rawTemp * 5;
   }
 
   if ((flags & 0x20u) == 0) {
@@ -881,7 +1119,11 @@ void formatWeatherLine(char* out, size_t outLen) {
   char name[FANET_NAME_MAX_LEN + 1] = "-";
   char truncatedName[FANET_NAME_MAX_LEN + 1] = "-";
   char suffix[40];
-  formatWeatherDeviceLabel(displayState.weather.vendor, displayState.weather.address, name, sizeof(name));
+  if (displayState.weatherShowTemperature) {
+    formatWeatherTemperatureLabel(name, sizeof(name));
+  } else {
+    formatWeatherDeviceLabel(displayState.weather.vendor, displayState.weather.address, name, sizeof(name));
+  }
   snprintf(suffix,
            sizeof(suffix),
            "%u%c %ukm/h %ukm/h",
@@ -918,12 +1160,60 @@ uint16_t measurePilotRowTextWidth(const char* text) {
   return (uint16_t)(strlen(text) * OLED_TEXT_CHAR_WIDTH * OLED_PILOT_TEXT_SIZE);
 }
 
+uint16_t measureScaledTextWidth(const char* text, uint8_t textSize) {
+  if (displayReady) {
+    int16_t x1 = 0;
+    int16_t y1 = 0;
+    uint16_t textWidth = 0;
+    uint16_t textHeight = 0;
+    display.setTextSize(textSize);
+    display.getTextBounds(text, 0, 0, &x1, &y1, &textWidth, &textHeight);
+    return textWidth;
+  }
+
+  return (uint16_t)(strlen(text) * OLED_TEXT_CHAR_WIDTH * textSize);
+}
+
 void drawTextRow(uint8_t row, const char* text) {
   if (!displayReady || row >= OLED_TEXT_ROWS) {
     return;
   }
   display.setCursor(0, row * 8);
   display.print(text);
+}
+
+void truncateTextToWidth(const char* input, uint8_t textSize, uint16_t maxWidth, char* output, size_t outputLen) {
+  if (outputLen == 0) {
+    return;
+  }
+
+  if (measureScaledTextWidth(input, textSize) <= maxWidth) {
+    snprintf(output, outputLen, "%s", input);
+    return;
+  }
+
+  size_t inputLen = 0;
+  while (input[inputLen] != '\0' && inputLen < FANET_NAME_MAX_LEN) {
+    ++inputLen;
+  }
+
+  const uint16_t ellipsisWidth = measureScaledTextWidth("...", textSize);
+  if (ellipsisWidth > maxWidth) {
+    output[0] = '\0';
+    return;
+  }
+
+  char candidate[FANET_NAME_MAX_LEN + 1];
+  for (size_t visibleChars = inputLen; visibleChars > 0; --visibleChars) {
+    memcpy(candidate, input, visibleChars);
+    memcpy(candidate + visibleChars, "...", 4);
+    if (measureScaledTextWidth(candidate, textSize) <= maxWidth) {
+      snprintf(output, outputLen, "%s", candidate);
+      return;
+    }
+  }
+
+  snprintf(output, outputLen, "...");
 }
 
 void truncatePilotNameForRow(const char* input, const char* suffix, char* output, size_t outputLen) {
@@ -1234,6 +1524,7 @@ void renderStatusDisplay() {
   const bool wifiConnected = WiFi.status() == WL_CONNECTED;
   expireStalePilots(now);
   refreshPilotDistancesIfNeeded();
+  updateWeatherDisplayMode(now);
 
   uint8_t pilotIndices[PILOT_CACHE_SIZE];
   const size_t activePilots = collectActivePilotIndices(pilotIndices, PILOT_CACHE_SIZE);
@@ -1345,6 +1636,16 @@ void updateDisplay() {
   }
 
   const uint32_t now = millis();
+  if (updateNewPilotPopupState(now)) {
+    if ((now - displayState.lastDisplayRefreshMs) < DISPLAY_REFRESH_MS) {
+      return;
+    }
+
+    displayState.lastDisplayRefreshMs = now;
+    renderNewPilotPopup();
+    return;
+  }
+
   if (displayState.marqueeActive || deadlineReached(now, displayState.nextMarqueeMs)) {
     renderMarquee();
     return;
@@ -1383,6 +1684,7 @@ void initDisplay() {
   updateMarqueeTextWidth();
   displayState.nextMarqueeMs = millis() + BGSC_MARQUEE_PERIOD_MS;
   displayState.nextPilotPageMs = millis() + PILOT_PAGE_MS;
+  displayState.nextWeatherToggleMs = millis() + WX_LINE_ALTERNATE_MS;
   renderStatusDisplay();
 }
 
@@ -1396,6 +1698,8 @@ void handleWeatherPacket(const uint8_t* data, size_t len) {
   const bool changed = !displayState.weather.valid ||
                        displayState.weather.vendor != decodedWeather.vendor ||
                        displayState.weather.address != decodedWeather.address ||
+                       displayState.weather.temperatureValid != decodedWeather.temperatureValid ||
+                       displayState.weather.temperatureTenthsC != decodedWeather.temperatureTenthsC ||
                        displayState.weather.windDirectionDeg != decodedWeather.windDirectionDeg ||
                        displayState.weather.windSpeedKmh != decodedWeather.windSpeedKmh ||
                        displayState.weather.gustKmh != decodedWeather.gustKmh;
@@ -1436,6 +1740,7 @@ void handleNamePacket(const uint8_t* data, size_t len) {
   }
 
   rememberDeviceName(header.vendor, header.address, cleanName);
+  refreshNewPilotPopupLabel(header.vendor, header.address);
 }
 
 void handleTrackingPacket(const uint8_t* data, size_t len) {
@@ -1451,6 +1756,8 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
   const int altitudeM = (int)(altitudeWord & 0x07FFu) * ((altitudeWord & 0x0800u) ? 4 : 1);
   const uint8_t aircraftType = (uint8_t)((altitudeWord >> 12) & 0x07u);
 
+  const uint32_t now = millis();
+  const bool isNewPilotIdentity = rememberKnownPilot(header.vendor, header.address, now);
   const bool isNewPilot = findPilotEntry(header.vendor, header.address) < 0;
   const int slot = ensurePilotEntry(header.vendor, header.address);
   if (slot < 0) {
@@ -1466,9 +1773,13 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
   pilot.longitude = lon;
   pilot.altitudeM = altitudeM;
   pilot.aircraftType = aircraftType;
-  pilot.lastUpdateMs = millis();
+  pilot.lastUpdateMs = now;
   pilot.name = lookupDeviceName(header.vendor, header.address);
   recalculatePilotDistance(pilot);
+
+  if (isNewPilotIdentity) {
+    startNewPilotPopup(header.vendor, header.address);
+  }
 
   if (isNewPilot || previousAircraftType != aircraftType) {
     Serial.printf("[PILOT] V%02X-%04X type=%s priority=%s display=%s\n",
