@@ -134,6 +134,8 @@ struct PilotStatus {
   float longitude = 0.0f;
   float distanceKm = 0.0f;
   bool distanceValid = false;
+  float sortDistanceKm = 0.0f;
+  bool sortDistanceValid = false;
   int altitudeM = 0;
   uint32_t lastUpdateMs = 0;
 };
@@ -308,6 +310,15 @@ void recalculatePilotDistance(PilotStatus& pilot) {
   } else {
     pilot.distanceValid = false;
     pilot.distanceKm = 0.0f;
+  }
+
+  if (!pilot.distanceValid) {
+    pilot.sortDistanceValid = false;
+    pilot.sortDistanceKm = 0.0f;
+  } else if (!pilot.sortDistanceValid ||
+             fabsf(pilot.distanceKm - pilot.sortDistanceKm) >= PILOT_SORT_HYSTERESIS_KM) {
+    pilot.sortDistanceKm = pilot.distanceKm;
+    pilot.sortDistanceValid = true;
   }
 }
 
@@ -534,26 +545,20 @@ void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
   snprintf(out, outLen, "%s %s %s", truncatedName, distanceText, altitudeText);
 }
 
-uint32_t pilotDistanceBucket(const PilotStatus& pilot) {
-  if (!pilot.distanceValid) {
-    return UINT32_MAX;
-  }
-  return (uint32_t)floorf(pilot.distanceKm / PILOT_SORT_HYSTERESIS_KM);
-}
-
 bool pilotShouldSortBefore(const PilotStatus& lhs, const PilotStatus& rhs) {
-  if (lhs.distanceValid != rhs.distanceValid) {
-    return lhs.distanceValid;
+  if (lhs.sortDistanceValid != rhs.sortDistanceValid) {
+    return lhs.sortDistanceValid;
   }
 
-  if (!lhs.distanceValid) {
+  if (!lhs.sortDistanceValid) {
     return lhs.lastUpdateMs > rhs.lastUpdateMs;
   }
 
-  const uint32_t lhsBucket = pilotDistanceBucket(lhs);
-  const uint32_t rhsBucket = pilotDistanceBucket(rhs);
-  if (lhsBucket != rhsBucket) {
-    return lhsBucket < rhsBucket;
+  if (lhs.sortDistanceKm < rhs.sortDistanceKm) {
+    return true;
+  }
+  if (lhs.sortDistanceKm > rhs.sortDistanceKm) {
+    return false;
   }
 
   if (lhs.distanceKm < rhs.distanceKm) {
