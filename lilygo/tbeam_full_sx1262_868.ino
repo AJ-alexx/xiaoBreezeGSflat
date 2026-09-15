@@ -561,7 +561,7 @@ void formatPilotSuffix(const PilotStatus& pilot,
                        size_t altitudeLen,
                        char* suffixText,
                        size_t suffixLen) {
-  const uint16_t distanceKm = pilot.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(pilot.distanceKm);
+  const uint16_t distanceKm = pilot.distanceKm < 0.0f ? 0U : (uint16_t)pilot.distanceKm;
 
   if (pilot.distanceValid) {
     snprintf(distanceText, distanceLen, "%ukm", distanceKm);
