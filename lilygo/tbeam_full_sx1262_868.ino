@@ -160,8 +160,12 @@ struct DisplayState {
   uint32_t lastDisplayRefreshMs = 0;
   uint32_t nextPilotPageMs = PILOT_PAGE_MS;
   uint8_t currentPilotPage = 0;
+  uint8_t lastActivePilotCount = 0;
   uint8_t pilotPageCount = 1;
   uint32_t pilotPageRemainingMs = PILOT_PAGE_MS;
+  bool lastGpsDistanceValid = false;
+  float lastGpsDistanceLat = 0.0f;
+  float lastGpsDistanceLon = 0.0f;
   uint32_t nextMarqueeMs = BGSC_MARQUEE_PERIOD_MS;
   bool marqueeActive = false;
   int16_t marqueeX = OLED_WIDTH;
@@ -307,6 +311,31 @@ void recalculatePilotDistances() {
   for (size_t i = 0; i < PILOT_CACHE_SIZE; ++i) {
     recalculatePilotDistance(displayState.pilots[i]);
   }
+}
+
+void refreshPilotDistancesIfNeeded() {
+  if (gpsOk()) {
+    const float lat = gps.location.lat();
+    const float lon = gps.location.lng();
+    if (displayState.lastGpsDistanceValid &&
+        fabsf(lat - displayState.lastGpsDistanceLat) <= 0.00001f &&
+        fabsf(lon - displayState.lastGpsDistanceLon) <= 0.00001f) {
+      return;
+    }
+
+    recalculatePilotDistances();
+    displayState.lastGpsDistanceValid = true;
+    displayState.lastGpsDistanceLat = lat;
+    displayState.lastGpsDistanceLon = lon;
+    return;
+  }
+
+  if (!displayState.lastGpsDistanceValid) {
+    return;
+  }
+
+  recalculatePilotDistances();
+  displayState.lastGpsDistanceValid = false;
 }
 
 int ensurePilotEntry(uint8_t vendor, uint16_t address) {
@@ -501,7 +530,8 @@ uint8_t statusRowCount(size_t activePilots) {
 void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t now) {
   const size_t pageSize = pilotRows == 0 ? 1 : pilotRows;
   const size_t pageCount = activePilots == 0 ? 1 : ((activePilots + pageSize - 1) / pageSize);
-  if (displayState.pilotPageCount != pageCount) {
+  if (displayState.lastActivePilotCount != activePilots || displayState.pilotPageCount != pageCount) {
+    displayState.lastActivePilotCount = activePilots;
     displayState.pilotPageCount = pageCount;
     displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
     displayState.currentPilotPage = 0;
@@ -532,7 +562,7 @@ void renderStatusDisplay() {
   const uint32_t now = millis();
   const bool wifiConnected = WiFi.status() == WL_CONNECTED;
   expireStalePilots(now);
-  recalculatePilotDistances();
+  refreshPilotDistancesIfNeeded();
 
   uint8_t pilotIndices[PILOT_CACHE_SIZE];
   const size_t activePilots = collectActivePilotIndices(pilotIndices, PILOT_CACHE_SIZE);
