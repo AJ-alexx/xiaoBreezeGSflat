@@ -13,6 +13,25 @@ The sketch is receive-focused and emits each received LoRa packet as JSON on the
 
 - `tbeam_full_sx1262_868.ino` - full receive-oriented FANET sketch for T-Beam v1.2 / SX1262 / 868 MHz
 
+## Board profile selection
+
+At the top of `tbeam_full_sx1262_868.ino`, change only:
+
+```cpp
+#define ACTIVE_BOARD_PROFILE BOARD_PROFILE_TBEAM_AXP2101_V12_LEGACY
+```
+
+Available profiles:
+
+- `BOARD_PROFILE_TBEAM_AXP2101_V12_LEGACY`
+  Keeps the sketch's original pin assumptions and explicitly drives `RXEN/TXEN`.
+- `BOARD_PROFILE_TBEAM_AXP2101_V12_OFFICIAL`
+  Matches LilyGO's SX1262 example pin usage and does **not** drive external `RXEN/TXEN`.
+- `BOARD_PROFILE_TTGO_LORA32_SX1262`
+  Uses the common TTGO/T-Beam SX1262 pinout without AXP2101 rail setup or `RXEN/TXEN` driving.
+
+On boot, the sketch now prints the selected board profile name plus the full pin mapping so that profile mismatches are visible immediately in the Serial Monitor.
+
 ## Required libraries
 
 Install these in **Sketch -> Include Library -> Manage Libraries...**:
@@ -77,20 +96,34 @@ Board-specific power control for the AXP2101 PMU also uses:
 ## Typical setup notes
 
 - Attach the **868 MHz LoRa antenna** before powering the board.
-- The pin definitions at the top of the sketch are marked as **typical for T-Beam v1.2; adjust if needed**.
-- The sketch enables the **RX frontend path** during setup by driving the `RXEN` / `TXEN` pins for receive mode.
-- AXP2101 power rails for LoRa and GPS are enabled in software during startup.
+- The board profile at the top of the sketch is the only setting you should normally change first; avoid hand-editing individual pins until you have tried the provided profiles.
+- The legacy board profile enables the **RX frontend path** by driving `RXEN` / `TXEN` for receive mode; the other profiles leave those pins untouched.
+- AXP2101 power rails for LoRa and GPS are enabled in software only on the AXP2101 profiles.
+
+## Known-good combinations
+
+- **LILYGO T-Beam AXP2101 + SX1262**
+  Start with `BOARD_PROFILE_TBEAM_AXP2101_V12_LEGACY`. If `radio.begin ... -2` persists, try `BOARD_PROFILE_TBEAM_AXP2101_V12_OFFICIAL`.
+- **TTGO / T-Beam ESP32 boards using the common SX1262 pinout and no separate AXP2101-controlled rails**
+  Try `BOARD_PROFILE_TTGO_LORA32_SX1262`.
 
 ## Troubleshooting
 
 - **`AXP2101 init failed`**  
   Check that `XPowersLib` is installed and that the selected board target matches your T-Beam's ESP32 variant.
 
-- **`radio.begin failed`**  
-  Double-check the SX1262 pin mapping at the top of the sketch and confirm that your board is the **AXP2101 v1.2 / SX1262** version.
+- **`radio.begin failed ... -2`**
+  `-2` usually means the SX1262 did not answer over SPI. In order:
+  1. Confirm the board really has an **SX1262** radio.
+  2. Try another `ACTIVE_BOARD_PROFILE` before editing individual pins.
+  3. Compare the boot-time `[PINS]` and `[LoRa] Preflight ...` lines with your board's schematic or vendor example.
+  4. Re-check antenna, power, and the selected Arduino board target (`ESP32`, not `ESP32-S3`, for classic T-Beam ESP32 hardware).
+
+- **`gpio_pullup_en(85): GPIO number error`**
+  The sketch does **not** explicitly enable pull-ups on ESP32 input-only GPIOs such as `34-39`. If this warning still appears, it is usually coming from the selected Arduino core/board variant or another library during startup. It is noisy but typically non-fatal unless radio or I2C initialization also fails.
 
 - **No packets received**  
-  Verify the sender really uses **868.2 / 250 kHz / SF7 / CR 4/5 / SyncWord 0xF1**. If needed, adjust the profile list or flip the frontend enable logic for `RXEN` / `TXEN` to match your board revision.
+  Verify the sender really uses **868.2 / 250 kHz / SF7 / CR 4/5 / SyncWord 0xF1**. If needed, adjust the profile list or switch to a board profile that better matches your board's frontend wiring.
 
 - **No GPS fix**  
   Move outdoors, wait a few minutes after cold start, and confirm the GPS antenna/module is present and powered.
