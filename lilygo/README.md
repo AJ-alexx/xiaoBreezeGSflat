@@ -102,9 +102,10 @@ Board-specific power control for the AXP2101 PMU also uses:
 - Pilot rows are rendered as **name + distance + altitude** on a single OLED row; long pilot names are always shortened first so the right-side distance/altitude telemetry remains visible, and if the numeric suffix ever becomes too wide it falls back to a shorter exact `distance/altitude` form to preserve the row width.
 - Stale pilots are removed after 5 seconds without updates, and active pilots are sorted in four display-priority tiers: **Paraglider first**, **Walking second**, **Hangglider third**, then **all remaining aircraft types**. Inside each tier, the existing **nearest distance first** ordering is preserved with the same **50 m hysteresis** and recency tiebreaker so nearby pilots do not keep swapping order on tiny distance changes.
 - Display content depends on the current active pilot count:
-  - **0 or 1 pilot:** show `GPS`, `WIFI`, and one weather/status row, plus pilot rows in the remaining space.
+  - **0 or 1 pilot:** show `GPS` at the top-left, current time at the top-right, `WIFI`, and one weather/status row, plus pilot rows in the remaining space.
   - **2 pilots:** hide `GPS` and `WIFI`, keep only the single weather/status row, and use the other rows for both pilots.
   - **3 or more pilots:** hide all status rows and use the full OLED height for pilots only.
+- The top-right clock uses fresh TinyGPSPlus date/time data and currently shows **UTC** as `HH:MM`; until GPS time becomes valid/fresh, it shows the placeholder `--:--`.
 - Lower-priority aircraft are kept in cache and shown only when rows/pages remain after the higher-priority **Paraglider / Walking / Hangglider** ordering.
 - If more pilots are active than fit on one screen, the OLED paginates through the priority-sorted list and switches to the next page every **10 seconds**.
 - Fresh FANET weather packets with wind data are cached per sender (default cache size: **8 stations**) for **60 seconds** each and rotated on the single OLED weather row.
