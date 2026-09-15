@@ -561,7 +561,7 @@ void formatPilotSuffix(const PilotStatus& pilot,
                        size_t altitudeLen,
                        char* suffixText,
                        size_t suffixLen) {
-  const uint16_t distanceKm = pilot.distanceKm < 0.0f ? 0U : (uint16_t)pilot.distanceKm;
+  const uint16_t distanceKm = pilot.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(pilot.distanceKm);
 
   if (pilot.distanceValid) {
     snprintf(distanceText, distanceLen, "%ukm", distanceKm);
@@ -580,8 +580,7 @@ void formatPilotSuffix(const PilotStatus& pilot,
     snprintf(distanceText, distanceLen, "--");
   }
   snprintf(altitudeText, altitudeLen, "%d", pilot.altitudeM);
-  // Exact compact fallback: Earth-bounded distance and FANET tracking altitude
-  // limits keep this representation short enough for one OLED row.
+  // Compact exact fallback to preserve both values when the normal suffix is too wide.
   snprintf(suffixText, suffixLen, "%s/%s", distanceText, altitudeText);
 }
 
