@@ -382,7 +382,7 @@ void expireStalePilots(uint32_t now) {
     PilotStatus& pilot = displayState.pilots[i];
     if (pilot.used &&
         pilot.lastUpdateMs != 0 &&
-        (uint32_t)(now - pilot.lastUpdateMs) > PILOT_HOLD_MS) {
+        (uint32_t)(now - pilot.lastUpdateMs) >= PILOT_HOLD_MS) {
       pilot = PilotStatus{};
     }
   }
