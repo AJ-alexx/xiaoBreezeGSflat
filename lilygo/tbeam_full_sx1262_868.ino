@@ -162,6 +162,7 @@ struct DisplayState {
   uint8_t currentPilotPage = 0;
   uint8_t pilotPageCount = 1;
   uint32_t pilotPageRemainingMs = PILOT_PAGE_MS;
+  bool pilotPageWasDueAtMarqueeStart = false;
   bool lastGpsDistanceValid = false;
   float lastGpsDistanceLat = 0.0f;
   float lastGpsDistanceLon = 0.0f;
@@ -609,7 +610,8 @@ void updateMarqueeTextWidth() {
 void beginMarquee() {
   const uint32_t now = millis();
   displayState.marqueeActive = true;
-  displayState.pilotPageRemainingMs = deadlineReached(now, displayState.nextPilotPageMs)
+  displayState.pilotPageWasDueAtMarqueeStart = deadlineReached(now, displayState.nextPilotPageMs);
+  displayState.pilotPageRemainingMs = displayState.pilotPageWasDueAtMarqueeStart
                                           ? 0
                                           : (displayState.nextPilotPageMs - now);
   updateMarqueeTextWidth();
@@ -650,7 +652,9 @@ void renderMarquee() {
   displayState.marqueeX -= BGSC_MARQUEE_STEP_PX;
   if (displayState.marqueeX < -(int16_t)displayState.marqueeTextWidth) {
     displayState.marqueeActive = false;
-    displayState.nextPilotPageMs = now + displayState.pilotPageRemainingMs;
+    displayState.nextPilotPageMs = displayState.pilotPageWasDueAtMarqueeStart
+                                       ? now
+                                       : (now + displayState.pilotPageRemainingMs);
     renderStatusDisplay();
   }
 }
