@@ -342,8 +342,21 @@ void renderStatusDisplay() {
   display.display();
 }
 
+void updateMarqueeTextWidth() {
+  int16_t x1 = 0;
+  int16_t y1 = 0;
+  uint16_t textHeight = 0;
+  display.setTextSize(BGSC_TEXT_SIZE);
+  display.getTextBounds(BGSC_TEXT, 0, 0, &x1, &y1, &marqueeTextWidth, &textHeight);
+}
+
 void beginMarquee() {
   marqueeActive = true;
+  updateMarqueeTextWidth();
+  nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
+  while ((int32_t)(millis() - nextMarqueeMs) >= 0) {
+    nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
+  }
   marqueeX = OLED_WIDTH;
   lastMarqueeStepMs = 0;
 }
@@ -377,7 +390,6 @@ void renderMarquee() {
   marqueeX -= BGSC_MARQUEE_STEP_PX;
   if (marqueeX < -(int16_t)marqueeTextWidth) {
     marqueeActive = false;
-    nextMarqueeMs = now + BGSC_MARQUEE_PERIOD_MS;
     renderStatusDisplay();
   }
 }
@@ -416,7 +428,7 @@ void initDisplay() {
   display.println("T-Beam OLED OK");
   display.display();
 
-  marqueeTextWidth = (uint16_t)((sizeof(BGSC_TEXT) - 1) * 6 * BGSC_TEXT_SIZE);
+  updateMarqueeTextWidth();
   nextMarqueeMs = millis() + BGSC_MARQUEE_PERIOD_MS;
   renderStatusDisplay();
 }
