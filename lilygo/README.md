@@ -130,23 +130,21 @@ To verify on device:
 ## OLED display behavior
 
 - The sketch keeps a live pilot list with **name**, **distance**, **altitude**, **aircraft type**, and a per-pilot **5 second** retention timer. Each fresh packet for the same pilot extends that pilot's visibility by another 5 seconds.
-- Pilot rows are rendered as **name + distance + altitude** on a single OLED row; long pilot names are always shortened first so the right-side distance/altitude telemetry remains visible, and if the numeric suffix ever becomes too wide it falls back to a shorter exact `distance/altitude` form to preserve the row width.
+- Pilot rows are rendered as **name + distance + altitude** on a single OLED row; long pilot names are shortened only as much as needed so the right-side distance/altitude telemetry remains visible, and ellipsis is used only when a sensible amount of the pilot name can still stay visible. If the numeric suffix ever becomes too wide it falls back to a shorter exact `distance/altitude` form to preserve the row width.
 - Stale pilots are removed after 5 seconds without updates, and active pilots are sorted in four display-priority tiers: **Paraglider first**, **Walking second**, **Hangglider third**, then **all remaining aircraft types**. Inside each tier, the existing **nearest distance first** ordering is preserved with the same **50 m hysteresis** and recency tiebreaker so nearby pilots do not keep swapping order on tiny distance changes.
 - Display content depends on the current active pilot count:
-  - **0 or 1 pilot:** show `GPS` at the top-left, current time at the top-right, `WIFI`, and one weather/status row, plus pilot rows in the remaining space.
-  - **2 pilots:** hide `GPS` and `WIFI`, keep only the single weather/status row, and use the other rows for both pilots.
+  - **0 or 1 pilot:** show `GPS` at the top-left, current local display time at the top-right, `WIFI`, and then one weather row per fresh station (up to the remaining row capacity / configured weather-row max), plus pilot rows in the remaining space.
+  - **2 pilots:** hide `GPS` and `WIFI`, keep the pilots visible, and use the remaining rows for one weather row per fresh station (again capped by display capacity / configured weather-row max).
   - **3 or more pilots:** hide all status rows and use the full OLED height for pilots only.
-- The top-right clock uses fresh TinyGPSPlus date/time data and currently shows **UTC** as `HH:MM`; until GPS time becomes valid/fresh, it shows the placeholder `--:--`.
+- The top-right clock uses fresh TinyGPSPlus date/time data and applies a fixed **UTC+2** display offset before showing `HH:MM`; until GPS time becomes valid/fresh, it shows the placeholder `--:--`.
 - Lower-priority aircraft are kept in cache and shown only when rows/pages remain after the higher-priority **Paraglider / Walking / Hangglider** ordering.
 - If more pilots are active than fit on one screen, the OLED paginates through the priority-sorted list and switches to the next page every **10 seconds**.
-- Fresh FANET weather packets with wind data are cached per sender (default cache size: **8 stations**) for **60 seconds** each and rotated on the single OLED weather row.
-- The active weather station alternates every **1.5 seconds** between station label mode and temperature mode, then the next fresh station is shown:
+- Fresh FANET weather packets with wind data are cached per sender (default cache size: **8 stations**) for **60 seconds** each.
+- On the OLED, each fresh weather station now gets its own row (subject to available rows and the configured weather-row cap), using:
   - `<name> <wind_direction_deg>° <wind_kmh>km/h <gust_kmh>km/h`
-  - `<temp>°C <wind_direction_deg>° <wind_kmh>km/h <gust_kmh>km/h`
-  - Example sequence with two fresh stations: `HOEHENWART 247° 18km/h 31km/h` → `21.5°C 247° 18km/h 31km/h` → `V01-1234 180° 12km/h 20km/h` → `--.-°C 180° 12km/h 20km/h`
+  - Example with two fresh stations shown at once: `HOEHENWART 247° 18km/h 31km/h` and `V01-1234 180° 12km/h 20km/h`
 - If the weather sender has no cached FANET name yet, the OLED uses a deterministic ASCII fallback ID in the same row format: `Vxx-xxxx <wind_direction_deg>° <wind_kmh>km/h <gust_kmh>km/h`.
-- If the weather packet has no temperature field, the alternating temperature view shows the placeholder `--.-°C` while keeping the wind direction / wind / gust values.
-- The weather row preserves the right-side numeric direction / wind / gust fields and truncates only the left-side station label or temperature field when necessary; if the normal wind/gust suffix would overflow, it falls back to a more compact exact form so the numeric telemetry still stays visible.
+- The weather row preserves the right-side numeric direction / wind / gust fields and truncates only the left-side station label when necessary; station names stay as long as possible, and ellipsis is used only when enough of the name can still remain visible. If the normal wind/gust suffix would overflow, it falls back to a more compact exact form so the numeric telemetry still stays visible.
 - If no fresh weather station remains in the cache, the weather/status row falls back to `WX RX: NO`.
 - A truly new pilot identity can trigger a short popup with a brief blink/invert wake effect and a centered large pilot label, after which the OLED automatically returns to the normal status/paging view. Repeated alerts are rate-limited by a cooldown so busy RF traffic does not keep flashing the display.
 - Every **3 minutes**, the normal OLED view is interrupted by a full-height `1.BGSC` marquee scrolling from **right to left** before the sketch returns to the dynamic pilot/status layout.
@@ -181,16 +179,16 @@ At the top of `tbeam_full_sx1262_868.ino`, the compile-time switch below control
 The same sketch also exposes these UI timing/configuration constants near the top of the file:
 
 ```cpp
-#define WX_LINE_ALTERNATE_MS    1500UL
 #define ENABLE_NEW_PILOT_POPUP  1
 #define NEW_PILOT_POPUP_MS      1800UL
 #define NEW_PILOT_BLINK_COUNT   1
 #define NEW_PILOT_EVENT_COOLDOWN_MS 10000UL
 constexpr size_t WEATHER_CACHE_SIZE = 8;
+constexpr uint8_t WEATHER_DISPLAY_MAX_ROWS = 6;
 ```
 
-- `WX_LINE_ALTERNATE_MS`: switches the active weather row between `name` and `temperature` mode before rotating to the next fresh station.
-- `WEATHER_CACHE_SIZE`: maximum number of weather stations kept in the rotating OLED cache.
+- `WEATHER_CACHE_SIZE`: maximum number of weather stations kept in the OLED weather cache.
+- `WEATHER_DISPLAY_MAX_ROWS`: maximum number of fresh weather stations that may be shown on the OLED at the same time; the actual count is also limited by the currently free rows on the 128x64 display.
 - `ENABLE_NEW_PILOT_POPUP`: enables/disables the temporary large-name popup entirely.
 - `NEW_PILOT_POPUP_MS`: how long the popup stays on screen before normal paging resumes.
 - `NEW_PILOT_BLINK_COUNT`: how many short invert blinks happen when the popup starts.
