@@ -66,7 +66,7 @@ Board-specific power control for the AXP2101 PMU also uses:
   - `GPS: OK` / `GPS: NO`
   - `WIFI: OK` / `WIFI: NO`
   - `WX RX: OK` / `WX RX: NO`
-  - `FLUG: <Name> <Distance>km <Altitude>m`
+  - `FLUG: <Name> <Distance>km <Altitude>m` (distance rounded to whole kilometers)
 - Weather reception stays latched on `OK` for **60 seconds** after the latest FANET weather packet, then falls back to `NO` if no fresh weather packet arrives.
 - Every **3 minutes**, the normal page is interrupted by a full-height `1.BGSC` marquee scrolling from **right to left**. The display then returns to the 4-line status view.
 
