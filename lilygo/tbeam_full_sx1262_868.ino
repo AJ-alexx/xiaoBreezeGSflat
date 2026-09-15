@@ -161,6 +161,7 @@ struct DisplayState {
   uint32_t nextPilotPageMs = PILOT_PAGE_MS;
   uint8_t currentPilotPage = 0;
   uint8_t pilotPageCount = 1;
+  uint32_t activePilotSignature = 0;
   uint32_t pilotPageRemainingMs = PILOT_PAGE_MS;
   bool pilotPageWasDueAtMarqueeStart = false;
   bool lastGpsDistanceValid = false;
@@ -517,6 +518,17 @@ size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
   return count;
 }
 
+uint32_t computeActivePilotSignature(const uint8_t* indices, size_t count) {
+  uint32_t signature = (uint32_t)count;
+  for (size_t i = 0; i < count; ++i) {
+    const PilotStatus& pilot = displayState.pilots[indices[i]];
+    const uint32_t key = ((uint32_t)pilot.vendor << 16) | pilot.address;
+    signature ^= key * 16777619UL;
+    signature += key;
+  }
+  return signature;
+}
+
 uint8_t statusRowCount(size_t activePilots) {
   if (activePilots <= 1) {
     return 3;
@@ -527,14 +539,15 @@ uint8_t statusRowCount(size_t activePilots) {
   return 0;
 }
 
-void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t now) {
+void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t activeSignatureValue, uint32_t now) {
   if (displayState.nextPilotPageMs == 0) {
     displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
   }
 
   const size_t pageSize = pilotRows == 0 ? 1 : pilotRows;
   const size_t pageCount = activePilots == 0 ? 1 : ((activePilots + pageSize - 1) / pageSize);
-  if (displayState.pilotPageCount != pageCount) {
+  if (displayState.activePilotSignature != activeSignatureValue || displayState.pilotPageCount != pageCount) {
+    displayState.activePilotSignature = activeSignatureValue;
     displayState.pilotPageCount = pageCount;
     displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
     displayState.currentPilotPage = 0;
@@ -572,9 +585,10 @@ void renderStatusDisplay() {
 
   uint8_t pilotIndices[PILOT_CACHE_SIZE];
   const size_t activePilots = collectActivePilotIndices(pilotIndices, PILOT_CACHE_SIZE);
+  const uint32_t activeSignatureValue = computeActivePilotSignature(pilotIndices, activePilots);
   const uint8_t statusRows = statusRowCount(activePilots);
   const uint8_t pilotRows = OLED_TEXT_ROWS > statusRows ? (OLED_TEXT_ROWS - statusRows) : 0;
-  updatePilotPage(activePilots, pilotRows, now);
+  updatePilotPage(activePilots, pilotRows, activeSignatureValue, now);
 
   display.clearDisplay();
   display.setTextSize(1);
