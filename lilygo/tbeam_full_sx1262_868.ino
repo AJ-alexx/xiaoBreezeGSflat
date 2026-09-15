@@ -412,6 +412,10 @@ bool weatherRxOk() {
   return displayState.lastWeatherRxMs != 0 && (millis() - displayState.lastWeatherRxMs) <= WX_RX_HOLD_MS;
 }
 
+bool deadlineReached(uint32_t now, uint32_t deadline) {
+  return (uint32_t)(now - deadline) < 0x80000000UL;
+}
+
 uint16_t measureTextWidth(const char* text) {
   int16_t x1 = 0;
   int16_t y1 = 0;
@@ -516,7 +520,7 @@ void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t now) {
   if (displayState.nextPilotPageMs == 0) {
     displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
   }
-  while ((int32_t)(now - displayState.nextPilotPageMs) >= 0) {
+  while (deadlineReached(now, displayState.nextPilotPageMs)) {
     displayState.currentPilotPage = (displayState.currentPilotPage + 1) % pageCount;
     displayState.nextPilotPageMs += PILOT_PAGE_MS;
   }
@@ -576,12 +580,12 @@ void updateMarqueeTextWidth() {
 void beginMarquee() {
   const uint32_t now = millis();
   displayState.marqueeActive = true;
-  displayState.pilotPageRemainingMs = (int32_t)(displayState.nextPilotPageMs - now) > 0
-                                          ? (displayState.nextPilotPageMs - now)
-                                          : 0;
+  displayState.pilotPageRemainingMs = deadlineReached(now, displayState.nextPilotPageMs)
+                                          ? 0
+                                          : (displayState.nextPilotPageMs - now);
   updateMarqueeTextWidth();
   displayState.nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
-  while ((int32_t)(now - displayState.nextMarqueeMs) >= 0) {
+  while (deadlineReached(now, displayState.nextMarqueeMs)) {
     displayState.nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
   }
   displayState.marqueeX = OLED_WIDTH;
@@ -595,7 +599,7 @@ void renderMarquee() {
 
   const uint32_t now = millis();
   if (!displayState.marqueeActive) {
-    if ((int32_t)(now - displayState.nextMarqueeMs) >= 0) {
+    if (deadlineReached(now, displayState.nextMarqueeMs)) {
       beginMarquee();
     } else {
       return;
@@ -628,7 +632,7 @@ void updateDisplay() {
   }
 
   const uint32_t now = millis();
-  if (displayState.marqueeActive || (int32_t)(now - displayState.nextMarqueeMs) >= 0) {
+  if (displayState.marqueeActive || deadlineReached(now, displayState.nextMarqueeMs)) {
     renderMarquee();
     return;
   }
