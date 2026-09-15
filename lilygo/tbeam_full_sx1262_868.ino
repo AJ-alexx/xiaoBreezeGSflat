@@ -150,6 +150,7 @@ FlightStatus latestFlightStatus;
 uint32_t lastWeatherRxMs = 0;
 uint32_t lastDisplayRefreshMs = 0;
 uint32_t nextMarqueeMs = BGSC_MARQUEE_PERIOD_MS;
+uint32_t activeMarqueeBaseMs = 0;
 bool marqueeActive = false;
 int16_t marqueeX = OLED_WIDTH;
 uint16_t marqueeTextWidth = sizeof(BGSC_TEXT) - 1;
@@ -338,6 +339,7 @@ void renderStatusDisplay() {
 
 void beginMarquee() {
   marqueeActive = true;
+  activeMarqueeBaseMs = nextMarqueeMs;
   marqueeX = OLED_WIDTH;
   lastMarqueeStepMs = 0;
 }
@@ -371,7 +373,10 @@ void renderMarquee() {
   marqueeX -= BGSC_MARQUEE_STEP_PX;
   if (marqueeX < -(int16_t)marqueeTextWidth) {
     marqueeActive = false;
-    nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
+    nextMarqueeMs = activeMarqueeBaseMs + BGSC_MARQUEE_PERIOD_MS;
+    while ((int32_t)(now - nextMarqueeMs) >= 0) {
+      nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
+    }
     renderStatusDisplay();
   }
 }
@@ -472,6 +477,8 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
 
   if (gpsOk()) {
     latestFlightStatus.distanceKm = haversineKm(gps.location.lat(), gps.location.lng(), lat, lon);
+  } else {
+    latestFlightStatus.distanceKm = 0.0f;
   }
 
   latestFlightStatus.name = lookupDeviceName(header->vendor, header->address);
