@@ -817,9 +817,8 @@ bool shouldDisplayAircraftType(uint8_t aircraftType) {
 uint8_t pilotDisplayPriority(const PilotStatus& pilot) {
   switch (pilot.aircraftType) {
     case FANET_AIRCRAFT_PARAGLIDER:
-      return 0u;
     case FANET_AIRCRAFT_WALKING:
-      return 1u;
+      return 0u;
     case FANET_AIRCRAFT_HANGGLIDER:
       return 2u;
     default:
@@ -828,12 +827,12 @@ uint8_t pilotDisplayPriority(const PilotStatus& pilot) {
 }
 
 const char* pilotPriorityLabel(const PilotStatus& pilot) {
-  switch (pilotDisplayPriority(pilot)) {
-    case 0u:
+  switch (pilot.aircraftType) {
+    case FANET_AIRCRAFT_PARAGLIDER:
       return "pg";
-    case 1u:
+    case FANET_AIRCRAFT_WALKING:
       return "walk";
-    case 2u:
+    case FANET_AIRCRAFT_HANGGLIDER:
       return "hg";
     default:
       return "low";
@@ -1740,31 +1739,32 @@ uint32_t computeActivePilotSignature(const uint8_t* indices, size_t count) {
 
 DisplayRowLayout computeDisplayRowLayout(size_t activePilots, size_t freshWeatherCount) {
   DisplayRowLayout layout;
+  layout.headerRows = activePilots <= 1 ? 2 : 0;
+
   if (activePilots > 2) {
-    layout.pilotRows = OLED_TEXT_ROWS;
+    layout.pilotRows = OLED_TEXT_ROWS - layout.headerRows;
     return layout;
   }
 
-  layout.headerRows = activePilots <= 1 ? 2 : 0;
-  layout.pilotRows = (uint8_t)activePilots;
-
-  // When pilot traffic is light, fill the remaining rows with one fresh weather
-  // station per row. The weather block is capped both by OLED height and by a
-  // compile-time max so the UI stays predictable on-device.
-  const uint8_t usedRows = layout.headerRows + layout.pilotRows;
-  const uint8_t availableWeatherRows = usedRows >= OLED_TEXT_ROWS ? 0 : (OLED_TEXT_ROWS - usedRows);
+  uint8_t reservedRows = layout.headerRows;
+  const uint8_t availableWeatherRows = reservedRows >= OLED_TEXT_ROWS ? 0 : (OLED_TEXT_ROWS - reservedRows);
   if (availableWeatherRows == 0) {
     return layout;
   }
 
+  // In the low-traffic layouts we keep the existing multi-row weather block,
+  // then hand every remaining OLED text row to the pilot pager so extra pilot
+  // entries can fill the screen instead of leaving unused rows behind.
   if (freshWeatherCount == 0) {
     layout.weatherRows = 1;
-    return layout;
+  } else {
+    layout.weatherRows = (uint8_t)min(freshWeatherCount,
+                                      (size_t)min((size_t)availableWeatherRows,
+                                                  (size_t)WEATHER_DISPLAY_MAX_ROWS));
   }
 
-  layout.weatherRows = (uint8_t)min(freshWeatherCount,
-                                    (size_t)min((size_t)availableWeatherRows,
-                                                (size_t)WEATHER_DISPLAY_MAX_ROWS));
+  reservedRows += layout.weatherRows;
+  layout.pilotRows = reservedRows >= OLED_TEXT_ROWS ? 0 : (OLED_TEXT_ROWS - reservedRows);
   return layout;
 }
 
