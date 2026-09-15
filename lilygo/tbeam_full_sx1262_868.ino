@@ -556,14 +556,14 @@ bool pilotShouldSortBefore(const PilotStatus& lhs, const PilotStatus& rhs) {
     return lhsBucket < rhsBucket;
   }
 
-  if (lhs.lastUpdateMs > rhs.lastUpdateMs) {
+  if (lhs.distanceKm < rhs.distanceKm) {
     return true;
   }
-  if (lhs.lastUpdateMs < rhs.lastUpdateMs) {
+  if (lhs.distanceKm > rhs.distanceKm) {
     return false;
   }
 
-  return lhs.distanceKm < rhs.distanceKm;
+  return lhs.lastUpdateMs > rhs.lastUpdateMs;
 }
 
 size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
