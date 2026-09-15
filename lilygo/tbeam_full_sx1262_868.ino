@@ -160,6 +160,7 @@ struct DisplayState {
   uint32_t lastDisplayRefreshMs = 0;
   uint32_t nextPilotPageMs = PILOT_PAGE_MS;
   uint8_t currentPilotPage = 0;
+  uint8_t pilotPageCount = 1;
   uint32_t pilotPageRemainingMs = PILOT_PAGE_MS;
   uint32_t nextMarqueeMs = BGSC_MARQUEE_PERIOD_MS;
   bool marqueeActive = false;
@@ -497,9 +498,15 @@ uint8_t statusRowCount(size_t activePilots) {
 void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t now) {
   const size_t pageSize = pilotRows == 0 ? 1 : pilotRows;
   const size_t pageCount = activePilots == 0 ? 1 : ((activePilots + pageSize - 1) / pageSize);
+  if (displayState.pilotPageCount != pageCount) {
+    displayState.pilotPageCount = pageCount;
+    displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
+    if (displayState.currentPilotPage >= pageCount) {
+      displayState.currentPilotPage = 0;
+    }
+  }
   if (pageCount <= 1) {
     displayState.currentPilotPage = 0;
-    displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
     return;
   }
 
