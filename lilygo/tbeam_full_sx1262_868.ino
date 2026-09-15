@@ -474,17 +474,7 @@ uint16_t measureTextWidth(const char* text) {
 }
 
 uint16_t measurePilotRowTextWidth(const char* text) {
-  if (!displayReady) {
-    return (uint16_t)(strlen(text) * OLED_TEXT_CHAR_WIDTH * OLED_PILOT_TEXT_SIZE);
-  }
-
-  int16_t x1 = 0;
-  int16_t y1 = 0;
-  uint16_t textWidth = 0;
-  uint16_t textHeight = 0;
-  display.setTextSize(OLED_PILOT_TEXT_SIZE);
-  display.getTextBounds(text, 0, 0, &x1, &y1, &textWidth, &textHeight);
-  return textWidth;
+  return (uint16_t)(strlen(text) * OLED_TEXT_CHAR_WIDTH * OLED_PILOT_TEXT_SIZE);
 }
 
 void drawTextRow(uint8_t row, const char* text) {
@@ -746,6 +736,7 @@ void renderStatusDisplay() {
   updatePilotPage(activePilots, pilotRows, activeSignatureValue, now);
 
   display.clearDisplay();
+  display.setFont();
   display.setTextSize(1);
   display.setTextColor(SSD1306_WHITE);
   display.setTextWrap(false);
@@ -868,6 +859,7 @@ void initDisplay() {
   }
 
   display.clearDisplay();
+  display.setFont();
   display.setTextColor(SSD1306_WHITE);
   display.setTextSize(1);
   display.setTextWrap(false);
