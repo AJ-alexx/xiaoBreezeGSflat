@@ -77,6 +77,37 @@ Board-specific power control for the AXP2101 PMU also uses:
 7. Click **Upload**.
 8. Open the **Serial Monitor** at **115200 baud**.
 
+## Wi-Fi setup (T-Beam)
+
+The T-Beam sketch now uses the same AP+STA baseline behavior as the full XIAO variant:
+
+- It can join your router as a station (`WIFI_SSID` / `WIFI_PASSWORD`).
+- It keeps a local fallback AP (`AP_SSID` / `AP_PASSWORD`) so the station remains reachable while STA is disconnected or not configured.
+- STA reconnect attempts retry automatically (fast retries first, then slower backoff retries).
+
+Edit these values near the top of `tbeam_full_sx1262_868.ino`:
+
+```cpp
+namespace Config {
+  const char* WIFI_SSID = "";
+  const char* WIFI_PASSWORD = "";
+  const char* AP_SSID = "BD-Groundstation";
+  const char* AP_PASSWORD = "configureme";
+  const bool KEEP_AP = true;
+}
+```
+
+To verify on device:
+
+1. Set `WIFI_SSID`/`WIFI_PASSWORD` and upload.
+2. Watch serial output for:
+   - `[WiFi] Connecting to ...`
+   - `[WiFi] Connected. IP: ...`
+   - `GS_IP:...`
+3. On OLED (0/1-pilot status layout), the Wi-Fi row shows:
+   - left: `WIFI: OK` or `WIFI: NO`
+   - right: STA IP when connected, otherwise AP IP (or `--` if unavailable)
+
 ## Sketch behavior
 
 - Initializes the selected LoRa chip (**SX1276** by default, or **SX1262** if you switch the selector) for the FANET profile:

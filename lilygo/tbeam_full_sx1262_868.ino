@@ -168,6 +168,17 @@
 
 #define LED_ON              LOW
 
+namespace Config {
+  // WiFi station (leave empty to skip joining a home network)
+  const char* WIFI_SSID       = "";
+  const char* WIFI_PASSWORD   = "";
+
+  // WiFi access point (fallback / always-on)
+  const char* AP_SSID         = "BD-Groundstation";
+  const char* AP_PASSWORD     = "configureme";
+  const bool KEEP_AP          = true;
+}
+
 // -----------------------------------------------------------------------------
 // LoRa receive configuration
 // -----------------------------------------------------------------------------
@@ -242,6 +253,14 @@ float lastRssi = NAN;
 float lastSnr = NAN;
 bool pmuReady = false;
 bool displayReady = false;
+bool wifiConnected = false;
+bool wifiApStarted = false;
+uint32_t wifiLastAttempt = 0;
+uint32_t lastWiFiCheckMs = 0;
+constexpr uint32_t WIFI_CHECK_INTERVAL_MS = 300UL;
+constexpr uint32_t WIFI_RETRY_INTERVAL_MS = 10000UL;
+constexpr uint32_t WIFI_RETRY_BACKOFF_MS = 60000UL;
+int wifiConnectErrorCount = 0;
 
 struct FanetHeader {
   uint8_t typeAndFlags;
@@ -1737,6 +1756,17 @@ void renderStatusDisplay() {
   }
   const uint32_t now = millis();
   const bool wifiConnected = WiFi.status() == WL_CONNECTED;
+  char wifiIpText[16];
+  if (wifiConnected) {
+    snprintf(wifiIpText, sizeof(wifiIpText), "%s", WiFi.localIP().toString().c_str());
+  } else {
+    const IPAddress apIp = WiFi.softAPIP();
+    if ((apIp[0] | apIp[1] | apIp[2] | apIp[3]) != 0) {
+      snprintf(wifiIpText, sizeof(wifiIpText), "%s", apIp.toString().c_str());
+    } else {
+      snprintf(wifiIpText, sizeof(wifiIpText), "--");
+    }
+  }
   expireStalePilots(now);
   refreshPilotDistancesIfNeeded();
   updateWeatherDisplayMode(now);
@@ -1759,7 +1789,7 @@ void renderStatusDisplay() {
     char gpsTimeText[6];
     formatGpsTimeText(gpsTimeText, sizeof(gpsTimeText));
     drawHeaderRow(row++, gpsOk() ? "GPS: OK" : "GPS: NO", gpsTimeText);
-    drawTextRow(row++, wifiConnected ? "WIFI: OK" : "WIFI: NO");
+    drawHeaderRow(row++, wifiConnected ? "WIFI: OK" : "WIFI: NO", wifiIpText);
     char weatherLine[96];
     formatWeatherLine(weatherLine, sizeof(weatherLine));
     drawTextRow(row++, weatherLine);
@@ -2201,6 +2231,74 @@ void handleReceive(const char* source) {
   startReceive();
 }
 
+void initWiFi() {
+  WiFi.mode(WIFI_STA);
+  wifiConnected = false;
+  wifiApStarted = false;
+  wifiLastAttempt = 0;
+  lastWiFiCheckMs = 0;
+  wifiConnectErrorCount = 0;
+}
+
+void runWiFi() {
+  const uint32_t now = millis();
+  if ((now - lastWiFiCheckMs) < WIFI_CHECK_INTERVAL_MS) {
+    return;
+  }
+  lastWiFiCheckMs = now;
+
+  const bool staConfigured = strlen(Config::WIFI_SSID) > 0;
+  const wl_status_t staStatus = WiFi.status();
+  const bool staConnected = staStatus == WL_CONNECTED;
+  const bool keepAp = Config::KEEP_AP || !staConfigured || !staConnected;
+  const wifi_mode_t targetMode = keepAp ? WIFI_MODE_APSTA : WIFI_MODE_STA;
+
+  if (WiFi.getMode() != targetMode) {
+    Serial.printf("[WiFi] Switching mode to %s\n", keepAp ? "AP+STA" : "STA");
+    WiFi.mode(targetMode);
+    if (!keepAp) {
+      wifiApStarted = false;
+    }
+  }
+
+  if (keepAp && !wifiApStarted) {
+    if (WiFi.softAP(Config::AP_SSID, Config::AP_PASSWORD)) {
+      wifiApStarted = true;
+      Serial.printf("[WiFi] AP started: %s (IP: %s)\n",
+                    Config::AP_SSID, WiFi.softAPIP().toString().c_str());
+    } else {
+      Serial.println("[WiFi] Failed to start AP");
+      wifiApStarted = true;
+    }
+  }
+
+  if (!staConfigured) {
+    wifiConnected = false;
+    return;
+  }
+
+  if (!staConnected) {
+    const uint32_t retryInterval = (wifiConnectErrorCount < 3) ? WIFI_RETRY_INTERVAL_MS : WIFI_RETRY_BACKOFF_MS;
+    if (wifiLastAttempt == 0 || (now - wifiLastAttempt) >= retryInterval) {
+      wifiLastAttempt = now;
+      if (wifiConnectErrorCount < 3) {
+        wifiConnectErrorCount++;
+      }
+      Serial.printf("[WiFi] Connecting to %s ...\n", Config::WIFI_SSID);
+      WiFi.begin(Config::WIFI_SSID, Config::WIFI_PASSWORD);
+    }
+    wifiConnected = false;
+    return;
+  }
+
+  if (!wifiConnected) {
+    wifiConnected = true;
+    wifiConnectErrorCount = 0;
+    Serial.printf("[WiFi] Connected. IP: %s\n", WiFi.localIP().toString().c_str());
+    Serial.println("GS_IP:" + WiFi.localIP().toString());
+  }
+}
+
 void maybeScanProfile() {
 #if ENABLE_PROFILE_SCAN
   if ((millis() - lastRxMs) < PROFILE_SCAN_IDLE_MS) {
@@ -2260,6 +2358,7 @@ void setup() {
   setupPeripheralPower();
   delay(100);
   initDisplay();
+  initWiFi();
 
   GPSSerial.begin(GPS_BAUD_RATE, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
 
@@ -2287,6 +2386,7 @@ void setup() {
 
 void loop() {
   pumpGps();
+  runWiFi();
 
   if (rxFlag) {
     rxFlag = false;
