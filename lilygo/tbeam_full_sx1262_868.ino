@@ -437,7 +437,6 @@ void updateDisplay() {
 }
 
 void initDisplay() {
-  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   displayReady = display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDRESS);
   if (!displayReady) {
     Serial.println("[OLED] init failed, continuing headless");
