@@ -485,7 +485,14 @@ void truncatePilotNameForRow(const char* input, const char* suffix, char* output
     return;
   }
 
-  const uint16_t suffixWidth = measureTextWidth(suffix);
+  char suffixWithGap[40];
+  if (suffix[0] != '\0') {
+    snprintf(suffixWithGap, sizeof(suffixWithGap), " %s", suffix);
+  } else {
+    suffixWithGap[0] = '\0';
+  }
+
+  const uint16_t suffixWidth = measureTextWidth(suffixWithGap);
   if (suffixWidth >= OLED_WIDTH) {
     output[0] = '\0';
     return;
@@ -541,7 +548,7 @@ void formatPilotSuffix(const PilotStatus& pilot,
     snprintf(distanceText, distanceLen, "--km");
   }
   snprintf(altitudeText, altitudeLen, "%dm", pilot.altitudeM);
-  snprintf(suffixText, suffixLen, " %s %s", distanceText, altitudeText);
+  snprintf(suffixText, suffixLen, "%s %s", distanceText, altitudeText);
   if (measureTextWidth(suffixText) < OLED_WIDTH) {
     return;
   }
@@ -552,7 +559,12 @@ void formatPilotSuffix(const PilotStatus& pilot,
     snprintf(distanceText, distanceLen, "--");
   }
   snprintf(altitudeText, altitudeLen, "%d", pilot.altitudeM);
-  snprintf(suffixText, suffixLen, " %s/%s", distanceText, altitudeText);
+  snprintf(suffixText, suffixLen, "%s/%s", distanceText, altitudeText);
+  if (measureTextWidth(suffixText) < OLED_WIDTH) {
+    return;
+  }
+
+  snprintf(suffixText, suffixLen, "%s%s", distanceText, altitudeText);
 }
 
 void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
@@ -574,9 +586,9 @@ void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
                     sizeof(suffixText));
   truncatePilotNameForRow(safeName, suffixText, truncatedName, sizeof(truncatedName));
   if (truncatedName[0] != '\0') {
-    snprintf(out, outLen, "%s%s", truncatedName, suffixText);
+    snprintf(out, outLen, "%s %s", truncatedName, suffixText);
   } else {
-    snprintf(out, outLen, "%s", suffixText[0] == ' ' ? (suffixText + 1) : suffixText);
+    snprintf(out, outLen, "%s", suffixText);
   }
 }
 
