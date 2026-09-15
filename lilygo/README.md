@@ -62,13 +62,15 @@ Board-specific power control for the AXP2101 PMU also uses:
 
 ## OLED display behavior
 
-- Normal status page:
-  - `GPS: OK` / `GPS: NO`
-  - `WIFI: OK` / `WIFI: NO`
-  - `WX RX: OK` / `WX RX: NO`
-  - `FLUG: <Name> <Distance>km <Altitude>m` (distance rounded to whole kilometers)
-- Weather reception stays latched on `OK` for **60 seconds** after the latest FANET weather packet, then falls back to `NO` if no fresh weather packet arrives.
-- Every **3 minutes**, the normal page is interrupted by a full-height `1.BGSC` marquee scrolling from **right to left**. The display then returns to the 4-line status view.
+- The sketch keeps a live pilot list with **name**, **distance**, **altitude**, and a per-pilot **5 second** retention timer. Each fresh packet for the same pilot extends that pilot's visibility by another 5 seconds.
+- Stale pilots are removed after 5 seconds without updates, and active pilots are always sorted by **nearest distance first**.
+- Display content depends on the current active pilot count:
+  - **0 or 1 pilot:** show `GPS`, `WIFI`, and `WX RX`, plus pilot rows in the remaining space.
+  - **2 pilots:** hide `GPS` and `WIFI`, keep `WX RX`, and use the other rows for both pilots.
+  - **3 or more pilots:** hide all status rows and use the full OLED height for pilots only.
+- If more pilots are active than fit on one screen, the OLED paginates through the sorted list and switches to the next page every **10 seconds**.
+- Weather reception still stays latched on `OK` for **60 seconds** after the latest FANET weather packet, then falls back to `NO` if no fresh weather packet arrives.
+- Every **3 minutes**, the normal OLED view is interrupted by a full-height `1.BGSC` marquee scrolling from **right to left** before the sketch returns to the dynamic pilot/status layout.
 
 ## Typical setup notes
 
