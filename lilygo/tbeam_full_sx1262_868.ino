@@ -609,10 +609,14 @@ void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
   }
 }
 
+uint16_t pilotDisplayDistanceKm(const PilotStatus& pilot) {
+    return pilot.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(pilot.distanceKm);
+}
+
 bool pilotShouldSortBefore(const PilotStatus& lhs, const PilotStatus& rhs) {
-  if (lhs.sortDistanceValid != rhs.sortDistanceValid) {
-    return lhs.sortDistanceValid;
-  }
+    if (lhs.sortDistanceValid != rhs.sortDistanceValid) {
+      return lhs.sortDistanceValid;
+    }
 
   if (!lhs.sortDistanceValid) {
     return lhs.lastUpdateMs > rhs.lastUpdateMs;
@@ -625,10 +629,12 @@ bool pilotShouldSortBefore(const PilotStatus& lhs, const PilotStatus& rhs) {
     return false;
   }
 
-  if (lhs.distanceKm < rhs.distanceKm) {
+  const uint16_t lhsDisplayDistanceKm = pilotDisplayDistanceKm(lhs);
+  const uint16_t rhsDisplayDistanceKm = pilotDisplayDistanceKm(rhs);
+  if (lhsDisplayDistanceKm < rhsDisplayDistanceKm) {
     return true;
   }
-  if (lhs.distanceKm > rhs.distanceKm) {
+  if (lhsDisplayDistanceKm > rhsDisplayDistanceKm) {
     return false;
   }
 
