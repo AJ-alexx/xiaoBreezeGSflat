@@ -67,6 +67,8 @@
 #define GPS_PUMP_BUDGET_MS      8UL
 #define DISPLAY_REFRESH_MS      250UL
 #define WX_RX_HOLD_MS           60000UL
+#define PILOT_HOLD_MS           5000UL
+#define PILOT_PAGE_MS           10000UL
 #define BGSC_MARQUEE_PERIOD_MS  180000UL
 #define BGSC_MARQUEE_STEP_MS    30UL
 #define BGSC_MARQUEE_STEP_PX    2
@@ -121,14 +123,17 @@ struct FanetHeader {
   uint16_t address;
 } __attribute__((packed));
 
-struct FlightStatus {
+struct PilotStatus {
+  bool used = false;
   uint8_t vendor = 0;
   uint16_t address = 0;
   String name = "-";
+  float latitude = 0.0f;
+  float longitude = 0.0f;
   float distanceKm = 0.0f;
+  bool distanceValid = false;
   int altitudeM = 0;
-  bool valid = false;
-  bool preferredAircraft = false;
+  uint32_t lastUpdateMs = 0;
 };
 
 struct NameCacheEntry {
@@ -145,13 +150,23 @@ constexpr uint8_t FANET_AIRCRAFT_PARAGLIDER = 0x01;
 constexpr uint8_t FANET_AIRCRAFT_HANGGLIDER = 0x02;
 constexpr size_t FANET_NAME_MAX_LEN = 64;
 constexpr size_t NAME_CACHE_SIZE = 12;
+constexpr size_t PILOT_CACHE_SIZE = 12;
+constexpr uint8_t OLED_TEXT_ROWS = OLED_HEIGHT / 8;
 
 struct DisplayState {
   NameCacheEntry nameCache[NAME_CACHE_SIZE];
-  FlightStatus latestFlightStatus;
-  char flightLine[96] = "FLUG: - 0km 0m";
+  PilotStatus pilots[PILOT_CACHE_SIZE];
   uint32_t lastWeatherRxMs = 0;
   uint32_t lastDisplayRefreshMs = 0;
+  uint32_t nextPilotPageMs = PILOT_PAGE_MS;
+  uint8_t currentPilotPage = 0;
+  uint8_t pilotPageCount = 1;
+  uint32_t activePilotSignature = 0;
+  uint32_t pilotPageRemainingMs = PILOT_PAGE_MS;
+  bool pilotPageWasDueAtMarqueeStart = false;
+  bool lastGpsDistanceValid = false;
+  float lastGpsDistanceLat = 0.0f;
+  float lastGpsDistanceLon = 0.0f;
   uint32_t nextMarqueeMs = BGSC_MARQUEE_PERIOD_MS;
   bool marqueeActive = false;
   int16_t marqueeX = OLED_WIDTH;
@@ -160,6 +175,9 @@ struct DisplayState {
 };
 
 DisplayState displayState;
+
+bool gpsOk();
+String lookupDeviceName(uint8_t vendor, uint16_t address);
 
 void IRAM_ATTR onRadioIrq() {
   rxFlag = true;
@@ -263,6 +281,114 @@ int findNameCacheEntry(uint8_t vendor, uint16_t address) {
   return -1;
 }
 
+int findPilotEntry(uint8_t vendor, uint16_t address) {
+  for (size_t i = 0; i < PILOT_CACHE_SIZE; ++i) {
+    if (displayState.pilots[i].used &&
+        displayState.pilots[i].vendor == vendor &&
+        displayState.pilots[i].address == address) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+void recalculatePilotDistance(PilotStatus& pilot) {
+  if (!pilot.used) {
+    return;
+  }
+  if (gpsOk()) {
+    pilot.distanceKm = haversineKm(gps.location.lat(), gps.location.lng(), pilot.latitude, pilot.longitude);
+    pilot.distanceValid = isfinite(pilot.distanceKm) && pilot.distanceKm >= 0.0f;
+    if (!pilot.distanceValid) {
+      pilot.distanceKm = 0.0f;
+    }
+  } else {
+    pilot.distanceValid = false;
+    pilot.distanceKm = 0.0f;
+  }
+}
+
+void recalculatePilotDistances() {
+  for (size_t i = 0; i < PILOT_CACHE_SIZE; ++i) {
+    recalculatePilotDistance(displayState.pilots[i]);
+  }
+}
+
+void refreshPilotDistancesIfNeeded() {
+  if (gpsOk()) {
+    const float lat = gps.location.lat();
+    const float lon = gps.location.lng();
+    if (displayState.lastGpsDistanceValid &&
+        fabsf(lat - displayState.lastGpsDistanceLat) <= 0.00001f &&
+        fabsf(lon - displayState.lastGpsDistanceLon) <= 0.00001f) {
+      return;
+    }
+
+    recalculatePilotDistances();
+    displayState.lastGpsDistanceValid = true;
+    displayState.lastGpsDistanceLat = lat;
+    displayState.lastGpsDistanceLon = lon;
+    return;
+  }
+
+  if (!displayState.lastGpsDistanceValid) {
+    return;
+  }
+
+  recalculatePilotDistances();
+  displayState.lastGpsDistanceValid = false;
+}
+
+int ensurePilotEntry(uint8_t vendor, uint16_t address) {
+  int slot = findPilotEntry(vendor, address);
+  if (slot >= 0) {
+    return slot;
+  }
+
+  const uint32_t now = millis();
+  for (size_t i = 0; i < PILOT_CACHE_SIZE; ++i) {
+    if (!displayState.pilots[i].used) {
+      displayState.pilots[i].used = true;
+      displayState.pilots[i].vendor = vendor;
+      displayState.pilots[i].address = address;
+      displayState.pilots[i].name = lookupDeviceName(vendor, address);
+      displayState.pilots[i].distanceKm = 0.0f;
+      displayState.pilots[i].distanceValid = false;
+      displayState.pilots[i].altitudeM = 0;
+      displayState.pilots[i].lastUpdateMs = now;
+      return (int)i;
+    }
+  }
+
+  uint32_t oldestUpdateMs = UINT32_MAX;
+  size_t oldestSlot = 0;
+  for (size_t i = 0; i < PILOT_CACHE_SIZE; ++i) {
+    if (displayState.pilots[i].lastUpdateMs <= oldestUpdateMs) {
+      oldestUpdateMs = displayState.pilots[i].lastUpdateMs;
+      oldestSlot = i;
+    }
+  }
+
+  displayState.pilots[oldestSlot] = PilotStatus{};
+  displayState.pilots[oldestSlot].used = true;
+  displayState.pilots[oldestSlot].vendor = vendor;
+  displayState.pilots[oldestSlot].address = address;
+  displayState.pilots[oldestSlot].name = lookupDeviceName(vendor, address);
+  displayState.pilots[oldestSlot].lastUpdateMs = now;
+  return (int)oldestSlot;
+}
+
+void expireStalePilots(uint32_t now) {
+  for (size_t i = 0; i < PILOT_CACHE_SIZE; ++i) {
+    PilotStatus& pilot = displayState.pilots[i];
+    if (pilot.used &&
+        pilot.lastUpdateMs != 0 &&
+        (uint32_t)(now - pilot.lastUpdateMs) >= PILOT_HOLD_MS) {
+      pilot = PilotStatus{};
+    }
+  }
+}
+
 void rememberDeviceName(uint8_t vendor, uint16_t address, const String& name) {
   if (name.isEmpty()) {
     return;
@@ -290,11 +416,12 @@ void rememberDeviceName(uint8_t vendor, uint16_t address, const String& name) {
 
   displayState.nameCache[slot].name = name;
 
-  if (displayState.latestFlightStatus.valid &&
-      displayState.latestFlightStatus.vendor == vendor &&
-      displayState.latestFlightStatus.address == address) {
-    displayState.latestFlightStatus.name = name;
-    refreshFlightLine();
+  for (size_t i = 0; i < PILOT_CACHE_SIZE; ++i) {
+    if (displayState.pilots[i].used &&
+        displayState.pilots[i].vendor == vendor &&
+        displayState.pilots[i].address == address) {
+      displayState.pilots[i].name = name;
+    }
   }
 }
 
@@ -314,6 +441,10 @@ bool weatherRxOk() {
   return displayState.lastWeatherRxMs != 0 && (millis() - displayState.lastWeatherRxMs) <= WX_RX_HOLD_MS;
 }
 
+bool deadlineReached(uint32_t now, uint32_t deadline) {
+  return (uint32_t)(now - deadline) < 0x80000000UL;
+}
+
 uint16_t measureTextWidth(const char* text) {
   int16_t x1 = 0;
   int16_t y1 = 0;
@@ -327,20 +458,119 @@ uint16_t measureTextWidth(const char* text) {
   return textWidth;
 }
 
-void refreshFlightLine() {
+void drawTextRow(uint8_t row, const char* text) {
+  if (!displayReady || row >= OLED_TEXT_ROWS) {
+    return;
+  }
+  display.setCursor(0, row * 8);
+  display.print(text);
+}
+
+void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
   char safeName[FANET_NAME_MAX_LEN + 1] = "-";
-  if (!displayState.latestFlightStatus.name.isEmpty()) {
-    displayState.latestFlightStatus.name.toCharArray(safeName, sizeof(safeName));
+  char distanceText[12];
+  if (!pilot.name.isEmpty()) {
+    pilot.name.toCharArray(safeName, sizeof(safeName));
   }
 
-  const uint16_t distanceKm = displayState.latestFlightStatus.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(displayState.latestFlightStatus.distanceKm);
-  snprintf(displayState.flightLine, sizeof(displayState.flightLine), "FLUG: %s %ukm %dm",
-           safeName, distanceKm, displayState.latestFlightStatus.altitudeM);
+  if (pilot.distanceValid) {
+    const uint16_t distanceKm = pilot.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(pilot.distanceKm);
+    snprintf(distanceText, sizeof(distanceText), "%ukm", distanceKm);
+  } else {
+    snprintf(distanceText, sizeof(distanceText), "--km");
+  }
 
-  while (measureTextWidth(displayState.flightLine) > OLED_WIDTH && strlen(safeName) > 1) {
+  snprintf(out, outLen, "%s %s %dm", safeName, distanceText, pilot.altitudeM);
+
+  while (measureTextWidth(out) > OLED_WIDTH && strlen(safeName) > 1) {
     safeName[strlen(safeName) - 1] = '\0';
-    snprintf(displayState.flightLine, sizeof(displayState.flightLine), "FLUG: %s %ukm %dm",
-             safeName, distanceKm, displayState.latestFlightStatus.altitudeM);
+    snprintf(out, outLen, "%s %s %dm", safeName, distanceText, pilot.altitudeM);
+  }
+}
+
+size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
+  size_t count = 0;
+  for (size_t i = 0; i < PILOT_CACHE_SIZE && count < maxCount; ++i) {
+    if (displayState.pilots[i].used) {
+      indices[count++] = (uint8_t)i;
+    }
+  }
+
+  for (size_t i = 0; i < count; ++i) {
+    size_t best = i;
+    for (size_t j = i + 1; j < count; ++j) {
+      const PilotStatus& lhs = displayState.pilots[indices[j]];
+      const PilotStatus& rhs = displayState.pilots[indices[best]];
+      if ((lhs.distanceValid && !rhs.distanceValid) ||
+          (lhs.distanceValid == rhs.distanceValid &&
+           (lhs.distanceKm < rhs.distanceKm ||
+            (lhs.distanceKm == rhs.distanceKm && lhs.lastUpdateMs > rhs.lastUpdateMs)))) {
+        best = j;
+      }
+    }
+    if (best != i) {
+      const uint8_t tmp = indices[i];
+      indices[i] = indices[best];
+      indices[best] = tmp;
+    }
+  }
+
+  return count;
+}
+
+uint32_t computeActivePilotSignature(const uint8_t* indices, size_t count) {
+  uint32_t signature = (uint32_t)count;
+  for (size_t i = 0; i < count; ++i) {
+    const PilotStatus& pilot = displayState.pilots[indices[i]];
+    const uint32_t key = ((uint32_t)pilot.vendor << 16) | pilot.address;
+    signature ^= key * 16777619UL;
+    signature += key;
+  }
+  return signature;
+}
+
+uint8_t statusRowCount(size_t activePilots) {
+  if (activePilots <= 1) {
+    return 3;
+  }
+  if (activePilots == 2) {
+    return 1;
+  }
+  return 0;
+}
+
+void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t activeSignatureValue, uint32_t now) {
+  if (displayState.nextPilotPageMs == 0) {
+    displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
+  }
+
+  const size_t pageSize = pilotRows == 0 ? 1 : pilotRows;
+  const size_t pageCount = activePilots == 0 ? 1 : ((activePilots + pageSize - 1) / pageSize);
+  if (displayState.activePilotSignature != activeSignatureValue || displayState.pilotPageCount != pageCount) {
+    displayState.activePilotSignature = activeSignatureValue;
+    displayState.pilotPageCount = pageCount;
+    displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
+    displayState.currentPilotPage = 0;
+  }
+  if (pageCount <= 1) {
+    displayState.currentPilotPage = 0;
+    if (deadlineReached(now, displayState.nextPilotPageMs)) {
+      displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
+    }
+    return;
+  }
+
+  if (displayState.currentPilotPage >= pageCount ||
+      ((size_t)displayState.currentPilotPage * pageSize) >= activePilots) {
+    displayState.currentPilotPage = 0;
+    displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
+  }
+  if (deadlineReached(now, displayState.nextPilotPageMs)) {
+    const uint32_t elapsed = now - displayState.nextPilotPageMs;
+    const uint32_t advances = 1 + (elapsed / PILOT_PAGE_MS);
+    const size_t nextPage = ((size_t)displayState.currentPilotPage + (size_t)advances) % pageCount;
+    displayState.currentPilotPage = (uint8_t)nextPage;
+    displayState.nextPilotPageMs += advances * PILOT_PAGE_MS;
   }
 }
 
@@ -348,20 +578,43 @@ void renderStatusDisplay() {
   if (!displayReady) {
     return;
   }
+  const uint32_t now = millis();
   const bool wifiConnected = WiFi.status() == WL_CONNECTED;
+  expireStalePilots(now);
+  refreshPilotDistancesIfNeeded();
+
+  uint8_t pilotIndices[PILOT_CACHE_SIZE];
+  const size_t activePilots = collectActivePilotIndices(pilotIndices, PILOT_CACHE_SIZE);
+  const uint32_t activeSignatureValue = computeActivePilotSignature(pilotIndices, activePilots);
+  const uint8_t statusRows = statusRowCount(activePilots);
+  const uint8_t pilotRows = OLED_TEXT_ROWS > statusRows ? (OLED_TEXT_ROWS - statusRows) : 0;
+  updatePilotPage(activePilots, pilotRows, activeSignatureValue, now);
 
   display.clearDisplay();
   display.setTextSize(1);
   display.setTextColor(SSD1306_WHITE);
   display.setTextWrap(false);
-  display.setCursor(0, 0);
-  display.print("GPS: ");
-  display.println(gpsOk() ? "OK" : "NO");
-  display.print("WIFI: ");
-  display.println(wifiConnected ? "OK" : "NO");
-  display.print("WX RX: ");
-  display.println(weatherRxOk() ? "OK" : "NO");
-  display.println(displayState.flightLine);
+
+  uint8_t row = 0;
+  if (activePilots <= 1) {
+    drawTextRow(row++, gpsOk() ? "GPS: OK" : "GPS: NO");
+    drawTextRow(row++, wifiConnected ? "WIFI: OK" : "WIFI: NO");
+    drawTextRow(row++, weatherRxOk() ? "WX RX: OK" : "WX RX: NO");
+  } else if (activePilots == 2) {
+    drawTextRow(row++, weatherRxOk() ? "WX RX: OK" : "WX RX: NO");
+  }
+
+  if (activePilots > 0 && pilotRows > 0) {
+    const size_t pageSize = pilotRows;
+    const size_t start = displayState.currentPilotPage * pageSize;
+    const size_t end = min(activePilots, start + pageSize);
+    for (size_t i = start; i < end && row < OLED_TEXT_ROWS; ++i) {
+      char line[96];
+      formatPilotLine(displayState.pilots[pilotIndices[i]], line, sizeof(line));
+      drawTextRow(row++, line);
+    }
+  }
+
   display.display();
 }
 
@@ -374,10 +627,15 @@ void updateMarqueeTextWidth() {
 }
 
 void beginMarquee() {
+  const uint32_t now = millis();
   displayState.marqueeActive = true;
+  displayState.pilotPageWasDueAtMarqueeStart = deadlineReached(now, displayState.nextPilotPageMs);
+  displayState.pilotPageRemainingMs = displayState.pilotPageWasDueAtMarqueeStart
+                                          ? 0
+                                          : (displayState.nextPilotPageMs - now);
   updateMarqueeTextWidth();
   displayState.nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
-  while ((int32_t)(millis() - displayState.nextMarqueeMs) >= 0) {
+  while (deadlineReached(now, displayState.nextMarqueeMs)) {
     displayState.nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
   }
   displayState.marqueeX = OLED_WIDTH;
@@ -391,7 +649,7 @@ void renderMarquee() {
 
   const uint32_t now = millis();
   if (!displayState.marqueeActive) {
-    if ((int32_t)(now - displayState.nextMarqueeMs) >= 0) {
+    if (deadlineReached(now, displayState.nextMarqueeMs)) {
       beginMarquee();
     } else {
       return;
@@ -413,6 +671,9 @@ void renderMarquee() {
   displayState.marqueeX -= BGSC_MARQUEE_STEP_PX;
   if (displayState.marqueeX < -(int16_t)displayState.marqueeTextWidth) {
     displayState.marqueeActive = false;
+    displayState.nextPilotPageMs = displayState.pilotPageWasDueAtMarqueeStart
+                                       ? now
+                                       : (now + displayState.pilotPageRemainingMs);
     renderStatusDisplay();
   }
 }
@@ -423,7 +684,7 @@ void updateDisplay() {
   }
 
   const uint32_t now = millis();
-  if (displayState.marqueeActive || (int32_t)(now - displayState.nextMarqueeMs) >= 0) {
+  if (displayState.marqueeActive || deadlineReached(now, displayState.nextMarqueeMs)) {
     renderMarquee();
     return;
   }
@@ -454,7 +715,7 @@ void initDisplay() {
 
   updateMarqueeTextWidth();
   displayState.nextMarqueeMs = millis() + BGSC_MARQUEE_PERIOD_MS;
-  refreshFlightLine();
+  displayState.nextPilotPageMs = millis() + PILOT_PAGE_MS;
   renderStatusDisplay();
 }
 
@@ -502,31 +763,25 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
   const uint8_t aircraftType = (uint8_t)((altitudeWord >> 12) & 0x07u);
   const bool preferredAircraft = aircraftType == FANET_AIRCRAFT_PARAGLIDER ||
                                  aircraftType == FANET_AIRCRAFT_HANGGLIDER;
-  const bool sameDevice = displayState.latestFlightStatus.valid &&
-                          displayState.latestFlightStatus.vendor == header.vendor &&
-                          displayState.latestFlightStatus.address == header.address;
-
-  if (!sameDevice &&
-      displayState.latestFlightStatus.valid &&
-      displayState.latestFlightStatus.preferredAircraft &&
-      !preferredAircraft) {
+  if (!preferredAircraft) {
     return;
   }
 
-  displayState.latestFlightStatus.vendor = header.vendor;
-  displayState.latestFlightStatus.address = header.address;
-  displayState.latestFlightStatus.altitudeM = altitudeM;
-  displayState.latestFlightStatus.preferredAircraft = preferredAircraft;
-  displayState.latestFlightStatus.valid = true;
-
-  if (gpsOk()) {
-    displayState.latestFlightStatus.distanceKm = haversineKm(gps.location.lat(), gps.location.lng(), lat, lon);
-  } else {
-    displayState.latestFlightStatus.distanceKm = 0.0f;
+  const int slot = ensurePilotEntry(header.vendor, header.address);
+  if (slot < 0) {
+    return;
   }
 
-  displayState.latestFlightStatus.name = lookupDeviceName(header.vendor, header.address);
-  refreshFlightLine();
+  PilotStatus& pilot = displayState.pilots[slot];
+  pilot.used = true;
+  pilot.vendor = header.vendor;
+  pilot.address = header.address;
+  pilot.latitude = lat;
+  pilot.longitude = lon;
+  pilot.altitudeM = altitudeM;
+  pilot.lastUpdateMs = millis();
+  pilot.name = lookupDeviceName(header.vendor, header.address);
+  recalculatePilotDistance(pilot);
 }
 
 void updateDisplayStateFromPacket(const uint8_t* data, size_t len) {
