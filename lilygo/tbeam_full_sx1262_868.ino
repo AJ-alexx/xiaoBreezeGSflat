@@ -131,6 +131,7 @@ struct PilotStatus {
   float latitude = 0.0f;
   float longitude = 0.0f;
   float distanceKm = 0.0f;
+  bool distanceValid = false;
   int altitudeM = 0;
   uint32_t lastUpdateMs = 0;
 };
@@ -291,8 +292,14 @@ void recalculatePilotDistance(PilotStatus& pilot) {
   }
   if (gpsOk()) {
     pilot.distanceKm = haversineKm(gps.location.lat(), gps.location.lng(), pilot.latitude, pilot.longitude);
+    pilot.distanceValid = isfinite(pilot.distanceKm) && pilot.distanceKm >= 0.0f;
+    if (!pilot.distanceValid) {
+      pilot.distanceKm = 0.0f;
+    }
   } else {
-    pilot.distanceKm = 0.0f;
+    if (!pilot.distanceValid) {
+      pilot.distanceKm = 0.0f;
+    }
   }
 }
 
@@ -316,6 +323,7 @@ int ensurePilotEntry(uint8_t vendor, uint16_t address) {
       displayState.pilots[i].address = address;
       displayState.pilots[i].name = lookupDeviceName(vendor, address);
       displayState.pilots[i].distanceKm = 0.0f;
+      displayState.pilots[i].distanceValid = false;
       displayState.pilots[i].altitudeM = 0;
       displayState.pilots[i].lastUpdateMs = now;
       return (int)i;
@@ -426,16 +434,23 @@ void drawTextRow(uint8_t row, const char* text) {
 
 void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
   char safeName[FANET_NAME_MAX_LEN + 1] = "-";
+  char distanceText[12];
   if (!pilot.name.isEmpty()) {
     pilot.name.toCharArray(safeName, sizeof(safeName));
   }
 
-  const uint16_t distanceKm = pilot.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(pilot.distanceKm);
-  snprintf(out, outLen, "%s %ukm %dm", safeName, distanceKm, pilot.altitudeM);
+  if (pilot.distanceValid) {
+    const uint16_t distanceKm = pilot.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(pilot.distanceKm);
+    snprintf(distanceText, sizeof(distanceText), "%ukm", distanceKm);
+  } else {
+    snprintf(distanceText, sizeof(distanceText), "--km");
+  }
+
+  snprintf(out, outLen, "%s %s %dm", safeName, distanceText, pilot.altitudeM);
 
   while (measureTextWidth(out) > OLED_WIDTH && strlen(safeName) > 1) {
     safeName[strlen(safeName) - 1] = '\0';
-    snprintf(out, outLen, "%s %ukm %dm", safeName, distanceKm, pilot.altitudeM);
+    snprintf(out, outLen, "%s %s %dm", safeName, distanceText, pilot.altitudeM);
   }
 }
 
@@ -452,8 +467,10 @@ size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
     for (size_t j = i + 1; j < count; ++j) {
       const PilotStatus& lhs = displayState.pilots[indices[j]];
       const PilotStatus& rhs = displayState.pilots[indices[best]];
-      if (lhs.distanceKm < rhs.distanceKm ||
-          (lhs.distanceKm == rhs.distanceKm && lhs.lastUpdateMs > rhs.lastUpdateMs)) {
+      if ((lhs.distanceValid && !rhs.distanceValid) ||
+          (lhs.distanceValid == rhs.distanceValid &&
+           (lhs.distanceKm < rhs.distanceKm ||
+            (lhs.distanceKm == rhs.distanceKm && lhs.lastUpdateMs > rhs.lastUpdateMs)))) {
         best = j;
       }
     }
