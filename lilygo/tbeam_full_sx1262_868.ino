@@ -150,7 +150,6 @@ FlightStatus latestFlightStatus;
 uint32_t lastWeatherRxMs = 0;
 uint32_t lastDisplayRefreshMs = 0;
 uint32_t nextMarqueeMs = BGSC_MARQUEE_PERIOD_MS;
-uint32_t activeMarqueeBaseMs = 0;
 bool marqueeActive = false;
 int16_t marqueeX = OLED_WIDTH;
 uint16_t marqueeTextWidth = sizeof(BGSC_TEXT) - 1;
@@ -307,9 +306,15 @@ bool weatherRxOk() {
 String fitFlightLine(String name, uint16_t distanceKm, int altitudeM) {
   String safeName = name.length() ? name : "-";
   String line = "FLUG: " + safeName + " " + String(distanceKm) + "km " + String(altitudeM) + "m";
-  while (line.length() > 21 && safeName.length() > 1) {
+  int16_t x1 = 0;
+  int16_t y1 = 0;
+  uint16_t textWidth = 0;
+  uint16_t textHeight = 0;
+  display.getTextBounds(line, 0, 0, &x1, &y1, &textWidth, &textHeight);
+  while (textWidth > OLED_WIDTH && safeName.length() > 1) {
     safeName.remove(safeName.length() - 1);
     line = "FLUG: " + safeName + " " + String(distanceKm) + "km " + String(altitudeM) + "m";
+    display.getTextBounds(line, 0, 0, &x1, &y1, &textWidth, &textHeight);
   }
   return line;
 }
@@ -339,7 +344,6 @@ void renderStatusDisplay() {
 
 void beginMarquee() {
   marqueeActive = true;
-  activeMarqueeBaseMs = nextMarqueeMs;
   marqueeX = OLED_WIDTH;
   lastMarqueeStepMs = 0;
 }
@@ -373,10 +377,7 @@ void renderMarquee() {
   marqueeX -= BGSC_MARQUEE_STEP_PX;
   if (marqueeX < -(int16_t)marqueeTextWidth) {
     marqueeActive = false;
-    nextMarqueeMs = activeMarqueeBaseMs + BGSC_MARQUEE_PERIOD_MS;
-    while ((int32_t)(now - nextMarqueeMs) >= 0) {
-      nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
-    }
+    nextMarqueeMs = now + BGSC_MARQUEE_PERIOD_MS;
     renderStatusDisplay();
   }
 }
