@@ -313,6 +313,12 @@ struct KnownPilotEntry {
   uint32_t lastSeenMs = 0;
 };
 
+struct DisplayRowLayout {
+  uint8_t headerRows = 0;
+  uint8_t weatherRows = 0;
+  uint8_t pilotRows = 0;
+};
+
 constexpr uint8_t FANET_TYPE_TRACKING = 0x01;
 constexpr uint8_t FANET_TYPE_NAME = 0x02;
 constexpr uint8_t FANET_TYPE_WEATHER = 0x04;
@@ -397,6 +403,7 @@ void formatWeatherLineForEntry(const WeatherStatus& weather, char* out, size_t o
 void formatGpsTimeText(char* out, size_t outLen);
 void drawHeaderRow(uint8_t row, const char* leftText, const char* rightText);
 void renderNewPilotPopup();
+DisplayRowLayout computeDisplayRowLayout(size_t activePilots, size_t freshWeatherCount);
 
 constexpr char OLED_DEGREE_SYMBOL = '\xF8';
 
@@ -1730,12 +1737,6 @@ uint32_t computeActivePilotSignature(const uint8_t* indices, size_t count) {
   }
   return signature;
 }
-
-struct DisplayRowLayout {
-  uint8_t headerRows = 0;
-  uint8_t weatherRows = 0;
-  uint8_t pilotRows = 0;
-};
 
 DisplayRowLayout computeDisplayRowLayout(size_t activePilots, size_t freshWeatherCount) {
   DisplayRowLayout layout;
