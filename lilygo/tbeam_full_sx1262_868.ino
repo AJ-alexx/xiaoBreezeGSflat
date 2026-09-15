@@ -1749,6 +1749,7 @@ DisplayRowLayout computeDisplayRowLayout(size_t activePilots, size_t freshWeathe
   uint8_t reservedRows = layout.headerRows;
   const uint8_t availableWeatherRows = reservedRows >= OLED_TEXT_ROWS ? 0 : (OLED_TEXT_ROWS - reservedRows);
   if (availableWeatherRows == 0) {
+    layout.pilotRows = reservedRows >= OLED_TEXT_ROWS ? 0 : (OLED_TEXT_ROWS - reservedRows);
     return layout;
   }
 
