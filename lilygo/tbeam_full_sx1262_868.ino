@@ -551,7 +551,8 @@ void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t now) {
   if (deadlineReached(now, displayState.nextPilotPageMs)) {
     const uint32_t elapsed = now - displayState.nextPilotPageMs;
     const uint32_t advances = 1 + (elapsed / PILOT_PAGE_MS);
-    displayState.currentPilotPage = (displayState.currentPilotPage + advances) % pageCount;
+    const size_t nextPage = ((size_t)displayState.currentPilotPage + (size_t)advances) % pageCount;
+    displayState.currentPilotPage = (uint8_t)nextPage;
     displayState.nextPilotPageMs += advances * PILOT_PAGE_MS;
   }
 }
