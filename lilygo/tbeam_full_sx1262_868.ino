@@ -298,9 +298,8 @@ void recalculatePilotDistance(PilotStatus& pilot) {
       pilot.distanceKm = 0.0f;
     }
   } else {
-    if (!pilot.distanceValid) {
-      pilot.distanceKm = 0.0f;
-    }
+    pilot.distanceValid = false;
+    pilot.distanceKm = 0.0f;
   }
 }
 
@@ -518,9 +517,11 @@ void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t now) {
   if (displayState.nextPilotPageMs == 0) {
     displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
   }
-  while (deadlineReached(now, displayState.nextPilotPageMs)) {
-    displayState.currentPilotPage = (displayState.currentPilotPage + 1) % pageCount;
-    displayState.nextPilotPageMs += PILOT_PAGE_MS;
+  if (deadlineReached(now, displayState.nextPilotPageMs)) {
+    const uint32_t elapsed = now - displayState.nextPilotPageMs;
+    const uint32_t advances = 1 + (elapsed / PILOT_PAGE_MS);
+    displayState.currentPilotPage = (displayState.currentPilotPage + advances) % pageCount;
+    displayState.nextPilotPageMs += advances * PILOT_PAGE_MS;
   }
 }
 
