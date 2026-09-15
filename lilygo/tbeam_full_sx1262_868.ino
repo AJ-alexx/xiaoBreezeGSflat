@@ -31,32 +31,90 @@
 #include <XPowersLib.h>
 
 // -----------------------------------------------------------------------------
-// Pin definitions - typical for T-Beam v1.2; adjust if needed
+// Board profile selection
+//
+// Change only ACTIVE_BOARD_PROFILE to switch between known wiring layouts.
+// The default preserves the sketch's original pin assumptions.
 // -----------------------------------------------------------------------------
-#define PIN_I2C_SDA         21
-#define PIN_I2C_SCL         22
+#define BOARD_PROFILE_TBEAM_AXP2101_V12_LEGACY    1
+#define BOARD_PROFILE_TBEAM_AXP2101_V12_OFFICIAL  2
+#define BOARD_PROFILE_TTGO_LORA32_SX1262          3
+
+#ifndef ACTIVE_BOARD_PROFILE
+#define ACTIVE_BOARD_PROFILE BOARD_PROFILE_TBEAM_AXP2101_V12_LEGACY
+#endif
+
+#define PIN_UNUSED          -1
+
+#if ACTIVE_BOARD_PROFILE == BOARD_PROFILE_TBEAM_AXP2101_V12_LEGACY
+  #define BOARD_PROFILE_NAME        "BOARD_PROFILE_TBEAM_AXP2101_V12_LEGACY"
+  #define BOARD_PROFILE_LABEL       "T-Beam AXP2101 v1.2 legacy frontend"
+  #define BOARD_PROFILE_NOTE        "Original sketch pin map with explicit RXEN/TXEN control."
+  #define BOARD_HAS_AXP2101         1
+  #define PIN_I2C_SDA               21
+  #define PIN_I2C_SCL               22
+  #define PIN_GPS_RX                34
+  #define PIN_GPS_TX                12
+  #define PIN_LED                   4
+  #define PIN_LORA_SCK              5
+  #define PIN_LORA_MISO             19
+  #define PIN_LORA_MOSI             27
+  #define PIN_LORA_CS               18
+  #define PIN_LORA_DIO1             33
+  #define PIN_LORA_RST              23
+  #define PIN_LORA_BUSY             32
+  #define PIN_LORA_RXEN             26
+  #define PIN_LORA_TXEN             25
+#elif ACTIVE_BOARD_PROFILE == BOARD_PROFILE_TBEAM_AXP2101_V12_OFFICIAL
+  #define BOARD_PROFILE_NAME        "BOARD_PROFILE_TBEAM_AXP2101_V12_OFFICIAL"
+  #define BOARD_PROFILE_LABEL       "T-Beam AXP2101 v1.2 official LilyGO SX1262"
+  #define BOARD_PROFILE_NOTE        "Matches LilyGO SX1262 example; sketch does not drive RXEN/TXEN."
+  #define BOARD_HAS_AXP2101         1
+  #define PIN_I2C_SDA               21
+  #define PIN_I2C_SCL               22
+  #define PIN_GPS_RX                34
+  #define PIN_GPS_TX                12
+  #define PIN_LED                   4
+  #define PIN_LORA_SCK              5
+  #define PIN_LORA_MISO             19
+  #define PIN_LORA_MOSI             27
+  #define PIN_LORA_CS               18
+  #define PIN_LORA_DIO1             33
+  #define PIN_LORA_RST              23
+  #define PIN_LORA_BUSY             32
+  #define PIN_LORA_RXEN             PIN_UNUSED
+  #define PIN_LORA_TXEN             PIN_UNUSED
+#elif ACTIVE_BOARD_PROFILE == BOARD_PROFILE_TTGO_LORA32_SX1262
+  #define BOARD_PROFILE_NAME        "BOARD_PROFILE_TTGO_LORA32_SX1262"
+  #define BOARD_PROFILE_LABEL       "TTGO/T-Beam SX1262 common pinout"
+  #define BOARD_PROFILE_NOTE        "Common TTGO SX1262 layout without AXP2101 rail setup or RXEN/TXEN driving."
+  #define BOARD_HAS_AXP2101         0
+  #define PIN_I2C_SDA               21
+  #define PIN_I2C_SCL               22
+  #define PIN_GPS_RX                34
+  #define PIN_GPS_TX                12
+  #define PIN_LED                   4
+  #define PIN_LORA_SCK              5
+  #define PIN_LORA_MISO             19
+  #define PIN_LORA_MOSI             27
+  #define PIN_LORA_CS               18
+  #define PIN_LORA_DIO1             33
+  #define PIN_LORA_RST              23
+  #define PIN_LORA_BUSY             32
+  #define PIN_LORA_RXEN             PIN_UNUSED
+  #define PIN_LORA_TXEN             PIN_UNUSED
+#else
+  #error "Unsupported ACTIVE_BOARD_PROFILE"
+#endif
 
 #define OLED_WIDTH          128
 #define OLED_HEIGHT         64
 #define OLED_RESET_PIN      -1
 #define OLED_I2C_ADDRESS    0x3C
 
-#define PIN_GPS_RX          34  // GPS TX -> ESP32 RX
-#define PIN_GPS_TX          12  // ESP32 TX -> GPS RX
 #define GPS_BAUD_RATE       9600
 
-#define PIN_LED             4
 #define LED_ON              LOW
-
-#define PIN_LORA_SCK        5
-#define PIN_LORA_MISO       19
-#define PIN_LORA_MOSI       27
-#define PIN_LORA_CS         18
-#define PIN_LORA_DIO1       33
-#define PIN_LORA_RST        23
-#define PIN_LORA_BUSY       32
-#define PIN_LORA_RXEN       26
-#define PIN_LORA_TXEN       25
 
 // -----------------------------------------------------------------------------
 // LoRa receive configuration
@@ -74,6 +132,7 @@
 #define BGSC_MARQUEE_STEP_PX    2
 #define BGSC_TEXT               "1.BGSC"
 #define BGSC_TEXT_SIZE          5
+#define LORA_SPI_FREQUENCY_HZ   4000000UL
 
 constexpr uint8_t OLED_TEXT_CHAR_WIDTH = 6;
 constexpr uint8_t OLED_PILOT_TEXT_SIZE = 1;
@@ -185,6 +244,155 @@ DisplayState displayState;
 bool gpsOk();
 String lookupDeviceName(uint8_t vendor, uint16_t address);
 
+static const char* radioStateToText(int state) {
+  switch (state) {
+    case RADIOLIB_ERR_NONE:
+      return "ok";
+    case RADIOLIB_ERR_CHIP_NOT_FOUND:
+      return "chip not found (SPI/CS/BUSY/RESET wiring or power)";
+    case RADIOLIB_ERR_RX_TIMEOUT:
+      return "RX timeout";
+    case RADIOLIB_ERR_CRC_MISMATCH:
+      return "CRC mismatch";
+#ifdef RADIOLIB_ERR_INVALID_BANDWIDTH
+    case RADIOLIB_ERR_INVALID_BANDWIDTH:
+      return "invalid bandwidth";
+#endif
+#ifdef RADIOLIB_ERR_INVALID_SPREADING_FACTOR
+    case RADIOLIB_ERR_INVALID_SPREADING_FACTOR:
+      return "invalid spreading factor";
+#endif
+#ifdef RADIOLIB_ERR_INVALID_CODING_RATE
+    case RADIOLIB_ERR_INVALID_CODING_RATE:
+      return "invalid coding rate";
+#endif
+#ifdef RADIOLIB_ERR_INVALID_FREQUENCY
+    case RADIOLIB_ERR_INVALID_FREQUENCY:
+      return "invalid frequency";
+#endif
+    default:
+      return "unknown";
+  }
+}
+
+bool isPinUsed(int pin) {
+  return pin >= 0;
+}
+
+bool isInputOnlyEsp32Pin(int pin) {
+  return pin >= 34 && pin <= 39;
+}
+
+void printPinValue(const char* label, int pin) {
+  Serial.print(label);
+  Serial.print('=');
+  if (isPinUsed(pin)) {
+    Serial.print(pin);
+  } else {
+    Serial.print("nc");
+  }
+}
+
+void printBoardPinMap() {
+  Serial.print("[PINS] ");
+  printPinValue("CS", PIN_LORA_CS);
+  Serial.print(' ');
+  printPinValue("DIO1", PIN_LORA_DIO1);
+  Serial.print(' ');
+  printPinValue("RST", PIN_LORA_RST);
+  Serial.print(' ');
+  printPinValue("BUSY", PIN_LORA_BUSY);
+  Serial.print(' ');
+  printPinValue("RXEN", PIN_LORA_RXEN);
+  Serial.print(' ');
+  printPinValue("TXEN", PIN_LORA_TXEN);
+  Serial.print(' ');
+  printPinValue("MOSI", PIN_LORA_MOSI);
+  Serial.print(' ');
+  printPinValue("MISO", PIN_LORA_MISO);
+  Serial.print(' ');
+  printPinValue("SCK", PIN_LORA_SCK);
+  Serial.print(' ');
+  printPinValue("GPS_RX", PIN_GPS_RX);
+  Serial.print(' ');
+  printPinValue("GPS_TX", PIN_GPS_TX);
+  Serial.print(' ');
+  printPinValue("LED", PIN_LED);
+  Serial.print(' ');
+  printPinValue("I2C_SDA", PIN_I2C_SDA);
+  Serial.print(' ');
+  printPinValue("I2C_SCL", PIN_I2C_SCL);
+  Serial.println();
+}
+
+void printInputPinNote(const char* label, int pin) {
+  if (isPinUsed(pin) && isInputOnlyEsp32Pin(pin)) {
+    Serial.printf("[GPIO] %s=GPIO%d is input-only; sketch leaves pull-up disabled.\n", label, pin);
+  }
+}
+
+void configureInputPin(int pin, const char* label) {
+  if (!isPinUsed(pin)) {
+    return;
+  }
+  pinMode(pin, INPUT);
+  printInputPinNote(label, pin);
+}
+
+bool waitForBusyLow(uint32_t timeoutMs, const char* context) {
+  if (!isPinUsed(PIN_LORA_BUSY)) {
+    return true;
+  }
+
+  const uint32_t start = millis();
+  while (digitalRead(PIN_LORA_BUSY) == HIGH) {
+    if ((millis() - start) >= timeoutMs) {
+      Serial.printf("[LoRa] BUSY stayed HIGH for %lu ms during %s\n",
+                    static_cast<unsigned long>(millis() - start),
+                    context);
+      return false;
+    }
+    delay(1);
+  }
+
+  const uint32_t waitedMs = millis() - start;
+  if (waitedMs > 0) {
+    Serial.printf("[LoRa] BUSY cleared after %lu ms during %s\n",
+                  static_cast<unsigned long>(waitedMs),
+                  context);
+  }
+  return true;
+}
+
+void printRadioPreflight(const RadioProfile& profile) {
+  Serial.printf("[LoRa] Preflight profile=%s freq=%.1fMHz bw=%.1fkHz sf=%u cr=4/%u sw=0x%02X crc=%s\n",
+                profile.name,
+                profile.frequencyMhz,
+                profile.bandwidthKhz,
+                profile.spreadingFactor,
+                profile.codingRate,
+                profile.syncWord,
+                profile.crcEnabled ? "on" : "off");
+  Serial.printf("[LoRa] SPI freq=%luHz mode=0 bitOrder=MSB-first\n",
+                static_cast<unsigned long>(LORA_SPI_FREQUENCY_HZ));
+  Serial.printf("[LoRa] Pin levels CS=%d RST=%d BUSY=%d DIO1=%d",
+                digitalRead(PIN_LORA_CS),
+                digitalRead(PIN_LORA_RST),
+                isPinUsed(PIN_LORA_BUSY) ? digitalRead(PIN_LORA_BUSY) : -1,
+                isPinUsed(PIN_LORA_DIO1) ? digitalRead(PIN_LORA_DIO1) : -1);
+  if (isPinUsed(PIN_LORA_RXEN)) {
+    Serial.printf(" RXEN=%d", digitalRead(PIN_LORA_RXEN));
+  } else {
+    Serial.print(" RXEN=nc");
+  }
+  if (isPinUsed(PIN_LORA_TXEN)) {
+    Serial.printf(" TXEN=%d", digitalRead(PIN_LORA_TXEN));
+  } else {
+    Serial.print(" TXEN=nc");
+  }
+  Serial.println();
+}
+
 void IRAM_ATTR onRadioIrq() {
   rxFlag = true;
   irqCount++;
@@ -195,10 +403,17 @@ void setLed(bool on) {
 }
 
 void setFrontendRx() {
-  pinMode(PIN_LORA_RXEN, OUTPUT);
-  pinMode(PIN_LORA_TXEN, OUTPUT);
-  digitalWrite(PIN_LORA_RXEN, HIGH);
-  digitalWrite(PIN_LORA_TXEN, LOW);
+  if (!isPinUsed(PIN_LORA_RXEN) && !isPinUsed(PIN_LORA_TXEN)) {
+    return;
+  }
+  if (isPinUsed(PIN_LORA_RXEN)) {
+    pinMode(PIN_LORA_RXEN, OUTPUT);
+    digitalWrite(PIN_LORA_RXEN, HIGH);
+  }
+  if (isPinUsed(PIN_LORA_TXEN)) {
+    pinMode(PIN_LORA_TXEN, OUTPUT);
+    digitalWrite(PIN_LORA_TXEN, LOW);
+  }
 }
 
 void pulseRadioReset() {
@@ -211,6 +426,7 @@ void pulseRadioReset() {
 
 void setupPeripheralPower() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
+#if BOARD_HAS_AXP2101
   pmuReady = pmu.begin(Wire, AXP2101_SLAVE_ADDRESS, PIN_I2C_SDA, PIN_I2C_SCL);
   if (!pmuReady) {
     Serial.println("[AXP2101] init failed, continuing without explicit rail setup");
@@ -228,6 +444,10 @@ void setupPeripheralPower() {
 
   pmu.setChargerConstantCurr(XPOWERS_AXP2101_CHG_CUR_500MA);
   Serial.println("[AXP2101] LoRa/GPS rails enabled");
+#else
+  pmuReady = false;
+  Serial.println("[AXP2101] skipped for selected board profile");
+#endif
 }
 
 String payloadToHex(const uint8_t* data, size_t len) {
@@ -988,6 +1208,8 @@ bool applyProfile(size_t index) {
 
   pulseRadioReset();
   setFrontendRx();
+  waitForBusyLow(25, "radio reset");
+  printRadioPreflight(profile);
 
   const int state = radio.begin(profile.frequencyMhz,
                                 profile.bandwidthKhz,
@@ -996,7 +1218,13 @@ bool applyProfile(size_t index) {
                                 profile.syncWord,
                                 2);
   if (state != RADIOLIB_ERR_NONE) {
-    Serial.printf("[LoRa] radio.begin failed on profile %s: %d\n", profile.name, state);
+    Serial.printf("[LoRa] radio.begin failed on profile %s: %d (%s)\n",
+                  profile.name,
+                  state,
+                  radioStateToText(state));
+    Serial.printf("[LoRa] Hint: change ACTIVE_BOARD_PROFILE near the top of this sketch (current: %s).\n",
+                  BOARD_PROFILE_NAME);
+    Serial.println("[LoRa] Try the official AXP2101 profile or the TTGO_LORA32_SX1262 profile if your board does not use external RXEN/TXEN control.");
     return false;
   }
 
@@ -1146,16 +1374,18 @@ void setup() {
   pinMode(PIN_LED, OUTPUT);
   setLed(false);
 
-  pinMode(PIN_LORA_DIO1, INPUT);
-  pinMode(PIN_LORA_BUSY, INPUT);
+  pinMode(PIN_LORA_CS, OUTPUT);
+  digitalWrite(PIN_LORA_CS, HIGH);
+  configureInputPin(PIN_LORA_DIO1, "DIO1");
+  configureInputPin(PIN_LORA_BUSY, "BUSY");
 
   Serial.println();
-  Serial.println("=== T-Beam AXP2101 v1.2 SX1262 RX ===");
-  Serial.println("Pins are typical for T-Beam v1.2; adjust if needed.");
-  Serial.printf("[PINS] CS=%d DIO1=%d RST=%d BUSY=%d RXEN=%d TXEN=%d MOSI=%d MISO=%d SCK=%d GPS_RX=%d GPS_TX=%d LED=%d\n",
-                PIN_LORA_CS, PIN_LORA_DIO1, PIN_LORA_RST, PIN_LORA_BUSY,
-                PIN_LORA_RXEN, PIN_LORA_TXEN, PIN_LORA_MOSI, PIN_LORA_MISO,
-                PIN_LORA_SCK, PIN_GPS_RX, PIN_GPS_TX, PIN_LED);
+  Serial.println("=== T-Beam / TTGO SX1262 FANET RX ===");
+  Serial.printf("[BOARD] Default-select via ACTIVE_BOARD_PROFILE; current=%s (%s)\n",
+                BOARD_PROFILE_NAME,
+                BOARD_PROFILE_LABEL);
+  Serial.printf("[BOARD] %s\n", BOARD_PROFILE_NOTE);
+  printBoardPinMap();
 
   setupPeripheralPower();
   delay(100);
@@ -1164,7 +1394,7 @@ void setup() {
   GPSSerial.begin(GPS_BAUD_RATE, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
 
   SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_CS);
-  SPI.setFrequency(4000000);
+  SPI.setFrequency(LORA_SPI_FREQUENCY_HZ);
   SPI.setDataMode(SPI_MODE0);
   SPI.setBitOrder(MSBFIRST);
 
@@ -1173,7 +1403,7 @@ void setup() {
   lastDebugMs = millis();
 
   if (!applyProfile(0)) {
-    Serial.println("[FATAL] profile init failed");
+    Serial.printf("[FATAL] profile init failed with board profile %s\n", BOARD_PROFILE_NAME);
     while (true) {
       setLed(true);
       delay(150);
