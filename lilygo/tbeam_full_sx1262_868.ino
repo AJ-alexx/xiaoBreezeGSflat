@@ -565,6 +565,9 @@ void formatPilotSuffix(const PilotStatus& pilot,
   }
 
   snprintf(suffixText, suffixLen, "%s%s", distanceText, altitudeText);
+  while (measureTextWidth(suffixText) >= OLED_WIDTH && strlen(suffixText) > 1) {
+    suffixText[strlen(suffixText) - 1] = '\0';
+  }
 }
 
 void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
