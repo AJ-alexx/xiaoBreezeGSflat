@@ -160,7 +160,6 @@ struct DisplayState {
   uint32_t lastDisplayRefreshMs = 0;
   uint32_t nextPilotPageMs = PILOT_PAGE_MS;
   uint8_t currentPilotPage = 0;
-  uint8_t lastActivePilotCount = 0;
   uint8_t pilotPageCount = 1;
   uint32_t pilotPageRemainingMs = PILOT_PAGE_MS;
   bool lastGpsDistanceValid = false;
@@ -530,8 +529,7 @@ uint8_t statusRowCount(size_t activePilots) {
 void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t now) {
   const size_t pageSize = pilotRows == 0 ? 1 : pilotRows;
   const size_t pageCount = activePilots == 0 ? 1 : ((activePilots + pageSize - 1) / pageSize);
-  if (displayState.lastActivePilotCount != activePilots || displayState.pilotPageCount != pageCount) {
-    displayState.lastActivePilotCount = activePilots;
+  if (displayState.pilotPageCount != pageCount) {
     displayState.pilotPageCount = pageCount;
     displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
     displayState.currentPilotPage = 0;
@@ -541,8 +539,10 @@ void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t now) {
     return;
   }
 
-  if (displayState.currentPilotPage >= pageCount) {
+  if (displayState.currentPilotPage >= pageCount ||
+      ((size_t)displayState.currentPilotPage * pageSize) >= activePilots) {
     displayState.currentPilotPage = 0;
+    displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
   }
   if (displayState.nextPilotPageMs == 0) {
     displayState.nextPilotPageMs = now + PILOT_PAGE_MS;
