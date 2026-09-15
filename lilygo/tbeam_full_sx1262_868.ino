@@ -180,6 +180,7 @@
 #define WX_DEBUG_INTERVAL_MS    5000UL
 #define PILOT_HOLD_MS           5000UL
 #define PILOT_PAGE_MS           10000UL
+#define ALLOW_NON_FLYING_WHEN_SPACE 1
 #define BGSC_MARQUEE_PERIOD_MS  180000UL
 #define BGSC_MARQUEE_STEP_MS    30UL
 #define BGSC_MARQUEE_STEP_PX    2
@@ -254,6 +255,7 @@ struct PilotStatus {
   float sortDistanceKm = 0.0f;
   bool sortDistanceValid = false;
   int altitudeM = 0;
+  uint8_t aircraftType = 0;
   uint32_t lastUpdateMs = 0;
 };
 
@@ -278,6 +280,7 @@ constexpr uint8_t FANET_TYPE_NAME = 0x02;
 constexpr uint8_t FANET_TYPE_WEATHER = 0x04;
 constexpr uint8_t FANET_AIRCRAFT_PARAGLIDER = 0x01;
 constexpr uint8_t FANET_AIRCRAFT_HANGGLIDER = 0x02;
+constexpr uint8_t FANET_AIRCRAFT_WALKING = 0x03;
 constexpr size_t FANET_NAME_MAX_LEN = 64;
 constexpr size_t NAME_CACHE_SIZE = 12;
 constexpr size_t PILOT_CACHE_SIZE = 12;
@@ -602,6 +605,37 @@ int findPilotEntry(uint8_t vendor, uint16_t address) {
   return -1;
 }
 
+bool isHighPriorityAircraftType(uint8_t aircraftType) {
+  return aircraftType == FANET_AIRCRAFT_PARAGLIDER ||
+         aircraftType == FANET_AIRCRAFT_HANGGLIDER;
+}
+
+bool shouldDisplayAircraftType(uint8_t aircraftType) {
+#if ALLOW_NON_FLYING_WHEN_SPACE
+  (void)aircraftType;
+  return true;
+#else
+  return isHighPriorityAircraftType(aircraftType);
+#endif
+}
+
+uint8_t pilotDisplayPriority(const PilotStatus& pilot) {
+  return isHighPriorityAircraftType(pilot.aircraftType) ? 0u : 1u;
+}
+
+const char* aircraftTypeLabel(uint8_t aircraftType) {
+  switch (aircraftType) {
+    case FANET_AIRCRAFT_PARAGLIDER:
+      return "PG";
+    case FANET_AIRCRAFT_HANGGLIDER:
+      return "HG";
+    case FANET_AIRCRAFT_WALKING:
+      return "WALK";
+    default:
+      return "OTHER";
+  }
+}
+
 void recalculatePilotDistance(PilotStatus& pilot) {
   if (!pilot.used) {
     return;
@@ -674,6 +708,7 @@ int ensurePilotEntry(uint8_t vendor, uint16_t address) {
       displayState.pilots[i].distanceKm = 0.0f;
       displayState.pilots[i].distanceValid = false;
       displayState.pilots[i].altitudeM = 0;
+      displayState.pilots[i].aircraftType = 0;
       displayState.pilots[i].lastUpdateMs = now;
       return (int)i;
     }
@@ -1074,9 +1109,15 @@ uint16_t pilotDisplayDistanceKm(const PilotStatus& pilot) {
 }
 
 bool pilotShouldSortBefore(const PilotStatus& lhs, const PilotStatus& rhs) {
-    if (lhs.sortDistanceValid != rhs.sortDistanceValid) {
-      return lhs.sortDistanceValid;
-    }
+  const uint8_t lhsPriority = pilotDisplayPriority(lhs);
+  const uint8_t rhsPriority = pilotDisplayPriority(rhs);
+  if (lhsPriority != rhsPriority) {
+    return lhsPriority < rhsPriority;
+  }
+
+  if (lhs.sortDistanceValid != rhs.sortDistanceValid) {
+    return lhs.sortDistanceValid;
+  }
 
   if (!lhs.sortDistanceValid) {
     return lhs.lastUpdateMs > rhs.lastUpdateMs;
@@ -1104,7 +1145,8 @@ bool pilotShouldSortBefore(const PilotStatus& lhs, const PilotStatus& rhs) {
 size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
   size_t count = 0;
   for (size_t i = 0; i < PILOT_CACHE_SIZE && count < maxCount; ++i) {
-    if (displayState.pilots[i].used) {
+    if (displayState.pilots[i].used &&
+        shouldDisplayAircraftType(displayState.pilots[i].aircraftType)) {
       indices[count++] = (uint8_t)i;
     }
   }
@@ -1408,27 +1450,34 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
                                 ((uint16_t)data[sizeof(FanetHeader) + 7u] << 8);
   const int altitudeM = (int)(altitudeWord & 0x07FFu) * ((altitudeWord & 0x0800u) ? 4 : 1);
   const uint8_t aircraftType = (uint8_t)((altitudeWord >> 12) & 0x07u);
-  const bool preferredAircraft = aircraftType == FANET_AIRCRAFT_PARAGLIDER ||
-                                 aircraftType == FANET_AIRCRAFT_HANGGLIDER;
-  if (!preferredAircraft) {
-    return;
-  }
 
+  const bool isNewPilot = findPilotEntry(header.vendor, header.address) < 0;
   const int slot = ensurePilotEntry(header.vendor, header.address);
   if (slot < 0) {
     return;
   }
 
   PilotStatus& pilot = displayState.pilots[slot];
+  const uint8_t previousAircraftType = pilot.aircraftType;
   pilot.used = true;
   pilot.vendor = header.vendor;
   pilot.address = header.address;
   pilot.latitude = lat;
   pilot.longitude = lon;
   pilot.altitudeM = altitudeM;
+  pilot.aircraftType = aircraftType;
   pilot.lastUpdateMs = millis();
   pilot.name = lookupDeviceName(header.vendor, header.address);
   recalculatePilotDistance(pilot);
+
+  if (isNewPilot || previousAircraftType != aircraftType) {
+    Serial.printf("[PILOT] V%02X-%04X type=%s priority=%s display=%s\n",
+                  header.vendor,
+                  header.address,
+                  aircraftTypeLabel(aircraftType),
+                  isHighPriorityAircraftType(aircraftType) ? "high" : "low",
+                  shouldDisplayAircraftType(aircraftType) ? "on" : "off");
+  }
 }
 
 void updateDisplayStateFromPacket(const uint8_t* data, size_t len) {
