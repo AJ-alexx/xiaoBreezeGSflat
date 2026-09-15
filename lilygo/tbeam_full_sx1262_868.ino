@@ -177,6 +177,7 @@
 #define GPS_PUMP_BUDGET_MS      8UL
 #define DISPLAY_REFRESH_MS      250UL
 #define WX_RX_HOLD_MS           60000UL
+#define WX_DEBUG_INTERVAL_MS    5000UL
 #define PILOT_HOLD_MS           5000UL
 #define PILOT_PAGE_MS           10000UL
 #define BGSC_MARQUEE_PERIOD_MS  180000UL
@@ -263,6 +264,15 @@ struct NameCacheEntry {
   String name;
 };
 
+struct WeatherStatus {
+  bool valid = false;
+  uint8_t vendor = 0;
+  uint16_t address = 0;
+  uint16_t windDirectionDeg = 0;
+  uint16_t windSpeedKmh = 0;
+  uint16_t gustKmh = 0;
+};
+
 constexpr uint8_t FANET_TYPE_TRACKING = 0x01;
 constexpr uint8_t FANET_TYPE_NAME = 0x02;
 constexpr uint8_t FANET_TYPE_WEATHER = 0x04;
@@ -277,7 +287,9 @@ constexpr float PILOT_SORT_HYSTERESIS_KM = 0.05f;
 struct DisplayState {
   NameCacheEntry nameCache[NAME_CACHE_SIZE];
   PilotStatus pilots[PILOT_CACHE_SIZE];
+  WeatherStatus weather;
   uint32_t lastWeatherRxMs = 0;
+  uint32_t lastWeatherDebugMs = 0;
   uint32_t lastDisplayRefreshMs = 0;
   uint32_t nextPilotPageMs = PILOT_PAGE_MS;
   uint8_t currentPilotPage = 0;
@@ -299,6 +311,10 @@ DisplayState displayState;
 
 bool gpsOk();
 String lookupDeviceName(uint8_t vendor, uint16_t address);
+void truncatePilotNameForRow(const char* input, const char* suffix, char* output, size_t outputLen);
+void truncateWeatherLabelForRow(const char* input, const char* suffix, char* output, size_t outputLen);
+
+constexpr char OLED_DEGREE_SYMBOL = '\xF8';
 
 static const char* radioStateToText(int state) {
   switch (state) {
@@ -744,6 +760,108 @@ bool weatherRxOk() {
   return displayState.lastWeatherRxMs != 0 && (millis() - displayState.lastWeatherRxMs) <= WX_RX_HOLD_MS;
 }
 
+bool weatherDetailsFresh() {
+  return displayState.weather.valid && weatherRxOk();
+}
+
+bool hasUsableDeviceName(const String& name) {
+  return !name.isEmpty() && name != "-";
+}
+
+void formatWeatherDeviceLabel(uint8_t vendor, uint16_t address, char* out, size_t outLen) {
+  if (outLen == 0) {
+    return;
+  }
+
+  const String cachedName = lookupDeviceName(vendor, address);
+  if (hasUsableDeviceName(cachedName)) {
+    cachedName.toCharArray(out, outLen);
+    return;
+  }
+
+  snprintf(out, outLen, "V%02X-%04X", vendor, address);
+}
+
+uint16_t decodeWeatherHeadingDegrees(uint8_t headingByte) {
+  return (uint16_t)lroundf((headingByte * 360.0f) / 256.0f) % 360u;
+}
+
+uint16_t decodeWeatherSpeedKmh(uint8_t speedByte) {
+  uint16_t speed = (uint16_t)(speedByte & 0x7Fu);
+  if (speedByte & 0x80u) {
+    speed = (uint16_t)(speed * 5u);
+  }
+  return (uint16_t)((speed + 2u) / 5u);
+}
+
+bool decodeWeatherPacket(const uint8_t* data, size_t len, WeatherStatus& weather) {
+  FanetHeader header = {};
+  if (!parseFanetHeader(data, len, header) ||
+      fanetPacketType(data, len) != FANET_TYPE_WEATHER ||
+      len < (sizeof(FanetHeader) + 7u)) {
+    return false;
+  }
+
+  size_t idx = sizeof(FanetHeader);
+  const uint8_t flags = data[idx++];
+  idx += 6u;  // latitude + longitude
+
+  if (flags & 0x40u) {
+    if ((idx + 1u) > len) {
+      return false;
+    }
+    idx += 1u;
+  }
+
+  if ((flags & 0x20u) == 0) {
+    return false;
+  }
+  if ((idx + 3u) > len) {
+    return false;
+  }
+
+  const uint8_t headingByte = data[idx++];
+  const uint8_t speedByte = data[idx++];
+  const uint8_t gustByte = data[idx++];
+
+  weather = WeatherStatus{};
+  weather.valid = true;
+  weather.vendor = header.vendor;
+  weather.address = header.address;
+  weather.windDirectionDeg = decodeWeatherHeadingDegrees(headingByte);
+  weather.windSpeedKmh = decodeWeatherSpeedKmh(speedByte);
+  weather.gustKmh = decodeWeatherSpeedKmh(gustByte);
+  return true;
+}
+
+void formatWeatherLine(char* out, size_t outLen) {
+  if (outLen == 0) {
+    return;
+  }
+  if (!weatherDetailsFresh()) {
+    snprintf(out, outLen, "WX RX: NO");
+    return;
+  }
+
+  char name[FANET_NAME_MAX_LEN + 1] = "-";
+  char truncatedName[FANET_NAME_MAX_LEN + 1] = "-";
+  char suffix[40];
+  formatWeatherDeviceLabel(displayState.weather.vendor, displayState.weather.address, name, sizeof(name));
+  snprintf(suffix,
+           sizeof(suffix),
+           "%u%c %ukm/h %ukm/h",
+           displayState.weather.windDirectionDeg,
+           OLED_DEGREE_SYMBOL,
+           displayState.weather.windSpeedKmh,
+           displayState.weather.gustKmh);
+  truncateWeatherLabelForRow(name, suffix, truncatedName, sizeof(truncatedName));
+  if (truncatedName[0] != '\0') {
+    snprintf(out, outLen, "%s %s", truncatedName, suffix);
+  } else {
+    snprintf(out, outLen, "%s", suffix);
+  }
+}
+
 bool deadlineReached(uint32_t now, uint32_t deadline) {
   return (uint32_t)(now - deadline) < 0x80000000UL;
 }
@@ -840,6 +958,60 @@ void truncatePilotNameForRow(const char* input, const char* suffix, char* output
   }
 
   snprintf(output, outputLen, "-");
+}
+
+void truncateWeatherLabelForRow(const char* input, const char* suffix, char* output, size_t outputLen) {
+  if (outputLen == 0) {
+    return;
+  }
+
+  char suffixWithGap[40];
+  if (suffix[0] != '\0') {
+    snprintf(suffixWithGap, sizeof(suffixWithGap), " %s", suffix);
+  } else {
+    suffixWithGap[0] = '\0';
+  }
+
+  const uint16_t suffixWidth = measurePilotRowTextWidth(suffixWithGap);
+  if (suffixWidth > OLED_WIDTH) {
+    output[0] = '\0';
+    return;
+  }
+
+  const uint16_t availableLabelWidth = OLED_WIDTH - suffixWidth;
+  if (measurePilotRowTextWidth(input) <= availableLabelWidth) {
+    snprintf(output, outputLen, "%s", input);
+    return;
+  }
+
+  size_t inputLen = 0;
+  while (input[inputLen] != '\0' && inputLen < FANET_NAME_MAX_LEN) {
+    ++inputLen;
+  }
+
+  char candidate[FANET_NAME_MAX_LEN + 1];
+  const uint16_t ellipsisWidth = measurePilotRowTextWidth("...");
+  if (availableLabelWidth >= ellipsisWidth) {
+    for (size_t visibleChars = inputLen; visibleChars > 0; --visibleChars) {
+      memcpy(candidate, input, visibleChars);
+      memcpy(candidate + visibleChars, "...", 4);
+      if (measurePilotRowTextWidth(candidate) <= availableLabelWidth) {
+        snprintf(output, outputLen, "%s", candidate);
+        return;
+      }
+    }
+  }
+
+  for (size_t visibleChars = inputLen; visibleChars > 0; --visibleChars) {
+    memcpy(candidate, input, visibleChars);
+    candidate[visibleChars] = '\0';
+    if (measurePilotRowTextWidth(candidate) <= availableLabelWidth) {
+      snprintf(output, outputLen, "%s", candidate);
+      return;
+    }
+  }
+
+  output[0] = '\0';
 }
 
 void formatPilotSuffix(const PilotStatus& pilot,
@@ -1038,9 +1210,13 @@ void renderStatusDisplay() {
   if (activePilots <= 1) {
     drawTextRow(row++, gpsOk() ? "GPS: OK" : "GPS: NO");
     drawTextRow(row++, wifiConnected ? "WIFI: OK" : "WIFI: NO");
-    drawTextRow(row++, weatherRxOk() ? "WX RX: OK" : "WX RX: NO");
+    char weatherLine[96];
+    formatWeatherLine(weatherLine, sizeof(weatherLine));
+    drawTextRow(row++, weatherLine);
   } else if (activePilots == 2) {
-    drawTextRow(row++, weatherRxOk() ? "WX RX: OK" : "WX RX: NO");
+    char weatherLine[96];
+    formatWeatherLine(weatherLine, sizeof(weatherLine));
+    drawTextRow(row++, weatherLine);
   }
 
   if (activePilots > 0 && pilotRows > 0) {
@@ -1153,6 +1329,7 @@ void initDisplay() {
 
   display.clearDisplay();
   display.setFont();
+  display.cp437(true);
   display.setTextColor(SSD1306_WHITE);
   display.setTextSize(1);
   display.setTextWrap(false);
@@ -1167,8 +1344,30 @@ void initDisplay() {
   renderStatusDisplay();
 }
 
-void handleWeatherPacket() {
-  displayState.lastWeatherRxMs = millis();
+void handleWeatherPacket(const uint8_t* data, size_t len) {
+  WeatherStatus decodedWeather = {};
+  if (!decodeWeatherPacket(data, len, decodedWeather)) {
+    return;
+  }
+
+  const uint32_t now = millis();
+  const bool changed = !displayState.weather.valid ||
+                       displayState.weather.vendor != decodedWeather.vendor ||
+                       displayState.weather.address != decodedWeather.address ||
+                       displayState.weather.windDirectionDeg != decodedWeather.windDirectionDeg ||
+                       displayState.weather.windSpeedKmh != decodedWeather.windSpeedKmh ||
+                       displayState.weather.gustKmh != decodedWeather.gustKmh;
+  displayState.weather = decodedWeather;
+  displayState.lastWeatherRxMs = now;
+
+  if (changed &&
+      (displayState.lastWeatherDebugMs == 0 ||
+       (uint32_t)(now - displayState.lastWeatherDebugMs) >= WX_DEBUG_INTERVAL_MS)) {
+    char line[96];
+    formatWeatherLine(line, sizeof(line));
+    Serial.printf("[WX] %s\n", line);
+    displayState.lastWeatherDebugMs = now;
+  }
 }
 
 void handleNamePacket(const uint8_t* data, size_t len) {
@@ -1235,7 +1434,7 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
 void updateDisplayStateFromPacket(const uint8_t* data, size_t len) {
   switch (fanetPacketType(data, len)) {
     case FANET_TYPE_WEATHER:
-      handleWeatherPacket();
+      handleWeatherPacket(data, len);
       break;
     case FANET_TYPE_NAME:
       handleNamePacket(data, len);
