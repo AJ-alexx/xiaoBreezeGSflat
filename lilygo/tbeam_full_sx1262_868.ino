@@ -371,7 +371,7 @@ void renderMarquee() {
   marqueeX -= BGSC_MARQUEE_STEP_PX;
   if (marqueeX < -(int16_t)marqueeTextWidth) {
     marqueeActive = false;
-    nextMarqueeMs = now + BGSC_MARQUEE_PERIOD_MS;
+    nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
     renderStatusDisplay();
   }
 }
@@ -456,8 +456,11 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
   const uint8_t aircraftType = (uint8_t)((altitudeWord >> 12) & 0x07u);
   const bool preferredAircraft = aircraftType == FANET_AIRCRAFT_PARAGLIDER ||
                                  aircraftType == FANET_AIRCRAFT_HANGGLIDER;
+  const bool sameDevice = latestFlightStatus.valid &&
+                          latestFlightStatus.vendor == header->vendor &&
+                          latestFlightStatus.address == header->address;
 
-  if (latestFlightStatus.valid && latestFlightStatus.preferredAircraft && !preferredAircraft) {
+  if (!sameDevice && latestFlightStatus.valid && latestFlightStatus.preferredAircraft && !preferredAircraft) {
     return;
   }
 
