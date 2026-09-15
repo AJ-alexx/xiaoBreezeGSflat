@@ -490,10 +490,15 @@ void truncatePilotNameForRow(const char* input, const char* suffix, char* output
     return;
   }
 
-  const size_t inputLen = strlen(input);
+  size_t inputLen = 0;
+  while (input[inputLen] != '\0' && ((uint8_t)input[inputLen] < 0x80u)) {
+    ++inputLen;
+  }
+
   char candidate[FANET_NAME_MAX_LEN + 1];
   for (size_t visibleChars = inputLen; visibleChars > 0; --visibleChars) {
-    snprintf(candidate, sizeof(candidate), "%.*s...", (int)visibleChars, input);
+    memcpy(candidate, input, visibleChars);
+    memcpy(candidate + visibleChars, "...", 4);
     if (measureTextWidth(candidate) <= availableNameWidth) {
       snprintf(output, outputLen, "%s", candidate);
       return;
@@ -526,6 +531,29 @@ void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
   snprintf(out, outLen, "%s %s %s", truncatedName, distanceText, altitudeText);
 }
 
+bool pilotShouldSortBefore(const PilotStatus& lhs, const PilotStatus& rhs) {
+  if (lhs.distanceValid != rhs.distanceValid) {
+    return lhs.distanceValid;
+  }
+
+  if (!lhs.distanceValid) {
+    return lhs.lastUpdateMs > rhs.lastUpdateMs;
+  }
+
+  if ((lhs.distanceKm + PILOT_SORT_HYSTERESIS_KM) < rhs.distanceKm) {
+    return true;
+  }
+  if ((rhs.distanceKm + PILOT_SORT_HYSTERESIS_KM) < lhs.distanceKm) {
+    return false;
+  }
+
+  if (lhs.lastUpdateMs != rhs.lastUpdateMs) {
+    return lhs.lastUpdateMs > rhs.lastUpdateMs;
+  }
+
+  return lhs.distanceKm < rhs.distanceKm;
+}
+
 size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
   size_t count = 0;
   for (size_t i = 0; i < PILOT_CACHE_SIZE && count < maxCount; ++i) {
@@ -539,11 +567,7 @@ size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
     for (size_t j = i + 1; j < count; ++j) {
       const PilotStatus& lhs = displayState.pilots[indices[j]];
       const PilotStatus& rhs = displayState.pilots[indices[best]];
-      if ((lhs.distanceValid && !rhs.distanceValid) ||
-          (lhs.distanceValid && rhs.distanceValid &&
-           (((lhs.distanceKm + PILOT_SORT_HYSTERESIS_KM) < rhs.distanceKm) ||
-            (lhs.distanceKm <= rhs.distanceKm && lhs.lastUpdateMs > rhs.lastUpdateMs &&
-             fabsf(lhs.distanceKm - rhs.distanceKm) < PILOT_SORT_HYSTERESIS_KM)))) {
+      if (pilotShouldSortBefore(lhs, rhs)) {
         best = j;
       }
     }
