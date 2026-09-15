@@ -149,6 +149,7 @@ constexpr size_t NAME_CACHE_SIZE = 12;
 struct DisplayState {
   NameCacheEntry nameCache[NAME_CACHE_SIZE];
   FlightStatus latestFlightStatus;
+  char flightLine[32] = "FLUG: - 0km 0m";
   uint32_t lastWeatherRxMs = 0;
   uint32_t lastDisplayRefreshMs = 0;
   uint32_t nextMarqueeMs = BGSC_MARQUEE_PERIOD_MS;
@@ -293,6 +294,7 @@ void rememberDeviceName(uint8_t vendor, uint16_t address, const String& name) {
       displayState.latestFlightStatus.vendor == vendor &&
       displayState.latestFlightStatus.address == address) {
     displayState.latestFlightStatus.name = name;
+    refreshFlightLine();
   }
 }
 
@@ -312,29 +314,42 @@ bool weatherRxOk() {
   return displayState.lastWeatherRxMs != 0 && (millis() - displayState.lastWeatherRxMs) <= WX_RX_HOLD_MS;
 }
 
-String fitFlightLine(String name, uint16_t distanceKm, int altitudeM) {
-  String safeName = name.length() ? name : "-";
-  String line = "FLUG: " + safeName + " " + String(distanceKm) + "km " + String(altitudeM) + "m";
+uint16_t measureTextWidth(const char* text) {
   int16_t x1 = 0;
   int16_t y1 = 0;
   uint16_t textWidth = 0;
   uint16_t textHeight = 0;
-  display.getTextBounds(line, 0, 0, &x1, &y1, &textWidth, &textHeight);
-  while (textWidth > OLED_WIDTH && safeName.length() > 1) {
-    safeName.remove(safeName.length() - 1);
-    line = "FLUG: " + safeName + " " + String(distanceKm) + "km " + String(altitudeM) + "m";
-    display.getTextBounds(line, 0, 0, &x1, &y1, &textWidth, &textHeight);
+  if (displayReady) {
+    display.getTextBounds(text, 0, 0, &x1, &y1, &textWidth, &textHeight);
+  } else {
+    textWidth = (uint16_t)(strlen(text) * 6u);
   }
-  return line;
+  return textWidth;
+}
+
+void refreshFlightLine() {
+  char safeName[FANET_NAME_MAX_LEN + 1] = "-";
+  if (!displayState.latestFlightStatus.name.isEmpty()) {
+    displayState.latestFlightStatus.name.toCharArray(safeName, sizeof(safeName));
+  }
+
+  const uint16_t distanceKm = displayState.latestFlightStatus.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(displayState.latestFlightStatus.distanceKm);
+  snprintf(displayState.flightLine, sizeof(displayState.flightLine), "FLUG: %s %ukm %dm",
+           safeName, distanceKm, displayState.latestFlightStatus.altitudeM);
+
+  while (measureTextWidth(displayState.flightLine) > OLED_WIDTH && strlen(safeName) > 1) {
+    safeName[strlen(safeName) - 1] = '\0';
+    snprintf(displayState.flightLine, sizeof(displayState.flightLine), "FLUG: %s %ukm %dm",
+             safeName, distanceKm, displayState.latestFlightStatus.altitudeM);
+  }
 }
 
 void renderStatusDisplay() {
   if (!displayReady) {
     return;
   }
-
   const bool wifiConnected = WiFi.status() == WL_CONNECTED;
-  const uint16_t distanceKm = displayState.latestFlightStatus.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(displayState.latestFlightStatus.distanceKm);
+  const bool wifiConnected = WiFi.status() == WL_CONNECTED;
 
   display.clearDisplay();
   display.setTextSize(1);
@@ -347,7 +362,7 @@ void renderStatusDisplay() {
   display.println(wifiConnected ? "OK" : "NO");
   display.print("WX RX: ");
   display.println(weatherRxOk() ? "OK" : "NO");
-  display.println(fitFlightLine(displayState.latestFlightStatus.name, distanceKm, displayState.latestFlightStatus.altitudeM));
+  display.println(displayState.flightLine);
   display.display();
 }
 
@@ -441,6 +456,7 @@ void initDisplay() {
 
   updateMarqueeTextWidth();
   displayState.nextMarqueeMs = millis() + BGSC_MARQUEE_PERIOD_MS;
+  refreshFlightLine();
   renderStatusDisplay();
 }
 
@@ -482,8 +498,8 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
 
   const float lat = (float)decodeSigned24(data + sizeof(FanetHeader)) / 93206.0f;
   const float lon = (float)decodeSigned24(data + sizeof(FanetHeader) + 3u) / 46603.0f;
-  const uint16_t altitudeWord = ((uint16_t)data[sizeof(FanetHeader) + 6u] << 8) |
-                                (uint16_t)data[sizeof(FanetHeader) + 7u];
+  const uint16_t altitudeWord = (uint16_t)data[sizeof(FanetHeader) + 6u] |
+                                ((uint16_t)data[sizeof(FanetHeader) + 7u] << 8);
   const int altitudeM = (int)(altitudeWord & 0x07FFu) * ((altitudeWord & 0x0800u) ? 4 : 1);
   const uint8_t aircraftType = (uint8_t)((altitudeWord >> 12) & 0x07u);
   const bool preferredAircraft = aircraftType == FANET_AIRCRAFT_PARAGLIDER ||
@@ -512,6 +528,7 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
   }
 
   displayState.latestFlightStatus.name = lookupDeviceName(header.vendor, header.address);
+  refreshFlightLine();
 }
 
 void updateDisplayStateFromPacket(const uint8_t* data, size_t len) {
