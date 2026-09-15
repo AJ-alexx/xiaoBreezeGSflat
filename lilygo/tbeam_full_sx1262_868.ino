@@ -207,6 +207,9 @@ constexpr uint32_t NEW_PILOT_BLINK_STEP_MS = 120UL;
 
 constexpr uint8_t OLED_TEXT_CHAR_WIDTH = 6;
 constexpr uint8_t OLED_PILOT_TEXT_SIZE = 1;
+constexpr int8_t DISPLAY_TIME_OFFSET_HOURS = 2;
+constexpr uint8_t WEATHER_DISPLAY_MAX_ROWS = 6;
+constexpr size_t MIN_VISIBLE_NAME_CHARS_FOR_ELLIPSIS = 4;
 
 struct RadioProfile {
   const char* name;
@@ -382,10 +385,15 @@ bool deadlineReached(uint32_t now, uint32_t deadline);
 uint16_t measurePilotRowTextWidth(const char* text);
 uint16_t measureScaledTextWidth(const char* text, uint8_t textSize);
 void truncateTextToWidth(const char* input, uint8_t textSize, uint16_t maxWidth, char* output, size_t outputLen);
+void truncateRowLabelToWidth(const char* input,
+                             uint16_t maxWidth,
+                             size_t minVisibleCharsForEllipsis,
+                             char* output,
+                             size_t outputLen);
 void truncatePilotNameForRow(const char* input, const char* suffix, char* output, size_t outputLen);
 void truncateWeatherLabelForRow(const char* input, const char* suffix, char* output, size_t outputLen);
 void formatWeatherDeviceLabel(uint8_t vendor, uint16_t address, char* out, size_t outLen);
-void formatWeatherLineForEntry(const WeatherStatus& weather, bool showTemperature, char* out, size_t outLen);
+void formatWeatherLineForEntry(const WeatherStatus& weather, char* out, size_t outLen);
 void formatGpsTimeText(char* out, size_t outLen);
 void drawHeaderRow(uint8_t row, const char* leftText, const char* rightText);
 void renderNewPilotPopup();
@@ -1254,40 +1262,73 @@ bool decodeWeatherPacket(const uint8_t* data, size_t len, WeatherStatus& weather
   return true;
 }
 
-void formatWeatherSuffix(const WeatherStatus& weather, char* suffix, size_t suffixLen) {
+uint16_t measureRowSuffixWidth(const char* suffix) {
+  if (suffix[0] == '\0') {
+    return 0;
+  }
+
+  char suffixWithGap[40];
+  snprintf(suffixWithGap, sizeof(suffixWithGap), " %s", suffix);
+  return measurePilotRowTextWidth(suffixWithGap);
+}
+
+bool suffixLeavesMeaningfulLabelSpace(const char* label, const char* suffix) {
+  const uint16_t suffixWidth = measureRowSuffixWidth(suffix);
+  if (suffixWidth > OLED_WIDTH) {
+    return false;
+  }
+
+  const uint16_t availableLabelWidth = OLED_WIDTH - suffixWidth;
+  return measurePilotRowTextWidth(label) <= availableLabelWidth ||
+         availableLabelWidth >= (uint16_t)(MIN_VISIBLE_NAME_CHARS_FOR_ELLIPSIS *
+                                           OLED_TEXT_CHAR_WIDTH *
+                                           OLED_PILOT_TEXT_SIZE);
+}
+
+void formatWeatherSuffix(const WeatherStatus& weather, const char* label, char* suffix, size_t suffixLen) {
   if (suffixLen == 0) {
     return;
   }
 
-  snprintf(suffix,
-           suffixLen,
+  char verboseSuffix[40];
+  char mediumSuffix[40];
+  char compactSuffix[40];
+
+  snprintf(verboseSuffix,
+           sizeof(verboseSuffix),
            "%u%c %ukm/h %ukm/h",
            weather.windDirectionDeg,
            OLED_DEGREE_SYMBOL,
            weather.windSpeedKmh,
            weather.gustKmh);
-  if (measurePilotRowTextWidth(suffix) <= OLED_WIDTH) {
-    return;
-  }
-
-  snprintf(suffix,
-           suffixLen,
+  snprintf(mediumSuffix,
+           sizeof(mediumSuffix),
            "%u%c %u/%ukm",
            weather.windDirectionDeg,
            OLED_DEGREE_SYMBOL,
            weather.windSpeedKmh,
            weather.gustKmh);
-  if (measurePilotRowTextWidth(suffix) <= OLED_WIDTH) {
-    return;
-  }
-
-  snprintf(suffix,
-           suffixLen,
+  snprintf(compactSuffix,
+           sizeof(compactSuffix),
            "%u%c%u/%u",
            weather.windDirectionDeg,
            OLED_DEGREE_SYMBOL,
            weather.windSpeedKmh,
            weather.gustKmh);
+
+  if (suffixLeavesMeaningfulLabelSpace(label, verboseSuffix)) {
+    snprintf(suffix, suffixLen, "%s", verboseSuffix);
+    return;
+  }
+  if (suffixLeavesMeaningfulLabelSpace(label, mediumSuffix)) {
+    snprintf(suffix, suffixLen, "%s", mediumSuffix);
+    return;
+  }
+
+  snprintf(suffix,
+           suffixLen,
+           "%s",
+           measureRowSuffixWidth(compactSuffix) <= OLED_WIDTH ? compactSuffix : mediumSuffix);
 }
 
 const WeatherStatus* activeWeatherEntry(uint32_t now) {
@@ -1304,7 +1345,7 @@ const WeatherStatus* activeWeatherEntry(uint32_t now) {
   return &displayState.weatherStations[freshWeatherIndices[displayState.currentWeatherStation]];
 }
 
-void formatWeatherLineForEntry(const WeatherStatus& weather, bool showTemperature, char* out, size_t outLen) {
+void formatWeatherLineForEntry(const WeatherStatus& weather, char* out, size_t outLen) {
   if (outLen == 0) {
     return;
   }
@@ -1312,12 +1353,8 @@ void formatWeatherLineForEntry(const WeatherStatus& weather, bool showTemperatur
   char name[FANET_NAME_MAX_LEN + 1] = "-";
   char truncatedName[FANET_NAME_MAX_LEN + 1] = "-";
   char suffix[40];
-  if (showTemperature) {
-    formatWeatherTemperatureLabel(weather, name, sizeof(name));
-  } else {
-    formatWeatherDeviceLabel(weather.vendor, weather.address, name, sizeof(name));
-  }
-  formatWeatherSuffix(weather, suffix, sizeof(suffix));
+  formatWeatherDeviceLabel(weather.vendor, weather.address, name, sizeof(name));
+  formatWeatherSuffix(weather, name, suffix, sizeof(suffix));
   truncateWeatherLabelForRow(name, suffix, truncatedName, sizeof(truncatedName));
   if (truncatedName[0] != '\0') {
     snprintf(out, outLen, "%s %s", truncatedName, suffix);
@@ -1336,7 +1373,7 @@ void formatWeatherLine(char* out, size_t outLen) {
     return;
   }
 
-  formatWeatherLineForEntry(*activeWeather, displayState.weatherShowTemperature, out, outLen);
+  formatWeatherLineForEntry(*activeWeather, out, outLen);
 }
 
 bool deadlineReached(uint32_t now, uint32_t deadline) {
@@ -1436,6 +1473,57 @@ void truncateTextToWidth(const char* input, uint8_t textSize, uint16_t maxWidth,
   snprintf(output, outputLen, "...");
 }
 
+void truncateRowLabelToWidth(const char* input,
+                             uint16_t maxWidth,
+                             size_t minVisibleCharsForEllipsis,
+                             char* output,
+                             size_t outputLen) {
+  if (outputLen == 0) {
+    return;
+  }
+
+  if (measurePilotRowTextWidth(input) <= maxWidth) {
+    snprintf(output, outputLen, "%s", input);
+    return;
+  }
+
+  size_t inputLen = 0;
+  while (input[inputLen] != '\0' && inputLen < FANET_NAME_MAX_LEN) {
+    ++inputLen;
+  }
+
+  char candidate[FANET_NAME_MAX_LEN + 1];
+  const uint16_t ellipsisWidth = measurePilotRowTextWidth("...");
+  if (maxWidth >= ellipsisWidth) {
+    for (size_t visibleChars = inputLen; visibleChars >= minVisibleCharsForEllipsis; --visibleChars) {
+      memcpy(candidate, input, visibleChars);
+      memcpy(candidate + visibleChars, "...", 4);
+      if (measurePilotRowTextWidth(candidate) <= maxWidth) {
+        snprintf(output, outputLen, "%s", candidate);
+        return;
+      }
+      if (visibleChars == minVisibleCharsForEllipsis) {
+        break;
+      }
+    }
+  }
+
+  for (size_t visibleChars = inputLen; visibleChars > 0; --visibleChars) {
+    memcpy(candidate, input, visibleChars);
+    candidate[visibleChars] = '\0';
+    if (measurePilotRowTextWidth(candidate) <= maxWidth) {
+      snprintf(output, outputLen, "%s", candidate);
+      return;
+    }
+  }
+
+  if (measurePilotRowTextWidth("-") <= maxWidth) {
+    snprintf(output, outputLen, "-");
+  } else {
+    output[0] = '\0';
+  }
+}
+
 void truncatePilotNameForRow(const char* input, const char* suffix, char* output, size_t outputLen) {
   if (outputLen == 0) {
     return;
@@ -1455,54 +1543,11 @@ void truncatePilotNameForRow(const char* input, const char* suffix, char* output
   }
 
   const uint16_t availableNameWidth = OLED_WIDTH - suffixWidth;
-  if (measurePilotRowTextWidth(input) <= availableNameWidth) {
-    snprintf(output, outputLen, "%s", input);
-    return;
-  }
-
-  const uint16_t ellipsisWidth = measurePilotRowTextWidth("...");
-  if (availableNameWidth < ellipsisWidth) {
-    if (measurePilotRowTextWidth("-") <= availableNameWidth) {
-      snprintf(output, outputLen, "-");
-    } else {
-      output[0] = '\0';
-    }
-    return;
-  }
-
-  // Names are sanitized to printable ASCII in handleNamePacket(), so
-  // byte-wise truncation stays on character boundaries here.
-  size_t inputLen = 0;
-  while (input[inputLen] != '\0' && inputLen < FANET_NAME_MAX_LEN) {
-    ++inputLen;
-  }
-
-  char candidate[FANET_NAME_MAX_LEN + 1];
-  size_t bestVisibleChars = 0;
-  size_t low = 1;
-  size_t high = inputLen;
-  while (low <= high) {
-    const size_t visibleChars = low + ((high - low) / 2);
-    memcpy(candidate, input, visibleChars);
-    memcpy(candidate + visibleChars, "...", 4);
-    if (measurePilotRowTextWidth(candidate) <= availableNameWidth) {
-      bestVisibleChars = visibleChars;
-      low = visibleChars + 1;
-    } else if (visibleChars == 0) {
-      break;
-    } else {
-      high = visibleChars - 1;
-    }
-  }
-
-  if (bestVisibleChars > 0) {
-    memcpy(candidate, input, bestVisibleChars);
-    memcpy(candidate + bestVisibleChars, "...", 4);
-    snprintf(output, outputLen, "%s", candidate);
-    return;
-  }
-
-  snprintf(output, outputLen, "-");
+  truncateRowLabelToWidth(input,
+                          availableNameWidth,
+                          MIN_VISIBLE_NAME_CHARS_FOR_ELLIPSIS,
+                          output,
+                          outputLen);
 }
 
 void truncateWeatherLabelForRow(const char* input, const char* suffix, char* output, size_t outputLen) {
@@ -1524,39 +1569,11 @@ void truncateWeatherLabelForRow(const char* input, const char* suffix, char* out
   }
 
   const uint16_t availableLabelWidth = OLED_WIDTH - suffixWidth;
-  if (measurePilotRowTextWidth(input) <= availableLabelWidth) {
-    snprintf(output, outputLen, "%s", input);
-    return;
-  }
-
-  size_t inputLen = 0;
-  while (input[inputLen] != '\0' && inputLen < FANET_NAME_MAX_LEN) {
-    ++inputLen;
-  }
-
-  char candidate[FANET_NAME_MAX_LEN + 1];
-  const uint16_t ellipsisWidth = measurePilotRowTextWidth("...");
-  if (availableLabelWidth >= ellipsisWidth) {
-    for (size_t visibleChars = inputLen; visibleChars > 0; --visibleChars) {
-      memcpy(candidate, input, visibleChars);
-      memcpy(candidate + visibleChars, "...", 4);
-      if (measurePilotRowTextWidth(candidate) <= availableLabelWidth) {
-        snprintf(output, outputLen, "%s", candidate);
-        return;
-      }
-    }
-  }
-
-  for (size_t visibleChars = inputLen; visibleChars > 0; --visibleChars) {
-    memcpy(candidate, input, visibleChars);
-    candidate[visibleChars] = '\0';
-    if (measurePilotRowTextWidth(candidate) <= availableLabelWidth) {
-      snprintf(output, outputLen, "%s", candidate);
-      return;
-    }
-  }
-
-  output[0] = '\0';
+  truncateRowLabelToWidth(input,
+                          availableLabelWidth,
+                          MIN_VISIBLE_NAME_CHARS_FOR_ELLIPSIS,
+                          output,
+                          outputLen);
 }
 
 void formatGpsTimeText(char* out, size_t outLen) {
@@ -1569,11 +1586,14 @@ void formatGpsTimeText(char* out, size_t outLen) {
     return;
   }
 
-  // TinyGPSPlus provides UTC date/time unless a separate local offset path is applied.
-  snprintf(out, outLen, "%02d:%02d", gps.time.hour(), gps.time.minute());
+  // TinyGPSPlus reports UTC, so apply the fixed local display offset here while
+  // keeping the invalid/freshness guard above as the shared `--:--` fallback.
+  const int16_t displayHour = (gps.time.hour() + DISPLAY_TIME_OFFSET_HOURS + 24) % 24;
+  snprintf(out, outLen, "%02d:%02d", displayHour, gps.time.minute());
 }
 
 void formatPilotSuffix(const PilotStatus& pilot,
+                       const char* label,
                        char* distanceText,
                        size_t distanceLen,
                        char* altitudeText,
@@ -1588,8 +1608,12 @@ void formatPilotSuffix(const PilotStatus& pilot,
     snprintf(distanceText, distanceLen, "--km");
   }
   snprintf(altitudeText, altitudeLen, "%dm", pilot.altitudeM);
-  snprintf(suffixText, suffixLen, "%s %s", distanceText, altitudeText);
-  if (measurePilotRowTextWidth(suffixText) <= OLED_WIDTH) {
+  char verboseSuffix[32];
+  char compactSuffix[32];
+  snprintf(verboseSuffix, sizeof(verboseSuffix), "%s %s", distanceText, altitudeText);
+  if (measureRowSuffixWidth(verboseSuffix) <= OLED_WIDTH &&
+      suffixLeavesMeaningfulLabelSpace(label, verboseSuffix)) {
+    snprintf(suffixText, suffixLen, "%s", verboseSuffix);
     return;
   }
 
@@ -1600,7 +1624,8 @@ void formatPilotSuffix(const PilotStatus& pilot,
   }
   snprintf(altitudeText, altitudeLen, "%d", pilot.altitudeM);
   // Compact exact fallback to preserve both values when the normal suffix is too wide.
-  snprintf(suffixText, suffixLen, "%s/%s", distanceText, altitudeText);
+  snprintf(compactSuffix, sizeof(compactSuffix), "%s/%s", distanceText, altitudeText);
+  snprintf(suffixText, suffixLen, "%s", compactSuffix);
 }
 
 void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
@@ -1614,6 +1639,7 @@ void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
   }
 
   formatPilotSuffix(pilot,
+                    safeName,
                     distanceText,
                     sizeof(distanceText),
                     altitudeText,
@@ -1705,14 +1731,40 @@ uint32_t computeActivePilotSignature(const uint8_t* indices, size_t count) {
   return signature;
 }
 
-uint8_t statusRowCount(size_t activePilots) {
-  if (activePilots <= 1) {
-    return 3;
+struct DisplayRowLayout {
+  uint8_t headerRows = 0;
+  uint8_t weatherRows = 0;
+  uint8_t pilotRows = 0;
+};
+
+DisplayRowLayout computeDisplayRowLayout(size_t activePilots, size_t freshWeatherCount) {
+  DisplayRowLayout layout;
+  if (activePilots > 2) {
+    layout.pilotRows = OLED_TEXT_ROWS;
+    return layout;
   }
-  if (activePilots == 2) {
-    return 1;
+
+  layout.headerRows = activePilots <= 1 ? 2 : 0;
+  layout.pilotRows = (uint8_t)activePilots;
+
+  // When pilot traffic is light, fill the remaining rows with one fresh weather
+  // station per row. The weather block is capped both by OLED height and by a
+  // compile-time max so the UI stays predictable on-device.
+  const uint8_t usedRows = layout.headerRows + layout.pilotRows;
+  const uint8_t availableWeatherRows = usedRows >= OLED_TEXT_ROWS ? 0 : (OLED_TEXT_ROWS - usedRows);
+  if (availableWeatherRows == 0) {
+    return layout;
   }
-  return 0;
+
+  if (freshWeatherCount == 0) {
+    layout.weatherRows = 1;
+    return layout;
+  }
+
+  layout.weatherRows = (uint8_t)min(freshWeatherCount,
+                                    (size_t)min((size_t)availableWeatherRows,
+                                                (size_t)WEATHER_DISPLAY_MAX_ROWS));
+  return layout;
 }
 
 void updatePilotPage(size_t activePilots, uint8_t pilotRows, uint32_t activeSignatureValue, uint32_t now) {
@@ -1756,6 +1808,8 @@ void renderStatusDisplay() {
   }
   const uint32_t now = millis();
   const bool wifiConnected = WiFi.status() == WL_CONNECTED;
+  uint8_t freshWeatherIndices[WEATHER_CACHE_SIZE];
+  const size_t freshWeatherCount = collectFreshWeatherIndices(freshWeatherIndices, WEATHER_CACHE_SIZE, now);
   char wifiIpText[16];
   if (wifiConnected) {
     snprintf(wifiIpText, sizeof(wifiIpText), "%s", WiFi.localIP().toString().c_str());
@@ -1769,14 +1823,12 @@ void renderStatusDisplay() {
   }
   expireStalePilots(now);
   refreshPilotDistancesIfNeeded();
-  updateWeatherDisplayMode(now);
 
   uint8_t pilotIndices[PILOT_CACHE_SIZE];
   const size_t activePilots = collectActivePilotIndices(pilotIndices, PILOT_CACHE_SIZE);
   const uint32_t activeSignatureValue = computeActivePilotSignature(pilotIndices, activePilots);
-  const uint8_t statusRows = statusRowCount(activePilots);
-  const uint8_t pilotRows = OLED_TEXT_ROWS > statusRows ? (OLED_TEXT_ROWS - statusRows) : 0;
-  updatePilotPage(activePilots, pilotRows, activeSignatureValue, now);
+  const DisplayRowLayout layout = computeDisplayRowLayout(activePilots, freshWeatherCount);
+  updatePilotPage(activePilots, layout.pilotRows, activeSignatureValue, now);
 
   display.clearDisplay();
   display.setFont();
@@ -1790,17 +1842,22 @@ void renderStatusDisplay() {
     formatGpsTimeText(gpsTimeText, sizeof(gpsTimeText));
     drawHeaderRow(row++, gpsOk() ? "GPS: OK" : "GPS: NO", gpsTimeText);
     drawHeaderRow(row++, wifiConnected ? "WIFI: OK" : "WIFI: NO", wifiIpText);
-    char weatherLine[96];
-    formatWeatherLine(weatherLine, sizeof(weatherLine));
-    drawTextRow(row++, weatherLine);
-  } else if (activePilots == 2) {
-    char weatherLine[96];
-    formatWeatherLine(weatherLine, sizeof(weatherLine));
-    drawTextRow(row++, weatherLine);
   }
 
-  if (activePilots > 0 && pilotRows > 0) {
-    const size_t pageSize = pilotRows;
+  if (layout.weatherRows > 0) {
+    if (freshWeatherCount == 0) {
+      drawTextRow(row++, "WX RX: NO");
+    } else {
+      for (size_t i = 0; i < layout.weatherRows && i < freshWeatherCount && row < OLED_TEXT_ROWS; ++i) {
+        char weatherLine[96];
+        formatWeatherLineForEntry(displayState.weatherStations[freshWeatherIndices[i]], weatherLine, sizeof(weatherLine));
+        drawTextRow(row++, weatherLine);
+      }
+    }
+  }
+
+  if (activePilots > 0 && layout.pilotRows > 0) {
+    const size_t pageSize = layout.pilotRows;
     const size_t start = displayState.currentPilotPage * pageSize;
     const size_t end = min(activePilots, start + pageSize);
     for (size_t i = start; i < end && row < OLED_TEXT_ROWS; ++i) {
@@ -1963,7 +2020,7 @@ void handleWeatherPacket(const uint8_t* data, size_t len) {
       (displayState.lastWeatherDebugMs == 0 ||
        (uint32_t)(now - displayState.lastWeatherDebugMs) >= WX_DEBUG_INTERVAL_MS)) {
     char line[96];
-    formatWeatherLineForEntry(decodedWeather, false, line, sizeof(line));
+    formatWeatherLineForEntry(decodedWeather, line, sizeof(line));
     Serial.printf("[WX] %s\n", line);
     displayState.lastWeatherDebugMs = now;
   }
