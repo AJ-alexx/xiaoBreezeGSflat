@@ -136,7 +136,7 @@ The sketch uses the official 3-bit OGN/FANET aircraft type mapping from the trac
 
 ### Pilot display priority toggle
 
-At the top of `tbeam_full_sx1262_868.ino`, the compile-time switch below controls whether non-flying aircraft classes may use spare display capacity:
+At the top of `tbeam_full_sx1262_868.ino`, the compile-time switch below controls whether lower-priority aircraft classes may use spare display capacity:
 
 ```cpp
 #define ALLOW_NON_FLYING_WHEN_SPACE 1

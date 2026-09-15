@@ -771,10 +771,6 @@ bool isPrimaryDisplayAircraftType(uint8_t aircraftType) {
          aircraftType == FANET_AIRCRAFT_HANGGLIDER;
 }
 
-bool isHighPriorityAircraftType(uint8_t aircraftType) {
-  return aircraftType == FANET_AIRCRAFT_PARAGLIDER;
-}
-
 bool shouldDisplayAircraftType(uint8_t aircraftType) {
 #if ALLOW_NON_FLYING_WHEN_SPACE
   (void)aircraftType;
@@ -1031,10 +1027,6 @@ bool gpsTimeOk() {
 bool weatherRxOk() {
   uint8_t freshWeatherIndices[WEATHER_CACHE_SIZE];
   return collectFreshWeatherIndices(freshWeatherIndices, WEATHER_CACHE_SIZE, millis()) > 0;
-}
-
-bool weatherDetailsFresh() {
-  return weatherRxOk();
 }
 
 bool hasUsableDeviceName(const String& name) {
@@ -1942,10 +1934,7 @@ void handleWeatherPacket(const uint8_t* data, size_t len) {
        (uint32_t)(now - displayState.lastWeatherDebugMs) >= WX_DEBUG_INTERVAL_MS)) {
     char line[96];
     formatWeatherLineForEntry(decodedWeather, false, line, sizeof(line));
-    Serial.printf("[WX] V%02X-%04X %s\n",
-                  decodedWeather.vendor,
-                  decodedWeather.address,
-                  line);
+    Serial.printf("[WX] %s\n", line);
     displayState.lastWeatherDebugMs = now;
   }
 }
