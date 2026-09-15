@@ -76,6 +76,7 @@
 #define BGSC_TEXT_SIZE          5
 
 constexpr uint8_t OLED_TEXT_CHAR_WIDTH = 6;
+constexpr uint8_t OLED_PILOT_TEXT_SIZE = 1;
 
 struct RadioProfile {
   const char* name;
@@ -472,6 +473,20 @@ uint16_t measureTextWidth(const char* text) {
   return textWidth;
 }
 
+uint16_t measurePilotRowTextWidth(const char* text) {
+  if (!displayReady) {
+    return (uint16_t)(strlen(text) * OLED_TEXT_CHAR_WIDTH * OLED_PILOT_TEXT_SIZE);
+  }
+
+  int16_t x1 = 0;
+  int16_t y1 = 0;
+  uint16_t textWidth = 0;
+  uint16_t textHeight = 0;
+  display.setTextSize(OLED_PILOT_TEXT_SIZE);
+  display.getTextBounds(text, 0, 0, &x1, &y1, &textWidth, &textHeight);
+  return textWidth;
+}
+
 void drawTextRow(uint8_t row, const char* text) {
   if (!displayReady || row >= OLED_TEXT_ROWS) {
     return;
@@ -492,21 +507,21 @@ void truncatePilotNameForRow(const char* input, const char* suffix, char* output
     suffixWithGap[0] = '\0';
   }
 
-  const uint16_t suffixWidth = measureTextWidth(suffixWithGap);
-  if (suffixWidth >= OLED_WIDTH) {
+  const uint16_t suffixWidth = measurePilotRowTextWidth(suffixWithGap);
+  if (suffixWidth > OLED_WIDTH) {
     output[0] = '\0';
     return;
   }
 
   const uint16_t availableNameWidth = OLED_WIDTH - suffixWidth;
-  if (measureTextWidth(input) <= availableNameWidth) {
+  if (measurePilotRowTextWidth(input) <= availableNameWidth) {
     snprintf(output, outputLen, "%s", input);
     return;
   }
 
-  const uint16_t ellipsisWidth = measureTextWidth("...");
+  const uint16_t ellipsisWidth = measurePilotRowTextWidth("...");
   if (availableNameWidth < ellipsisWidth) {
-    if (measureTextWidth("-") <= availableNameWidth) {
+    if (measurePilotRowTextWidth("-") <= availableNameWidth) {
       snprintf(output, outputLen, "-");
     } else {
       output[0] = '\0';
@@ -524,7 +539,7 @@ void truncatePilotNameForRow(const char* input, const char* suffix, char* output
   for (size_t visibleChars = inputLen; visibleChars > 0; --visibleChars) {
     memcpy(candidate, input, visibleChars);
     memcpy(candidate + visibleChars, "...", 4);
-    if (measureTextWidth(candidate) <= availableNameWidth) {
+    if (measurePilotRowTextWidth(candidate) <= availableNameWidth) {
       snprintf(output, outputLen, "%s", candidate);
       return;
     }
@@ -549,7 +564,7 @@ void formatPilotSuffix(const PilotStatus& pilot,
   }
   snprintf(altitudeText, altitudeLen, "%dm", pilot.altitudeM);
   snprintf(suffixText, suffixLen, "%s %s", distanceText, altitudeText);
-  if (measureTextWidth(suffixText) < OLED_WIDTH) {
+  if (measurePilotRowTextWidth(suffixText) <= OLED_WIDTH) {
     return;
   }
 
