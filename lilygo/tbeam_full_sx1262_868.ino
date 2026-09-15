@@ -75,6 +75,9 @@
 #define BGSC_TEXT               "1.BGSC"
 #define BGSC_TEXT_SIZE          5
 
+constexpr uint8_t OLED_TEXT_CHAR_WIDTH = 6;
+constexpr uint8_t OLED_PILOT_TEXT_SIZE = 1;
+
 struct RadioProfile {
   const char* name;
   float frequencyMhz;
@@ -132,6 +135,8 @@ struct PilotStatus {
   float longitude = 0.0f;
   float distanceKm = 0.0f;
   bool distanceValid = false;
+  float sortDistanceKm = 0.0f;
+  bool sortDistanceValid = false;
   int altitudeM = 0;
   uint32_t lastUpdateMs = 0;
 };
@@ -152,6 +157,7 @@ constexpr size_t FANET_NAME_MAX_LEN = 64;
 constexpr size_t NAME_CACHE_SIZE = 12;
 constexpr size_t PILOT_CACHE_SIZE = 12;
 constexpr uint8_t OLED_TEXT_ROWS = OLED_HEIGHT / 8;
+constexpr float PILOT_SORT_HYSTERESIS_KM = 0.05f;
 
 struct DisplayState {
   NameCacheEntry nameCache[NAME_CACHE_SIZE];
@@ -306,6 +312,15 @@ void recalculatePilotDistance(PilotStatus& pilot) {
     pilot.distanceValid = false;
     pilot.distanceKm = 0.0f;
   }
+
+  if (!pilot.distanceValid) {
+    pilot.sortDistanceValid = false;
+    pilot.sortDistanceKm = 0.0f;
+  } else if (!pilot.sortDistanceValid ||
+             fabsf(pilot.distanceKm - pilot.sortDistanceKm) >= PILOT_SORT_HYSTERESIS_KM) {
+    pilot.sortDistanceKm = pilot.distanceKm;
+    pilot.sortDistanceValid = true;
+  }
 }
 
 void recalculatePilotDistances() {
@@ -453,9 +468,13 @@ uint16_t measureTextWidth(const char* text) {
   if (displayReady) {
     display.getTextBounds(text, 0, 0, &x1, &y1, &textWidth, &textHeight);
   } else {
-    textWidth = (uint16_t)(strlen(text) * 6u);
+    textWidth = (uint16_t)(strlen(text) * OLED_TEXT_CHAR_WIDTH);
   }
   return textWidth;
+}
+
+uint16_t measurePilotRowTextWidth(const char* text) {
+  return (uint16_t)(strlen(text) * OLED_TEXT_CHAR_WIDTH * OLED_PILOT_TEXT_SIZE);
 }
 
 void drawTextRow(uint8_t row, const char* text) {
@@ -466,26 +485,160 @@ void drawTextRow(uint8_t row, const char* text) {
   display.print(text);
 }
 
+void truncatePilotNameForRow(const char* input, const char* suffix, char* output, size_t outputLen) {
+  if (outputLen == 0) {
+    return;
+  }
+
+  char suffixWithGap[40];
+  if (suffix[0] != '\0') {
+    snprintf(suffixWithGap, sizeof(suffixWithGap), " %s", suffix);
+  } else {
+    suffixWithGap[0] = '\0';
+  }
+
+  const uint16_t suffixWidth = measurePilotRowTextWidth(suffixWithGap);
+  if (suffixWidth > OLED_WIDTH) {
+    output[0] = '\0';
+    return;
+  }
+
+  const uint16_t availableNameWidth = OLED_WIDTH - suffixWidth;
+  if (measurePilotRowTextWidth(input) <= availableNameWidth) {
+    snprintf(output, outputLen, "%s", input);
+    return;
+  }
+
+  const uint16_t ellipsisWidth = measurePilotRowTextWidth("...");
+  if (availableNameWidth < ellipsisWidth) {
+    if (measurePilotRowTextWidth("-") <= availableNameWidth) {
+      snprintf(output, outputLen, "-");
+    } else {
+      output[0] = '\0';
+    }
+    return;
+  }
+
+  // Names are sanitized to printable ASCII in handleNamePacket(), so
+  // byte-wise truncation stays on character boundaries here.
+  size_t inputLen = 0;
+  while (input[inputLen] != '\0' && inputLen < FANET_NAME_MAX_LEN) {
+    ++inputLen;
+  }
+
+  char candidate[FANET_NAME_MAX_LEN + 1];
+  size_t bestVisibleChars = 0;
+  size_t low = 1;
+  size_t high = inputLen;
+  while (low <= high) {
+    const size_t visibleChars = low + ((high - low) / 2);
+    memcpy(candidate, input, visibleChars);
+    memcpy(candidate + visibleChars, "...", 4);
+    if (measurePilotRowTextWidth(candidate) <= availableNameWidth) {
+      bestVisibleChars = visibleChars;
+      low = visibleChars + 1;
+    } else if (visibleChars == 0) {
+      break;
+    } else {
+      high = visibleChars - 1;
+    }
+  }
+
+  if (bestVisibleChars > 0) {
+    memcpy(candidate, input, bestVisibleChars);
+    memcpy(candidate + bestVisibleChars, "...", 4);
+    snprintf(output, outputLen, "%s", candidate);
+    return;
+  }
+
+  snprintf(output, outputLen, "-");
+}
+
+void formatPilotSuffix(const PilotStatus& pilot,
+                       char* distanceText,
+                       size_t distanceLen,
+                       char* altitudeText,
+                       size_t altitudeLen,
+                       char* suffixText,
+                       size_t suffixLen) {
+  const uint16_t distanceKm = pilot.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(pilot.distanceKm);
+
+  if (pilot.distanceValid) {
+    snprintf(distanceText, distanceLen, "%ukm", distanceKm);
+  } else {
+    snprintf(distanceText, distanceLen, "--km");
+  }
+  snprintf(altitudeText, altitudeLen, "%dm", pilot.altitudeM);
+  snprintf(suffixText, suffixLen, "%s %s", distanceText, altitudeText);
+  if (measurePilotRowTextWidth(suffixText) <= OLED_WIDTH) {
+    return;
+  }
+
+  if (pilot.distanceValid) {
+    snprintf(distanceText, distanceLen, "%u", distanceKm);
+  } else {
+    snprintf(distanceText, distanceLen, "--");
+  }
+  snprintf(altitudeText, altitudeLen, "%d", pilot.altitudeM);
+  // Compact exact fallback to preserve both values when the normal suffix is too wide.
+  snprintf(suffixText, suffixLen, "%s/%s", distanceText, altitudeText);
+}
+
 void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
   char safeName[FANET_NAME_MAX_LEN + 1] = "-";
+  char truncatedName[FANET_NAME_MAX_LEN + 1] = "-";
   char distanceText[12];
+  char altitudeText[16];
+  char suffixText[32];
   if (!pilot.name.isEmpty()) {
     pilot.name.toCharArray(safeName, sizeof(safeName));
   }
 
-  if (pilot.distanceValid) {
-    const uint16_t distanceKm = pilot.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(pilot.distanceKm);
-    snprintf(distanceText, sizeof(distanceText), "%ukm", distanceKm);
+  formatPilotSuffix(pilot,
+                    distanceText,
+                    sizeof(distanceText),
+                    altitudeText,
+                    sizeof(altitudeText),
+                    suffixText,
+                    sizeof(suffixText));
+  truncatePilotNameForRow(safeName, suffixText, truncatedName, sizeof(truncatedName));
+  if (truncatedName[0] != '\0') {
+    snprintf(out, outLen, "%s %s", truncatedName, suffixText);
   } else {
-    snprintf(distanceText, sizeof(distanceText), "--km");
+    snprintf(out, outLen, "%s", suffixText);
+  }
+}
+
+uint16_t pilotDisplayDistanceKm(const PilotStatus& pilot) {
+    return pilot.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(pilot.distanceKm);
+}
+
+bool pilotShouldSortBefore(const PilotStatus& lhs, const PilotStatus& rhs) {
+    if (lhs.sortDistanceValid != rhs.sortDistanceValid) {
+      return lhs.sortDistanceValid;
+    }
+
+  if (!lhs.sortDistanceValid) {
+    return lhs.lastUpdateMs > rhs.lastUpdateMs;
   }
 
-  snprintf(out, outLen, "%s %s %dm", safeName, distanceText, pilot.altitudeM);
-
-  while (measureTextWidth(out) > OLED_WIDTH && strlen(safeName) > 1) {
-    safeName[strlen(safeName) - 1] = '\0';
-    snprintf(out, outLen, "%s %s %dm", safeName, distanceText, pilot.altitudeM);
+  if (lhs.sortDistanceKm < rhs.sortDistanceKm) {
+    return true;
   }
+  if (lhs.sortDistanceKm > rhs.sortDistanceKm) {
+    return false;
+  }
+
+  const uint16_t lhsDisplayDistanceKm = pilotDisplayDistanceKm(lhs);
+  const uint16_t rhsDisplayDistanceKm = pilotDisplayDistanceKm(rhs);
+  if (lhsDisplayDistanceKm < rhsDisplayDistanceKm) {
+    return true;
+  }
+  if (lhsDisplayDistanceKm > rhsDisplayDistanceKm) {
+    return false;
+  }
+
+  return lhs.lastUpdateMs > rhs.lastUpdateMs;
 }
 
 size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
@@ -501,10 +654,7 @@ size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
     for (size_t j = i + 1; j < count; ++j) {
       const PilotStatus& lhs = displayState.pilots[indices[j]];
       const PilotStatus& rhs = displayState.pilots[indices[best]];
-      if ((lhs.distanceValid && !rhs.distanceValid) ||
-          (lhs.distanceValid == rhs.distanceValid &&
-           (lhs.distanceKm < rhs.distanceKm ||
-            (lhs.distanceKm == rhs.distanceKm && lhs.lastUpdateMs > rhs.lastUpdateMs)))) {
+      if (pilotShouldSortBefore(lhs, rhs)) {
         best = j;
       }
     }
@@ -591,6 +741,7 @@ void renderStatusDisplay() {
   updatePilotPage(activePilots, pilotRows, activeSignatureValue, now);
 
   display.clearDisplay();
+  display.setFont();
   display.setTextSize(1);
   display.setTextColor(SSD1306_WHITE);
   display.setTextWrap(false);
@@ -619,6 +770,10 @@ void renderStatusDisplay() {
 }
 
 void updateMarqueeTextWidth() {
+  if (!displayReady) {
+    displayState.marqueeTextWidth = 0;
+    return;
+  }
   int16_t x1 = 0;
   int16_t y1 = 0;
   uint16_t textHeight = 0;
@@ -700,11 +855,16 @@ void updateDisplay() {
 void initDisplay() {
   displayReady = display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDRESS);
   if (!displayReady) {
-    Serial.println("[OLED] init failed, continuing headless");
+    displayState.marqueeActive = false;
+    displayState.marqueeTextWidth = 0;
+    displayState.nextMarqueeMs = 0;
+    displayState.nextPilotPageMs = 0;
+    Serial.println("[OLED] init failed; headless mode active, RX/JSON continue");
     return;
   }
 
   display.clearDisplay();
+  display.setFont();
   display.setTextColor(SSD1306_WHITE);
   display.setTextSize(1);
   display.setTextWrap(false);
