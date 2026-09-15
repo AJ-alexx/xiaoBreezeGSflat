@@ -535,14 +535,30 @@ void truncatePilotNameForRow(const char* input, const char* suffix, char* output
   while (input[inputLen] != '\0' && inputLen < FANET_NAME_MAX_LEN) {
     ++inputLen;
   }
+
   char candidate[FANET_NAME_MAX_LEN + 1];
-  for (size_t visibleChars = inputLen; visibleChars > 0; --visibleChars) {
+  size_t bestVisibleChars = 0;
+  size_t low = 1;
+  size_t high = inputLen;
+  while (low <= high) {
+    const size_t visibleChars = low + ((high - low) / 2);
     memcpy(candidate, input, visibleChars);
     memcpy(candidate + visibleChars, "...", 4);
     if (measurePilotRowTextWidth(candidate) <= availableNameWidth) {
-      snprintf(output, outputLen, "%s", candidate);
-      return;
+      bestVisibleChars = visibleChars;
+      low = visibleChars + 1;
+    } else if (visibleChars == 0) {
+      break;
+    } else {
+      high = visibleChars - 1;
     }
+  }
+
+  if (bestVisibleChars > 0) {
+    memcpy(candidate, input, bestVisibleChars);
+    memcpy(candidate + bestVisibleChars, "...", 4);
+    snprintf(output, outputLen, "%s", candidate);
+    return;
   }
 
   snprintf(output, outputLen, "-");
