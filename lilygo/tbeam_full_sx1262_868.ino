@@ -341,6 +341,7 @@ struct DisplayState {
 DisplayState displayState;
 
 bool gpsOk();
+bool gpsTimeOk();
 String lookupDeviceName(uint8_t vendor, uint16_t address);
 bool deadlineReached(uint32_t now, uint32_t deadline);
 uint16_t measureScaledTextWidth(const char* text, uint8_t textSize);
@@ -348,6 +349,8 @@ void truncateTextToWidth(const char* input, uint8_t textSize, uint16_t maxWidth,
 void truncatePilotNameForRow(const char* input, const char* suffix, char* output, size_t outputLen);
 void truncateWeatherLabelForRow(const char* input, const char* suffix, char* output, size_t outputLen);
 void formatWeatherDeviceLabel(uint8_t vendor, uint16_t address, char* out, size_t outLen);
+void formatGpsTimeText(char* out, size_t outLen);
+void drawHeaderRow(uint8_t row, const char* leftText, const char* rightText);
 void renderNewPilotPopup();
 
 constexpr char OLED_DEGREE_SYMBOL = '\xF8';
@@ -906,6 +909,13 @@ bool gpsOk() {
   return gps.location.isValid() && gps.location.age() < 10000;
 }
 
+bool gpsTimeOk() {
+  return gps.date.isValid() &&
+         gps.date.age() < 10000 &&
+         gps.time.isValid() &&
+         gps.time.age() < 10000;
+}
+
 bool weatherRxOk() {
   return displayState.lastWeatherRxMs != 0 && (millis() - displayState.lastWeatherRxMs) <= WX_RX_HOLD_MS;
 }
@@ -1182,6 +1192,26 @@ void drawTextRow(uint8_t row, const char* text) {
   display.print(text);
 }
 
+void drawHeaderRow(uint8_t row, const char* leftText, const char* rightText) {
+  if (!displayReady || row >= OLED_TEXT_ROWS) {
+    return;
+  }
+
+  const uint8_t textSize = 1;
+  const uint16_t gapWidth = OLED_TEXT_CHAR_WIDTH;
+  const uint16_t rightWidth = measureScaledTextWidth(rightText, textSize);
+  const uint16_t leftMaxWidth = rightWidth + gapWidth >= OLED_WIDTH ? 0 : (OLED_WIDTH - rightWidth - gapWidth);
+
+  char leftBuffer[FANET_NAME_MAX_LEN + 1];
+  truncateTextToWidth(leftText, textSize, leftMaxWidth, leftBuffer, sizeof(leftBuffer));
+
+  display.setCursor(0, row * 8);
+  display.print(leftBuffer);
+
+  display.setCursor(OLED_WIDTH - rightWidth, row * 8);
+  display.print(rightText);
+}
+
 void truncateTextToWidth(const char* input, uint8_t textSize, uint16_t maxWidth, char* output, size_t outputLen) {
   if (outputLen == 0) {
     return;
@@ -1337,6 +1367,20 @@ void truncateWeatherLabelForRow(const char* input, const char* suffix, char* out
   }
 
   output[0] = '\0';
+}
+
+void formatGpsTimeText(char* out, size_t outLen) {
+  if (outLen == 0) {
+    return;
+  }
+
+  if (!gpsTimeOk()) {
+    snprintf(out, outLen, "--:--");
+    return;
+  }
+
+  // TinyGPSPlus provides UTC date/time unless a separate local offset path is applied.
+  snprintf(out, outLen, "%02d:%02d", gps.time.hour(), gps.time.minute());
 }
 
 void formatPilotSuffix(const PilotStatus& pilot,
@@ -1541,7 +1585,9 @@ void renderStatusDisplay() {
 
   uint8_t row = 0;
   if (activePilots <= 1) {
-    drawTextRow(row++, gpsOk() ? "GPS: OK" : "GPS: NO");
+    char gpsTimeText[6];
+    formatGpsTimeText(gpsTimeText, sizeof(gpsTimeText));
+    drawHeaderRow(row++, gpsOk() ? "GPS: OK" : "GPS: NO", gpsTimeText);
     drawTextRow(row++, wifiConnected ? "WIFI: OK" : "WIFI: NO");
     char weatherLine[96];
     formatWeatherLine(weatherLine, sizeof(weatherLine));
