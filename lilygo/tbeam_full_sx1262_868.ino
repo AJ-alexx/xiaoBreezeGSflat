@@ -505,7 +505,7 @@ void truncatePilotNameForRow(const char* input, const char* suffix, char* output
   }
 
   const uint16_t ellipsisWidth = measureTextWidth("...");
-  if (availableNameWidth <= ellipsisWidth) {
+  if (availableNameWidth < ellipsisWidth) {
     if (measureTextWidth("-") <= availableNameWidth) {
       snprintf(output, outputLen, "-");
     } else {
@@ -559,15 +559,9 @@ void formatPilotSuffix(const PilotStatus& pilot,
     snprintf(distanceText, distanceLen, "--");
   }
   snprintf(altitudeText, altitudeLen, "%d", pilot.altitudeM);
+  // Exact compact fallback: Earth-bounded distance and FANET tracking altitude
+  // limits keep this representation short enough for one OLED row.
   snprintf(suffixText, suffixLen, "%s/%s", distanceText, altitudeText);
-  if (measureTextWidth(suffixText) < OLED_WIDTH) {
-    return;
-  }
-
-  snprintf(suffixText, suffixLen, "%s%s", distanceText, altitudeText);
-  while (measureTextWidth(suffixText) >= OLED_WIDTH && strlen(suffixText) > 1) {
-    suffixText[strlen(suffixText) - 1] = '\0';
-  }
 }
 
 void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
