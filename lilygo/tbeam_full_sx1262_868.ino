@@ -161,6 +161,7 @@ struct DisplayState {
   uint8_t currentPilotPage = 0;
   uint32_t nextMarqueeMs = BGSC_MARQUEE_PERIOD_MS;
   bool marqueeActive = false;
+  uint32_t marqueeStartedMs = 0;
   int16_t marqueeX = OLED_WIDTH;
   uint16_t marqueeTextWidth = sizeof(BGSC_TEXT) - 1;
   uint32_t lastMarqueeStepMs = 0;
@@ -290,7 +291,7 @@ void recalculatePilotDistance(PilotStatus& pilot) {
   }
   if (gpsOk()) {
     pilot.distanceKm = haversineKm(gps.location.lat(), gps.location.lng(), pilot.latitude, pilot.longitude);
-  } else if (!isfinite(pilot.distanceKm) || pilot.distanceKm < 0.0f) {
+  } else {
     pilot.distanceKm = 0.0f;
   }
 }
@@ -550,6 +551,7 @@ void updateMarqueeTextWidth() {
 
 void beginMarquee() {
   displayState.marqueeActive = true;
+  displayState.marqueeStartedMs = millis();
   updateMarqueeTextWidth();
   displayState.nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
   while ((int32_t)(millis() - displayState.nextMarqueeMs) >= 0) {
@@ -588,6 +590,7 @@ void renderMarquee() {
   displayState.marqueeX -= BGSC_MARQUEE_STEP_PX;
   if (displayState.marqueeX < -(int16_t)displayState.marqueeTextWidth) {
     displayState.marqueeActive = false;
+    displayState.nextPilotPageMs += now - displayState.marqueeStartedMs;
     renderStatusDisplay();
   }
 }
