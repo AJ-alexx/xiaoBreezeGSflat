@@ -20,6 +20,8 @@ Install these in **Sketch -> Include Library -> Manage Libraries...**:
 - **RadioLib**
 - **TinyGPSPlus**
 - **ArduinoJson**
+- **Adafruit GFX Library**
+- **Adafruit SSD1306**
 
 Board-specific power control for the AXP2101 PMU also uses:
 
@@ -50,12 +52,23 @@ Board-specific power control for the AXP2101 PMU also uses:
 - Uses **IRQ-based RX** with a **GPIO polling fallback**
 - Optionally rotates through a small profile list if no packets are seen
 - Parses GPS NMEA data from the onboard **NEO-6M**
+- Uses the onboard **128x64 OLED** for a compact receiver status screen
 - Prints received packets as JSON, including:
   - payload hex
   - RSSI / SNR
   - active profile metadata
   - counters
   - GPS fields when a fix is valid
+
+## OLED display behavior
+
+- Normal status page:
+  - `GPS: OK` / `GPS: NO`
+  - `WIFI: OK` / `WIFI: NO`
+  - `WX RX: OK` / `WX RX: NO`
+  - `FLUG: <Name> <Distance>km <Altitude>m`
+- Weather reception stays latched on `OK` for **60 seconds** after the latest FANET weather packet, then falls back to `NO` if no fresh weather packet arrives.
+- Every **3 minutes**, the normal page is interrupted by a full-height `1.BGSC` marquee scrolling from **right to left**. The display then returns to the 4-line status view.
 
 ## Typical setup notes
 

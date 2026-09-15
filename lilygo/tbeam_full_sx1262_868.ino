@@ -20,9 +20,12 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <Wire.h>
+#include <WiFi.h>
 #include <RadioLib.h>
 #include <TinyGPSPlus.h>
 #include <ArduinoJson.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
 
 #define XPOWERS_CHIP_AXP2101
 #include <XPowersLib.h>
@@ -32,6 +35,11 @@
 // -----------------------------------------------------------------------------
 #define PIN_I2C_SDA         21
 #define PIN_I2C_SCL         22
+
+#define OLED_WIDTH          128
+#define OLED_HEIGHT         64
+#define OLED_RESET_PIN      -1
+#define OLED_I2C_ADDRESS    0x3C
 
 #define PIN_GPS_RX          34  // GPS TX -> ESP32 RX
 #define PIN_GPS_TX          12  // ESP32 TX -> GPS RX
@@ -57,6 +65,13 @@
 #define DEBUG_INTERVAL_MS       5000UL
 #define PROFILE_SCAN_IDLE_MS    20000UL
 #define GPS_PUMP_BUDGET_MS      8UL
+#define DISPLAY_REFRESH_MS      250UL
+#define WX_RX_HOLD_MS           60000UL
+#define BGSC_MARQUEE_PERIOD_MS  180000UL
+#define BGSC_MARQUEE_STEP_MS    30UL
+#define BGSC_MARQUEE_STEP_PX    2
+#define BGSC_TEXT               "1.BGSC"
+#define BGSC_TEXT_SIZE          5
 
 struct RadioProfile {
   const char* name;
@@ -80,6 +95,7 @@ HardwareSerial GPSSerial(1);
 TinyGPSPlus gps;
 XPowersPMU pmu;
 SX1262 radio = new Module(PIN_LORA_CS, PIN_LORA_DIO1, PIN_LORA_RST, PIN_LORA_BUSY);
+Adafruit_SSD1306 display(OLED_WIDTH, OLED_HEIGHT, &Wire, OLED_RESET_PIN);
 
 volatile bool rxFlag = false;
 volatile uint32_t irqCount = 0;
@@ -97,6 +113,47 @@ uint32_t lastDebugMs = 0;
 float lastRssi = NAN;
 float lastSnr = NAN;
 bool pmuReady = false;
+bool displayReady = false;
+
+struct FanetHeader {
+  uint8_t typeAndFlags;
+  uint8_t vendor;
+  uint16_t address;
+} __attribute__((packed));
+
+struct FlightStatus {
+  uint8_t vendor = 0;
+  uint16_t address = 0;
+  String name = "-";
+  float distanceKm = 0.0f;
+  int altitudeM = 0;
+  bool valid = false;
+  bool preferredAircraft = false;
+};
+
+struct NameCacheEntry {
+  bool used = false;
+  uint8_t vendor = 0;
+  uint16_t address = 0;
+  String name;
+};
+
+constexpr uint8_t FANET_TYPE_TRACKING = 0x01;
+constexpr uint8_t FANET_TYPE_NAME = 0x02;
+constexpr uint8_t FANET_TYPE_WEATHER = 0x04;
+constexpr uint8_t FANET_AIRCRAFT_PARAGLIDER = 0x01;
+constexpr uint8_t FANET_AIRCRAFT_HANGGLIDER = 0x02;
+constexpr size_t NAME_CACHE_SIZE = 12;
+
+NameCacheEntry nameCache[NAME_CACHE_SIZE];
+FlightStatus latestFlightStatus;
+uint32_t lastWeatherRxMs = 0;
+uint32_t lastDisplayRefreshMs = 0;
+uint32_t nextMarqueeMs = BGSC_MARQUEE_PERIOD_MS;
+bool marqueeActive = false;
+int16_t marqueeX = OLED_WIDTH;
+uint16_t marqueeTextWidth = sizeof(BGSC_TEXT) - 1;
+uint32_t lastMarqueeStepMs = 0;
 
 void IRAM_ATTR onRadioIrq() {
   rxFlag = true;
@@ -152,6 +209,285 @@ String payloadToHex(const uint8_t* data, size_t len) {
     out += byteHex;
   }
   return out;
+}
+
+int32_t decodeSigned24(const uint8_t* src) {
+  int32_t value = (int32_t)src[0] |
+                  ((int32_t)src[1] << 8) |
+                  ((int32_t)src[2] << 16);
+  if (value & 0x800000) {
+    value |= 0xFF000000;
+  }
+  return value;
+}
+
+float haversineKm(float lat1, float lon1, float lat2, float lon2) {
+  const double earthRadiusKm = 6371.0;
+  const double dLat = radians(lat2 - lat1);
+  const double dLon = radians(lon2 - lon1);
+  const double a = sin(dLat / 2.0) * sin(dLat / 2.0) +
+                   cos(radians(lat1)) * cos(radians(lat2)) *
+                   sin(dLon / 2.0) * sin(dLon / 2.0);
+  const double c = 2.0 * atan2(sqrt(a), sqrt(1.0 - a));
+  return (float)(earthRadiusKm * c);
+}
+
+const FanetHeader* fanetHeaderFromPacket(const uint8_t* data, size_t len) {
+  if (len < sizeof(FanetHeader)) {
+    return nullptr;
+  }
+  return reinterpret_cast<const FanetHeader*>(data);
+}
+
+uint8_t fanetPacketType(const uint8_t* data, size_t len) {
+  const FanetHeader* header = fanetHeaderFromPacket(data, len);
+  return header ? (header->typeAndFlags & 0x3Fu) : 0xFFu;
+}
+
+int findNameCacheEntry(uint8_t vendor, uint16_t address) {
+  for (size_t i = 0; i < NAME_CACHE_SIZE; ++i) {
+    if (nameCache[i].used && nameCache[i].vendor == vendor && nameCache[i].address == address) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+void rememberDeviceName(uint8_t vendor, uint16_t address, const String& name) {
+  if (name.isEmpty()) {
+    return;
+  }
+
+  int slot = findNameCacheEntry(vendor, address);
+  if (slot < 0) {
+    for (size_t i = 0; i < NAME_CACHE_SIZE; ++i) {
+      if (!nameCache[i].used) {
+        slot = (int)i;
+        nameCache[i].used = true;
+        nameCache[i].vendor = vendor;
+        nameCache[i].address = address;
+        break;
+      }
+    }
+  }
+
+  if (slot < 0) {
+    slot = 0;
+    nameCache[slot].used = true;
+    nameCache[slot].vendor = vendor;
+    nameCache[slot].address = address;
+  }
+
+  nameCache[slot].name = name;
+
+  if (latestFlightStatus.valid &&
+      latestFlightStatus.vendor == vendor &&
+      latestFlightStatus.address == address) {
+    latestFlightStatus.name = name;
+  }
+}
+
+String lookupDeviceName(uint8_t vendor, uint16_t address) {
+  const int slot = findNameCacheEntry(vendor, address);
+  if (slot >= 0 && !nameCache[slot].name.isEmpty()) {
+    return nameCache[slot].name;
+  }
+  return "-";
+}
+
+bool gpsOk() {
+  return gps.location.isValid() && gps.location.age() < 10000;
+}
+
+bool weatherRxOk() {
+  return lastWeatherRxMs != 0 && (millis() - lastWeatherRxMs) <= WX_RX_HOLD_MS;
+}
+
+String fitFlightLine(String name, uint16_t distanceKm, int altitudeM) {
+  String safeName = name.length() ? name : "-";
+  String line = "FLUG: " + safeName + " " + String(distanceKm) + "km " + String(altitudeM) + "m";
+  while (line.length() > 21 && safeName.length() > 1) {
+    safeName.remove(safeName.length() - 1);
+    line = "FLUG: " + safeName + " " + String(distanceKm) + "km " + String(altitudeM) + "m";
+  }
+  return line;
+}
+
+void renderStatusDisplay() {
+  if (!displayReady) {
+    return;
+  }
+
+  const bool wifiConnected = WiFi.status() == WL_CONNECTED;
+  const uint16_t distanceKm = latestFlightStatus.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(latestFlightStatus.distanceKm);
+
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setTextColor(SSD1306_WHITE);
+  display.setTextWrap(false);
+  display.setCursor(0, 0);
+  display.print("GPS: ");
+  display.println(gpsOk() ? "OK" : "NO");
+  display.print("WIFI: ");
+  display.println(wifiConnected ? "OK" : "NO");
+  display.print("WX RX: ");
+  display.println(weatherRxOk() ? "OK" : "NO");
+  display.println(fitFlightLine(latestFlightStatus.name, distanceKm, latestFlightStatus.altitudeM));
+  display.display();
+}
+
+void beginMarquee() {
+  marqueeActive = true;
+  marqueeX = OLED_WIDTH;
+  lastMarqueeStepMs = 0;
+}
+
+void renderMarquee() {
+  if (!displayReady) {
+    return;
+  }
+
+  const uint32_t now = millis();
+  if (!marqueeActive) {
+    if (now >= nextMarqueeMs) {
+      beginMarquee();
+    } else {
+      return;
+    }
+  }
+
+  if ((now - lastMarqueeStepMs) < BGSC_MARQUEE_STEP_MS) {
+    return;
+  }
+  lastMarqueeStepMs = now;
+
+  display.clearDisplay();
+  display.setTextSize(BGSC_TEXT_SIZE);
+  display.setTextColor(SSD1306_WHITE);
+  display.setCursor(marqueeX, (OLED_HEIGHT - (BGSC_TEXT_SIZE * 8)) / 2);
+  display.print(BGSC_TEXT);
+  display.display();
+
+  marqueeX -= BGSC_MARQUEE_STEP_PX;
+  if (marqueeX < -(int16_t)marqueeTextWidth) {
+    marqueeActive = false;
+    nextMarqueeMs = now + BGSC_MARQUEE_PERIOD_MS;
+    renderStatusDisplay();
+  }
+}
+
+void updateDisplay() {
+  if (!displayReady) {
+    return;
+  }
+
+  if (marqueeActive || millis() >= nextMarqueeMs) {
+    renderMarquee();
+    return;
+  }
+
+  if ((millis() - lastDisplayRefreshMs) < DISPLAY_REFRESH_MS) {
+    return;
+  }
+
+  lastDisplayRefreshMs = millis();
+  renderStatusDisplay();
+}
+
+void initDisplay() {
+  displayReady = display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDRESS);
+  if (!displayReady) {
+    Serial.println("[OLED] init failed, continuing headless");
+    return;
+  }
+
+  display.clearDisplay();
+  display.setTextColor(SSD1306_WHITE);
+  display.setTextSize(1);
+  display.setTextWrap(false);
+  display.setCursor(0, 0);
+  display.println("xiao-breezeGS");
+  display.println("T-Beam OLED OK");
+  display.display();
+
+  marqueeTextWidth = (uint16_t)((sizeof(BGSC_TEXT) - 1) * 6 * BGSC_TEXT_SIZE);
+  nextMarqueeMs = millis() + BGSC_MARQUEE_PERIOD_MS;
+  renderStatusDisplay();
+}
+
+void handleWeatherPacket() {
+  lastWeatherRxMs = millis();
+}
+
+void handleNamePacket(const uint8_t* data, size_t len) {
+  const FanetHeader* header = fanetHeaderFromPacket(data, len);
+  if (header == nullptr || len <= sizeof(FanetHeader)) {
+    return;
+  }
+
+  const size_t rawLen = len - sizeof(FanetHeader);
+  char nameBuffer[33] = {};
+  const size_t copyLen = rawLen < (sizeof(nameBuffer) - 1) ? rawLen : (sizeof(nameBuffer) - 1);
+  memcpy(nameBuffer, data + sizeof(FanetHeader), copyLen);
+
+  String cleanName;
+  cleanName.reserve(copyLen);
+  for (size_t i = 0; i < copyLen; ++i) {
+    const char c = nameBuffer[i];
+    if (c >= 32 && c <= 126) {
+      cleanName += c;
+    }
+  }
+
+  rememberDeviceName(header->vendor, header->address, cleanName);
+}
+
+void handleTrackingPacket(const uint8_t* data, size_t len) {
+  const FanetHeader* header = fanetHeaderFromPacket(data, len);
+  if (header == nullptr || len < (sizeof(FanetHeader) + 11u)) {
+    return;
+  }
+
+  const float lat = (float)decodeSigned24(data + sizeof(FanetHeader)) / 93206.0f;
+  const float lon = (float)decodeSigned24(data + sizeof(FanetHeader) + 3u) / 46603.0f;
+  const uint16_t altitudeWord = (uint16_t)data[sizeof(FanetHeader) + 6u] |
+                                ((uint16_t)data[sizeof(FanetHeader) + 7u] << 8);
+  const int altitudeM = (int)(altitudeWord & 0x07FFu) * ((altitudeWord & 0x0800u) ? 4 : 1);
+  const uint8_t aircraftType = (uint8_t)((altitudeWord >> 12) & 0x07u);
+  const bool preferredAircraft = aircraftType == FANET_AIRCRAFT_PARAGLIDER ||
+                                 aircraftType == FANET_AIRCRAFT_HANGGLIDER;
+
+  if (latestFlightStatus.valid && latestFlightStatus.preferredAircraft && !preferredAircraft) {
+    return;
+  }
+
+  latestFlightStatus.vendor = header->vendor;
+  latestFlightStatus.address = header->address;
+  latestFlightStatus.altitudeM = altitudeM;
+  latestFlightStatus.preferredAircraft = preferredAircraft;
+  latestFlightStatus.valid = true;
+
+  if (gpsOk()) {
+    latestFlightStatus.distanceKm = haversineKm(gps.location.lat(), gps.location.lng(), lat, lon);
+  }
+
+  latestFlightStatus.name = lookupDeviceName(header->vendor, header->address);
+}
+
+void updateDisplayStateFromPacket(const uint8_t* data, size_t len) {
+  switch (fanetPacketType(data, len)) {
+    case FANET_TYPE_WEATHER:
+      handleWeatherPacket();
+      break;
+    case FANET_TYPE_NAME:
+      handleNamePacket(data, len);
+      break;
+    case FANET_TYPE_TRACKING:
+      handleTrackingPacket(data, len);
+      break;
+    default:
+      break;
+  }
 }
 
 void pumpGps() {
@@ -286,6 +622,7 @@ void handleReceive(const char* source) {
     lastSnr = radio.getSNR();
     setLed(true);
     emitRxJson(buffer, static_cast<size_t>(len), source);
+    updateDisplayStateFromPacket(buffer, static_cast<size_t>(len));
     setLed(false);
   } else if (state == RADIOLIB_ERR_CRC_MISMATCH) {
     rxCrc++;
@@ -352,6 +689,7 @@ void setup() {
 
   setupPeripheralPower();
   delay(100);
+  initDisplay();
 
   GPSSerial.begin(GPS_BAUD_RATE, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
 
@@ -394,4 +732,6 @@ void loop() {
     lastDebugMs = millis();
     printDebugLine();
   }
+
+  updateDisplay();
 }
