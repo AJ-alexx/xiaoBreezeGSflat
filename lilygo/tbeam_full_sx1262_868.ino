@@ -237,16 +237,18 @@ float haversineKm(float lat1, float lon1, float lat2, float lon2) {
   return (float)(earthRadiusKm * c);
 }
 
-const FanetHeader* fanetHeaderFromPacket(const uint8_t* data, size_t len) {
+bool parseFanetHeader(const uint8_t* data, size_t len, FanetHeader& header) {
   if (len < sizeof(FanetHeader)) {
-    return nullptr;
+    return false;
   }
-  return reinterpret_cast<const FanetHeader*>(data);
+  header.typeAndFlags = data[0];
+  header.vendor = data[1];
+  header.address = (uint16_t)data[2] | ((uint16_t)data[3] << 8);
+  return true;
 }
 
 uint8_t fanetPacketType(const uint8_t* data, size_t len) {
-  const FanetHeader* header = fanetHeaderFromPacket(data, len);
-  return header ? (header->typeAndFlags & 0x3Fu) : 0xFFu;
+  return len >= sizeof(FanetHeader) ? (data[0] & 0x3Fu) : 0xFFu;
 }
 
 int findNameCacheEntry(uint8_t vendor, uint16_t address) {
@@ -447,8 +449,8 @@ void handleWeatherPacket() {
 }
 
 void handleNamePacket(const uint8_t* data, size_t len) {
-  const FanetHeader* header = fanetHeaderFromPacket(data, len);
-  if (header == nullptr ||
+  FanetHeader header = {};
+  if (!parseFanetHeader(data, len, header) ||
       fanetPacketType(data, len) != FANET_TYPE_NAME ||
       len <= sizeof(FanetHeader)) {
     return;
@@ -469,26 +471,26 @@ void handleNamePacket(const uint8_t* data, size_t len) {
     cleanName += c;
   }
 
-  rememberDeviceName(header->vendor, header->address, cleanName);
+  rememberDeviceName(header.vendor, header.address, cleanName);
 }
 
 void handleTrackingPacket(const uint8_t* data, size_t len) {
-  const FanetHeader* header = fanetHeaderFromPacket(data, len);
-  if (header == nullptr || len < (sizeof(FanetHeader) + 8u)) {
+  FanetHeader header = {};
+  if (!parseFanetHeader(data, len, header) || len < (sizeof(FanetHeader) + 8u)) {
     return;
   }
 
   const float lat = (float)decodeSigned24(data + sizeof(FanetHeader)) / 93206.0f;
   const float lon = (float)decodeSigned24(data + sizeof(FanetHeader) + 3u) / 46603.0f;
-  const uint16_t altitudeWord = (uint16_t)data[sizeof(FanetHeader) + 6u] |
-                                ((uint16_t)data[sizeof(FanetHeader) + 7u] << 8);
+  const uint16_t altitudeWord = ((uint16_t)data[sizeof(FanetHeader) + 6u] << 8) |
+                                (uint16_t)data[sizeof(FanetHeader) + 7u];
   const int altitudeM = (int)(altitudeWord & 0x07FFu) * ((altitudeWord & 0x0800u) ? 4 : 1);
   const uint8_t aircraftType = (uint8_t)((altitudeWord >> 12) & 0x07u);
   const bool preferredAircraft = aircraftType == FANET_AIRCRAFT_PARAGLIDER ||
                                  aircraftType == FANET_AIRCRAFT_HANGGLIDER;
   const bool sameDevice = displayState.latestFlightStatus.valid &&
-                          displayState.latestFlightStatus.vendor == header->vendor &&
-                          displayState.latestFlightStatus.address == header->address;
+                          displayState.latestFlightStatus.vendor == header.vendor &&
+                          displayState.latestFlightStatus.address == header.address;
 
   if (!sameDevice &&
       displayState.latestFlightStatus.valid &&
@@ -497,8 +499,8 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
     return;
   }
 
-  displayState.latestFlightStatus.vendor = header->vendor;
-  displayState.latestFlightStatus.address = header->address;
+  displayState.latestFlightStatus.vendor = header.vendor;
+  displayState.latestFlightStatus.address = header.address;
   displayState.latestFlightStatus.altitudeM = altitudeM;
   displayState.latestFlightStatus.preferredAircraft = preferredAircraft;
   displayState.latestFlightStatus.valid = true;
@@ -509,7 +511,7 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
     displayState.latestFlightStatus.distanceKm = 0.0f;
   }
 
-  displayState.latestFlightStatus.name = lookupDeviceName(header->vendor, header->address);
+  displayState.latestFlightStatus.name = lookupDeviceName(header.vendor, header.address);
 }
 
 void updateDisplayStateFromPacket(const uint8_t* data, size_t len) {
