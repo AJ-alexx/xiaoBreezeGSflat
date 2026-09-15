@@ -159,9 +159,9 @@ struct DisplayState {
   uint32_t lastDisplayRefreshMs = 0;
   uint32_t nextPilotPageMs = PILOT_PAGE_MS;
   uint8_t currentPilotPage = 0;
+  uint32_t pilotPageRemainingMs = PILOT_PAGE_MS;
   uint32_t nextMarqueeMs = BGSC_MARQUEE_PERIOD_MS;
   bool marqueeActive = false;
-  uint32_t marqueeStartedMs = 0;
   int16_t marqueeX = OLED_WIDTH;
   uint16_t marqueeTextWidth = sizeof(BGSC_TEXT) - 1;
   uint32_t lastMarqueeStepMs = 0;
@@ -550,11 +550,14 @@ void updateMarqueeTextWidth() {
 }
 
 void beginMarquee() {
+  const uint32_t now = millis();
   displayState.marqueeActive = true;
-  displayState.marqueeStartedMs = millis();
+  displayState.pilotPageRemainingMs = (int32_t)(displayState.nextPilotPageMs - now) > 0
+                                          ? (displayState.nextPilotPageMs - now)
+                                          : 0;
   updateMarqueeTextWidth();
   displayState.nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
-  while ((int32_t)(millis() - displayState.nextMarqueeMs) >= 0) {
+  while ((int32_t)(now - displayState.nextMarqueeMs) >= 0) {
     displayState.nextMarqueeMs += BGSC_MARQUEE_PERIOD_MS;
   }
   displayState.marqueeX = OLED_WIDTH;
@@ -590,7 +593,7 @@ void renderMarquee() {
   displayState.marqueeX -= BGSC_MARQUEE_STEP_PX;
   if (displayState.marqueeX < -(int16_t)displayState.marqueeTextWidth) {
     displayState.marqueeActive = false;
-    displayState.nextPilotPageMs += now - displayState.marqueeStartedMs;
+    displayState.nextPilotPageMs = now + displayState.pilotPageRemainingMs;
     renderStatusDisplay();
   }
 }
