@@ -149,7 +149,7 @@ constexpr size_t NAME_CACHE_SIZE = 12;
 struct DisplayState {
   NameCacheEntry nameCache[NAME_CACHE_SIZE];
   FlightStatus latestFlightStatus;
-  char flightLine[32] = "FLUG: - 0km 0m";
+  char flightLine[96] = "FLUG: - 0km 0m";
   uint32_t lastWeatherRxMs = 0;
   uint32_t lastDisplayRefreshMs = 0;
   uint32_t nextMarqueeMs = BGSC_MARQUEE_PERIOD_MS;
@@ -348,7 +348,6 @@ void renderStatusDisplay() {
   if (!displayReady) {
     return;
   }
-  const bool wifiConnected = WiFi.status() == WL_CONNECTED;
   const bool wifiConnected = WiFi.status() == WL_CONNECTED;
 
   display.clearDisplay();
