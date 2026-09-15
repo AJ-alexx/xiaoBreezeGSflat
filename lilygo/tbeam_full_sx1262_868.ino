@@ -307,6 +307,7 @@ int ensurePilotEntry(uint8_t vendor, uint16_t address) {
     return slot;
   }
 
+  const uint32_t now = millis();
   for (size_t i = 0; i < PILOT_CACHE_SIZE; ++i) {
     if (!displayState.pilots[i].used) {
       displayState.pilots[i].used = true;
@@ -315,7 +316,7 @@ int ensurePilotEntry(uint8_t vendor, uint16_t address) {
       displayState.pilots[i].name = lookupDeviceName(vendor, address);
       displayState.pilots[i].distanceKm = 0.0f;
       displayState.pilots[i].altitudeM = 0;
-      displayState.pilots[i].lastUpdateMs = 0;
+      displayState.pilots[i].lastUpdateMs = now;
       return (int)i;
     }
   }
@@ -334,13 +335,16 @@ int ensurePilotEntry(uint8_t vendor, uint16_t address) {
   displayState.pilots[oldestSlot].vendor = vendor;
   displayState.pilots[oldestSlot].address = address;
   displayState.pilots[oldestSlot].name = lookupDeviceName(vendor, address);
+  displayState.pilots[oldestSlot].lastUpdateMs = now;
   return (int)oldestSlot;
 }
 
 void expireStalePilots(uint32_t now) {
   for (size_t i = 0; i < PILOT_CACHE_SIZE; ++i) {
     PilotStatus& pilot = displayState.pilots[i];
-    if (pilot.used && (now - pilot.lastUpdateMs) > PILOT_HOLD_MS) {
+    if (pilot.used &&
+        pilot.lastUpdateMs != 0 &&
+        (uint32_t)(now - pilot.lastUpdateMs) > PILOT_HOLD_MS) {
       pilot = PilotStatus{};
     }
   }
