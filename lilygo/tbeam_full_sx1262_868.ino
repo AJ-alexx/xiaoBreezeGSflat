@@ -547,35 +547,12 @@ void formatPilotSuffix(const PilotStatus& pilot,
   }
 
   if (pilot.distanceValid) {
-    snprintf(distanceText, distanceLen, "%uk", distanceKm);
-    snprintf(suffixText, suffixLen, " %s %s", distanceText, altitudeText);
-    if (measureTextWidth(suffixText) < OLED_WIDTH) {
-      return;
-    }
-  }
-
-  if (pilot.altitudeM <= -1000 || pilot.altitudeM >= 1000) {
-    snprintf(altitudeText, altitudeLen, "%dk", pilot.altitudeM / 1000);
-    snprintf(suffixText, suffixLen, " %s %s", distanceText, altitudeText);
-    if (measureTextWidth(suffixText) < OLED_WIDTH) {
-      return;
-    }
-  }
-
-  if (pilot.distanceValid) {
     snprintf(distanceText, distanceLen, "%u", distanceKm);
   } else {
     snprintf(distanceText, distanceLen, "--");
   }
   snprintf(altitudeText, altitudeLen, "%d", pilot.altitudeM);
-  snprintf(suffixText, suffixLen, " %s %s", distanceText, altitudeText);
-  if (measureTextWidth(suffixText) < OLED_WIDTH) {
-    return;
-  }
-
-  snprintf(distanceText, distanceLen, "--");
-  snprintf(altitudeText, altitudeLen, "0m");
-  snprintf(suffixText, suffixLen, " %s %s", distanceText, altitudeText);
+  snprintf(suffixText, suffixLen, " %s/%s", distanceText, altitudeText);
 }
 
 void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
@@ -843,6 +820,7 @@ void initDisplay() {
   displayReady = display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDRESS);
   if (!displayReady) {
     displayState.marqueeActive = false;
+    displayState.marqueeTextWidth = 0;
     displayState.nextMarqueeMs = 0;
     displayState.nextPilotPageMs = 0;
     Serial.println("[OLED] init failed; headless mode active, RX/JSON continue");

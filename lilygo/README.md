@@ -63,7 +63,7 @@ Board-specific power control for the AXP2101 PMU also uses:
 ## OLED display behavior
 
 - The sketch keeps a live pilot list with **name**, **distance**, **altitude**, and a per-pilot **5 second** retention timer. Each fresh packet for the same pilot extends that pilot's visibility by another 5 seconds.
-- Pilot rows are rendered as **name + distance + altitude** on a single OLED row; long names are deterministically shortened with an ellipsis so the full row stays inside the 128x64 display, and unusually large distance/altitude values may be compacted to shorter forms to preserve the row width.
+- Pilot rows are rendered as **name + distance + altitude** on a single OLED row; long names are deterministically shortened with an ellipsis so the full row stays inside the 128x64 display, and if the numeric suffix ever becomes too wide it falls back to a shorter exact `distance/altitude` form to preserve the row width.
 - Stale pilots are removed after 5 seconds without updates, and active pilots are sorted **nearest distance first** with a small **50 m hysteresis** so nearby pilots do not keep swapping order on tiny distance changes.
 - Display content depends on the current active pilot count:
   - **0 or 1 pilot:** show `GPS`, `WIFI`, and `WX RX`, plus pilot rows in the remaining space.
