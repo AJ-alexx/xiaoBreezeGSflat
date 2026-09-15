@@ -131,11 +131,12 @@ To verify on device:
 
 - The sketch keeps a live pilot list with **name**, **distance**, **altitude**, **aircraft type**, and a per-pilot **5 second** retention timer. Each fresh packet for the same pilot extends that pilot's visibility by another 5 seconds.
 - Pilot rows are rendered as **name + distance + altitude** on a single OLED row; long pilot names are shortened only as much as needed so the right-side distance/altitude telemetry remains visible, and ellipsis is used only when a sensible amount of the pilot name can still stay visible. If the numeric suffix ever becomes too wide it falls back to a shorter exact `distance/altitude` form to preserve the row width.
-- Stale pilots are removed after 5 seconds without updates, and active pilots are sorted in four display-priority tiers: **Paraglider first**, **Walking second**, **Hangglider third**, then **all remaining aircraft types**. Inside each tier, the existing **nearest distance first** ordering is preserved with the same **50 m hysteresis** and recency tiebreaker so nearby pilots do not keep swapping order on tiny distance changes.
+- Stale pilots are removed after 5 seconds without updates, and active pilots are sorted in three display-priority tiers: **Paraglider + Walking together first**, **Hangglider second**, then **all remaining aircraft types**. Inside each tier, the existing **nearest distance first** ordering is preserved with the same **50 m hysteresis** and recency tiebreaker so nearby pilots do not keep swapping order on tiny distance changes.
 - Display content depends on the current active pilot count:
   - **0 or 1 pilot:** show `GPS` at the top-left, current local display time at the top-right, `WIFI`, and then one weather row per fresh station (up to the remaining row capacity / configured weather-row max), plus pilot rows in the remaining space.
-  - **2 pilots:** hide `GPS` and `WIFI`, keep the pilots visible, and use the remaining rows for one weather row per fresh station (again capped by display capacity / configured weather-row max).
+  - **2 pilots:** hide `GPS` and `WIFI`, keep the pilots visible, and use the remaining rows for one weather row per fresh station (again capped by display capacity / configured weather-row max), or the existing `WX RX: NO` fallback row when no fresh weather data is available.
   - **3 or more pilots:** hide all status rows and use the full OLED height for pilots only.
+- In the low-traffic layouts, row allocation is now calculated in **header/weather first, pilot rows second** order. The earlier implementation counted the currently visible pilot rows before reserving weather rows, which could leave unused OLED lines when weather used fewer rows than the screen still had available. The sketch now preserves the same header + multi-row weather behavior, then hands every remaining text row to pilot paging.
 - The top-right clock uses fresh TinyGPSPlus date/time data and applies a fixed **UTC+2** display offset before showing `HH:MM`; until GPS time becomes valid/fresh, it shows the placeholder `--:--`.
 - Lower-priority aircraft are kept in cache and shown only when rows/pages remain after the higher-priority **Paraglider / Walking / Hangglider** ordering.
 - If more pilots are active than fit on one screen, the OLED paginates through the priority-sorted list and switches to the next page every **10 seconds**.
@@ -173,6 +174,15 @@ At the top of `tbeam_full_sx1262_868.ino`, the compile-time switch below control
 
 - `1` (default): keep all aircraft types in the cache and show them after the higher-priority **Paraglider / Walking / Hangglider** entries.
 - `0`: still track/cache all received pilots, but reserve OLED pilot rows/pages for the higher-priority **Paraglider / Walking / Hangglider** tiers only.
+
+### Quick OLED verification
+
+After uploading, use a mixed traffic scene and confirm:
+
+1. **8-row usage:** on the 128x64 OLED, check that the low-traffic layouts still show their required header/weather rows, and that every remaining 8 px text row is available to pilot paging instead of being left blank when more pilot entries exist.
+2. **Walking visibility:** with at least one `WALK`, one `PG`, and one lower-priority type such as `BAL` or `HELI`, confirm the WALK entry stays in the shared top tier with PG and is not pushed behind lower-priority aircraft when a page has room.
+3. **Weather fallback:** with no fresh weather packets, confirm `WX RX: NO` still appears and the remaining rows continue to be used for pilots.
+4. **Paging stability:** with more pilots than fit on one screen, confirm paging still advances every 10 seconds without the order jittering between refreshes.
 
 ### Weather / new-pilot UI toggles
 
