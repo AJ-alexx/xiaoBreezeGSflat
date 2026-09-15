@@ -5,13 +5,30 @@ This folder contains a stand-alone Arduino IDE sketch for the **LILYGO T-Beam Me
 - **ESP32**
 - **AXP2101** PMU
 - **GPS NEO-6M**
-- **LoRa SX1262**
+- **LoRa SX1276** (default) or **SX1262**
 
 The sketch is receive-focused and emits each received LoRa packet as JSON on the serial port, along with periodic debug lines and GPS fix data when available.
 
 ## Files
 
-- `tbeam_full_sx1262_868.ino` - full receive-oriented FANET sketch for T-Beam v1.2 / SX1262 / 868 MHz
+- `tbeam_full_sx1262_868.ino` - full receive-oriented FANET sketch for T-Beam / TTGO 868 MHz boards with compile-time SX1276 or SX1262 selection
+
+## LoRa chip selection
+
+At the top of `tbeam_full_sx1262_868.ino`, change only:
+
+```cpp
+#define ACTIVE_LORA_CHIP LORA_CHIP_SX1276
+```
+
+Available chip modes:
+
+- `LORA_CHIP_SX1276`
+  Default. Uses the RadioLib `SX1276` driver, expects **DIO0** as the RX IRQ pin, and leaves `BUSY`, `RXEN`, and `TXEN` untouched.
+- `LORA_CHIP_SX1262`
+  Uses the RadioLib `SX1262` driver, expects **DIO1** as the RX IRQ pin plus `BUSY`, and keeps the existing SX1262 receive logic.
+
+On boot, the sketch prints the selected chip mode (for example `LoRa chip: SX1276`) before the board profile and pin map so chip/profile mismatches are visible immediately.
 
 ## Board profile selection
 
@@ -24,13 +41,13 @@ At the top of `tbeam_full_sx1262_868.ino`, change only:
 Available profiles:
 
 - `BOARD_PROFILE_TBEAM_AXP2101_V12_LEGACY`
-  Keeps the sketch's original pin assumptions and explicitly drives `RXEN/TXEN`.
+  Keeps the sketch's original board pin assumptions. In `SX1262` mode it explicitly drives `RXEN/TXEN`; in `SX1276` mode those lines are ignored.
 - `BOARD_PROFILE_TBEAM_AXP2101_V12_OFFICIAL`
-  Matches LilyGO's SX1262 example pin usage and does **not** drive external `RXEN/TXEN`.
+  Matches LilyGO's official pin usage and does **not** drive external `RXEN/TXEN`.
 - `BOARD_PROFILE_TTGO_LORA32_SX1262`
-  Uses the common TTGO/T-Beam SX1262 pinout without AXP2101 rail setup or `RXEN/TXEN` driving.
+  Uses the common TTGO/T-Beam pinout without AXP2101 rail setup or `RXEN/TXEN` driving.
 
-On boot, the sketch now prints the selected board profile name plus the full pin mapping so that profile mismatches are visible immediately in the Serial Monitor.
+On boot, the sketch prints the selected board profile name plus the full pin mapping so that profile mismatches are visible immediately in the Serial Monitor.
 
 ## Required libraries
 
@@ -62,7 +79,7 @@ Board-specific power control for the AXP2101 PMU also uses:
 
 ## Sketch behavior
 
-- Initializes the **SX1262** for the FANET profile:
+- Initializes the selected LoRa chip (**SX1276** by default, or **SX1262** if you switch the selector) for the FANET profile:
   - **868.2 MHz**
   - **250 kHz bandwidth**
   - **SF7**
@@ -96,16 +113,21 @@ Board-specific power control for the AXP2101 PMU also uses:
 ## Typical setup notes
 
 - Attach the **868 MHz LoRa antenna** before powering the board.
-- The board profile at the top of the sketch is the only setting you should normally change first; avoid hand-editing individual pins until you have tried the provided profiles.
-- The legacy board profile enables the **RX frontend path** by driving `RXEN` / `TXEN` for receive mode; the other profiles leave those pins untouched.
+- The sketch file name is historical; the current default radio mode is **SX1276** unless you change `ACTIVE_LORA_CHIP`.
+- Start with the chip selector first, then the board profile; avoid hand-editing individual pins until you have tried the provided combinations.
+- In `SX1276` mode, the bundled profiles use `CS=18`, `RST=23`, `DIO0=26`, optional `DIO1=33`, and leave `BUSY` / `RXEN` / `TXEN` untouched.
+- In `SX1262` mode, the bundled profiles use `CS=18`, `RST=23`, `DIO1=33`, `BUSY=32`, and only the legacy profile additionally drives `RXEN=26` / `TXEN=25`.
+- The legacy board profile enables the **RX frontend path** only for `SX1262`; the other profiles leave those pins untouched.
 - AXP2101 power rails for LoRa and GPS are enabled in software only on the AXP2101 profiles.
 
 ## Known-good combinations
 
+- **LILYGO T-Beam / TTGO ESP32 board with SX1276**
+  Leave `ACTIVE_LORA_CHIP` at its default `LORA_CHIP_SX1276` and start with the board profile that best matches your power/frontend wiring.
 - **LILYGO T-Beam AXP2101 + SX1262**
-  Start with `BOARD_PROFILE_TBEAM_AXP2101_V12_LEGACY`. If `radio.begin ... -2` persists, try `BOARD_PROFILE_TBEAM_AXP2101_V12_OFFICIAL`.
+  Set `ACTIVE_LORA_CHIP` to `LORA_CHIP_SX1262`, then start with `BOARD_PROFILE_TBEAM_AXP2101_V12_LEGACY`. If `radio.begin ... -2` persists, try `BOARD_PROFILE_TBEAM_AXP2101_V12_OFFICIAL`.
 - **TTGO / T-Beam ESP32 boards using the common SX1262 pinout and no separate AXP2101-controlled rails**
-  Try `BOARD_PROFILE_TTGO_LORA32_SX1262`.
+  Set `ACTIVE_LORA_CHIP` to `LORA_CHIP_SX1262`, then try `BOARD_PROFILE_TTGO_LORA32_SX1262`.
 
 ## Troubleshooting
 
@@ -113,11 +135,14 @@ Board-specific power control for the AXP2101 PMU also uses:
   Check that `XPowersLib` is installed and that the selected board target matches your T-Beam's ESP32 variant.
 
 - **`radio.begin failed ... -2`**
-  `-2` usually means the SX1262 did not answer over SPI. In order:
-  1. Confirm the board really has an **SX1262** radio.
-  2. Try another `ACTIVE_BOARD_PROFILE` before editing individual pins.
-  3. Compare the boot-time `[PINS]` and `[LoRa] Preflight ...` lines with your board's schematic or vendor example.
-  4. Re-check antenna, power, and the selected Arduino board target (`ESP32`, not `ESP32-S3`, for classic T-Beam ESP32 hardware).
+  `-2` usually means the selected LoRa chip did not answer over SPI. In order:
+  1. Confirm the board really has the chip selected by `ACTIVE_LORA_CHIP`. A common cause is leaving the sketch in `SX1276` mode on `SX1262` hardware, or vice versa.
+  2. Match the IRQ/control pins to the selected chip:
+     - `SX1276`: `DIO0` IRQ, no `BUSY`, no `RXEN/TXEN`
+     - `SX1262`: `DIO1` IRQ plus `BUSY`, and sometimes legacy `RXEN/TXEN`
+  3. Try another `ACTIVE_BOARD_PROFILE` before editing individual pins.
+  4. Compare the boot-time `[PINS]` and `[LoRa] Preflight ...` lines with your board's schematic or vendor example.
+  5. Re-check antenna, power, and the selected Arduino board target (`ESP32`, not `ESP32-S3`, for classic T-Beam ESP32 hardware).
 
 - **`gpio_pullup_en(85): GPIO number error`**
   The sketch does **not** explicitly enable pull-ups on ESP32 input-only GPIOs such as `34-39`. If this warning still appears, it is usually coming from the selected Arduino core/board variant or another library during startup. It is noisy but typically non-fatal unless radio or I2C initialization also fails.
