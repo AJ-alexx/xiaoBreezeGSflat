@@ -152,6 +152,9 @@ constexpr size_t FANET_NAME_MAX_LEN = 64;
 constexpr size_t NAME_CACHE_SIZE = 12;
 constexpr size_t PILOT_CACHE_SIZE = 12;
 constexpr uint8_t OLED_TEXT_ROWS = OLED_HEIGHT / 8;
+constexpr uint8_t OLED_TEXT_COLS = OLED_WIDTH / 6;
+constexpr size_t PILOT_NAME_ELLIPSIS_LEN = 3;
+constexpr float PILOT_SORT_HYSTERESIS_KM = 0.05f;
 
 struct DisplayState {
   NameCacheEntry nameCache[NAME_CACHE_SIZE];
@@ -466,9 +469,36 @@ void drawTextRow(uint8_t row, const char* text) {
   display.print(text);
 }
 
+void truncatePilotNameForRow(const char* input, char* output, size_t outputLen, size_t maxChars) {
+  if (outputLen == 0) {
+    return;
+  }
+
+  output[0] = '\0';
+  if (maxChars == 0) {
+    return;
+  }
+
+  const size_t inputLen = strlen(input);
+  if (inputLen <= maxChars) {
+    snprintf(output, outputLen, "%s", input);
+    return;
+  }
+
+  if (maxChars <= PILOT_NAME_ELLIPSIS_LEN) {
+    snprintf(output, outputLen, "%.*s", (int)maxChars, input);
+    return;
+  }
+
+  const size_t visibleChars = maxChars - PILOT_NAME_ELLIPSIS_LEN;
+  snprintf(output, outputLen, "%.*s...", (int)visibleChars, input);
+}
+
 void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
   char safeName[FANET_NAME_MAX_LEN + 1] = "-";
+  char truncatedName[FANET_NAME_MAX_LEN + 1] = "-";
   char distanceText[12];
+  char altitudeText[16];
   if (!pilot.name.isEmpty()) {
     pilot.name.toCharArray(safeName, sizeof(safeName));
   }
@@ -480,12 +510,12 @@ void formatPilotLine(const PilotStatus& pilot, char* out, size_t outLen) {
     snprintf(distanceText, sizeof(distanceText), "--km");
   }
 
-  snprintf(out, outLen, "%s %s %dm", safeName, distanceText, pilot.altitudeM);
+  snprintf(altitudeText, sizeof(altitudeText), "%dm", pilot.altitudeM);
 
-  while (measureTextWidth(out) > OLED_WIDTH && strlen(safeName) > 1) {
-    safeName[strlen(safeName) - 1] = '\0';
-    snprintf(out, outLen, "%s %s %dm", safeName, distanceText, pilot.altitudeM);
-  }
+  const size_t reservedChars = 1 + strlen(distanceText) + 1 + strlen(altitudeText);
+  const size_t maxNameChars = reservedChars < OLED_TEXT_COLS ? (OLED_TEXT_COLS - reservedChars) : 1;
+  truncatePilotNameForRow(safeName, truncatedName, sizeof(truncatedName), maxNameChars);
+  snprintf(out, outLen, "%s %s %s", truncatedName, distanceText, altitudeText);
 }
 
 size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
@@ -502,9 +532,8 @@ size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
       const PilotStatus& lhs = displayState.pilots[indices[j]];
       const PilotStatus& rhs = displayState.pilots[indices[best]];
       if ((lhs.distanceValid && !rhs.distanceValid) ||
-          (lhs.distanceValid == rhs.distanceValid &&
-           (lhs.distanceKm < rhs.distanceKm ||
-            (lhs.distanceKm == rhs.distanceKm && lhs.lastUpdateMs > rhs.lastUpdateMs)))) {
+          (lhs.distanceValid && rhs.distanceValid &&
+           (lhs.distanceKm + PILOT_SORT_HYSTERESIS_KM) < rhs.distanceKm)) {
         best = j;
       }
     }
@@ -619,6 +648,10 @@ void renderStatusDisplay() {
 }
 
 void updateMarqueeTextWidth() {
+  if (!displayReady) {
+    displayState.marqueeTextWidth = (uint16_t)((sizeof(BGSC_TEXT) - 1u) * 6u * BGSC_TEXT_SIZE);
+    return;
+  }
   int16_t x1 = 0;
   int16_t y1 = 0;
   uint16_t textHeight = 0;
@@ -700,7 +733,10 @@ void updateDisplay() {
 void initDisplay() {
   displayReady = display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDRESS);
   if (!displayReady) {
-    Serial.println("[OLED] init failed, continuing headless");
+    displayState.marqueeActive = false;
+    displayState.nextMarqueeMs = 0;
+    displayState.nextPilotPageMs = 0;
+    Serial.println("[OLED] init failed; headless mode active, RX/JSON continue");
     return;
   }
 
