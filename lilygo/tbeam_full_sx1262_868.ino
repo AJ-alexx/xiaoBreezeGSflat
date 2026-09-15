@@ -538,7 +538,7 @@ uint32_t pilotDistanceBucket(const PilotStatus& pilot) {
   if (!pilot.distanceValid) {
     return UINT32_MAX;
   }
-  return (uint32_t)lroundf(pilot.distanceKm / PILOT_SORT_HYSTERESIS_KM);
+  return (uint32_t)floorf(pilot.distanceKm / PILOT_SORT_HYSTERESIS_KM);
 }
 
 bool pilotShouldSortBefore(const PilotStatus& lhs, const PilotStatus& rhs) {
@@ -695,7 +695,7 @@ void renderStatusDisplay() {
 
 void updateMarqueeTextWidth() {
   if (!displayReady) {
-    displayState.marqueeTextWidth = (uint16_t)((sizeof(BGSC_TEXT) - 1u) * OLED_TEXT_CHAR_WIDTH * BGSC_TEXT_SIZE);
+    displayState.marqueeTextWidth = 0;
     return;
   }
   int16_t x1 = 0;
