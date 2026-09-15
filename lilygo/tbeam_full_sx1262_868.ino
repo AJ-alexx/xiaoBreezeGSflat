@@ -281,6 +281,7 @@ struct WeatherStatus {
   uint16_t windDirectionDeg = 0;
   uint16_t windSpeedKmh = 0;
   uint16_t gustKmh = 0;
+  uint32_t lastUpdateMs = 0;
 };
 
 struct KnownPilotEntry {
@@ -293,12 +294,27 @@ struct KnownPilotEntry {
 constexpr uint8_t FANET_TYPE_TRACKING = 0x01;
 constexpr uint8_t FANET_TYPE_NAME = 0x02;
 constexpr uint8_t FANET_TYPE_WEATHER = 0x04;
-constexpr uint8_t FANET_AIRCRAFT_PARAGLIDER = 0x01;
-constexpr uint8_t FANET_AIRCRAFT_HANGGLIDER = 0x02;
-constexpr uint8_t FANET_AIRCRAFT_WALKING = 0x03;
+// OGN/FANET tracking aircraft type field (bits 12..14 of the altitude word):
+//   0 = Other
+//   1 = Walking
+//   2 = Paraglider
+//   3 = Hangglider
+//   4 = Balloon
+//   5 = Glider
+//   6 = Powered aircraft
+//   7 = Helicopter (some forks label this slot as UAV; this sketch shows HELI)
+constexpr uint8_t FANET_AIRCRAFT_OTHER = 0x00;
+constexpr uint8_t FANET_AIRCRAFT_WALKING = 0x01;
+constexpr uint8_t FANET_AIRCRAFT_PARAGLIDER = 0x02;
+constexpr uint8_t FANET_AIRCRAFT_HANGGLIDER = 0x03;
+constexpr uint8_t FANET_AIRCRAFT_BALLOON = 0x04;
+constexpr uint8_t FANET_AIRCRAFT_GLIDER = 0x05;
+constexpr uint8_t FANET_AIRCRAFT_POWERED_AIRCRAFT = 0x06;
+constexpr uint8_t FANET_AIRCRAFT_HELICOPTER = 0x07;
 constexpr size_t FANET_NAME_MAX_LEN = 64;
 constexpr size_t NAME_CACHE_SIZE = 12;
 constexpr size_t PILOT_CACHE_SIZE = 12;
+constexpr size_t WEATHER_CACHE_SIZE = 8;
 constexpr size_t KNOWN_PILOT_CACHE_SIZE = 32;
 constexpr uint8_t OLED_TEXT_ROWS = OLED_HEIGHT / 8;
 constexpr float PILOT_SORT_HYSTERESIS_KM = 0.05f;
@@ -307,11 +323,11 @@ struct DisplayState {
   NameCacheEntry nameCache[NAME_CACHE_SIZE];
   PilotStatus pilots[PILOT_CACHE_SIZE];
   KnownPilotEntry knownPilots[KNOWN_PILOT_CACHE_SIZE];
-  WeatherStatus weather;
-  uint32_t lastWeatherRxMs = 0;
+  WeatherStatus weatherStations[WEATHER_CACHE_SIZE];
   uint32_t lastWeatherDebugMs = 0;
   uint32_t nextWeatherToggleMs = WX_LINE_ALTERNATE_MS;
   bool weatherShowTemperature = false;
+  uint8_t currentWeatherStation = 0;
   uint32_t lastDisplayRefreshMs = 0;
   uint32_t nextPilotPageMs = PILOT_PAGE_MS;
   uint8_t currentPilotPage = 0;
@@ -343,11 +359,13 @@ DisplayState displayState;
 bool gpsOk();
 String lookupDeviceName(uint8_t vendor, uint16_t address);
 bool deadlineReached(uint32_t now, uint32_t deadline);
+uint16_t measurePilotRowTextWidth(const char* text);
 uint16_t measureScaledTextWidth(const char* text, uint8_t textSize);
 void truncateTextToWidth(const char* input, uint8_t textSize, uint16_t maxWidth, char* output, size_t outputLen);
 void truncatePilotNameForRow(const char* input, const char* suffix, char* output, size_t outputLen);
 void truncateWeatherLabelForRow(const char* input, const char* suffix, char* output, size_t outputLen);
 void formatWeatherDeviceLabel(uint8_t vendor, uint16_t address, char* out, size_t outLen);
+void formatWeatherLineForEntry(const WeatherStatus& weather, bool showTemperature, char* out, size_t outLen);
 void renderNewPilotPopup();
 
 constexpr char OLED_DEGREE_SYMBOL = '\xF8';
@@ -687,9 +705,71 @@ int findKnownPilotEntry(uint8_t vendor, uint16_t address) {
   return -1;
 }
 
-bool isHighPriorityAircraftType(uint8_t aircraftType) {
+int findWeatherEntry(uint8_t vendor, uint16_t address) {
+  for (size_t i = 0; i < WEATHER_CACHE_SIZE; ++i) {
+    if (displayState.weatherStations[i].valid &&
+        displayState.weatherStations[i].vendor == vendor &&
+        displayState.weatherStations[i].address == address) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+bool weatherEntryFresh(const WeatherStatus& weather, uint32_t now) {
+  return weather.valid &&
+         weather.lastUpdateMs != 0 &&
+         (uint32_t)(now - weather.lastUpdateMs) <= WX_RX_HOLD_MS;
+}
+
+size_t collectFreshWeatherIndices(uint8_t* indices, size_t maxCount, uint32_t now) {
+  size_t count = 0;
+  for (size_t i = 0; i < WEATHER_CACHE_SIZE && count < maxCount; ++i) {
+    if (weatherEntryFresh(displayState.weatherStations[i], now)) {
+      indices[count++] = (uint8_t)i;
+    }
+  }
+  return count;
+}
+
+int ensureWeatherEntry(uint8_t vendor, uint16_t address) {
+  int slot = findWeatherEntry(vendor, address);
+  if (slot >= 0) {
+    return slot;
+  }
+
+  for (size_t i = 0; i < WEATHER_CACHE_SIZE; ++i) {
+    if (!displayState.weatherStations[i].valid) {
+      return (int)i;
+    }
+  }
+
+  const uint32_t now = millis();
+  for (size_t i = 0; i < WEATHER_CACHE_SIZE; ++i) {
+    if (!weatherEntryFresh(displayState.weatherStations[i], now)) {
+      return (int)i;
+    }
+  }
+
+  size_t oldestSlot = 0;
+  uint32_t oldestUpdateMs = UINT32_MAX;
+  for (size_t i = 0; i < WEATHER_CACHE_SIZE; ++i) {
+    if (displayState.weatherStations[i].lastUpdateMs <= oldestUpdateMs) {
+      oldestUpdateMs = displayState.weatherStations[i].lastUpdateMs;
+      oldestSlot = i;
+    }
+  }
+  return (int)oldestSlot;
+}
+
+bool isPrimaryDisplayAircraftType(uint8_t aircraftType) {
   return aircraftType == FANET_AIRCRAFT_PARAGLIDER ||
+         aircraftType == FANET_AIRCRAFT_WALKING ||
          aircraftType == FANET_AIRCRAFT_HANGGLIDER;
+}
+
+bool isHighPriorityAircraftType(uint8_t aircraftType) {
+  return aircraftType == FANET_AIRCRAFT_PARAGLIDER;
 }
 
 bool shouldDisplayAircraftType(uint8_t aircraftType) {
@@ -697,24 +777,56 @@ bool shouldDisplayAircraftType(uint8_t aircraftType) {
   (void)aircraftType;
   return true;
 #else
-  return isHighPriorityAircraftType(aircraftType);
+  return isPrimaryDisplayAircraftType(aircraftType);
 #endif
 }
 
 uint8_t pilotDisplayPriority(const PilotStatus& pilot) {
-  return isHighPriorityAircraftType(pilot.aircraftType) ? 0u : 1u;
+  switch (pilot.aircraftType) {
+    case FANET_AIRCRAFT_PARAGLIDER:
+      return 0u;
+    case FANET_AIRCRAFT_WALKING:
+      return 1u;
+    case FANET_AIRCRAFT_HANGGLIDER:
+      return 2u;
+    default:
+      return 3u;
+  }
+}
+
+const char* pilotPriorityLabel(const PilotStatus& pilot) {
+  switch (pilotDisplayPriority(pilot)) {
+    case 0u:
+      return "pg";
+    case 1u:
+      return "walk";
+    case 2u:
+      return "hg";
+    default:
+      return "low";
+  }
 }
 
 const char* aircraftTypeLabel(uint8_t aircraftType) {
   switch (aircraftType) {
+    case FANET_AIRCRAFT_OTHER:
+      return "OTHER";
+    case FANET_AIRCRAFT_WALKING:
+      return "WALK";
     case FANET_AIRCRAFT_PARAGLIDER:
       return "PG";
     case FANET_AIRCRAFT_HANGGLIDER:
       return "HG";
-    case FANET_AIRCRAFT_WALKING:
-      return "WALK";
+    case FANET_AIRCRAFT_BALLOON:
+      return "BAL";
+    case FANET_AIRCRAFT_GLIDER:
+      return "GLIDER";
+    case FANET_AIRCRAFT_POWERED_AIRCRAFT:
+      return "PWR";
+    case FANET_AIRCRAFT_HELICOPTER:
+      return "HELI";
     default:
-      return "OTHER";
+      return "?";
   }
 }
 
@@ -907,11 +1019,12 @@ bool gpsOk() {
 }
 
 bool weatherRxOk() {
-  return displayState.lastWeatherRxMs != 0 && (millis() - displayState.lastWeatherRxMs) <= WX_RX_HOLD_MS;
+  uint8_t freshWeatherIndices[WEATHER_CACHE_SIZE];
+  return collectFreshWeatherIndices(freshWeatherIndices, WEATHER_CACHE_SIZE, millis()) > 0;
 }
 
 bool weatherDetailsFresh() {
-  return displayState.weather.valid && weatherRxOk();
+  return weatherRxOk();
 }
 
 bool hasUsableDeviceName(const String& name) {
@@ -932,17 +1045,17 @@ void formatWeatherDeviceLabel(uint8_t vendor, uint16_t address, char* out, size_
   snprintf(out, outLen, "V%02X-%04X", vendor, address);
 }
 
-void formatWeatherTemperatureLabel(char* out, size_t outLen) {
+void formatWeatherTemperatureLabel(const WeatherStatus& weather, char* out, size_t outLen) {
   if (outLen == 0) {
     return;
   }
 
-  if (!displayState.weather.temperatureValid) {
-    snprintf(out, outLen, "--.-C");
+  if (!weather.temperatureValid) {
+    snprintf(out, outLen, "--.-%cC", OLED_DEGREE_SYMBOL);
     return;
   }
 
-  const int16_t tempTenthsC = displayState.weather.temperatureTenthsC;
+  const int16_t tempTenthsC = weather.temperatureTenthsC;
   const long tempAbsTenthsC = labs((long)tempTenthsC);
   snprintf(out,
            outLen,
@@ -965,8 +1078,20 @@ void updateWeatherDisplayMode(uint32_t now) {
 
   const uint32_t elapsed = now - displayState.nextWeatherToggleMs;
   const uint32_t toggles = 1 + (elapsed / WX_LINE_ALTERNATE_MS);
-  if ((toggles & 0x01u) != 0u) {
-    displayState.weatherShowTemperature = !displayState.weatherShowTemperature;
+  uint8_t freshWeatherIndices[WEATHER_CACHE_SIZE];
+  const size_t freshCount = collectFreshWeatherIndices(freshWeatherIndices, WEATHER_CACHE_SIZE, now);
+  if (freshCount == 0) {
+    displayState.weatherShowTemperature = false;
+    displayState.currentWeatherStation = 0;
+  } else {
+    for (uint32_t i = 0; i < toggles; ++i) {
+      if (!displayState.weatherShowTemperature) {
+        displayState.weatherShowTemperature = true;
+      } else {
+        displayState.weatherShowTemperature = false;
+        displayState.currentWeatherStation = (uint8_t)((displayState.currentWeatherStation + 1u) % freshCount);
+      }
+    }
   }
   displayState.nextWeatherToggleMs += toggles * WX_LINE_ALTERNATE_MS;
 }
@@ -1077,6 +1202,8 @@ bool decodeWeatherPacket(const uint8_t* data, size_t len, WeatherStatus& weather
   const uint8_t flags = data[idx++];
   idx += 6u;  // latitude + longitude
 
+  weather = WeatherStatus{};
+
   if (flags & 0x40u) {
     if ((idx + 1u) > len) {
       return false;
@@ -1097,7 +1224,6 @@ bool decodeWeatherPacket(const uint8_t* data, size_t len, WeatherStatus& weather
   const uint8_t speedByte = data[idx++];
   const uint8_t gustByte = data[idx++];
 
-  weather = WeatherStatus{};
   weather.valid = true;
   weather.vendor = header.vendor;
   weather.address = header.address;
@@ -1107,36 +1233,89 @@ bool decodeWeatherPacket(const uint8_t* data, size_t len, WeatherStatus& weather
   return true;
 }
 
-void formatWeatherLine(char* out, size_t outLen) {
-  if (outLen == 0) {
+void formatWeatherSuffix(const WeatherStatus& weather, char* suffix, size_t suffixLen) {
+  if (suffixLen == 0) {
     return;
   }
-  if (!weatherDetailsFresh()) {
-    snprintf(out, outLen, "WX RX: NO");
+
+  snprintf(suffix,
+           suffixLen,
+           "%u%c %ukm/h %ukm/h",
+           weather.windDirectionDeg,
+           OLED_DEGREE_SYMBOL,
+           weather.windSpeedKmh,
+           weather.gustKmh);
+  if (measurePilotRowTextWidth(suffix) <= OLED_WIDTH) {
+    return;
+  }
+
+  snprintf(suffix,
+           suffixLen,
+           "%u%c %u/%ukm",
+           weather.windDirectionDeg,
+           OLED_DEGREE_SYMBOL,
+           weather.windSpeedKmh,
+           weather.gustKmh);
+  if (measurePilotRowTextWidth(suffix) <= OLED_WIDTH) {
+    return;
+  }
+
+  snprintf(suffix,
+           suffixLen,
+           "%u%c%u/%u",
+           weather.windDirectionDeg,
+           OLED_DEGREE_SYMBOL,
+           weather.windSpeedKmh,
+           weather.gustKmh);
+}
+
+const WeatherStatus* activeWeatherEntry(uint32_t now) {
+  uint8_t freshWeatherIndices[WEATHER_CACHE_SIZE];
+  const size_t freshCount = collectFreshWeatherIndices(freshWeatherIndices, WEATHER_CACHE_SIZE, now);
+  if (freshCount == 0) {
+    displayState.currentWeatherStation = 0;
+    return nullptr;
+  }
+
+  if (displayState.currentWeatherStation >= freshCount) {
+    displayState.currentWeatherStation = 0;
+  }
+  return &displayState.weatherStations[freshWeatherIndices[displayState.currentWeatherStation]];
+}
+
+void formatWeatherLineForEntry(const WeatherStatus& weather, bool showTemperature, char* out, size_t outLen) {
+  if (outLen == 0) {
     return;
   }
 
   char name[FANET_NAME_MAX_LEN + 1] = "-";
   char truncatedName[FANET_NAME_MAX_LEN + 1] = "-";
   char suffix[40];
-  if (displayState.weatherShowTemperature) {
-    formatWeatherTemperatureLabel(name, sizeof(name));
+  if (showTemperature) {
+    formatWeatherTemperatureLabel(weather, name, sizeof(name));
   } else {
-    formatWeatherDeviceLabel(displayState.weather.vendor, displayState.weather.address, name, sizeof(name));
+    formatWeatherDeviceLabel(weather.vendor, weather.address, name, sizeof(name));
   }
-  snprintf(suffix,
-           sizeof(suffix),
-           "%u%c %ukm/h %ukm/h",
-           displayState.weather.windDirectionDeg,
-           OLED_DEGREE_SYMBOL,
-           displayState.weather.windSpeedKmh,
-           displayState.weather.gustKmh);
+  formatWeatherSuffix(weather, suffix, sizeof(suffix));
   truncateWeatherLabelForRow(name, suffix, truncatedName, sizeof(truncatedName));
   if (truncatedName[0] != '\0') {
     snprintf(out, outLen, "%s %s", truncatedName, suffix);
   } else {
     snprintf(out, outLen, "%s", suffix);
   }
+}
+
+void formatWeatherLine(char* out, size_t outLen) {
+  if (outLen == 0) {
+    return;
+  }
+  const WeatherStatus* activeWeather = activeWeatherEntry(millis());
+  if (activeWeather == nullptr) {
+    snprintf(out, outLen, "WX RX: NO");
+    return;
+  }
+
+  formatWeatherLineForEntry(*activeWeather, displayState.weatherShowTemperature, out, outLen);
 }
 
 bool deadlineReached(uint32_t now, uint32_t deadline) {
@@ -1695,23 +1874,32 @@ void handleWeatherPacket(const uint8_t* data, size_t len) {
   }
 
   const uint32_t now = millis();
-  const bool changed = !displayState.weather.valid ||
-                       displayState.weather.vendor != decodedWeather.vendor ||
-                       displayState.weather.address != decodedWeather.address ||
-                       displayState.weather.temperatureValid != decodedWeather.temperatureValid ||
-                       displayState.weather.temperatureTenthsC != decodedWeather.temperatureTenthsC ||
-                       displayState.weather.windDirectionDeg != decodedWeather.windDirectionDeg ||
-                       displayState.weather.windSpeedKmh != decodedWeather.windSpeedKmh ||
-                       displayState.weather.gustKmh != decodedWeather.gustKmh;
-  displayState.weather = decodedWeather;
-  displayState.lastWeatherRxMs = now;
+  const int slot = ensureWeatherEntry(decodedWeather.vendor, decodedWeather.address);
+  if (slot < 0) {
+    return;
+  }
+
+  const WeatherStatus& currentWeather = displayState.weatherStations[slot];
+  const bool changed = !currentWeather.valid ||
+                       currentWeather.vendor != decodedWeather.vendor ||
+                       currentWeather.address != decodedWeather.address ||
+                       currentWeather.temperatureValid != decodedWeather.temperatureValid ||
+                       currentWeather.temperatureTenthsC != decodedWeather.temperatureTenthsC ||
+                       currentWeather.windDirectionDeg != decodedWeather.windDirectionDeg ||
+                       currentWeather.windSpeedKmh != decodedWeather.windSpeedKmh ||
+                       currentWeather.gustKmh != decodedWeather.gustKmh;
+  decodedWeather.lastUpdateMs = now;
+  displayState.weatherStations[slot] = decodedWeather;
 
   if (changed &&
       (displayState.lastWeatherDebugMs == 0 ||
        (uint32_t)(now - displayState.lastWeatherDebugMs) >= WX_DEBUG_INTERVAL_MS)) {
     char line[96];
-    formatWeatherLine(line, sizeof(line));
-    Serial.printf("[WX] %s\n", line);
+    formatWeatherLineForEntry(decodedWeather, false, line, sizeof(line));
+    Serial.printf("[WX] V%02X-%04X %s\n",
+                  decodedWeather.vendor,
+                  decodedWeather.address,
+                  line);
     displayState.lastWeatherDebugMs = now;
   }
 }
@@ -1786,7 +1974,7 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
                   header.vendor,
                   header.address,
                   aircraftTypeLabel(aircraftType),
-                  isHighPriorityAircraftType(aircraftType) ? "high" : "low",
+                  pilotPriorityLabel(pilot),
                   shouldDisplayAircraftType(aircraftType) ? "on" : "off");
   }
 }
