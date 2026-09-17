@@ -76,16 +76,6 @@ def main():
     )
     require_regex(
         source,
-        r'server\.on\("/index\.html"',
-        "Missing /index.html route",
-    )
-    require_regex(
-        source,
-        r'server\.on\("/index\.html\.gz"',
-        "Missing /index.html.gz route",
-    )
-    require_regex(
-        source,
         r"serveStatic\(\"/\", LittleFS, \"/\"\)\.setDefaultFile\(\"index\.html\"\)",
         "LittleFS static asset serving is not configured with index.html default",
     )

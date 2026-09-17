@@ -3243,7 +3243,6 @@ String packStatusJson() {
 }
 
 String packSnapshotJson() {
-  expireStalePilots(millis());
   JsonDocument doc;
   JsonArray pilots = doc["pilots"].to<JsonArray>();
   JsonArray weather = doc["weather"].to<JsonArray>();
@@ -3347,7 +3346,6 @@ void broadcastHwInfoUpdate(const HwInfoStatus& hwInfo) {
 }
 
 void broadcastSnapshot(AsyncWebSocketClient* client, uint32_t maxAgeSeconds) {
-  expireStalePilots(millis());
   auto sendText = [&](const String& msg) {
     if (client != nullptr) {
       client->text(msg);
@@ -3643,16 +3641,6 @@ void sendDashboardOrFallback(AsyncWebServerRequest* request) {
   request->send(200, "text/html", FALLBACK_FS_UPDATER_HTML);
 }
 
-void sendCompressedDashboardIndexOrFallback(AsyncWebServerRequest* request) {
-  if (littlefsMounted && LittleFS.exists("/index.html.gz")) {
-    AsyncWebServerResponse* resp = request->beginResponse(LittleFS, "/index.html.gz", "text/html");
-    resp->addHeader("Content-Encoding", "gzip");
-    request->send(resp);
-    return;
-  }
-  request->send(404, "text/plain", "Not found");
-}
-
 void ensureWebServerStarted() {
   if (webServerStarted) {
     return;
@@ -3831,12 +3819,10 @@ void ensureWebServerStarted() {
           }
         }
       });
-  server.on("/", HTTP_GET, [](AsyncWebServerRequest* request) { sendDashboardOrFallback(request); });
-  server.on("/index.html", HTTP_GET, [](AsyncWebServerRequest* request) { sendDashboardOrFallback(request); });
-  server.on("/index.html.gz", HTTP_GET, [](AsyncWebServerRequest* request) { sendCompressedDashboardIndexOrFallback(request); });
   if (littlefsMounted) {
     server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html");
   }
+  server.on("/", HTTP_GET, [](AsyncWebServerRequest* request) { sendDashboardOrFallback(request); });
   server.begin();
   webServerStarted = true;
 }
