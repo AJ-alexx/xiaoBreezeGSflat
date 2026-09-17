@@ -1733,11 +1733,29 @@ function mapWeatherVisible() {
   return !el || el.checked;
 }
 
+function escapeHtml(value) {
+  const text = String(value ?? '');
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function mapPopupContent(entry) {
+  const state = entry.state;
+  const stateText = (typeof state === 'string' && state.trim().length > 0) ? state : '';
+  const showState = stateText.length > 0 && stateText.toLowerCase() !== 'flying';
+  const safeName = escapeHtml(entry.name || entry.id);
+  const safeId = escapeHtml(entry.id);
+  const safeType = escapeHtml(aircraftTypeName(entry.acft));
+  const safeState = escapeHtml(stateText);
   const lines = [
-    `<b>${entry.name || entry.id}</b>`,
-    `ID: ${entry.id}`,
-    `Type: ${aircraftTypeName(entry.acft)}`,
+    `<b>${safeName}</b>`,
+    `ID: ${safeId}`,
+    `Type: ${safeType}`,
+    showState ? `State: ${safeState}` : null,
     Number.isFinite(entry.alt) ? `Alt: ${entry.alt.toFixed(0)} m` : null,
     Number.isFinite(entry.spd) ? `Speed: ${entry.spd.toFixed(1)} km/h` : null,
     Number.isFinite(entry.climb) ? `Climb: ${entry.climb.toFixed(1)} m/s` : null
@@ -1899,6 +1917,7 @@ function mapUpdateTracking(trk, id) {
     mapState.aircraft.set(id, entry);
   }
   entry.name = trk.name || id;
+  entry.state = trk.state;
   entry.acft = trk.acft;
   entry.alt = Number(trk.alt);
   entry.spd = Number(trk.spd);
