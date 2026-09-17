@@ -3635,6 +3635,12 @@ void handleGroundTrackingPacket(const uint8_t* data, size_t len) {
                 pilotPriorityLabel(pilot),
                 shouldDisplayPilot(pilot) ? "on" : "off");
   broadcastTrackingUpdate(pilot);
+  if (settings.sendAPRS &&
+      aprs.connected() &&
+      (now - pilot.lastForwardMs) >= TRACKING_APRS_DEDUP_MS) {
+    pilot.lastForwardMs = now;
+    aprs.sendGroundTrackingData(pilot);
+  }
 }
 
 void handleHwInfoPacket(const uint8_t* data, size_t len) {
