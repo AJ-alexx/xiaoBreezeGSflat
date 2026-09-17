@@ -656,7 +656,7 @@ void broadcastStatus();
 void broadcastTrackingUpdate(const PilotStatus& pilot);
 void broadcastWeatherUpdate(const WeatherStatus& weather);
 void broadcastHwInfoUpdate(const HwInfoStatus& hwInfo);
-void broadcastSnapshot(AsyncWebSocketClient* client = nullptr);
+void broadcastSnapshot(AsyncWebSocketClient* client = nullptr, uint32_t maxAgeSeconds = 0);
 String packTrackingJson(const PilotStatus& pilot);
 String packWeatherJson(const WeatherStatus& weather);
 String packHwInfoJson(const HwInfoStatus& hwInfo);
@@ -3007,6 +3007,7 @@ String packHwInfoJson(const HwInfoStatus& hwInfo) {
   h["rssi"] = hwInfo.rssi;
   h["snr"] = hwInfo.snr;
   h["tLastMsg"] = (uint32_t)hwInfo.timestamp;
+  h["tNewestHwInfo"] = (uint32_t)hwInfo.timestamp;
   h["subHeader"] = hwInfo.subHeader;
   h["pingPongRequest"] = hwInfo.pingPongRequest;
   h["hasSubtypeBuildDate"] = hwInfo.hasSubtypeBuildDate;
@@ -3042,6 +3043,10 @@ String packHwInfoJson(const HwInfoStatus& hwInfo) {
   }
   h["rawLen"] = hwInfo.rawLen;
   h["rawHex"] = rawHex;
+  JsonArray rawBytes = h["rawBytes"].to<JsonArray>();
+  for (uint8_t i = 0; i < hwInfo.rawLen; ++i) {
+    rawBytes.add(hwInfo.rawAfterBuildDate[i]);
+  }
   String out;
   serializeJson(doc, out);
   return out;
@@ -3167,7 +3172,7 @@ void broadcastHwInfoUpdate(const HwInfoStatus& hwInfo) {
   }
 }
 
-void broadcastSnapshot(AsyncWebSocketClient* client) {
+void broadcastSnapshot(AsyncWebSocketClient* client, uint32_t maxAgeSeconds) {
   auto sendText = [&](const String& msg) {
     if (client != nullptr) {
       client->text(msg);
@@ -3176,18 +3181,25 @@ void broadcastSnapshot(AsyncWebSocketClient* client) {
     }
   };
   sendText(packStatusJson());
+  const time_t now = nowUnix();
   for (size_t i = 0; i < WEATHER_CACHE_SIZE; ++i) {
-    if (displayState.weatherStations[i].valid) {
+    if (displayState.weatherStations[i].valid &&
+        (maxAgeSeconds == 0 || (displayState.weatherStations[i].timestamp != 0 &&
+         (uint32_t)(now - displayState.weatherStations[i].timestamp) < maxAgeSeconds))) {
       sendText(packWeatherJson(displayState.weatherStations[i]));
     }
   }
   for (size_t i = 0; i < PILOT_CACHE_SIZE; ++i) {
-    if (displayState.pilots[i].used) {
+    if (displayState.pilots[i].used &&
+        (maxAgeSeconds == 0 || (displayState.pilots[i].timestamp != 0 &&
+         (uint32_t)(now - displayState.pilots[i].timestamp) < maxAgeSeconds))) {
       sendText(packTrackingJson(displayState.pilots[i]));
     }
   }
   for (size_t i = 0; i < HWINFO_CACHE_SIZE; ++i) {
-    if (displayState.hwInfo[i].used) {
+    if (displayState.hwInfo[i].used &&
+        (maxAgeSeconds == 0 || (displayState.hwInfo[i].timestamp != 0 &&
+         (uint32_t)(now - displayState.hwInfo[i].timestamp) < maxAgeSeconds))) {
       sendText(packHwInfoJson(displayState.hwInfo[i]));
     }
   }
@@ -3276,20 +3288,35 @@ void handleWebSocketEvent(AsyncWebSocket *serverRef,
     return;
   }
   const char* cmd = doc["cmd"] | "";
-  if (strcmp(cmd, "get_info_update") == 0) {
+  if (strcmp(cmd, "get_info") == 0) {
+    JsonDocument resp;
+    resp["version"] = FW_VERSION;
+    resp["compileTime"] = __DATE__ " " __TIME__;
+    String out;
+    serializeJson(resp, out);
+    client->text(out);
+  } else if (strcmp(cmd, "get_info_update") == 0) {
     client->text(packStatusJson());
   } else if (strcmp(cmd, "get_fanet") == 0) {
-    broadcastSnapshot(client);
+    const uint32_t minutes = doc["min"].is<uint32_t>() ? doc["min"].as<uint32_t>() : 5UL;
+    broadcastSnapshot(client, minutes * 60UL);
   } else if (strcmp(cmd, "get_settings") == 0) {
     JsonDocument resp;
     resp["deviceName"] = settings.deviceName;
     resp["lon"] = settings.longitude;
     resp["lat"] = settings.latitude;
     resp["elevation"] = settings.elevation;
+    resp["batteryPowered"] = false;
+    resp["sleepScheduleEnabled"] = false;
+    resp["sleepOffTime"] = "23:00";
+    resp["sleepOnTime"] = "06:00";
     resp["sendAPRS"] = settings.sendAPRS;
     resp["aprsServer"] = settings.aprsServer;
     resp["aprsPort"] = settings.aprsPort;
     resp["sendBreezedude"] = settings.sendBreezedude;
+    resp["autoUpdate"] = false;
+    resp["updateBranch"] = "main";
+    resp["enableLoRaRemoteTx"] = false;
     String out;
     serializeJson(resp, out);
     client->text(out);
@@ -3331,6 +3358,10 @@ void handleWebSocketEvent(AsyncWebSocket *serverRef,
     saveSettings();
     updateAprsSettings();
     client->text("{\"msg\":\"Settings saved\"}");
+  } else if (strcmp(cmd, "reboot") == 0) {
+    client->text("{\"msg\":\"Rebooting\"}");
+    delay(50);
+    ESP.restart();
   } else {
     client->text("{\"error\":\"Unknown command\"}");
   }
