@@ -80,6 +80,45 @@ Board-specific power control for the AXP2101 PMU also uses:
 7. Click **Upload**.
 8. Open the **Serial Monitor** at **115200 baud**.
 
+## LittleFS dashboard + recovery page
+
+The LilyGO sketch now mirrors the BreezedudeGS recovery flow:
+
+- It mounts LittleFS at boot with **no auto-format**.
+- It serves the normal dashboard from LittleFS when `/index.html` or `/index.html.gz` exists.
+- If LittleFS is missing, mount-fails, or has no dashboard files, it serves an embedded fallback recovery page that still exposes:
+  - `GET /api/status`
+  - `GET /partition_status`
+  - `POST /update` (upload `littlefs.bin`)
+  - `POST /reboot`
+
+### Partition assumptions for T-Beam 4MB
+
+Use a partition layout with a SPIFFS/LittleFS data partition at:
+
+- offset `0x290000`
+- size `0x160000`
+
+Reference file: [`lilygo/partitions_tbeam_4mb.csv`](partitions_tbeam_4mb.csv)
+
+### Build `littlefs.bin` for LilyGO
+
+From repository root:
+
+```bash
+python scripts/build_littlefs.py \
+  --partitions lilygo/partitions_tbeam_4mb.csv \
+  --output lilygo/littlefs_tbeam_4mb.bin \
+  --tool /path/to/mklittlefs
+```
+
+Then rename or copy the image to `littlefs.bin` before uploading from the fallback page.
+
+### Upload methods
+
+- **Recovery page method:** connect to the board (`AP` fallback stays available), open `/`, choose `littlefs.bin`, upload, wait for success, then reboot.
+- **Arduino IDE plugin method:** install an ESP32 LittleFS upload plugin and upload the `data/` folder directly.
+
 ## Wi-Fi / APRS defaults (T-Beam)
 
 The T-Beam sketch now uses the same AP+STA baseline behavior and placeholder defaults as BreezedudeGS:

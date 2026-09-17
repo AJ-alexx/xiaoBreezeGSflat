@@ -26,6 +26,9 @@
 #include <DNSServer.h>
 #include <ESPAsyncWebServer.h>
 #include <AsyncTCP.h>
+#include <LittleFS.h>
+#include <Update.h>
+#include <esp_partition.h>
 #include <RadioLib.h>
 #include <TinyGPSPlus.h>
 #include <ArduinoJson.h>
@@ -201,6 +204,149 @@ namespace Config {
   const char* BREEZEDUDE_URL    = "http://fanet.breezedude.de/submit_weather";
   const char* BREEZEDUDE_HWINFO_URL = "http://fanet.breezedude.de/submit_hwinfo";
 }
+
+static constexpr uint32_t EXPECTED_FS_OFFSET = 0x290000;
+static constexpr uint32_t EXPECTED_FS_SIZE = 0x160000;
+static constexpr int UPDATE_TYPE_SPIFFS = 100;  // U_SPIFFS
+
+const char FALLBACK_FS_UPDATER_HTML[] PROGMEM = R"rawliteral(
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Breezedude Recovery</title>
+  <style>
+    body{font-family:sans-serif;margin:1.5rem;background:#f7f7f7;color:#111}
+    .card{max-width:560px;margin:0 auto;background:#fff;padding:1rem 1.2rem;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+    h1{margin-top:0;font-size:1.2rem}
+    h2{margin:.9rem 0 .4rem 0;font-size:1rem}
+    .row{display:flex;align-items:center;gap:.5rem;margin:.4rem 0;font-size:.9rem}
+    .dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+    .ok{background:#22c55e}.bad{background:#ef4444}.unkn{background:#94a3b8}
+    label{display:block;margin-top:.5rem;font-size:.9rem;color:#444}
+    input[type=file]{display:block;margin:.3rem 0 .5rem;width:100%;padding:.5rem;box-sizing:border-box;font-size:1rem}
+    input[type=text],input[type=password]{display:block;margin:.25rem 0 .4rem;width:100%;padding:.5rem;box-sizing:border-box;font-size:1rem}
+    button{margin-top:.4rem;width:100%;padding:.65rem;font-size:1rem;cursor:pointer}
+    .secondary{background:#f0f0f0;border:1px solid #cfcfcf}
+    .wifi{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:.7rem .8rem;margin:.6rem 0}
+    .hint{font-size:.82rem;color:#4b5563;line-height:1.3}
+    progress{width:100%;height:18px;margin-top:.6rem;display:none}
+    #pct{font-size:.85rem;color:#555;display:none}
+    #status{margin-top:.6rem;font-weight:600;font-size:.95rem}
+    #wifiStatus{margin-top:.45rem;font-size:.9rem;font-weight:600}
+    hr{border:none;border-top:1px solid #e5e7eb;margin:.8rem 0}
+  </style>
+</head>
+<body>
+<div class="card">
+  <h1>Breezedude Recovery (LilyGO T-Beam)</h1>
+  <div class="row"><div class="dot unkn" id="ptDot"></div><span id="ptText">Checking partition table...</span></div>
+
+  <div class="wifi">
+    <h2>WiFi STA Setup</h2>
+    <div class="hint">Set STA credentials</div>
+    <label for="staSsid">STA SSID</label>
+    <input id="staSsid" type="text" autocomplete="off"/>
+    <label for="staPass">STA Password</label>
+    <input id="staPass" type="password" autocomplete="off"/>
+    <button id="wifiSaveBtn" type="button">Save WiFi and Reconnect STA</button>
+    <div id="wifiStatus"></div>
+  </div>
+
+  <hr>
+  <h2>LittleFS Upload</h2>
+  <label for="file">Upload <strong>littlefs.bin</strong> to restore the web UI:</label>
+  <input id="file" type="file" accept=".bin"/>
+  <button id="upbtn" type="button">Upload littlefs.bin</button>
+  <progress id="prog" value="0" max="100"></progress>
+  <div id="pct">0%</div>
+  <div id="status"></div>
+  <hr>
+  <button id="rebootBtn" class="secondary" type="button">Reboot Device</button>
+</div>
+<script>
+  const wifiStatus=document.getElementById('wifiStatus');
+  const staSsid=document.getElementById('staSsid');
+  const staPass=document.getElementById('staPass');
+  const wifiState={ap_ssid:'BD-Groundstation',ap_password:'configureme',keepAP:true,sta_ssid:'',sta_password:''};
+  let ws=null;
+  function setWifiStatus(t){wifiStatus.textContent=t;}
+  function connectWs(){
+    const proto=(location.protocol==='https:')?'wss':'ws';
+    ws=new WebSocket(proto+'://'+location.host+'/ws');
+    ws.onopen=()=>{setWifiStatus('WS connected');ws.send(JSON.stringify({cmd:'get_wifi'}));};
+    ws.onmessage=(ev)=>{
+      let d=null;
+      try{d=JSON.parse(ev.data);}catch(e){return;}
+      if(d && typeof d==='object'){
+        if(typeof d.ap_ssid==='string') wifiState.ap_ssid=d.ap_ssid;
+        if(typeof d.ap_password==='string') wifiState.ap_password=d.ap_password;
+        if(typeof d.keepAP==='boolean') wifiState.keepAP=d.keepAP;
+        if(typeof d.sta_ssid==='string'){wifiState.sta_ssid=d.sta_ssid;staSsid.value=d.sta_ssid;}
+        if(typeof d.sta_password==='string'){wifiState.sta_password=d.sta_password;staPass.value=d.sta_password;}
+        if(typeof d.msg==='string') setWifiStatus(d.msg);
+      }
+    };
+    ws.onclose=()=>{setWifiStatus('WS disconnected - retrying...');setTimeout(connectWs,1500);};
+    ws.onerror=()=>{setWifiStatus('WS error');};
+  }
+  document.getElementById('wifiSaveBtn').addEventListener('click',()=>{
+    if(!ws || ws.readyState!==WebSocket.OPEN){setWifiStatus('WS not connected yet');return;}
+    const ssid=staSsid.value||'';
+    const pass=staPass.value||'';
+    wifiState.sta_ssid=ssid;
+    wifiState.sta_password=pass;
+    ws.send(JSON.stringify({cmd:'save_wifi',sta_ssid:ssid,sta_password:pass,ap_ssid:wifiState.ap_ssid,ap_password:wifiState.ap_password,keepAP:wifiState.keepAP}));
+    setWifiStatus('Saving WiFi...');
+  });
+  connectWs();
+
+  fetch('/partition_status').then(r=>r.json()).then(d=>{
+    const dot=document.getElementById('ptDot');
+    const txt=document.getElementById('ptText');
+    if(d.correct){
+      dot.className='dot ok';
+      txt.textContent='Partition table: OK (LittleFS @'+d.fs_addr+', '+d.fs_size+')';
+    } else {
+      dot.className='dot bad';
+      txt.textContent='Partition table: MISMATCH (FS @'+(d.fs_addr||'?')+', expected @'+d.expected_addr+')';
+    }
+  }).catch(()=>{document.getElementById('ptText').textContent='Partition status unavailable';});
+
+  const fileEl=document.getElementById('file');
+  const statusEl=document.getElementById('status');
+  const prog=document.getElementById('prog');
+  const pct=document.getElementById('pct');
+  document.getElementById('upbtn').addEventListener('click',()=>{
+    const file=fileEl.files&&fileEl.files[0];
+    if(!file){statusEl.textContent='Please select littlefs.bin';return;}
+    if(file.name.toLowerCase()!=='littlefs.bin'){statusEl.textContent='Invalid filename - select littlefs.bin';return;}
+    statusEl.textContent='';
+    prog.style.display='block';prog.value=0;
+    pct.style.display='block';pct.textContent='0%';
+    const fd=new FormData();fd.append('update',file,file.name);
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/update');
+    xhr.upload.onprogress=e=>{
+      if(e.lengthComputable){
+        const p=Math.round(e.loaded/e.total*100);
+        prog.value=p;pct.textContent=p+'%';
+      }
+    };
+    xhr.onload=()=>{prog.value=100;pct.textContent='100%';statusEl.textContent=xhr.responseText;};
+    xhr.onerror=()=>{statusEl.textContent='Upload failed (connection error)';};
+    xhr.send(fd);
+  });
+
+  document.getElementById('rebootBtn').addEventListener('click',async()=>{
+    statusEl.textContent='Rebooting...';
+    try{await fetch('/reboot',{method:'POST'});}catch(e){}
+  });
+</script>
+</body>
+</html>
+)rawliteral";
 
 // -----------------------------------------------------------------------------
 // LoRa receive configuration
@@ -526,6 +672,11 @@ bool restartAP = false;
 bool webServerStarted = false;
 bool dnsServerActive = false;
 bool ntpConfigured = false;
+bool littlefsMounted = false;
+bool littlefsHasDashboard = false;
+volatile bool otaUploadInProgress = false;
+volatile bool otaUploadRejected = false;
+String otaUploadResultMessage = "";
 String internetStatusCache = "not avaliable";
 uint32_t internetStatusLastCheckMs = 0;
 uint32_t internetLastOkMs = 0;
@@ -648,9 +799,12 @@ DisplayRowLayout computeDisplayRowLayout(size_t activePilots, size_t freshWeathe
 void saveSettings();
 void loadSettings();
 void updateAprsSettings();
+void initLittleFs();
 bool jsonVariantToFloat(JsonVariantConst value, float& out);
 bool jsonVariantToInt(JsonVariantConst value, int& out);
 void ensureWebServerStarted();
+const esp_partition_t* getLittleFsPartition();
+bool hasLittleFsDashboard();
 void updateInternetConnectionStatus();
 void processForwardQueueTick();
 bool enqueueForwardPayload(const String& url, const String& payload);
@@ -3056,6 +3210,7 @@ String packHwInfoJson(const HwInfoStatus& hwInfo) {
 
 String packStatusJson() {
   JsonDocument doc;
+  const esp_partition_t* fs = getLittleFsPartition();
   doc["uptime"] = millis() / 1000UL;
   doc["freeHeap"] = ESP.getFreeHeap();
   doc["maxDevices"] = PILOT_CACHE_SIZE;
@@ -3068,6 +3223,12 @@ String packStatusJson() {
   }
   doc["aprs_status"] = !settings.sendAPRS ? "disabled" : (aprs.connected() ? "connected" : "disconnected");
   doc["internet_connection"] = internetStatusCache;
+  doc["littlefs_mounted"] = littlefsMounted;
+  doc["dashboard_found"] = littlefsHasDashboard;
+  doc["fs_partition_present"] = fs != nullptr;
+  doc["fs_partition_ok"] = (fs != nullptr) &&
+                           (fs->address == EXPECTED_FS_OFFSET) &&
+                           (fs->size == EXPECTED_FS_SIZE);
   doc["update_available"] = false;
   doc["update_version"] = "";
   doc["fanet_rx"] = rxOk;
@@ -3414,15 +3575,184 @@ void handleWebSocketEvent(AsyncWebSocket *serverRef,
   }
 }
 
+const esp_partition_t* getLittleFsPartition() {
+  return esp_partition_find_first(
+      ESP_PARTITION_TYPE_DATA,
+      ESP_PARTITION_SUBTYPE_DATA_SPIFFS,
+      nullptr);
+}
+
+bool hasLittleFsDashboard() {
+  return LittleFS.exists("/index.html") || LittleFS.exists("/index.html.gz");
+}
+
+void initLittleFs() {
+  littlefsMounted = LittleFS.begin(false);
+  if (!littlefsMounted) {
+    littlefsHasDashboard = false;
+    Serial.println("[FS] LittleFS mount failed - recovery page enabled");
+    return;
+  }
+  littlefsHasDashboard = hasLittleFsDashboard();
+  if (littlefsHasDashboard) {
+    Serial.println("[FS] LittleFS mounted with dashboard assets");
+  } else {
+    Serial.println("[FS] LittleFS mounted but dashboard files missing - recovery page enabled");
+  }
+}
+
 void ensureWebServerStarted() {
   if (webServerStarted) {
     return;
   }
   ws.onEvent(handleWebSocketEvent);
   server.addHandler(&ws);
-  server.on("/", HTTP_GET, [](AsyncWebServerRequest* request) {
+  server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest* request) {
+    request->send(200, "application/json", packStatusJson());
+  });
+  server.on("/api/snapshot", HTTP_GET, [](AsyncWebServerRequest* request) {
     request->send(200, "application/json", packSnapshotJson());
   });
+  server.on("/partition_status", HTTP_GET, [](AsyncWebServerRequest* request) {
+    const esp_partition_t* fs = getLittleFsPartition();
+    const bool correct = (fs != nullptr) &&
+                         (fs->address == EXPECTED_FS_OFFSET) &&
+                         (fs->size == EXPECTED_FS_SIZE);
+    char json[260];
+    if (fs != nullptr) {
+      snprintf(json, sizeof(json),
+               "{\"correct\":%s,\"fs_addr\":\"0x%06lX\",\"fs_size\":\"0x%06lX\","
+               "\"expected_addr\":\"0x%06lX\",\"expected_size\":\"0x%06lX\","
+               "\"littlefs_mounted\":%s,\"dashboard_found\":%s}",
+               correct ? "true" : "false",
+               (unsigned long)fs->address, (unsigned long)fs->size,
+               (unsigned long)EXPECTED_FS_OFFSET, (unsigned long)EXPECTED_FS_SIZE,
+               littlefsMounted ? "true" : "false",
+               littlefsHasDashboard ? "true" : "false");
+    } else {
+      snprintf(json, sizeof(json),
+               "{\"correct\":false,\"fs_addr\":null,\"fs_size\":null,"
+               "\"expected_addr\":\"0x%06lX\",\"expected_size\":\"0x%06lX\","
+               "\"littlefs_mounted\":%s,\"dashboard_found\":false}",
+               (unsigned long)EXPECTED_FS_OFFSET, (unsigned long)EXPECTED_FS_SIZE,
+               littlefsMounted ? "true" : "false");
+    }
+    request->send(200, "application/json", json);
+  });
+  server.on("/reboot", HTTP_POST, [](AsyncWebServerRequest* request) {
+    request->send(200, "text/plain", "Rebooting...");
+    delay(200);
+    ESP.restart();
+  });
+  server.on(
+      "/update",
+      HTTP_POST,
+      [](AsyncWebServerRequest* request) {
+        const bool shouldReboot = !Update.hasError() && !otaUploadRejected;
+        const String responseText = shouldReboot
+                                        ? "Update Success. Rebooting..."
+                                        : (otaUploadResultMessage.isEmpty() ? "Update Failed!" : otaUploadResultMessage);
+        AsyncWebServerResponse* response = request->beginResponse(
+            200, "text/plain", responseText);
+        response->addHeader("Connection", "close");
+        request->send(response);
+        if (shouldReboot) {
+          otaUploadResultMessage = "Update Success. Rebooting...";
+          delay(300);
+          ESP.restart();
+        } else {
+          otaUploadInProgress = false;
+          otaUploadRejected = false;
+          initLittleFs();
+        }
+      },
+      [](AsyncWebServerRequest* request, String filename, size_t index, uint8_t* data, size_t len, bool final) {
+        if (!index) {
+          otaUploadInProgress = true;
+          otaUploadRejected = false;
+          otaUploadResultMessage = "";
+          if (!filename.equalsIgnoreCase("littlefs.bin")) {
+            otaUploadRejected = true;
+            otaUploadResultMessage = "Update rejected: select littlefs.bin";
+            Update.abort();
+            return;
+          }
+          const esp_partition_t* fs = getLittleFsPartition();
+          if (fs == nullptr) {
+            otaUploadRejected = true;
+            otaUploadResultMessage = "Update rejected: no LittleFS partition found";
+            Update.abort();
+            return;
+          }
+          if ((fs->address != EXPECTED_FS_OFFSET) || (fs->size != EXPECTED_FS_SIZE)) {
+            otaUploadRejected = true;
+            otaUploadResultMessage = "Update rejected: incompatible partition layout";
+            Update.abort();
+            return;
+          }
+          const size_t uploadSize = request->contentLength();
+          if (uploadSize == 0) {
+            otaUploadRejected = true;
+            otaUploadResultMessage = "Update rejected: empty upload";
+            Update.abort();
+            return;
+          }
+          if (littlefsMounted) {
+            LittleFS.end();
+            littlefsMounted = false;
+            littlefsHasDashboard = false;
+          }
+          if (!Update.begin(UPDATE_SIZE_UNKNOWN, UPDATE_TYPE_SPIFFS)) {
+            otaUploadRejected = true;
+            otaUploadResultMessage = "Update init failed";
+            return;
+          }
+        }
+        if (otaUploadRejected || Update.hasError()) {
+          if (final) {
+            otaUploadInProgress = false;
+          }
+          return;
+        }
+        if ((index + len) > EXPECTED_FS_SIZE) {
+          otaUploadRejected = true;
+          otaUploadResultMessage = "Update rejected: image does not fit LittleFS partition";
+          Update.abort();
+          otaUploadInProgress = false;
+          return;
+        }
+        if (Update.write(data, len) != len) {
+          otaUploadRejected = true;
+          otaUploadResultMessage = "Update write failed";
+          Update.abort();
+          otaUploadInProgress = false;
+          return;
+        }
+        if (final) {
+          if (!Update.end(true)) {
+            otaUploadRejected = true;
+            otaUploadResultMessage = "Update finalize failed";
+          } else {
+            otaUploadResultMessage = "Update Success. Rebooting...";
+          }
+        }
+      });
+  server.on("/", HTTP_GET, [](AsyncWebServerRequest* request) {
+    if (littlefsMounted && LittleFS.exists("/index.html")) {
+      request->send(LittleFS, "/index.html", "text/html");
+      return;
+    }
+    if (littlefsMounted && LittleFS.exists("/index.html.gz")) {
+      AsyncWebServerResponse* resp = request->beginResponse(LittleFS, "/index.html.gz", "text/html");
+      resp->addHeader("Content-Encoding", "gzip");
+      request->send(resp);
+      return;
+    }
+    request->send(200, "text/html", FALLBACK_FS_UPDATER_HTML);
+  });
+  if (littlefsMounted) {
+    server.serveStatic("/", LittleFS, "/");
+  }
   server.begin();
   webServerStarted = true;
 }
@@ -3877,6 +4207,9 @@ void initWiFi() {
 
 void runWiFi() {
   const uint32_t now = millis();
+  if (otaUploadInProgress) {
+    return;
+  }
   if ((now - lastWiFiCheckMs) < WIFI_CHECK_INTERVAL_MS) {
     return;
   }
@@ -4013,6 +4346,7 @@ void setup() {
   initDisplay();
   WiFi.setHostname(settings.deviceName);
   initWiFi();
+  initLittleFs();
   ensureWebServerStarted();
   updateAprsSettings();
 
