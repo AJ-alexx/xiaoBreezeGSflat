@@ -21,14 +21,24 @@
 #include <SPI.h>
 #include <Wire.h>
 #include <WiFi.h>
+#include <HTTPClient.h>
+#include <Preferences.h>
+#include <DNSServer.h>
+#include <ESPAsyncWebServer.h>
+#include <AsyncTCP.h>
 #include <RadioLib.h>
 #include <TinyGPSPlus.h>
 #include <ArduinoJson.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#include <time.h>
 
 #define XPOWERS_CHIP_AXP2101
 #include <XPowersLib.h>
+
+#ifndef FW_VERSION
+#define FW_VERSION "lilygo-standalone"
+#endif
 
 // -----------------------------------------------------------------------------
 // LoRa chip selection
@@ -168,15 +178,28 @@
 
 #define LED_ON              LOW
 
-namespace Config {
-  // WiFi station (leave empty to skip joining a home network)
-  const char* WIFI_SSID       = "";
-  const char* WIFI_PASSWORD   = "";
+#define DEFAULT_STA_SSID    "MyWiFi SSID"
+#define DEFAULT_STA_PASSWD  "mywifipassword"
+#define DEFAULT_APRS_SERVER "aprs.glidernet.org"
 
-  // WiFi access point (fallback / always-on)
-  const char* AP_SSID         = "BD-Groundstation";
-  const char* AP_PASSWORD     = "configureme";
-  const bool KEEP_AP          = true;
+namespace Config {
+  // Runtime-persisted defaults aligned with BreezedudeGS placeholder values.
+  const char* WIFI_SSID         = DEFAULT_STA_SSID;
+  const char* WIFI_PASSWORD     = DEFAULT_STA_PASSWD;
+  const char* AP_SSID           = "BD-Groundstation";
+  const char* AP_PASSWORD       = "configureme";
+  const bool KEEP_AP            = true;
+  const char* DEVICE_NAME       = "MyGS";
+  const float GS_LATITUDE       = 47.0f;
+  const float GS_LONGITUDE      = 12.0f;
+  const int GS_ELEVATION_M      = 400;
+  const bool SEND_APRS          = false;
+  const bool SEND_BREEZEDUDE    = true;
+  const char* APRS_SERVER       = DEFAULT_APRS_SERVER;
+  const int APRS_PORT           = 14580;
+  const char* NTP_SERVER        = "pool.ntp.org";
+  const char* BREEZEDUDE_URL    = "http://fanet.breezedude.de/submit_weather";
+  const char* BREEZEDUDE_HWINFO_URL = "http://fanet.breezedude.de/submit_hwinfo";
 }
 
 // -----------------------------------------------------------------------------
@@ -271,6 +294,65 @@ struct FanetHeader {
   uint16_t address;
 } __attribute__((packed));
 
+struct Settings {
+  char wifi_ssid[64];
+  char wifi_password[64];
+  char ap_ssid[64];
+  char ap_password[64];
+  bool sendAPRS;
+  int aprsPort;
+  char aprsServer[64];
+  int elevation;
+  float longitude;
+  float latitude;
+  char deviceName[12];
+  bool keepAP;
+  bool sendBreezedude;
+
+  Settings() : sendAPRS(Config::SEND_APRS),
+               aprsPort(Config::APRS_PORT),
+               elevation(Config::GS_ELEVATION_M),
+               longitude(Config::GS_LONGITUDE),
+               latitude(Config::GS_LATITUDE),
+               keepAP(Config::KEEP_AP),
+               sendBreezedude(Config::SEND_BREEZEDUDE) {
+    memset(wifi_ssid, 0, sizeof(wifi_ssid));
+    memset(wifi_password, 0, sizeof(wifi_password));
+    memset(ap_ssid, 0, sizeof(ap_ssid));
+    memset(ap_password, 0, sizeof(ap_password));
+    memset(aprsServer, 0, sizeof(aprsServer));
+    memset(deviceName, 0, sizeof(deviceName));
+    strncpy(wifi_ssid, Config::WIFI_SSID, sizeof(wifi_ssid) - 1);
+    strncpy(wifi_password, Config::WIFI_PASSWORD, sizeof(wifi_password) - 1);
+    strncpy(ap_ssid, Config::AP_SSID, sizeof(ap_ssid) - 1);
+    strncpy(ap_password, Config::AP_PASSWORD, sizeof(ap_password) - 1);
+    strncpy(aprsServer, Config::APRS_SERVER, sizeof(aprsServer) - 1);
+    strncpy(deviceName, Config::DEVICE_NAME, sizeof(deviceName) - 1);
+  }
+};
+
+enum TrackState : uint8_t {
+  state_Other = 0,
+  state_Walking = 1,
+  state_Vehicle = 2,
+  state_Bike = 3,
+  state_Boot = 4,
+  state_NeedRide = 8,
+  state_LandedWell = 9,
+  state_NeedTechnicalSupport = 12,
+  state_NeedMedicalHelp = 13,
+  state_DistressCall = 14,
+  state_DistressCallAutomatically = 15,
+  state_Flying = 16
+};
+
+constexpr size_t TRACK_STATE_COUNT = 17;
+const char* const TRACK_STATE_NAMES[TRACK_STATE_COUNT] = {
+  "Other", "Walking", "Vehicle", "Bike", "Boot", "5", "6", "7",
+  "Need a ride", "Landed well", "10", "11", "Need technical support",
+  "Need medical help", "Distress call", "Distress call automatically", "Flying"
+};
+
 struct PilotStatus {
   bool used = false;
   uint8_t vendor = 0;
@@ -284,7 +366,16 @@ struct PilotStatus {
   bool sortDistanceValid = false;
   int altitudeM = 0;
   uint8_t aircraftType = 0;
+  uint8_t trackState = state_Flying;
+  float speedKmh = 0.0f;
+  float climbMs = 0.0f;
+  float headingDeg = 0.0f;
+  bool onlineTracking = false;
+  float rssi = NAN;
+  float snr = NAN;
+  time_t timestamp = 0;
   uint32_t lastUpdateMs = 0;
+  uint32_t lastForwardMs = 0;
 };
 
 struct NameCacheEntry {
@@ -298,12 +389,55 @@ struct WeatherStatus {
   bool valid = false;
   uint8_t vendor = 0;
   uint16_t address = 0;
+  float latitude = 0.0f;
+  float longitude = 0.0f;
   bool temperatureValid = false;
   int16_t temperatureTenthsC = 0;
   uint16_t windDirectionDeg = 0;
   uint16_t windSpeedKmh = 0;
   uint16_t gustKmh = 0;
+  bool humidityValid = false;
+  float humidity = 0.0f;
+  bool baroValid = false;
+  float baroHpa = 0.0f;
+  bool chargeValid = false;
+  float chargePct = 0.0f;
+  float rssi = NAN;
+  float snr = NAN;
+  time_t timestamp = 0;
   uint32_t lastUpdateMs = 0;
+  uint32_t lastForwardMs = 0;
+};
+
+struct HwInfoStatus {
+  bool used = false;
+  uint8_t vendor = 0;
+  uint16_t address = 0;
+  uint8_t subHeader = 0;
+  bool pingPongRequest = false;
+  bool hasSubtypeBuildDate = false;
+  bool hasIcaoAddress = false;
+  bool hasUptime = false;
+  bool hasRxRssi = false;
+  bool hasExtendedHeader = false;
+  uint8_t deviceType = 0;
+  bool isDevelopmentBuild = false;
+  uint16_t buildYear = 0;
+  uint8_t buildMonth = 0;
+  uint8_t buildDay = 0;
+  uint32_t icaoAddress = 0;
+  uint16_t uptimeMinutes = 0;
+  int8_t rxRssiDbm = 0;
+  uint8_t rxRssiSourceVendor = 0;
+  uint16_t rxRssiSourceAddress = 0;
+  uint8_t extHeader = 0;
+  uint8_t rawLen = 0;
+  uint8_t rawAfterBuildDate[20] = {};
+  float rssi = NAN;
+  float snr = NAN;
+  time_t timestamp = 0;
+  uint32_t lastUpdateMs = 0;
+  uint32_t lastForwardMs = 0;
 };
 
 struct KnownPilotEntry {
@@ -322,36 +456,35 @@ struct DisplayRowLayout {
 constexpr uint8_t FANET_TYPE_TRACKING = 0x01;
 constexpr uint8_t FANET_TYPE_NAME = 0x02;
 constexpr uint8_t FANET_TYPE_WEATHER = 0x04;
-// OGN/FANET tracking aircraft type field (bits 12..14 of the altitude word):
-//   0 = Other
-//   1 = Walking
-//   2 = Paraglider
-//   3 = Hangglider
-//   4 = Balloon
-//   5 = Glider
-//   6 = Powered aircraft
-//   7 = Helicopter (some forks label this slot as UAV; this sketch shows HELI)
+constexpr uint8_t FANET_TYPE_GROUND_TRACKING = 0x07;
+constexpr uint8_t FANET_TYPE_HW_INFO = 0x0A;
+// BreezedudeGS / FANET aircraft type mapping for type 0x01 flying tracking.
 constexpr uint8_t FANET_AIRCRAFT_OTHER = 0x00;
-constexpr uint8_t FANET_AIRCRAFT_WALKING = 0x01;
-constexpr uint8_t FANET_AIRCRAFT_PARAGLIDER = 0x02;
-constexpr uint8_t FANET_AIRCRAFT_HANGGLIDER = 0x03;
-constexpr uint8_t FANET_AIRCRAFT_BALLOON = 0x04;
-constexpr uint8_t FANET_AIRCRAFT_GLIDER = 0x05;
-constexpr uint8_t FANET_AIRCRAFT_POWERED_AIRCRAFT = 0x06;
-constexpr uint8_t FANET_AIRCRAFT_HELICOPTER = 0x07;
+constexpr uint8_t FANET_AIRCRAFT_PARAGLIDER = 0x01;
+constexpr uint8_t FANET_AIRCRAFT_HANGGLIDER = 0x02;
+constexpr uint8_t FANET_AIRCRAFT_BALLOON = 0x03;
+constexpr uint8_t FANET_AIRCRAFT_GLIDER = 0x04;
+constexpr uint8_t FANET_AIRCRAFT_POWERED_AIRCRAFT = 0x05;
+constexpr uint8_t FANET_AIRCRAFT_HELICOPTER = 0x06;
+constexpr uint8_t FANET_AIRCRAFT_UAV = 0x07;
 constexpr size_t FANET_NAME_MAX_LEN = 64;
 constexpr size_t NAME_CACHE_SIZE = 12;
 constexpr size_t PILOT_CACHE_SIZE = 12;
 constexpr size_t WEATHER_CACHE_SIZE = 8;
+constexpr size_t HWINFO_CACHE_SIZE = 8;
 constexpr size_t KNOWN_PILOT_CACHE_SIZE = 32;
 constexpr uint8_t OLED_TEXT_ROWS = OLED_HEIGHT / 8;
 constexpr float PILOT_SORT_HYSTERESIS_KM = 0.05f;
+constexpr uint32_t TRACKING_APRS_DEDUP_MS = 800UL;
+constexpr uint32_t NAME_APRS_DEDUP_MS = 3000UL;
+constexpr uint32_t HWINFO_FORWARD_DEDUP_MS = 3000UL;
 
 struct DisplayState {
   NameCacheEntry nameCache[NAME_CACHE_SIZE];
   PilotStatus pilots[PILOT_CACHE_SIZE];
   KnownPilotEntry knownPilots[KNOWN_PILOT_CACHE_SIZE];
   WeatherStatus weatherStations[WEATHER_CACHE_SIZE];
+  HwInfoStatus hwInfo[HWINFO_CACHE_SIZE];
   uint32_t lastWeatherDebugMs = 0;
   uint32_t nextWeatherToggleMs = WX_LINE_ALTERNATE_MS;
   bool weatherShowTemperature = false;
@@ -383,10 +516,118 @@ struct DisplayState {
 };
 
 DisplayState displayState;
+Settings settings;
+Preferences preferences;
+DNSServer dnsServer;
+AsyncWebServer server(80);
+AsyncWebSocket ws("/ws");
+bool forceReconnectSTA = true;
+bool restartAP = false;
+bool webServerStarted = false;
+bool dnsServerActive = false;
+bool ntpConfigured = false;
+String internetStatusCache = "not avaliable";
+uint32_t internetStatusLastCheckMs = 0;
+uint32_t internetLastOkMs = 0;
+bool internetEverConnected = false;
+constexpr uint32_t INTERNET_WATCHDOG_MS = 5UL * 60UL * 1000UL;
+constexpr size_t FORWARD_QUEUE_CAPACITY = 12;
+constexpr uint32_t FORWARD_SEND_MIN_INTERVAL_MS = 20UL;
+String breezedudeUrl = Config::BREEZEDUDE_URL;
+String breezedudeHwInfoUrl = Config::BREEZEDUDE_HWINFO_URL;
+
+struct ForwardQueueItem {
+  String url;
+  String payload;
+};
+
+ForwardQueueItem forwardQueue[FORWARD_QUEUE_CAPACITY];
+size_t forwardQueueHead = 0;
+size_t forwardQueueCount = 0;
+uint32_t lastForwardSendMs = 0;
+
+class Aprs {
+ public:
+  enum aircraft_t : uint8_t {
+    UNKNOWN = 0,
+    GLIDER_MOTOR_GLIDER = 1,
+    TOW_PLANE = 2,
+    HELICOPTER_ROTORCRAFT = 3,
+    SKYDIVER = 4,
+    DROP_PLANE_SKYDIVER = 5,
+    HANG_GLIDER = 6,
+    PARA_GLIDER = 7,
+    AIRCRAFT_RECIPROCATING_ENGINE = 8,
+    AIRCRAFT_JET_TURBO_ENGINE = 9,
+    UFO = 10,
+    BALLOON = 11,
+    AIRSHIP = 12,
+    UAV = 13,
+    GROUND_SUPPORT = 14,
+    STATIC_OBJECT = 15
+  };
+
+  bool begin(const String& user, const String& version);
+  void end();
+  void run(bool networkOk);
+  void setAirMode(bool airMode);
+  void setGPS(float lat, float lon, float alt, float speed, float heading);
+  void setAprsServer(const String& server, uint32_t port);
+  void sendTrackingData(PilotStatus& pilot);
+  void sendGroundTrackingData(PilotStatus& pilot);
+  void sendNameData(const String& devId, const String& name, float snr);
+  bool sendWeatherData(const WeatherStatus& weather);
+  bool sendSystemStatus(const String& note = "");
+  bool connected() const { return aprsConnected; }
+
+ private:
+  void connectToServer(uint32_t now);
+  void checkClientConnected(uint32_t now);
+  void readClient();
+  void checkLine(const String& line);
+  void sendLoginMsg();
+  void sendStatus(uint32_t now);
+  void sendReceiverBeacon(const String& timeStr);
+  void sendReceiverStatus(const String& timeStr, const String& note);
+  String buildReceiverStatusBody(const String& note);
+  static String calcPass(const String& user);
+  static String timeStringFromTimestamp(time_t timestamp);
+  static String currentTimeString();
+  static uint8_t getSenderDetails(bool onlineTracking, aircraft_t aircraftType);
+  static uint8_t getFANETAircraftType(uint8_t aircraftType);
+  static String fanetOriginPrefix();
+
+  WiFiClient client;
+  String user;
+  String version;
+  String serverName;
+  char aprsServer[90] = "";
+  const char* aprsTag = "OGNFNT";
+  uint32_t aprsPort = 0;
+  bool aprsConnected = false;
+  float lat = NAN;
+  float lon = NAN;
+  float alt = NAN;
+  float speed = NAN;
+  float heading = NAN;
+  uint32_t statusAtMs = 0;
+  uint32_t receiverBeaconAtMs = 0;
+  bool gpsReady = false;
+  bool airMode = false;
+  uint8_t initState = 0;
+};
+
+Aprs aprs;
 
 bool gpsOk();
 bool gpsTimeOk();
 String lookupDeviceName(uint8_t vendor, uint16_t address);
+String fanetDeviceId(uint8_t vendor, uint16_t address);
+bool wifiStaConfigured();
+bool settingsReadyForForwarding();
+time_t nowUnix();
+int findHwInfoEntry(uint8_t vendor, uint16_t address);
+int ensureHwInfoEntry(uint8_t vendor, uint16_t address);
 bool deadlineReached(uint32_t now, uint32_t deadline);
 uint16_t measurePilotRowTextWidth(const char* text);
 uint16_t measureScaledTextWidth(const char* text, uint8_t textSize);
@@ -404,6 +645,33 @@ void formatGpsTimeText(char* out, size_t outLen);
 void drawHeaderRow(uint8_t row, const char* leftText, const char* rightText);
 void renderNewPilotPopup();
 DisplayRowLayout computeDisplayRowLayout(size_t activePilots, size_t freshWeatherCount);
+void saveSettings();
+void loadSettings();
+void updateAprsSettings();
+bool jsonVariantToFloat(JsonVariantConst value, float& out);
+bool jsonVariantToInt(JsonVariantConst value, int& out);
+void ensureWebServerStarted();
+void updateInternetConnectionStatus();
+void processForwardQueueTick();
+bool enqueueForwardPayload(const String& url, const String& payload);
+void broadcastStatus();
+void broadcastTrackingUpdate(const PilotStatus& pilot);
+void broadcastWeatherUpdate(const WeatherStatus& weather);
+void broadcastHwInfoUpdate(const HwInfoStatus& hwInfo);
+void broadcastSnapshot(AsyncWebSocketClient* client = nullptr, uint32_t maxAgeSeconds = 0);
+String packTrackingJson(const PilotStatus& pilot);
+String packWeatherJson(const WeatherStatus& weather);
+String packHwInfoJson(const HwInfoStatus& hwInfo);
+String packStatusJson();
+String packSnapshotJson();
+void handleWebSocketEvent(AsyncWebSocket *server,
+                          AsyncWebSocketClient *client,
+                          AwsEventType type,
+                          void *arg,
+                          uint8_t *data,
+                          size_t len);
+bool decodeGroundTrackingPacket(const uint8_t* data, size_t len, PilotStatus& pilot);
+bool decodeHwInfoPacket(const uint8_t* data, size_t len, HwInfoStatus& hwInfo);
 
 constexpr char OLED_DEGREE_SYMBOL = '\xF8';
 
@@ -438,6 +706,447 @@ static const char* radioStateToText(int state) {
   }
 }
 
+
+
+time_t nowUnix() {
+  const time_t now = time(nullptr);
+  return now > 100000 ? now : 0;
+}
+
+bool wifiStaConfigured() {
+  return settings.wifi_ssid[0] != '\0' &&
+         strcmp(settings.wifi_ssid, DEFAULT_STA_SSID) != 0;
+}
+
+bool settingsReadyForForwarding() {
+  return settings.deviceName[0] != '\0' &&
+         strcmp(settings.deviceName, Config::DEVICE_NAME) != 0 &&
+         fabsf(settings.latitude - Config::GS_LATITUDE) > 0.00001f &&
+         fabsf(settings.longitude - Config::GS_LONGITUDE) > 0.00001f;
+}
+
+String fanetDeviceId(uint8_t vendor, uint16_t address) {
+  char devId[10];
+  snprintf(devId, sizeof(devId), "%02X%04X", vendor, address);
+  return String(devId);
+}
+
+static const char* fanetTypeToText(uint8_t type) {
+  switch (type) {
+    case FANET_TYPE_TRACKING:
+      return "tracking";
+    case FANET_TYPE_NAME:
+      return "name";
+    case FANET_TYPE_WEATHER:
+      return "weather";
+    case FANET_TYPE_GROUND_TRACKING:
+      return "ground-tracking";
+    case FANET_TYPE_HW_INFO:
+      return "hw-info";
+    default:
+      return "other";
+  }
+}
+
+bool Aprs::begin(const String& userValue, const String& versionValue) {
+  user = userValue;
+  version = versionValue;
+  aprsConnected = false;
+  gpsReady = false;
+  statusAtMs = 0;
+  receiverBeaconAtMs = 0;
+  initState = 0;
+  return true;
+}
+
+void Aprs::end() {
+  client.stop();
+  aprsConnected = false;
+  initState = 0;
+}
+
+void Aprs::setAirMode(bool airModeValue) {
+  airMode = airModeValue;
+}
+
+void Aprs::setGPS(float latValue, float lonValue, float altValue, float speedValue, float headingValue) {
+  lat = latValue;
+  lon = lonValue;
+  alt = altValue;
+  speed = speedValue;
+  heading = headingValue;
+  gpsReady = isfinite(lat) && isfinite(lon);
+}
+
+void Aprs::setAprsServer(const String& server, uint32_t port) {
+  strncpy(aprsServer, server.c_str(), sizeof(aprsServer) - 1);
+  aprsServer[sizeof(aprsServer) - 1] = '\0';
+  aprsPort = port;
+}
+
+String Aprs::calcPass(const String& userValue) {
+  String normalized = userValue.substring(0, 10);
+  normalized.toUpperCase();
+  uint16_t hash = 0x73e2;
+  for (size_t i = 0; i < normalized.length(); i += 2) {
+    hash ^= (uint16_t)(uint8_t)normalized[i] << 8;
+    if (i + 1 < normalized.length()) {
+      hash ^= (uint8_t)normalized[i + 1];
+    }
+  }
+  hash &= 0x7fff;
+  return String(hash);
+}
+
+String Aprs::timeStringFromTimestamp(time_t timestamp) {
+  if (timestamp == 0) {
+    return String();
+  }
+  struct tm info = {};
+  gmtime_r(&timestamp, &info);
+  char out[7];
+  snprintf(out, sizeof(out), "%02d%02d%02d", info.tm_hour, info.tm_min, info.tm_sec);
+  return String(out);
+}
+
+String Aprs::currentTimeString() {
+  return timeStringFromTimestamp(nowUnix());
+}
+
+uint8_t Aprs::getSenderDetails(bool onlineTracking, aircraft_t aircraftType) {
+  return 0x60u | ((onlineTracking ? 1u : 0u) << 4) | (aircraftType & 0x0Fu);
+}
+
+uint8_t Aprs::getFANETAircraftType(uint8_t aircraftType) {
+  switch (aircraftType) {
+    case FANET_AIRCRAFT_PARAGLIDER:
+      return 1;
+    case FANET_AIRCRAFT_HANGGLIDER:
+      return 2;
+    case FANET_AIRCRAFT_BALLOON:
+      return 3;
+    case FANET_AIRCRAFT_GLIDER:
+      return 4;
+    case FANET_AIRCRAFT_POWERED_AIRCRAFT:
+      return 5;
+    case FANET_AIRCRAFT_HELICOPTER:
+      return 6;
+    case FANET_AIRCRAFT_UAV:
+      return 7;
+    default:
+      return 0;
+  }
+}
+
+String Aprs::fanetOriginPrefix() {
+  return String("FNT");
+}
+
+void Aprs::sendLoginMsg() {
+  String login = "user " + user + " pass " + calcPass(user) + " vers " + version + "\r\n";
+  client.print(login);
+  client.flush();
+}
+
+void Aprs::connectToServer(uint32_t now) {
+  static uint32_t lastRetryMs = 0;
+  aprsConnected = false;
+  initState = 0;
+  if (aprsPort == 0 || aprsServer[0] == '\0') {
+    return;
+  }
+  if (lastRetryMs != 0 && (uint32_t)(now - lastRetryMs) < 5000UL) {
+    return;
+  }
+  lastRetryMs = now;
+  client.stop();
+  if (client.connect(aprsServer, aprsPort)) {
+    sendLoginMsg();
+    aprsConnected = true;
+    Serial.println(F("[APRS] Connected to APRS server"));
+  } else {
+    Serial.println(F("[APRS] connect failed"));
+  }
+}
+
+void Aprs::checkLine(const String& line) {
+  if (initState != 0) {
+    return;
+  }
+  const int serverPos = line.indexOf("server ");
+  const int lineEnd = line.indexOf("\r\n", serverPos);
+  if (serverPos >= 0) {
+    serverName = line.substring(serverPos + 7, lineEnd >= 0 ? lineEnd : line.length());
+    receiverBeaconAtMs = millis() - APRSSTATUSINTERVALL;
+    statusAtMs = 0;
+    initState = 1;
+  }
+}
+
+void Aprs::readClient() {
+  String line;
+  while (client.available()) {
+    const char c = (char)client.read();
+    line += c;
+    if (c == '\n') {
+      checkLine(line);
+      line = "";
+    }
+  }
+}
+
+String Aprs::buildReceiverStatusBody(const String& note) {
+  String body = "BDGS:" + version + " UP:" + String(millis() / 60000UL) + "min";
+  if (note.length() > 0) {
+    body += " ";
+    body += note;
+  }
+  return body;
+}
+
+void Aprs::sendReceiverBeacon(const String& timeStr) {
+  if (!gpsReady) {
+    return;
+  }
+  const float absLat = fabsf(lat);
+  const float absLon = fabsf(lon);
+  const int latDeg = (int)absLat;
+  const int latMin = (int)lroundf((absLat - latDeg) * 60.0f * 1000.0f);
+  const int lonDeg = (int)absLon;
+  const int lonMin = (int)lroundf((absLon - lonDeg) * 60.0f * 1000.0f);
+  char buff[220];
+  if (airMode) {
+    snprintf(buff, sizeof(buff),
+             "%s>%s,TCPIP*,qAC,%s:/%sh%02d%02d.%02d%cI%03d%02d.%02d%c&%03d/%03d/A=%06d !W%01d%01d!\r\n",
+             user.c_str(), aprsTag, serverName.c_str(), timeStr.c_str(),
+             latDeg, latMin / 1000, (latMin / 10) % 100, lat < 0 ? 'S' : 'N',
+             lonDeg, lonMin / 1000, (lonMin / 10) % 100, lon < 0 ? 'W' : 'E',
+             (int)heading, (int)(speed * 0.53996f), (int)(alt * 3.28084f), latMin % 10, latMin % 10);
+  } else {
+    snprintf(buff, sizeof(buff),
+             "%s>%s,TCPIP*,qAC,%s:/%sh%02d%02d.%02d%cI%03d%02d.%02d%c&/A=%06d\r\n",
+             user.c_str(), aprsTag, serverName.c_str(), timeStr.c_str(),
+             latDeg, latMin / 1000, (latMin / 10) % 100, lat < 0 ? 'S' : 'N',
+             lonDeg, lonMin / 1000, (lonMin / 10) % 100, lon < 0 ? 'W' : 'E',
+             (int)(alt * 3.28084f));
+  }
+  client.print(buff);
+  client.flush();
+  if (initState < 2) {
+    initState = 2;
+  }
+}
+
+void Aprs::sendReceiverStatus(const String& timeStr, const String& note) {
+  const String msg = user + ">" + aprsTag + ",TCPIP*,qAC," + serverName + ":>" + timeStr + "h " + buildReceiverStatusBody(note) + "\r\n";
+  client.print(msg);
+  client.flush();
+  if (initState < 3) {
+    initState = 3;
+  }
+}
+
+bool Aprs::sendSystemStatus(const String& note) {
+  if (!aprsConnected || !gpsReady) {
+    return false;
+  }
+  String timeStr = currentTimeString();
+  if (timeStr.isEmpty()) {
+    return false;
+  }
+  if (initState < 2) {
+    sendReceiverBeacon(timeStr);
+  }
+  sendReceiverStatus(timeStr, note);
+  return true;
+}
+
+void Aprs::sendStatus(uint32_t now) {
+  if (initState == 0 || !gpsReady) {
+    return;
+  }
+  if (receiverBeaconAtMs == 0 || (uint32_t)(now - receiverBeaconAtMs) >= APRSSTATUSINTERVALL) {
+    const String timeStr = currentTimeString();
+    if (!timeStr.isEmpty()) {
+      receiverBeaconAtMs = now;
+      statusAtMs = now;
+      sendReceiverBeacon(timeStr);
+    }
+  }
+  if (statusAtMs != 0 && (uint32_t)(now - statusAtMs) >= 5000UL) {
+    const String timeStr = currentTimeString();
+    if (!timeStr.isEmpty()) {
+      sendReceiverStatus(timeStr, "");
+    }
+    statusAtMs = 0;
+  }
+}
+
+void Aprs::checkClientConnected(uint32_t now) {
+  static uint32_t lastCheckMs = 0;
+  if (lastCheckMs != 0 && (uint32_t)(now - lastCheckMs) < 5000UL) {
+    return;
+  }
+  lastCheckMs = now;
+  if (!client.connected()) {
+    aprsConnected = false;
+  }
+}
+
+void Aprs::run(bool networkOk) {
+  const uint32_t now = millis();
+  if (!networkOk) {
+    aprsConnected = false;
+    return;
+  }
+  checkClientConnected(now);
+  if (aprsConnected) {
+    readClient();
+    sendStatus(now);
+  } else {
+    connectToServer(now);
+  }
+}
+
+void Aprs::sendNameData(const String& devId, const String& name, float snrValue) {
+  if (initState < 3) {
+    return;
+  }
+  const String timeStr = currentTimeString();
+  if (timeStr.isEmpty()) {
+    return;
+  }
+  char buff[220];
+  snprintf(buff, sizeof(buff), "%s%s>%s,qAS,%s:>%sh Name=\"%s\" %0.1fdB\r\n",
+           "FNT", devId.c_str(), aprsTag, user.c_str(), timeStr.c_str(), name.c_str(), snrValue);
+  client.print(buff);
+  client.flush();
+}
+
+bool Aprs::sendWeatherData(const WeatherStatus& weather) {
+  if (initState < 3) {
+    return false;
+  }
+  const String timeStr = timeStringFromTimestamp(weather.timestamp);
+  if (timeStr.isEmpty()) {
+    return false;
+  }
+  const float absLat = fabsf(weather.latitude);
+  const float absLon = fabsf(weather.longitude);
+  const int latDeg = (int)absLat;
+  const int latMin = (int)lroundf((absLat - latDeg) * 60.0f * 1000.0f);
+  const int lonDeg = (int)absLon;
+  const int lonMin = (int)lroundf((absLon - lonDeg) * 60.0f * 1000.0f);
+  int humidity = (int)weather.humidity;
+  if (humidity >= 100) {
+    humidity = 0;
+  } else if (humidity == 0) {
+    humidity = 1;
+  }
+  char buff[220];
+  String send;
+  snprintf(buff, sizeof(buff),
+           "FNT%s>%s,qAS,%s:/%sh%02d%02d.%02d%c/%03d%02d.%02d%c_%03d/%03dg%03d",
+           fanetDeviceId(weather.vendor, weather.address).c_str(), aprsTag, user.c_str(), timeStr.c_str(),
+           latDeg, latMin / 1000, (latMin / 10) % 100, weather.latitude < 0 ? 'S' : 'N',
+           lonDeg, lonMin / 1000, (lonMin / 10) % 100, weather.longitude < 0 ? 'W' : 'E',
+           (int)weather.windDirectionDeg, (int)(weather.windSpeedKmh / 1.609f), (int)(weather.gustKmh / 1.609f));
+  send += buff;
+  if (weather.temperatureValid) {
+    snprintf(buff, sizeof(buff), "t%03d", (int)(((weather.temperatureTenthsC / 10.0f) * 9.0f / 5.0f) + 32.0f));
+    send += buff;
+  }
+  if (weather.humidityValid) {
+    snprintf(buff, sizeof(buff), "h%02d", humidity);
+    send += buff;
+  }
+  if (weather.baroValid) {
+    snprintf(buff, sizeof(buff), "b%05d", (int)lroundf(weather.baroHpa * 10.0f));
+    send += buff;
+  }
+  snprintf(buff, sizeof(buff), " %0.1fdB\r\n", weather.snr);
+  send += buff;
+  const size_t written = client.print(send);
+  client.flush();
+  return written > 0;
+}
+
+void Aprs::sendTrackingData(PilotStatus& pilot) {
+  if (initState < 3) {
+    return;
+  }
+  static const char* APRS_ICONS[16] = {
+    "/z", "/'", "/'", "/X", "/g", "\\^", "/g", "/g",
+    "\\^", "/^", "/z", "/O", "/O", "/'", "/z", "\\n"
+  };
+  uint8_t aprsAircraft = UNKNOWN;
+  switch (pilot.aircraftType) {
+    case FANET_AIRCRAFT_PARAGLIDER: aprsAircraft = PARA_GLIDER; break;
+    case FANET_AIRCRAFT_HANGGLIDER: aprsAircraft = HANG_GLIDER; break;
+    case FANET_AIRCRAFT_BALLOON: aprsAircraft = BALLOON; break;
+    case FANET_AIRCRAFT_GLIDER: aprsAircraft = GLIDER_MOTOR_GLIDER; break;
+    case FANET_AIRCRAFT_POWERED_AIRCRAFT: aprsAircraft = TOW_PLANE; break;
+    case FANET_AIRCRAFT_HELICOPTER: aprsAircraft = HELICOPTER_ROTORCRAFT; break;
+    case FANET_AIRCRAFT_UAV: aprsAircraft = UAV; break;
+    default: aprsAircraft = STATIC_OBJECT; break;
+  }
+  const String timeStr = timeStringFromTimestamp(pilot.timestamp);
+  if (timeStr.isEmpty()) {
+    return;
+  }
+  const float absLat = fabsf(pilot.latitude);
+  const float absLon = fabsf(pilot.longitude);
+  const int latDeg = (int)absLat;
+  const int latMin = (int)lroundf((absLat - latDeg) * 60.0f * 1000.0f);
+  const int lonDeg = (int)absLon;
+  const int lonMin = (int)lroundf((absLon - lonDeg) * 60.0f * 1000.0f);
+  char buff[255];
+  int pos = 0;
+  const String devId = fanetDeviceId(pilot.vendor, pilot.address);
+  pos += snprintf(&buff[pos], sizeof(buff) - pos, "FNT%s>%s,qAS,%s:/", devId.c_str(), aprsTag, user.c_str());
+  pos += snprintf(&buff[pos], sizeof(buff) - pos, "%sh%02d%02d.%02d%c", timeStr.c_str(), latDeg, latMin / 1000, (latMin / 10) % 100, pilot.latitude < 0 ? 'S' : 'N');
+  pos += snprintf(&buff[pos], sizeof(buff) - pos, "%c%03d%02d.%02d%c%c", APRS_ICONS[aprsAircraft][0], lonDeg, lonMin / 1000, (lonMin / 10) % 100, pilot.longitude < 0 ? 'W' : 'E', APRS_ICONS[aprsAircraft][1]);
+  pos += snprintf(&buff[pos], sizeof(buff) - pos, "%03d/%03d/A=%06d", (int)pilot.headingDeg, (int)(pilot.speedKmh * 0.53996f), (int)(pilot.altitudeM * 3.28084f));
+  pos += snprintf(&buff[pos], sizeof(buff) - pos, " !W%01d%01d! ", latMin % 10, latMin % 10);
+  pos += snprintf(&buff[pos], sizeof(buff) - pos, "id%02X%s ", getSenderDetails(pilot.onlineTracking, (aircraft_t)aprsAircraft), devId.c_str());
+  pos += snprintf(&buff[pos], sizeof(buff) - pos, "%+04.0ffpm ", pilot.climbMs * 196.85f);
+  pos += snprintf(&buff[pos], sizeof(buff) - pos, "FNT1%d %0.1fdB\r\n", getFANETAircraftType(pilot.aircraftType), pilot.snr);
+  client.print(buff);
+  client.flush();
+}
+
+void Aprs::sendGroundTrackingData(PilotStatus& pilot) {
+  if (initState < 3) {
+    return;
+  }
+  const String timeStr = timeStringFromTimestamp(pilot.timestamp);
+  if (timeStr.isEmpty()) {
+    return;
+  }
+  const float absLat = fabsf(pilot.latitude);
+  const float absLon = fabsf(pilot.longitude);
+  const int latDeg = (int)absLat;
+  const int latMin = (int)lroundf((absLat - latDeg) * 60.0f * 1000.0f);
+  const int lonDeg = (int)absLon;
+  const int lonMin = (int)lroundf((absLon - lonDeg) * 60.0f * 1000.0f);
+  const String devId = fanetDeviceId(pilot.vendor, pilot.address);
+  char altBuff[20];
+  if (pilot.altitudeM > 0) {
+    snprintf(altBuff, sizeof(altBuff), "/A=%06d", (int)(pilot.altitudeM * 3.28084f));
+  } else {
+    altBuff[0] = '\0';
+  }
+  char buff[255];
+  snprintf(buff, sizeof(buff),
+           "%s%s>%s,qAS,%s:/%sh%02d%02d.%02d%c\\%03d%02d.%02d%cn%s !W%01d%01d! id%02X%s FNT%X %0.1fdB\r\n",
+           fanetOriginPrefix().c_str(), devId.c_str(), aprsTag, user.c_str(), timeStr.c_str(),
+           latDeg, latMin / 1000, (latMin / 10) % 100, pilot.latitude < 0 ? 'S' : 'N',
+           lonDeg, lonMin / 1000, (lonMin / 10) % 100, pilot.longitude < 0 ? 'W' : 'E',
+           altBuff, latMin % 10, latMin % 10,
+           getSenderDetails(true, STATIC_OBJECT), devId.c_str(), pilot.trackState & 0x0Fu, pilot.snr);
+  client.print(buff);
+  client.flush();
+}
 void renderNewPilotPopup() {
   if (!displayReady) {
     return;
@@ -799,43 +1508,64 @@ int ensureWeatherEntry(uint8_t vendor, uint16_t address) {
   return (int)oldestSlot;
 }
 
-bool isPrimaryDisplayAircraftType(uint8_t aircraftType) {
-  return aircraftType == FANET_AIRCRAFT_PARAGLIDER ||
-         aircraftType == FANET_AIRCRAFT_WALKING ||
-         aircraftType == FANET_AIRCRAFT_HANGGLIDER;
+bool isAssistanceOrDistressState(uint8_t trackState) {
+  return trackState == state_NeedRide ||
+         trackState == state_LandedWell ||
+         trackState == state_NeedTechnicalSupport ||
+         trackState == state_NeedMedicalHelp ||
+         trackState == state_DistressCall ||
+         trackState == state_DistressCallAutomatically;
 }
 
-bool shouldDisplayAircraftType(uint8_t aircraftType) {
+bool isPrimaryDisplayPilot(const PilotStatus& pilot) {
+  if (pilot.trackState != state_Flying) {
+    return pilot.trackState == state_Walking || isAssistanceOrDistressState(pilot.trackState);
+  }
+  return pilot.aircraftType == FANET_AIRCRAFT_PARAGLIDER ||
+         pilot.aircraftType == FANET_AIRCRAFT_HANGGLIDER;
+}
+
+bool shouldDisplayPilot(const PilotStatus& pilot) {
 #if ALLOW_NON_FLYING_WHEN_SPACE
-  (void)aircraftType;
+  (void)pilot;
   return true;
 #else
-  return isPrimaryDisplayAircraftType(aircraftType);
+  return isPrimaryDisplayPilot(pilot);
 #endif
 }
 
 uint8_t pilotDisplayPriority(const PilotStatus& pilot) {
+  if (pilot.trackState != state_Flying) {
+    if (isAssistanceOrDistressState(pilot.trackState)) {
+      return 0u;
+    }
+    if (pilot.trackState == state_Walking) {
+      return 1u;
+    }
+    return 3u;
+  }
+
   switch (pilot.aircraftType) {
     case FANET_AIRCRAFT_PARAGLIDER:
-    case FANET_AIRCRAFT_WALKING:
-      return 0u;
+      return 1u;
     case FANET_AIRCRAFT_HANGGLIDER:
       return 2u;
     default:
-      return 3u;
+      return 4u;
   }
 }
 
 const char* pilotPriorityLabel(const PilotStatus& pilot) {
+  if (pilot.trackState != state_Flying) {
+    return isAssistanceOrDistressState(pilot.trackState) ? "ground-alert" : "ground";
+  }
   switch (pilot.aircraftType) {
     case FANET_AIRCRAFT_PARAGLIDER:
       return "pg";
-    case FANET_AIRCRAFT_WALKING:
-      return "walk";
     case FANET_AIRCRAFT_HANGGLIDER:
       return "hg";
     default:
-      return "low";
+      return "air";
   }
 }
 
@@ -843,8 +1573,6 @@ const char* aircraftTypeLabel(uint8_t aircraftType) {
   switch (aircraftType) {
     case FANET_AIRCRAFT_OTHER:
       return "OTHER";
-    case FANET_AIRCRAFT_WALKING:
-      return "WALK";
     case FANET_AIRCRAFT_PARAGLIDER:
       return "PG";
     case FANET_AIRCRAFT_HANGGLIDER:
@@ -852,14 +1580,48 @@ const char* aircraftTypeLabel(uint8_t aircraftType) {
     case FANET_AIRCRAFT_BALLOON:
       return "BAL";
     case FANET_AIRCRAFT_GLIDER:
-      return "GLIDER";
+      return "GLD";
     case FANET_AIRCRAFT_POWERED_AIRCRAFT:
       return "PWR";
     case FANET_AIRCRAFT_HELICOPTER:
       return "HELI";
+    case FANET_AIRCRAFT_UAV:
+      return "UAV";
     default:
       return "?";
   }
+}
+
+const char* groundStateShortLabel(uint8_t trackState) {
+  switch (trackState) {
+    case state_Walking:
+      return "WALK";
+    case state_Vehicle:
+      return "VEH";
+    case state_Bike:
+      return "BIKE";
+    case state_Boot:
+      return "BOOT";
+    case state_NeedRide:
+      return "RIDE";
+    case state_LandedWell:
+      return "LAND";
+    case state_NeedTechnicalSupport:
+      return "TECH";
+    case state_NeedMedicalHelp:
+      return "MED";
+    case state_DistressCall:
+      return "SOS";
+    case state_DistressCallAutomatically:
+      return "AUTO";
+    default:
+      return "GND";
+  }
+}
+
+const char* pilotTypeLabel(const PilotStatus& pilot) {
+  return pilot.trackState == state_Flying ? aircraftTypeLabel(pilot.aircraftType)
+                                          : groundStateShortLabel(pilot.trackState);
 }
 
 void recalculatePilotDistance(PilotStatus& pilot) {
@@ -934,7 +1696,8 @@ int ensurePilotEntry(uint8_t vendor, uint16_t address) {
       displayState.pilots[i].distanceKm = 0.0f;
       displayState.pilots[i].distanceValid = false;
       displayState.pilots[i].altitudeM = 0;
-      displayState.pilots[i].aircraftType = 0;
+      displayState.pilots[i].aircraftType = FANET_AIRCRAFT_OTHER;
+      displayState.pilots[i].trackState = state_Flying;
       displayState.pilots[i].lastUpdateMs = now;
       return (int)i;
     }
@@ -954,6 +1717,8 @@ int ensurePilotEntry(uint8_t vendor, uint16_t address) {
   displayState.pilots[oldestSlot].vendor = vendor;
   displayState.pilots[oldestSlot].address = address;
   displayState.pilots[oldestSlot].name = lookupDeviceName(vendor, address);
+  displayState.pilots[oldestSlot].aircraftType = FANET_AIRCRAFT_OTHER;
+  displayState.pilots[oldestSlot].trackState = state_Flying;
   displayState.pilots[oldestSlot].lastUpdateMs = now;
   return (int)oldestSlot;
 }
@@ -1235,9 +2000,18 @@ bool decodeWeatherPacket(const uint8_t* data, size_t len, WeatherStatus& weather
 
   size_t idx = sizeof(FanetHeader);
   const uint8_t flags = data[idx++];
+  const float lat = (float)decodeSigned24(data + idx) / 93206.0f;
+  const float lon = (float)decodeSigned24(data + idx + 3u) / 46603.0f;
   idx += 6u;  // latitude + longitude
 
   weather = WeatherStatus{};
+  weather.vendor = header.vendor;
+  weather.address = header.address;
+  weather.latitude = lat;
+  weather.longitude = lon;
+  weather.rssi = lastRssi;
+  weather.snr = lastSnr;
+  weather.timestamp = nowUnix();
 
   if (flags & 0x40u) {
     if ((idx + 1u) > len) {
@@ -1260,11 +2034,32 @@ bool decodeWeatherPacket(const uint8_t* data, size_t len, WeatherStatus& weather
   const uint8_t gustByte = data[idx++];
 
   weather.valid = true;
-  weather.vendor = header.vendor;
-  weather.address = header.address;
   weather.windDirectionDeg = decodeWeatherHeadingDegrees(headingByte);
   weather.windSpeedKmh = decodeWeatherSpeedKmh(speedByte);
   weather.gustKmh = decodeWeatherSpeedKmh(gustByte);
+  if (flags & 0x10u) {
+    if ((idx + 1u) > len) {
+      return false;
+    }
+    weather.humidityValid = true;
+    weather.humidity = data[idx++] * 4.0f / 10.0f;
+  }
+  if (flags & 0x08u) {
+    if ((idx + 2u) > len) {
+      return false;
+    }
+    const uint16_t raw = (uint16_t)data[idx] | ((uint16_t)data[idx + 1] << 8);
+    idx += 2u;
+    weather.baroValid = true;
+    weather.baroHpa = (raw / 10.0f) + 430.0f;
+  }
+  if (flags & 0x02u) {
+    if ((idx + 1u) > len) {
+      return false;
+    }
+    weather.chargeValid = true;
+    weather.chargePct = (data[idx++] & 0x0Fu) * 100.0f / 15.0f;
+  }
   return true;
 }
 
@@ -1607,16 +2402,25 @@ void formatPilotSuffix(const PilotStatus& pilot,
                        char* suffixText,
                        size_t suffixLen) {
   const uint16_t distanceKm = pilot.distanceKm < 0.0f ? 0U : (uint16_t)lroundf(pilot.distanceKm);
+  const char* typeLabel = pilotTypeLabel(pilot);
 
   if (pilot.distanceValid) {
     snprintf(distanceText, distanceLen, "%ukm", distanceKm);
   } else {
     snprintf(distanceText, distanceLen, "--km");
   }
-  snprintf(altitudeText, altitudeLen, "%dm", pilot.altitudeM);
-  char verboseSuffix[32];
+  if (pilot.trackState == state_Flying) {
+    snprintf(altitudeText, altitudeLen, "%dm", pilot.altitudeM);
+  } else {
+    altitudeText[0] = '\0';
+  }
+  char verboseSuffix[40];
   char compactSuffix[32];
-  snprintf(verboseSuffix, sizeof(verboseSuffix), "%s %s", distanceText, altitudeText);
+  if (pilot.trackState == state_Flying) {
+    snprintf(verboseSuffix, sizeof(verboseSuffix), "%s %s %s", typeLabel, distanceText, altitudeText);
+  } else {
+    snprintf(verboseSuffix, sizeof(verboseSuffix), "%s %s", typeLabel, distanceText);
+  }
   if (measureRowSuffixWidth(verboseSuffix) <= OLED_WIDTH &&
       suffixLeavesMeaningfulLabelSpace(label, verboseSuffix)) {
     snprintf(suffixText, suffixLen, "%s", verboseSuffix);
@@ -1628,9 +2432,12 @@ void formatPilotSuffix(const PilotStatus& pilot,
   } else {
     snprintf(distanceText, distanceLen, "--");
   }
-  snprintf(altitudeText, altitudeLen, "%d", pilot.altitudeM);
-  // Compact exact fallback to preserve both values when the normal suffix is too wide.
-  snprintf(compactSuffix, sizeof(compactSuffix), "%s/%s", distanceText, altitudeText);
+  if (pilot.trackState == state_Flying) {
+    snprintf(altitudeText, altitudeLen, "%d", pilot.altitudeM);
+    snprintf(compactSuffix, sizeof(compactSuffix), "%s %s/%s", typeLabel, distanceText, altitudeText);
+  } else {
+    snprintf(compactSuffix, sizeof(compactSuffix), "%s %s", typeLabel, distanceText);
+  }
   snprintf(suffixText, suffixLen, "%s", compactSuffix);
 }
 
@@ -1702,7 +2509,7 @@ size_t collectActivePilotIndices(uint8_t* indices, size_t maxCount) {
   size_t count = 0;
   for (size_t i = 0; i < PILOT_CACHE_SIZE && count < maxCount; ++i) {
     if (displayState.pilots[i].used &&
-        shouldDisplayAircraftType(displayState.pilots[i].aircraftType)) {
+        shouldDisplayPilot(displayState.pilots[i])) {
       indices[count++] = (uint8_t)i;
     }
   }
@@ -1992,6 +2799,634 @@ void initDisplay() {
   renderStatusDisplay();
 }
 
+int findHwInfoEntry(uint8_t vendor, uint16_t address) {
+  for (size_t i = 0; i < HWINFO_CACHE_SIZE; ++i) {
+    if (displayState.hwInfo[i].used &&
+        displayState.hwInfo[i].vendor == vendor &&
+        displayState.hwInfo[i].address == address) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+int ensureHwInfoEntry(uint8_t vendor, uint16_t address) {
+  const int existing = findHwInfoEntry(vendor, address);
+  if (existing >= 0) {
+    return existing;
+  }
+  for (size_t i = 0; i < HWINFO_CACHE_SIZE; ++i) {
+    if (!displayState.hwInfo[i].used) {
+      return (int)i;
+    }
+  }
+  size_t oldestSlot = 0;
+  uint32_t oldestUpdateMs = UINT32_MAX;
+  for (size_t i = 0; i < HWINFO_CACHE_SIZE; ++i) {
+    if (displayState.hwInfo[i].lastUpdateMs <= oldestUpdateMs) {
+      oldestUpdateMs = displayState.hwInfo[i].lastUpdateMs;
+      oldestSlot = i;
+    }
+  }
+  return (int)oldestSlot;
+}
+
+bool decodeGroundTrackingPacket(const uint8_t* data, size_t len, PilotStatus& pilot) {
+  FanetHeader header = {};
+  if (!parseFanetHeader(data, len, header) ||
+      fanetPacketType(data, len) != FANET_TYPE_GROUND_TRACKING ||
+      len < (sizeof(FanetHeader) + 7u)) {
+    return false;
+  }
+  const uint8_t* payload = data + sizeof(FanetHeader);
+  pilot = PilotStatus{};
+  pilot.used = true;
+  pilot.vendor = header.vendor;
+  pilot.address = header.address;
+  pilot.name = lookupDeviceName(header.vendor, header.address);
+  pilot.latitude = (float)decodeSigned24(payload) / 93206.0f;
+  pilot.longitude = (float)decodeSigned24(payload + 3u) / 46603.0f;
+  pilot.trackState = (uint8_t)((payload[6] >> 4) & 0x0Fu);
+  pilot.onlineTracking = (payload[6] & 0x01u) != 0;
+  pilot.aircraftType = FANET_AIRCRAFT_OTHER;
+  pilot.altitudeM = 0;
+  pilot.speedKmh = 0.0f;
+  pilot.climbMs = 0.0f;
+  pilot.headingDeg = 0.0f;
+  pilot.rssi = lastRssi;
+  pilot.snr = lastSnr;
+  pilot.timestamp = nowUnix();
+  pilot.lastUpdateMs = millis();
+  return true;
+}
+
+bool decodeHwInfoPacket(const uint8_t* data, size_t len, HwInfoStatus& hwInfo) {
+  FanetHeader header = {};
+  if (!parseFanetHeader(data, len, header) ||
+      fanetPacketType(data, len) != FANET_TYPE_HW_INFO ||
+      len < (sizeof(FanetHeader) + 1u)) {
+    return false;
+  }
+  hwInfo = HwInfoStatus{};
+  hwInfo.used = true;
+  hwInfo.vendor = header.vendor;
+  hwInfo.address = header.address;
+  hwInfo.rssi = lastRssi;
+  hwInfo.snr = lastSnr;
+  hwInfo.timestamp = nowUnix();
+  hwInfo.lastUpdateMs = millis();
+  size_t idx = sizeof(FanetHeader);
+  hwInfo.subHeader = data[idx++];
+  hwInfo.pingPongRequest = (hwInfo.subHeader & 0x80u) != 0;
+  hwInfo.hasSubtypeBuildDate = (hwInfo.subHeader & 0x40u) != 0;
+  hwInfo.hasIcaoAddress = (hwInfo.subHeader & 0x20u) != 0;
+  hwInfo.hasUptime = (hwInfo.subHeader & 0x10u) != 0;
+  hwInfo.hasRxRssi = (hwInfo.subHeader & 0x08u) != 0;
+  hwInfo.hasExtendedHeader = (hwInfo.subHeader & 0x01u) != 0;
+  if (hwInfo.hasSubtypeBuildDate) {
+    if (len < idx + 3u) {
+      return false;
+    }
+    hwInfo.deviceType = data[idx++];
+    const uint16_t buildRaw = (uint16_t)data[idx] | ((uint16_t)data[idx + 1] << 8);
+    idx += 2u;
+    hwInfo.isDevelopmentBuild = ((buildRaw >> 15) & 0x01u) != 0;
+    hwInfo.buildYear = 2019 + ((buildRaw >> 9) & 0x3Fu);
+    hwInfo.buildMonth = (buildRaw >> 5) & 0x0Fu;
+    hwInfo.buildDay = buildRaw & 0x1Fu;
+  }
+  if (hwInfo.hasIcaoAddress) {
+    if (len < idx + 3u) {
+      return false;
+    }
+    hwInfo.icaoAddress = (uint32_t)data[idx] |
+                         ((uint32_t)data[idx + 1] << 8) |
+                         ((uint32_t)data[idx + 2] << 16);
+    idx += 3u;
+  }
+  if (hwInfo.hasUptime) {
+    if (len < idx + 2u) {
+      return false;
+    }
+    hwInfo.uptimeMinutes = (uint16_t)data[idx] | ((uint16_t)data[idx + 1] << 8);
+    idx += 2u;
+  }
+  if (hwInfo.hasRxRssi) {
+    if (len < idx + 4u) {
+      return false;
+    }
+    hwInfo.rxRssiDbm = (int8_t)data[idx] - 50;
+    idx += 1u;
+    hwInfo.rxRssiSourceVendor = data[idx++];
+    hwInfo.rxRssiSourceAddress = (uint16_t)data[idx] | ((uint16_t)data[idx + 1] << 8);
+    idx += 2u;
+  }
+  if (hwInfo.hasExtendedHeader) {
+    if (len < idx + 1u) {
+      return false;
+    }
+    hwInfo.extHeader = data[idx++];
+  }
+  hwInfo.rawLen = (uint8_t)min((size_t)20, len > idx ? (len - idx) : 0u);
+  for (uint8_t i = 0; i < hwInfo.rawLen; ++i) {
+    hwInfo.rawAfterBuildDate[i] = data[idx + i];
+  }
+  return true;
+}
+
+String packTrackingJson(const PilotStatus& pilot) {
+  JsonDocument doc;
+  JsonArray array = doc["tracking"].to<JsonArray>();
+  JsonObject t = array.add<JsonObject>();
+  t["vid"] = pilot.vendor;
+  t["name"] = pilot.name;
+  t["fanet_id"] = pilot.address;
+  t["rssi"] = pilot.rssi;
+  t["snr"] = pilot.snr;
+  t["lat"] = pilot.latitude;
+  t["lon"] = pilot.longitude;
+  t["track"] = pilot.onlineTracking;
+  t["tLastMsg"] = (uint32_t)pilot.timestamp;
+  t["state"] = (pilot.trackState < TRACK_STATE_COUNT) ? TRACK_STATE_NAMES[pilot.trackState] : "-";
+  if (pilot.trackState == state_Flying) {
+    t["alt"] = pilot.altitudeM;
+    t["acft"] = aircraftTypeLabel(pilot.aircraftType);
+    t["spd"] = pilot.speedKmh;
+    t["climb"] = pilot.climbMs;
+    t["heading"] = pilot.headingDeg;
+  } else {
+    t["alt"] = "-";
+    t["acft"] = "-";
+    t["spd"] = "-";
+    t["climb"] = "-";
+    t["heading"] = "-";
+  }
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+String packWeatherJson(const WeatherStatus& weather) {
+  JsonDocument doc;
+  JsonArray array = doc["weather"].to<JsonArray>();
+  JsonObject w = array.add<JsonObject>();
+  w["vid"] = weather.vendor;
+  w["fanet_id"] = weather.address;
+  w["name"] = lookupDeviceName(weather.vendor, weather.address);
+  w["rssi"] = weather.rssi;
+  w["snr"] = weather.snr;
+  w["lat"] = weather.latitude;
+  w["lon"] = weather.longitude;
+  w["tLastMsg"] = (uint32_t)weather.timestamp;
+  if (weather.temperatureValid) {
+    w["temp"] = weather.temperatureTenthsC / 10.0f;
+  }
+  w["wHeading"] = weather.windDirectionDeg;
+  w["wSpeed"] = weather.windSpeedKmh;
+  w["wGust"] = weather.gustKmh;
+  if (weather.humidityValid) {
+    w["humidity"] = weather.humidity;
+  }
+  if (weather.baroValid) {
+    w["baro"] = weather.baroHpa;
+  }
+  if (weather.chargeValid) {
+    w["charge"] = weather.chargePct;
+  }
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+String packHwInfoJson(const HwInfoStatus& hwInfo) {
+  JsonDocument doc;
+  JsonArray array = doc["hwinfo"].to<JsonArray>();
+  JsonObject h = array.add<JsonObject>();
+  h["vid"] = hwInfo.vendor;
+  h["fanet_id"] = hwInfo.address;
+  h["name"] = lookupDeviceName(hwInfo.vendor, hwInfo.address);
+  h["devId"] = fanetDeviceId(hwInfo.vendor, hwInfo.address);
+  h["rssi"] = hwInfo.rssi;
+  h["snr"] = hwInfo.snr;
+  h["tLastMsg"] = (uint32_t)hwInfo.timestamp;
+  h["tNewestHwInfo"] = (uint32_t)hwInfo.timestamp;
+  h["subHeader"] = hwInfo.subHeader;
+  h["pingPongRequest"] = hwInfo.pingPongRequest;
+  h["hasSubtypeBuildDate"] = hwInfo.hasSubtypeBuildDate;
+  h["hasIcaoAddress"] = hwInfo.hasIcaoAddress;
+  h["hasUptime"] = hwInfo.hasUptime;
+  h["hasRxRssi"] = hwInfo.hasRxRssi;
+  h["hasExtendedHeader"] = hwInfo.hasExtendedHeader;
+  h["deviceType"] = hwInfo.deviceType;
+  h["isDevelopmentBuild"] = hwInfo.isDevelopmentBuild;
+  h["buildYear"] = hwInfo.buildYear;
+  h["buildMonth"] = hwInfo.buildMonth;
+  h["buildDay"] = hwInfo.buildDay;
+  if (hwInfo.hasIcaoAddress) {
+    h["icaoAddress"] = hwInfo.icaoAddress;
+  }
+  if (hwInfo.hasUptime) {
+    h["uptimeMinutes"] = hwInfo.uptimeMinutes;
+  }
+  if (hwInfo.hasRxRssi) {
+    h["rxRssiDbm"] = hwInfo.rxRssiDbm;
+    h["rxRssiSourceVendor"] = hwInfo.rxRssiSourceVendor;
+    h["rxRssiSourceAddress"] = hwInfo.rxRssiSourceAddress;
+  }
+  if (hwInfo.hasExtendedHeader) {
+    h["extHeader"] = hwInfo.extHeader;
+  }
+  String rawHex;
+  rawHex.reserve(hwInfo.rawLen * 2);
+  for (uint8_t i = 0; i < hwInfo.rawLen; ++i) {
+    char byteHex[3];
+    snprintf(byteHex, sizeof(byteHex), "%02X", hwInfo.rawAfterBuildDate[i]);
+    rawHex += byteHex;
+  }
+  h["rawLen"] = hwInfo.rawLen;
+  h["rawHex"] = rawHex;
+  JsonArray rawBytes = h["rawBytes"].to<JsonArray>();
+  for (uint8_t i = 0; i < hwInfo.rawLen; ++i) {
+    rawBytes.add(hwInfo.rawAfterBuildDate[i]);
+  }
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+String packStatusJson() {
+  JsonDocument doc;
+  doc["uptime"] = millis() / 1000UL;
+  doc["freeHeap"] = ESP.getFreeHeap();
+  doc["maxDevices"] = PILOT_CACHE_SIZE;
+  doc["maxDevicesLimit"] = PILOT_CACHE_SIZE;
+  doc["sta_ip"] = WiFi.localIP().toString();
+  doc["sta_rssi"] = WiFi.RSSI();
+  doc["sta_status"] = (WiFi.status() == WL_CONNECTED) ? "connected" : "disconnected";
+  if (WiFi.getMode() == WIFI_AP_STA) {
+    doc["sta_status"] = String(doc["sta_status"].as<const char*>()) + "+ AP";
+  }
+  doc["aprs_status"] = !settings.sendAPRS ? "disabled" : (aprs.connected() ? "connected" : "disconnected");
+  doc["internet_connection"] = internetStatusCache;
+  doc["update_available"] = false;
+  doc["update_version"] = "";
+  doc["fanet_rx"] = rxOk;
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+String packSnapshotJson() {
+  JsonDocument doc;
+  JsonArray pilots = doc["pilots"].to<JsonArray>();
+  JsonArray weather = doc["weather"].to<JsonArray>();
+  JsonArray hwinfo = doc["hwinfo"].to<JsonArray>();
+  for (size_t i = 0; i < PILOT_CACHE_SIZE; ++i) {
+    if (!displayState.pilots[i].used) {
+      continue;
+    }
+    JsonObject p = pilots.add<JsonObject>();
+    p["vid"] = displayState.pilots[i].vendor;
+    p["fanet_id"] = displayState.pilots[i].address;
+    p["name"] = displayState.pilots[i].name;
+    p["state"] = (displayState.pilots[i].trackState < TRACK_STATE_COUNT) ? TRACK_STATE_NAMES[displayState.pilots[i].trackState] : "-";
+  }
+  for (size_t i = 0; i < WEATHER_CACHE_SIZE; ++i) {
+    if (!displayState.weatherStations[i].valid) {
+      continue;
+    }
+    JsonObject w = weather.add<JsonObject>();
+    w["vid"] = displayState.weatherStations[i].vendor;
+    w["fanet_id"] = displayState.weatherStations[i].address;
+    w["name"] = lookupDeviceName(displayState.weatherStations[i].vendor, displayState.weatherStations[i].address);
+  }
+  for (size_t i = 0; i < HWINFO_CACHE_SIZE; ++i) {
+    if (!displayState.hwInfo[i].used) {
+      continue;
+    }
+    JsonObject h = hwinfo.add<JsonObject>();
+    h["vid"] = displayState.hwInfo[i].vendor;
+    h["fanet_id"] = displayState.hwInfo[i].address;
+    h["deviceType"] = displayState.hwInfo[i].deviceType;
+  }
+  JsonObject status = doc["status"].to<JsonObject>();
+  status["sta_status"] = (WiFi.status() == WL_CONNECTED) ? "connected" : "disconnected";
+  status["aprs_status"] = !settings.sendAPRS ? "disabled" : (aprs.connected() ? "connected" : "disconnected");
+  status["fanet_rx"] = rxOk;
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+bool enqueueForwardPayload(const String& url, const String& payload) {
+  if (payload.isEmpty()) {
+    return false;
+  }
+  if (forwardQueueCount >= FORWARD_QUEUE_CAPACITY) {
+    forwardQueueHead = (forwardQueueHead + 1u) % FORWARD_QUEUE_CAPACITY;
+    forwardQueueCount--;
+  }
+  const size_t idx = (forwardQueueHead + forwardQueueCount) % FORWARD_QUEUE_CAPACITY;
+  forwardQueue[idx].url = url;
+  forwardQueue[idx].payload = payload;
+  forwardQueueCount++;
+  return true;
+}
+
+void processForwardQueueTick() {
+  if (forwardQueueCount == 0 || WiFi.status() != WL_CONNECTED) {
+    return;
+  }
+  if ((millis() - lastForwardSendMs) < FORWARD_SEND_MIN_INTERVAL_MS) {
+    return;
+  }
+  ForwardQueueItem item = forwardQueue[forwardQueueHead];
+  forwardQueueHead = (forwardQueueHead + 1u) % FORWARD_QUEUE_CAPACITY;
+  forwardQueueCount--;
+  lastForwardSendMs = millis();
+  HTTPClient http;
+  http.setTimeout(1500);
+  WiFiClient client;
+  if (http.begin(client, item.url)) {
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("ID", settings.deviceName);
+    http.POST(item.payload);
+    http.end();
+  }
+}
+
+void broadcastStatus() {
+  if (ws.availableForWriteAll()) {
+    ws.textAll(packStatusJson());
+  }
+}
+
+void broadcastTrackingUpdate(const PilotStatus& pilot) {
+  if (ws.availableForWriteAll()) {
+    ws.textAll(packTrackingJson(pilot));
+  }
+}
+
+void broadcastWeatherUpdate(const WeatherStatus& weather) {
+  if (ws.availableForWriteAll()) {
+    ws.textAll(packWeatherJson(weather));
+  }
+}
+
+void broadcastHwInfoUpdate(const HwInfoStatus& hwInfo) {
+  if (ws.availableForWriteAll()) {
+    ws.textAll(packHwInfoJson(hwInfo));
+  }
+}
+
+void broadcastSnapshot(AsyncWebSocketClient* client, uint32_t maxAgeSeconds) {
+  auto sendText = [&](const String& msg) {
+    if (client != nullptr) {
+      client->text(msg);
+    } else if (ws.availableForWriteAll()) {
+      ws.textAll(msg);
+    }
+  };
+  sendText(packStatusJson());
+  const time_t now = nowUnix();
+  for (size_t i = 0; i < WEATHER_CACHE_SIZE; ++i) {
+    if (displayState.weatherStations[i].valid &&
+        (maxAgeSeconds == 0 || (displayState.weatherStations[i].timestamp != 0 &&
+         (uint32_t)(now - displayState.weatherStations[i].timestamp) < maxAgeSeconds))) {
+      sendText(packWeatherJson(displayState.weatherStations[i]));
+    }
+  }
+  for (size_t i = 0; i < PILOT_CACHE_SIZE; ++i) {
+    if (displayState.pilots[i].used &&
+        (maxAgeSeconds == 0 || (displayState.pilots[i].timestamp != 0 &&
+         (uint32_t)(now - displayState.pilots[i].timestamp) < maxAgeSeconds))) {
+      sendText(packTrackingJson(displayState.pilots[i]));
+    }
+  }
+  for (size_t i = 0; i < HWINFO_CACHE_SIZE; ++i) {
+    if (displayState.hwInfo[i].used &&
+        (maxAgeSeconds == 0 || (displayState.hwInfo[i].timestamp != 0 &&
+         (uint32_t)(now - displayState.hwInfo[i].timestamp) < maxAgeSeconds))) {
+      sendText(packHwInfoJson(displayState.hwInfo[i]));
+    }
+  }
+}
+
+void updateInternetConnectionStatus() {
+  if (internetStatusLastCheckMs != 0 &&
+      (millis() - internetStatusLastCheckMs) <= 15000UL) {
+    return;
+  }
+  internetStatusLastCheckMs = millis();
+  if (WiFi.status() != WL_CONNECTED) {
+    internetStatusCache = "not avaliable";
+    return;
+  }
+  HTTPClient http;
+  WiFiClient client;
+  http.setTimeout(1200);
+  if (!http.begin(client, "http://fanet.breezedude.de/")) {
+    internetStatusCache = "not avaliable";
+    return;
+  }
+  const int code = http.GET();
+  http.end();
+  if (code > 0) {
+    internetStatusCache = "ok";
+    internetLastOkMs = millis();
+    internetEverConnected = true;
+  } else {
+    internetStatusCache = "not avaliable";
+    if (internetEverConnected &&
+        (millis() - internetLastOkMs) > INTERNET_WATCHDOG_MS) {
+      ESP.restart();
+    }
+  }
+}
+
+void saveSettings() {
+  preferences.begin("lilygo_gs", false);
+  preferences.putBytes("Settings", &settings, sizeof(settings));
+  preferences.end();
+}
+
+void loadSettings() {
+  preferences.begin("lilygo_gs", true);
+  if (preferences.isKey("Settings")) {
+    preferences.getBytes("Settings", &settings, sizeof(settings));
+    settings.wifi_ssid[sizeof(settings.wifi_ssid) - 1] = '\0';
+    settings.wifi_password[sizeof(settings.wifi_password) - 1] = '\0';
+    settings.ap_ssid[sizeof(settings.ap_ssid) - 1] = '\0';
+    settings.ap_password[sizeof(settings.ap_password) - 1] = '\0';
+    settings.aprsServer[sizeof(settings.aprsServer) - 1] = '\0';
+    settings.deviceName[sizeof(settings.deviceName) - 1] = '\0';
+  }
+  preferences.end();
+}
+
+void updateAprsSettings() {
+  if (!settings.sendAPRS) {
+    aprs.end();
+    return;
+  }
+  aprs.begin(settings.deviceName, FW_VERSION);
+  aprs.setAprsServer(settings.aprsServer, settings.aprsPort);
+  aprs.setGPS(settings.latitude, settings.longitude, settings.elevation, 0.0f, 0.0f);
+}
+
+bool jsonVariantToFloat(JsonVariantConst value, float& out) {
+  if (value.is<float>() || value.is<double>() || value.is<int>() || value.is<long>()) {
+    out = value.as<float>();
+    return true;
+  }
+  if (value.is<const char*>()) {
+    const char* text = value.as<const char*>();
+    if (text != nullptr && text[0] != '\0') {
+      out = String(text).toFloat();
+      return true;
+    }
+  }
+  return false;
+}
+
+bool jsonVariantToInt(JsonVariantConst value, int& out) {
+  if (value.is<int>() || value.is<long>() || value.is<float>() || value.is<double>()) {
+    out = value.as<int>();
+    return true;
+  }
+  if (value.is<const char*>()) {
+    const char* text = value.as<const char*>();
+    if (text != nullptr && text[0] != '\0') {
+      out = atoi(text);
+      return true;
+    }
+  }
+  return false;
+}
+
+void handleWebSocketEvent(AsyncWebSocket *serverRef,
+                          AsyncWebSocketClient *client,
+                          AwsEventType type,
+                          void *arg,
+                          uint8_t *data,
+                          size_t len) {
+  (void)serverRef;
+  (void)arg;
+  if (type == WS_EVT_CONNECT) {
+    broadcastSnapshot(client, 5UL * 60UL);
+    return;
+  }
+  if (type != WS_EVT_DATA || client == nullptr) {
+    return;
+  }
+  JsonDocument doc;
+  if (deserializeJson(doc, (const char*)data, len)) {
+    client->text("{\"error\":\"Invalid JSON\"}");
+    return;
+  }
+  const char* cmd = doc["cmd"] | "";
+  if (strcmp(cmd, "get_info") == 0) {
+    JsonDocument resp;
+    resp["version"] = FW_VERSION;
+    resp["compileTime"] = __DATE__ " " __TIME__;
+    String out;
+    serializeJson(resp, out);
+    client->text(out);
+  } else if (strcmp(cmd, "get_info_update") == 0) {
+    client->text(packStatusJson());
+  } else if (strcmp(cmd, "get_fanet") == 0) {
+    const uint32_t minutes = doc["min"].is<uint32_t>() ? doc["min"].as<uint32_t>() : 5UL;
+    broadcastSnapshot(client, minutes * 60UL);
+  } else if (strcmp(cmd, "get_settings") == 0) {
+    JsonDocument resp;
+    resp["deviceName"] = settings.deviceName;
+    resp["lon"] = settings.longitude;
+    resp["lat"] = settings.latitude;
+    resp["elevation"] = settings.elevation;
+    resp["batteryPowered"] = false;
+    resp["sleepScheduleEnabled"] = false;
+    resp["sleepOffTime"] = "23:00";
+    resp["sleepOnTime"] = "06:00";
+    resp["sendAPRS"] = settings.sendAPRS;
+    resp["aprsServer"] = settings.aprsServer;
+    resp["aprsPort"] = settings.aprsPort;
+    resp["sendBreezedude"] = settings.sendBreezedude;
+    resp["autoUpdate"] = false;
+    resp["updateBranch"] = "main";
+    resp["enableLoRaRemoteTx"] = false;
+    String out;
+    serializeJson(resp, out);
+    client->text(out);
+  } else if (strcmp(cmd, "get_wifi") == 0) {
+    JsonDocument resp;
+    resp["ap_ssid"] = settings.ap_ssid;
+    resp["ap_password"] = settings.ap_password;
+    resp["sta_ssid"] = settings.wifi_ssid;
+    resp["sta_password"] = settings.wifi_password;
+    resp["keepAP"] = settings.keepAP;
+    String out;
+    serializeJson(resp, out);
+    client->text(out);
+  } else if (strcmp(cmd, "save_wifi") == 0) {
+    strncpy(settings.wifi_ssid, doc["sta_ssid"] | "", sizeof(settings.wifi_ssid) - 1);
+    strncpy(settings.wifi_password, doc["sta_password"] | "", sizeof(settings.wifi_password) - 1);
+    strncpy(settings.ap_ssid, doc["ap_ssid"] | "", sizeof(settings.ap_ssid) - 1);
+    strncpy(settings.ap_password, doc["ap_password"] | "", sizeof(settings.ap_password) - 1);
+    settings.keepAP = doc["keepAP"].is<bool>() ? doc["keepAP"].as<bool>() : settings.keepAP;
+    settings.wifi_ssid[sizeof(settings.wifi_ssid) - 1] = '\0';
+    settings.wifi_password[sizeof(settings.wifi_password) - 1] = '\0';
+    settings.ap_ssid[sizeof(settings.ap_ssid) - 1] = '\0';
+    settings.ap_password[sizeof(settings.ap_password) - 1] = '\0';
+    saveSettings();
+    forceReconnectSTA = true;
+    restartAP = true;
+    client->text("{\"msg\":\"WiFi settings saved\"}");
+  } else if (strcmp(cmd, "save_settings") == 0) {
+    strncpy(settings.deviceName, doc["deviceName"] | settings.deviceName, sizeof(settings.deviceName) - 1);
+    strncpy(settings.aprsServer, doc["aprsServer"] | settings.aprsServer, sizeof(settings.aprsServer) - 1);
+    settings.deviceName[sizeof(settings.deviceName) - 1] = '\0';
+    settings.aprsServer[sizeof(settings.aprsServer) - 1] = '\0';
+    float updatedFloat = 0.0f;
+    int updatedInt = 0;
+    if (jsonVariantToFloat(doc["lat"], updatedFloat)) {
+      settings.latitude = updatedFloat;
+    }
+    if (jsonVariantToFloat(doc["lon"], updatedFloat)) {
+      settings.longitude = updatedFloat;
+    }
+    if (jsonVariantToInt(doc["elevation"], updatedInt)) {
+      settings.elevation = updatedInt;
+    }
+    settings.sendAPRS = doc["sendAPRS"].is<bool>() ? doc["sendAPRS"].as<bool>() : settings.sendAPRS;
+    settings.sendBreezedude = doc["sendBreezedude"].is<bool>() ? doc["sendBreezedude"].as<bool>() : settings.sendBreezedude;
+    if (jsonVariantToInt(doc["aprsPort"], updatedInt)) {
+      settings.aprsPort = updatedInt;
+    }
+    saveSettings();
+    updateAprsSettings();
+    client->text("{\"msg\":\"Settings saved\"}");
+  } else if (strcmp(cmd, "reboot") == 0) {
+    client->text("{\"msg\":\"Rebooting\"}");
+    delay(50);
+    ESP.restart();
+  } else {
+    client->text("{\"error\":\"Unknown command\"}");
+  }
+}
+
+void ensureWebServerStarted() {
+  if (webServerStarted) {
+    return;
+  }
+  ws.onEvent(handleWebSocketEvent);
+  server.addHandler(&ws);
+  server.on("/", HTTP_GET, [](AsyncWebServerRequest* request) {
+    request->send(200, "application/json", packSnapshotJson());
+  });
+  server.begin();
+  webServerStarted = true;
+}
+
 void handleWeatherPacket(const uint8_t* data, size_t len) {
   WeatherStatus decodedWeather = {};
   if (!decodeWeatherPacket(data, len, decodedWeather)) {
@@ -2008,12 +3443,18 @@ void handleWeatherPacket(const uint8_t* data, size_t len) {
   const bool changed = !currentWeather.valid ||
                        currentWeather.vendor != decodedWeather.vendor ||
                        currentWeather.address != decodedWeather.address ||
+                       currentWeather.latitude != decodedWeather.latitude ||
+                       currentWeather.longitude != decodedWeather.longitude ||
                        currentWeather.temperatureValid != decodedWeather.temperatureValid ||
                        currentWeather.temperatureTenthsC != decodedWeather.temperatureTenthsC ||
                        currentWeather.windDirectionDeg != decodedWeather.windDirectionDeg ||
                        currentWeather.windSpeedKmh != decodedWeather.windSpeedKmh ||
-                       currentWeather.gustKmh != decodedWeather.gustKmh;
+                       currentWeather.gustKmh != decodedWeather.gustKmh ||
+                       currentWeather.humidityValid != decodedWeather.humidityValid ||
+                       currentWeather.baroValid != decodedWeather.baroValid ||
+                       currentWeather.chargeValid != decodedWeather.chargeValid;
   decodedWeather.lastUpdateMs = now;
+  decodedWeather.lastForwardMs = currentWeather.lastForwardMs;
   displayState.weatherStations[slot] = decodedWeather;
 
   if (changed &&
@@ -2023,6 +3464,18 @@ void handleWeatherPacket(const uint8_t* data, size_t len) {
     formatWeatherLineForEntry(decodedWeather, line, sizeof(line));
     Serial.printf("[WX] %s\n", line);
     displayState.lastWeatherDebugMs = now;
+  }
+
+  broadcastWeatherUpdate(displayState.weatherStations[slot]);
+  if (settings.sendBreezedude &&
+      WiFi.status() == WL_CONNECTED &&
+      haversineKm(settings.latitude, settings.longitude, decodedWeather.latitude, decodedWeather.longitude) < 300.0f &&
+      (now - displayState.weatherStations[slot].lastForwardMs) > 3000UL) {
+    displayState.weatherStations[slot].lastForwardMs = now;
+    enqueueForwardPayload(breezedudeUrl, packWeatherJson(displayState.weatherStations[slot]));
+    if (settings.sendAPRS && aprs.connected()) {
+      aprs.sendWeatherData(displayState.weatherStations[slot]);
+    }
   }
 }
 
@@ -2051,20 +3504,59 @@ void handleNamePacket(const uint8_t* data, size_t len) {
 
   rememberDeviceName(header.vendor, header.address, cleanName);
   refreshNewPilotPopupLabel(header.vendor, header.address);
+  if (settings.sendAPRS && aprs.connected()) {
+    static uint8_t lastVendor[NAME_CACHE_SIZE] = {};
+    static uint16_t lastAddress[NAME_CACHE_SIZE] = {};
+    static uint32_t lastSentAt[NAME_CACHE_SIZE] = {};
+    const uint32_t now = millis();
+    int slot = -1;
+    for (size_t i = 0; i < NAME_CACHE_SIZE; ++i) {
+      if (lastSentAt[i] != 0 &&
+          lastVendor[i] == header.vendor &&
+          lastAddress[i] == header.address) {
+        slot = (int)i;
+        break;
+      }
+      if (slot < 0 && lastSentAt[i] == 0) {
+        slot = (int)i;
+      }
+    }
+    if (slot >= 0 &&
+        (lastSentAt[slot] == 0 || (now - lastSentAt[slot]) >= NAME_APRS_DEDUP_MS)) {
+      lastVendor[slot] = header.vendor;
+      lastAddress[slot] = header.address;
+      lastSentAt[slot] = now;
+      aprs.sendNameData(fanetDeviceId(header.vendor, header.address), cleanName, lastSnr);
+    }
+  }
 }
 
 void handleTrackingPacket(const uint8_t* data, size_t len) {
   FanetHeader header = {};
-  if (!parseFanetHeader(data, len, header) || len < (sizeof(FanetHeader) + 8u)) {
+  if (!parseFanetHeader(data, len, header) || len < (sizeof(FanetHeader) + 11u)) {
     return;
   }
 
-  const float lat = (float)decodeSigned24(data + sizeof(FanetHeader)) / 93206.0f;
-  const float lon = (float)decodeSigned24(data + sizeof(FanetHeader) + 3u) / 46603.0f;
-  const uint16_t altitudeWord = (uint16_t)data[sizeof(FanetHeader) + 6u] |
-                                ((uint16_t)data[sizeof(FanetHeader) + 7u] << 8);
+  const uint8_t* payload = data + sizeof(FanetHeader);
+  const float lat = (float)decodeSigned24(payload) / 93206.0f;
+  const float lon = (float)decodeSigned24(payload + 3u) / 46603.0f;
+  const uint16_t altitudeWord = (uint16_t)payload[6] | ((uint16_t)payload[7] << 8);
   const int altitudeM = (int)(altitudeWord & 0x07FFu) * ((altitudeWord & 0x0800u) ? 4 : 1);
   const uint8_t aircraftType = (uint8_t)((altitudeWord >> 12) & 0x07u);
+  uint16_t speed = (uint16_t)(payload[8] & 0x7Fu);
+  if (payload[8] & 0x80u) {
+    speed *= 5u;
+  }
+  const float speedKmh = speed * 0.5f;
+  if (speedKmh > 315.0f) {
+    return;
+  }
+  int8_t climbRaw = (int8_t)(payload[9] & 0x7Fu);
+  if (climbRaw & 0x40) {
+    climbRaw |= (int8_t)0x80;
+  }
+  const float climbMs = (payload[9] & 0x80u) ? (climbRaw * 0.5f) : (climbRaw * 0.1f);
+  const float headingDeg = payload[10] * (360.0f / 256.0f);
 
   const uint32_t now = millis();
   const bool isNewPilotIdentity = rememberKnownPilot(header.vendor, header.address, now);
@@ -2083,6 +3575,14 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
   pilot.longitude = lon;
   pilot.altitudeM = altitudeM;
   pilot.aircraftType = aircraftType;
+  pilot.trackState = state_Flying;
+  pilot.speedKmh = speedKmh;
+  pilot.climbMs = climbMs;
+  pilot.headingDeg = headingDeg;
+  pilot.onlineTracking = (altitudeWord & 0x8000u) != 0;
+  pilot.rssi = lastRssi;
+  pilot.snr = lastSnr;
+  pilot.timestamp = nowUnix();
   pilot.lastUpdateMs = now;
   pilot.name = lookupDeviceName(header.vendor, header.address);
   recalculatePilotDistance(pilot);
@@ -2097,7 +3597,77 @@ void handleTrackingPacket(const uint8_t* data, size_t len) {
                   header.address,
                   aircraftTypeLabel(aircraftType),
                   pilotPriorityLabel(pilot),
-                  shouldDisplayAircraftType(aircraftType) ? "on" : "off");
+                  shouldDisplayPilot(pilot) ? "on" : "off");
+  }
+
+  broadcastTrackingUpdate(pilot);
+  if (settings.sendAPRS &&
+      aprs.connected() &&
+      (now - pilot.lastForwardMs) >= TRACKING_APRS_DEDUP_MS) {
+    pilot.lastForwardMs = now;
+    aprs.sendTrackingData(pilot);
+  }
+}
+
+void handleGroundTrackingPacket(const uint8_t* data, size_t len) {
+  PilotStatus decodedPilot = {};
+  if (!decodeGroundTrackingPacket(data, len, decodedPilot)) {
+    return;
+  }
+  const uint32_t now = millis();
+  const bool isNewPilotIdentity = rememberKnownPilot(decodedPilot.vendor, decodedPilot.address, now);
+  const int slot = ensurePilotEntry(decodedPilot.vendor, decodedPilot.address);
+  if (slot < 0) {
+    return;
+  }
+  decodedPilot.name = lookupDeviceName(decodedPilot.vendor, decodedPilot.address);
+  decodedPilot.lastUpdateMs = now;
+  PilotStatus& pilot = displayState.pilots[slot];
+  pilot = decodedPilot;
+  recalculatePilotDistance(pilot);
+  if (isNewPilotIdentity) {
+    startNewPilotPopup(decodedPilot.vendor, decodedPilot.address);
+  }
+  Serial.printf("[PILOT] V%02X-%04X state=%s priority=%s display=%s\n",
+                pilot.vendor,
+                pilot.address,
+                pilotTypeLabel(pilot),
+                pilotPriorityLabel(pilot),
+                shouldDisplayPilot(pilot) ? "on" : "off");
+  broadcastTrackingUpdate(pilot);
+  if (settings.sendAPRS &&
+      aprs.connected() &&
+      (now - pilot.lastForwardMs) >= TRACKING_APRS_DEDUP_MS) {
+    pilot.lastForwardMs = now;
+    aprs.sendGroundTrackingData(pilot);
+  }
+}
+
+void handleHwInfoPacket(const uint8_t* data, size_t len) {
+  HwInfoStatus decoded = {};
+  if (!decodeHwInfoPacket(data, len, decoded)) {
+    return;
+  }
+  const int slot = ensureHwInfoEntry(decoded.vendor, decoded.address);
+  if (slot < 0) {
+    return;
+  }
+  decoded.lastForwardMs = displayState.hwInfo[slot].lastForwardMs;
+  displayState.hwInfo[slot] = decoded;
+  broadcastHwInfoUpdate(displayState.hwInfo[slot]);
+  Serial.printf("[HWINFO] V%02X-%04X type=%u build=%u-%02u-%02u raw=%u\n",
+                decoded.vendor,
+                decoded.address,
+                decoded.deviceType,
+                decoded.buildYear,
+                decoded.buildMonth,
+                decoded.buildDay,
+                decoded.rawLen);
+  if (settings.sendBreezedude &&
+      WiFi.status() == WL_CONNECTED &&
+      (millis() - displayState.hwInfo[slot].lastForwardMs) > HWINFO_FORWARD_DEDUP_MS) {
+    displayState.hwInfo[slot].lastForwardMs = millis();
+    enqueueForwardPayload(breezedudeHwInfoUrl, packHwInfoJson(displayState.hwInfo[slot]));
   }
 }
 
@@ -2111,6 +3681,12 @@ void updateDisplayStateFromPacket(const uint8_t* data, size_t len) {
       break;
     case FANET_TYPE_TRACKING:
       handleTrackingPacket(data, len);
+      break;
+    case FANET_TYPE_GROUND_TRACKING:
+      handleGroundTrackingPacket(data, len);
+      break;
+    case FANET_TYPE_HW_INFO:
+      handleHwInfoPacket(data, len);
       break;
     default:
       break;
@@ -2207,6 +3783,7 @@ void emitRxJson(const uint8_t* data, size_t len, const char* source) {
   doc["event"] = "rx";
   doc["ms"] = millis();
   doc["source"] = source;
+  doc["packet_type"] = fanetTypeToText(fanetPacketType(data, len));
 
   profile["index"] = activeProfile;
   profile["name"] = profiles[activeProfile].name;
@@ -2289,12 +3866,13 @@ void handleReceive(const char* source) {
 }
 
 void initWiFi() {
-  WiFi.mode(WIFI_STA);
+  WiFi.mode(WIFI_AP_STA);
   wifiConnected = false;
   wifiApStarted = false;
   wifiLastAttempt = 0;
   lastWiFiCheckMs = 0;
   wifiConnectErrorCount = 0;
+  forceReconnectSTA = true;
 }
 
 void runWiFi() {
@@ -2304,10 +3882,17 @@ void runWiFi() {
   }
   lastWiFiCheckMs = now;
 
-  const bool staConfigured = strlen(Config::WIFI_SSID) > 0;
+  if (restartAP) {
+    WiFi.mode(WIFI_STA);
+    wifiApStarted = false;
+    dnsServerActive = false;
+    restartAP = false;
+  }
+
+  const bool staConfigured = wifiStaConfigured();
   const wl_status_t staStatus = WiFi.status();
   const bool staConnected = staStatus == WL_CONNECTED;
-  const bool keepAp = Config::KEEP_AP || !staConfigured || !staConnected;
+  const bool keepAp = settings.keepAP || !staConfigured || !staConnected;
   const wifi_mode_t targetMode = keepAp ? WIFI_MODE_APSTA : WIFI_MODE_STA;
 
   if (WiFi.getMode() != targetMode) {
@@ -2319,10 +3904,12 @@ void runWiFi() {
   }
 
   if (keepAp && !wifiApStarted) {
-    if (WiFi.softAP(Config::AP_SSID, Config::AP_PASSWORD)) {
+    if (WiFi.softAP(settings.ap_ssid, settings.ap_password)) {
       wifiApStarted = true;
       Serial.printf("[WiFi] AP started: %s (IP: %s)\n",
-                    Config::AP_SSID, WiFi.softAPIP().toString().c_str());
+                    settings.ap_ssid, WiFi.softAPIP().toString().c_str());
+      dnsServer.start(53, "*", WiFi.softAPIP());
+      dnsServerActive = true;
     } else {
       Serial.println("[WiFi] Failed to start AP");
       wifiApStarted = true;
@@ -2336,13 +3923,14 @@ void runWiFi() {
 
   if (!staConnected) {
     const uint32_t retryInterval = (wifiConnectErrorCount < 3) ? WIFI_RETRY_INTERVAL_MS : WIFI_RETRY_BACKOFF_MS;
-    if (wifiLastAttempt == 0 || (now - wifiLastAttempt) >= retryInterval) {
+    if (forceReconnectSTA || wifiLastAttempt == 0 || (now - wifiLastAttempt) >= retryInterval) {
       wifiLastAttempt = now;
       if (wifiConnectErrorCount < 3) {
         wifiConnectErrorCount++;
       }
-      Serial.printf("[WiFi] Connecting to %s ...\n", Config::WIFI_SSID);
-      WiFi.begin(Config::WIFI_SSID, Config::WIFI_PASSWORD);
+      forceReconnectSTA = false;
+      Serial.printf("[WiFi] Connecting to %s ...\n", settings.wifi_ssid);
+      WiFi.begin(settings.wifi_ssid, settings.wifi_password);
     }
     wifiConnected = false;
     return;
@@ -2353,7 +3941,14 @@ void runWiFi() {
     wifiConnectErrorCount = 0;
     Serial.printf("[WiFi] Connected. IP: %s\n", WiFi.localIP().toString().c_str());
     Serial.println("GS_IP:" + WiFi.localIP().toString());
+    if (!ntpConfigured) {
+      configTime(0, 0, Config::NTP_SERVER);
+      ntpConfigured = true;
+    }
   }
+  updateInternetConnectionStatus();
+  broadcastStatus();
+  processForwardQueueTick();
 }
 
 void maybeScanProfile() {
@@ -2393,6 +3988,7 @@ void printDebugLine() {
 void setup() {
   Serial.begin(115200);
   delay(300);
+  loadSettings();
 
   pinMode(PIN_LED, OUTPUT);
   setLed(false);
@@ -2415,7 +4011,10 @@ void setup() {
   setupPeripheralPower();
   delay(100);
   initDisplay();
+  WiFi.setHostname(settings.deviceName);
   initWiFi();
+  ensureWebServerStarted();
+  updateAprsSettings();
 
   GPSSerial.begin(GPS_BAUD_RATE, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
 
@@ -2443,6 +4042,9 @@ void setup() {
 
 void loop() {
   pumpGps();
+  if (dnsServerActive) {
+    dnsServer.processNextRequest();
+  }
   runWiFi();
 
   if (rxFlag) {
@@ -2460,5 +4062,8 @@ void loop() {
     printDebugLine();
   }
 
+  if (settings.sendAPRS) {
+    aprs.run(wifiConnected);
+  }
   updateDisplay();
 }
