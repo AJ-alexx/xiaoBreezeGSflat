@@ -58,6 +58,9 @@ Install these in **Sketch -> Include Library -> Manage Libraries...**:
 - **ArduinoJson**
 - **Adafruit GFX Library**
 - **Adafruit SSD1306**
+- **ESPAsyncWebServer**
+- **AsyncTCP**
+- **DNSServer**
 
 Board-specific power control for the AXP2101 PMU also uses:
 
@@ -77,23 +80,27 @@ Board-specific power control for the AXP2101 PMU also uses:
 7. Click **Upload**.
 8. Open the **Serial Monitor** at **115200 baud**.
 
-## Wi-Fi setup (T-Beam)
+## Wi-Fi / APRS defaults (T-Beam)
 
-The T-Beam sketch now uses the same AP+STA baseline behavior as the full XIAO variant:
+The T-Beam sketch now uses the same AP+STA baseline behavior and placeholder defaults as BreezedudeGS:
 
 - It can join your router as a station (`WIFI_SSID` / `WIFI_PASSWORD`).
 - It keeps a local fallback AP (`AP_SSID` / `AP_PASSWORD`) so the station remains reachable while STA is disconnected or not configured.
 - STA reconnect attempts retry automatically (fast retries first, then slower backoff retries).
+- APRS forwarding uses the same placeholder server defaults (`aprs.glidernet.org:14580`) and the ground-station identity/location values are persisted in preferences.
 
 Edit these values near the top of `tbeam_full_sx1262_868.ino`:
 
 ```cpp
 namespace Config {
-  const char* WIFI_SSID = "";
-  const char* WIFI_PASSWORD = "";
+  const char* WIFI_SSID = "MyWiFi SSID";
+  const char* WIFI_PASSWORD = "mywifipassword";
   const char* AP_SSID = "BD-Groundstation";
   const char* AP_PASSWORD = "configureme";
   const bool KEEP_AP = true;
+  const char* DEVICE_NAME = "MyGS";
+  const char* APRS_SERVER = "aprs.glidernet.org";
+  const int APRS_PORT = 14580;
 }
 ```
 
@@ -123,22 +130,27 @@ To verify on device:
 - Prints received packets as JSON, including:
   - payload hex
   - RSSI / SNR
+  - decoded packet type (`tracking`, `ground-tracking`, `weather`, `name`, `hw-info`)
   - active profile metadata
   - counters
   - GPS fields when a fix is valid
+- Exposes live receiver status plus FANET tracking / weather / HW-info updates on Wi-Fi via:
+  - `GET /` snapshot JSON
+  - WebSocket `/ws` (`get_info_update`, `get_fanet`, `get_settings`, `get_wifi`, `save_settings`, `save_wifi`)
+- Stores Wi-Fi/APRS/ground-station settings in ESP32 Preferences so AP/STA/APRS behavior survives reboot
 
 ## OLED display behavior
 
 - The sketch keeps a live pilot list with **name**, **distance**, **altitude**, **aircraft type**, and a per-pilot **5 second** retention timer. Each fresh packet for the same pilot extends that pilot's visibility by another 5 seconds.
 - Pilot rows are rendered as **name + distance + altitude** on a single OLED row; long pilot names are shortened only as much as needed so the right-side distance/altitude telemetry remains visible, and ellipsis is used only when a sensible amount of the pilot name can still stay visible. If the numeric suffix ever becomes too wide it falls back to a shorter exact `distance/altitude` form to preserve the row width.
-- Stale pilots are removed after 5 seconds without updates, and active pilots are sorted in three display-priority tiers: **Paraglider + Walking together first**, **Hangglider second**, then **all remaining aircraft types**. Inside each tier, the existing **nearest distance first** ordering is preserved with the same **50 m hysteresis** and recency tiebreaker so nearby pilots do not keep swapping order on tiny distance changes.
+- Stale pilots are removed after 5 seconds without updates, and active pilots are sorted so **ground assistance/distress states** come first, then **Walking + Paraglider**, then **Hangglider**, then the remaining flying/ground types. Inside each tier, the existing **nearest distance first** ordering is preserved with the same **50 m hysteresis** and recency tiebreaker so nearby pilots do not keep swapping order on tiny distance changes.
 - Display content depends on the current active pilot count:
   - **0 or 1 pilot:** show `GPS` at the top-left, current local display time at the top-right, `WIFI`, and then one weather row per fresh station (up to the remaining row capacity / configured weather-row max), plus pilot rows in the remaining space.
   - **2 pilots:** hide `GPS` and `WIFI`, keep the pilots visible, and use the remaining rows for one weather row per fresh station (again capped by display capacity / configured weather-row max), or the existing `WX RX: NO` fallback row when no fresh weather data is available.
   - **3 or more pilots:** hide all status rows and use the full OLED height for pilots only.
 - In the low-traffic layouts, row allocation is now calculated in **header/weather first, pilot rows second** order. The earlier implementation counted the currently visible pilot rows before reserving weather rows, which could leave unused OLED lines when weather used fewer rows than the screen still had available. The sketch now preserves the same header + multi-row weather behavior, then hands every remaining text row to pilot paging.
 - The top-right clock uses fresh TinyGPSPlus date/time data and applies a fixed **UTC+2** display offset before showing `HH:MM`; until GPS time becomes valid/fresh, it shows the placeholder `--:--`.
-- Lower-priority aircraft are kept in cache and shown only when rows/pages remain after the higher-priority **Paraglider / Walking / Hangglider** ordering.
+- Lower-priority aircraft and other ground states are kept in cache and shown when rows/pages remain after the higher-priority **ground-alert / Walking / Paraglider / Hangglider** ordering.
 - If more pilots are active than fit on one screen, the OLED paginates through the priority-sorted list and switches to the next page every **10 seconds**.
 - Fresh FANET weather packets with wind data are cached per sender (default cache size: **8 stations**) for **60 seconds** each.
 - On the OLED, each fresh weather station now gets its own row (subject to available rows and the configured weather-row cap), using:
@@ -151,18 +163,31 @@ To verify on device:
 - Every **3 minutes**, the normal OLED view is interrupted by a full-height `1.BGSC` marquee scrolling from **right to left** before the sketch returns to the dynamic pilot/status layout.
 - If the OLED cannot be initialized, the sketch falls back to **headless mode**: LoRa RX, FANET decode, serial JSON output, and weather hold logic keep running, and the serial log prints a short OLED fallback diagnostic.
 
-### FANET / OGN aircraft type mapping
+### FANET tracking / ground-tracking mapping
 
-The sketch uses the official 3-bit OGN/FANET aircraft type mapping from the tracking altitude word:
+For FANET flying tracking (`0x01`), the sketch now follows BreezedudeGS and treats the 3-bit field as an **aircraft type only**:
 
 - `0` = Other
+- `1` = Paraglider
+- `2` = Hangglider
+- `3` = Balloon
+- `4` = Glider
+- `5` = Powered aircraft
+- `6` = Helicopter
+- `7` = UAV
+
+Walking and the other ground states are decoded from FANET ground-tracking (`0x07`) packets instead:
+
 - `1` = Walking
-- `2` = Paraglider
-- `3` = Hangglider
-- `4` = Balloon
-- `5` = Glider
-- `6` = Powered aircraft
-- `7` = Helicopter (`HELI` on the OLED / debug output)
+- `2` = Vehicle
+- `3` = Bike
+- `4` = Boot
+- `8` = Need a ride
+- `9` = Landed well
+- `12` = Need technical support
+- `13` = Need medical help
+- `14` = Distress call
+- `15` = Distress call automatically
 
 ### Pilot display priority toggle
 
@@ -172,15 +197,15 @@ At the top of `tbeam_full_sx1262_868.ino`, the compile-time switch below control
 #define ALLOW_NON_FLYING_WHEN_SPACE 1
 ```
 
-- `1` (default): keep all aircraft types in the cache and show them after the higher-priority **Paraglider / Walking / Hangglider** entries.
-- `0`: still track/cache all received pilots, but reserve OLED pilot rows/pages for the higher-priority **Paraglider / Walking / Hangglider** tiers only.
+- `1` (default): keep all aircraft/ground types in the cache and show them after the higher-priority **ground-alert / Walking / Paraglider / Hangglider** entries.
+- `0`: still track/cache all received pilots, but reserve OLED pilot rows/pages for the higher-priority **ground-alert / Walking / Paraglider / Hangglider** tiers only.
 
 ### Quick OLED verification
 
 After uploading, use a mixed traffic scene and confirm:
 
 1. **8-row usage:** on the 128x64 OLED, check that the low-traffic layouts still show their required header/weather rows, and that every remaining 8 px text row is available to pilot paging instead of being left blank when more pilot entries exist.
-2. **Walking visibility:** with at least one `WALK`, one `PG`, and one lower-priority type such as `BAL` or `HELI`, confirm the WALK entry stays in the shared top tier with PG and is not pushed behind lower-priority aircraft when a page has room.
+2. **Walking visibility:** with at least one `WALK`, one `PG`, and one lower-priority type such as `BAL` or `HELI`, confirm the WALK entry stays ahead of lower-priority aircraft when a page has room.
 3. **Weather fallback:** with no fresh weather packets, confirm `WX RX: NO` still appears and the remaining rows continue to be used for pilots.
 4. **Paging stability:** with more pilots than fit on one screen, confirm paging still advances every 10 seconds without the order jittering between refreshes.
 
