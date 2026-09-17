@@ -613,6 +613,7 @@ constexpr uint8_t FANET_AIRCRAFT_GLIDER = 0x04;
 constexpr uint8_t FANET_AIRCRAFT_POWERED_AIRCRAFT = 0x05;
 constexpr uint8_t FANET_AIRCRAFT_HELICOPTER = 0x06;
 constexpr uint8_t FANET_AIRCRAFT_UAV = 0x07;
+#define APRSSTATUSINTERVALL 300000ul
 constexpr size_t FANET_NAME_MAX_LEN = 64;
 constexpr size_t NAME_CACHE_SIZE = 12;
 constexpr size_t PILOT_CACHE_SIZE = 12;
