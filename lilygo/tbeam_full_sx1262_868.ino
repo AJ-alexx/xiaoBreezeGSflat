@@ -648,6 +648,8 @@ DisplayRowLayout computeDisplayRowLayout(size_t activePilots, size_t freshWeathe
 void saveSettings();
 void loadSettings();
 void updateAprsSettings();
+bool jsonVariantToFloat(JsonVariantConst value, float& out);
+bool jsonVariantToInt(JsonVariantConst value, int& out);
 void ensureWebServerStarted();
 void updateInternetConnectionStatus();
 void processForwardQueueTick();
@@ -3055,6 +3057,9 @@ String packHwInfoJson(const HwInfoStatus& hwInfo) {
 String packStatusJson() {
   JsonDocument doc;
   doc["uptime"] = millis() / 1000UL;
+  doc["freeHeap"] = ESP.getFreeHeap();
+  doc["maxDevices"] = PILOT_CACHE_SIZE;
+  doc["maxDevicesLimit"] = PILOT_CACHE_SIZE;
   doc["sta_ip"] = WiFi.localIP().toString();
   doc["sta_rssi"] = WiFi.RSSI();
   doc["sta_status"] = (WiFi.status() == WL_CONNECTED) ? "connected" : "disconnected";
@@ -3063,6 +3068,8 @@ String packStatusJson() {
   }
   doc["aprs_status"] = !settings.sendAPRS ? "disabled" : (aprs.connected() ? "connected" : "disconnected");
   doc["internet_connection"] = internetStatusCache;
+  doc["update_available"] = false;
+  doc["update_version"] = "";
   doc["fanet_rx"] = rxOk;
   String out;
   serializeJson(doc, out);
@@ -3267,6 +3274,36 @@ void updateAprsSettings() {
   aprs.setGPS(settings.latitude, settings.longitude, settings.elevation, 0.0f, 0.0f);
 }
 
+bool jsonVariantToFloat(JsonVariantConst value, float& out) {
+  if (value.is<float>() || value.is<double>() || value.is<int>() || value.is<long>()) {
+    out = value.as<float>();
+    return true;
+  }
+  if (value.is<const char*>()) {
+    const char* text = value.as<const char*>();
+    if (text != nullptr && text[0] != '\0') {
+      out = String(text).toFloat();
+      return true;
+    }
+  }
+  return false;
+}
+
+bool jsonVariantToInt(JsonVariantConst value, int& out) {
+  if (value.is<int>() || value.is<long>() || value.is<float>() || value.is<double>()) {
+    out = value.as<int>();
+    return true;
+  }
+  if (value.is<const char*>()) {
+    const char* text = value.as<const char*>();
+    if (text != nullptr && text[0] != '\0') {
+      out = atoi(text);
+      return true;
+    }
+  }
+  return false;
+}
+
 void handleWebSocketEvent(AsyncWebSocket *serverRef,
                           AsyncWebSocketClient *client,
                           AwsEventType type,
@@ -3276,7 +3313,7 @@ void handleWebSocketEvent(AsyncWebSocket *serverRef,
   (void)serverRef;
   (void)arg;
   if (type == WS_EVT_CONNECT) {
-    broadcastSnapshot(client);
+    broadcastSnapshot(client, 5UL * 60UL);
     return;
   }
   if (type != WS_EVT_DATA || client == nullptr) {
@@ -3349,12 +3386,22 @@ void handleWebSocketEvent(AsyncWebSocket *serverRef,
     strncpy(settings.aprsServer, doc["aprsServer"] | settings.aprsServer, sizeof(settings.aprsServer) - 1);
     settings.deviceName[sizeof(settings.deviceName) - 1] = '\0';
     settings.aprsServer[sizeof(settings.aprsServer) - 1] = '\0';
-    settings.latitude = doc["lat"].is<float>() ? doc["lat"].as<float>() : settings.latitude;
-    settings.longitude = doc["lon"].is<float>() ? doc["lon"].as<float>() : settings.longitude;
-    settings.elevation = doc["elevation"].is<int>() ? doc["elevation"].as<int>() : settings.elevation;
+    float updatedFloat = 0.0f;
+    int updatedInt = 0;
+    if (jsonVariantToFloat(doc["lat"], updatedFloat)) {
+      settings.latitude = updatedFloat;
+    }
+    if (jsonVariantToFloat(doc["lon"], updatedFloat)) {
+      settings.longitude = updatedFloat;
+    }
+    if (jsonVariantToInt(doc["elevation"], updatedInt)) {
+      settings.elevation = updatedInt;
+    }
     settings.sendAPRS = doc["sendAPRS"].is<bool>() ? doc["sendAPRS"].as<bool>() : settings.sendAPRS;
     settings.sendBreezedude = doc["sendBreezedude"].is<bool>() ? doc["sendBreezedude"].as<bool>() : settings.sendBreezedude;
-    settings.aprsPort = doc["aprsPort"].is<int>() ? doc["aprsPort"].as<int>() : settings.aprsPort;
+    if (jsonVariantToInt(doc["aprsPort"], updatedInt)) {
+      settings.aprsPort = updatedInt;
+    }
     saveSettings();
     updateAprsSettings();
     client->text("{\"msg\":\"Settings saved\"}");
