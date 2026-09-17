@@ -1736,14 +1736,12 @@ function mapWeatherVisible() {
 function mapPopupContent(entry) {
   const state = entry.state;
   const stateText = (typeof state === 'string' && state.trim().length > 0) ? state : '';
-  const isFlying = stateText.toLowerCase() === 'flying';
-  const typeLine = isFlying
-    ? `Type: ${aircraftTypeName(entry.acft)}`
-    : (stateText ? `State: ${stateText}` : `Type: ${aircraftTypeName(entry.acft)}`);
+  const showState = stateText.length > 0 && stateText.toLowerCase() !== 'flying';
   const lines = [
     `<b>${entry.name || entry.id}</b>`,
     `ID: ${entry.id}`,
-    typeLine,
+    `Type: ${aircraftTypeName(entry.acft)}`,
+    showState ? `State: ${stateText}` : null,
     Number.isFinite(entry.alt) ? `Alt: ${entry.alt.toFixed(0)} m` : null,
     Number.isFinite(entry.spd) ? `Speed: ${entry.spd.toFixed(1)} km/h` : null,
     Number.isFinite(entry.climb) ? `Climb: ${entry.climb.toFixed(1)} m/s` : null
