@@ -3649,7 +3649,7 @@ void sendCompressedDashboardIndexOrFallback(AsyncWebServerRequest* request) {
     request->send(resp);
     return;
   }
-  sendDashboardOrFallback(request);
+  request->send(404, "text/plain", "Not found");
 }
 
 void ensureWebServerStarted() {
@@ -3761,10 +3761,12 @@ void ensureWebServerStarted() {
             Update.abort();
             return;
           }
-          LittleFS.end();
-          littlefsMounted = false;
-          littlefsHasDashboard = false;
-          littlefsEmpty = true;
+          if (littlefsMounted) {
+            LittleFS.end();
+            littlefsMounted = false;
+            littlefsHasDashboard = false;
+            littlefsEmpty = true;
+          }
           if (!Update.begin(UPDATE_SIZE_UNKNOWN, UPDATE_TYPE_SPIFFS)) {
             otaUploadRejected = true;
             otaUploadResultMessage = "Update init failed";

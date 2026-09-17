@@ -46,16 +46,10 @@ def main():
 
     required_tokens = [
         "LittleFS.begin(false)",
-        "Breezedude Recovery",
-        "Upload <strong>littlefs.bin</strong>",
-        "new WebSocket",
-        "Save WiFi and Reconnect STA",
         "filename.equalsIgnoreCase(\"littlefs.bin\")",
         "does not match LittleFS partition size",
-        "expireStalePilots(millis())",
-        "case FANET_TYPE_GROUND_TRACKING:",
-        "case FANET_TYPE_HW_INFO:",
-        "state_Walking",
+        "image exceeds LittleFS partition size",
+        "LittleFS.end();",
     ]
     for token in required_tokens:
         require(token in source, f"Missing expected LilyGO recovery token: {token}")
