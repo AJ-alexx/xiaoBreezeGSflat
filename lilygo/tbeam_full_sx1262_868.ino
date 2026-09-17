@@ -680,6 +680,7 @@ volatile bool otaUploadInProgress = false;
 volatile bool otaUploadRejected = false;
 String otaUploadResultMessage = "";
 size_t otaUploadPartitionSize = 0;
+size_t otaUploadBytesWritten = 0;
 String internetStatusCache = "not avaliable";
 uint32_t internetStatusLastCheckMs = 0;
 uint32_t internetLastOkMs = 0;
@@ -3718,6 +3719,7 @@ void ensureWebServerStarted() {
           otaUploadInProgress = false;
           otaUploadRejected = false;
           otaUploadPartitionSize = 0;
+          otaUploadBytesWritten = 0;
           initLittleFs();
         }
       },
@@ -3727,6 +3729,7 @@ void ensureWebServerStarted() {
           otaUploadRejected = false;
           otaUploadResultMessage = "";
           otaUploadPartitionSize = 0;
+          otaUploadBytesWritten = 0;
           if (!filename.equalsIgnoreCase("littlefs.bin")) {
             otaUploadRejected = true;
             otaUploadResultMessage = "Update rejected: select littlefs.bin";
@@ -3784,17 +3787,18 @@ void ensureWebServerStarted() {
           }
           return;
         }
-        if ((index + len) > otaUploadPartitionSize) {
+        if ((otaUploadBytesWritten + len) > otaUploadPartitionSize) {
           otaUploadRejected = true;
           otaUploadResultMessage = "Update rejected: image exceeds LittleFS partition size";
           Serial.printf("[FS] Rejecting LittleFS upload: %u bytes exceed %u-byte partition\n",
-                        (unsigned int)(index + len),
+                        (unsigned int)(otaUploadBytesWritten + len),
                         (unsigned int)otaUploadPartitionSize);
           Update.abort();
           otaUploadInProgress = false;
           return;
         }
-        if (Update.write(data, len) != len) {
+        const size_t written = Update.write(data, len);
+        if (written != len) {
           otaUploadRejected = true;
           otaUploadResultMessage = "Update write failed";
           Update.printError(Serial);
@@ -3802,15 +3806,16 @@ void ensureWebServerStarted() {
           otaUploadInProgress = false;
           return;
         }
+        otaUploadBytesWritten += written;
         if (final) {
-          if ((index + len) != otaUploadPartitionSize) {
+          if (otaUploadBytesWritten != otaUploadPartitionSize) {
             otaUploadRejected = true;
             otaUploadResultMessage = String("Update rejected: image size ") +
-                                     String(index + len) +
+                                     String(otaUploadBytesWritten) +
                                      " does not match LittleFS partition size " +
                                      String(otaUploadPartitionSize);
             Serial.printf("[FS] Rejecting LittleFS upload: image size %u does not match %u-byte partition\n",
-                          (unsigned int)(index + len),
+                          (unsigned int)otaUploadBytesWritten,
                           (unsigned int)otaUploadPartitionSize);
             Update.abort();
             otaUploadInProgress = false;
@@ -3822,7 +3827,7 @@ void ensureWebServerStarted() {
             Update.printError(Serial);
           } else {
             otaUploadResultMessage = "Update Success. Rebooting...";
-            Serial.printf("[FS] LittleFS image written: %u bytes\n", (unsigned int)(index + len));
+            Serial.printf("[FS] LittleFS image written: %u bytes\n", (unsigned int)otaUploadBytesWritten);
           }
         }
       });
