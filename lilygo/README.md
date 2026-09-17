@@ -108,11 +108,14 @@ From repository root:
 ```bash
 python scripts/build_littlefs.py \
   --partitions lilygo/partitions_tbeam_4mb.csv \
-  --output lilygo/littlefs_tbeam_4mb.bin \
+  --output lilygo/littlefs.bin \
   --tool /path/to/mklittlefs
 ```
 
-Then rename or copy the image to `littlefs.bin` before uploading from the fallback page.
+Upload the resulting `lilygo/littlefs.bin` from the fallback page.
+
+> [!IMPORTANT]
+> The repository-root `littlefs.bin` is the **XIAO 8MB** image and does **not** fit the LilyGO T-Beam 4MB recovery partition. The LilyGO recovery flow accepts only a `littlefs.bin` image whose payload size exactly matches the `0x160000` T-Beam filesystem partition defined in `lilygo/partitions_tbeam_4mb.csv`.
 
 ### Upload methods
 

@@ -26,6 +26,7 @@
 #include <DNSServer.h>
 #include <ESPAsyncWebServer.h>
 #include <AsyncTCP.h>
+#include <FS.h>
 #include <LittleFS.h>
 #include <Update.h>
 #include <esp_partition.h>
@@ -675,9 +676,12 @@ bool dnsServerActive = false;
 bool ntpConfigured = false;
 bool littlefsMounted = false;
 bool littlefsHasDashboard = false;
+bool littlefsEmpty = true;
 volatile bool otaUploadInProgress = false;
 volatile bool otaUploadRejected = false;
 String otaUploadResultMessage = "";
+size_t otaUploadPartitionSize = 0;
+size_t otaUploadBytesWritten = 0;
 String internetStatusCache = "not avaliable";
 uint32_t internetStatusLastCheckMs = 0;
 uint32_t internetLastOkMs = 0;
@@ -3226,6 +3230,7 @@ String packStatusJson() {
   doc["internet_connection"] = internetStatusCache;
   doc["littlefs_mounted"] = littlefsMounted;
   doc["dashboard_found"] = littlefsHasDashboard;
+  doc["littlefs_empty"] = littlefsEmpty;
   doc["fs_partition_present"] = fs != nullptr;
   doc["fs_partition_ok"] = (fs != nullptr) &&
                            (fs->address == EXPECTED_FS_OFFSET) &&
@@ -3239,6 +3244,7 @@ String packStatusJson() {
 }
 
 String packSnapshotJson() {
+  expireStalePilots(millis());
   JsonDocument doc;
   JsonArray pilots = doc["pilots"].to<JsonArray>();
   JsonArray weather = doc["weather"].to<JsonArray>();
@@ -3342,6 +3348,7 @@ void broadcastHwInfoUpdate(const HwInfoStatus& hwInfo) {
 }
 
 void broadcastSnapshot(AsyncWebSocketClient* client, uint32_t maxAgeSeconds) {
+  expireStalePilots(millis());
   auto sendText = [&](const String& msg) {
     if (client != nullptr) {
       client->text(msg);
@@ -3587,19 +3594,54 @@ bool hasLittleFsDashboard() {
   return LittleFS.exists("/index.html") || LittleFS.exists("/index.html.gz");
 }
 
+bool isLittleFsEmpty() {
+  if (!littlefsMounted) {
+    return true;
+  }
+  File root = LittleFS.open("/");
+  if (!root || !root.isDirectory()) {
+    return true;
+  }
+  File entry = root.openNextFile();
+  const bool empty = !entry;
+  if (entry) {
+    entry.close();
+  }
+  root.close();
+  return empty;
+}
+
 void initLittleFs() {
   littlefsMounted = LittleFS.begin(false);
   if (!littlefsMounted) {
     littlefsHasDashboard = false;
+    littlefsEmpty = true;
     Serial.println("[FS] LittleFS mount failed - recovery page enabled");
     return;
   }
   littlefsHasDashboard = hasLittleFsDashboard();
+  littlefsEmpty = isLittleFsEmpty();
   if (littlefsHasDashboard) {
     Serial.println("[FS] LittleFS mounted with dashboard assets");
+  } else if (littlefsEmpty) {
+    Serial.println("[FS] LittleFS mounted but filesystem is empty - recovery page enabled");
   } else {
     Serial.println("[FS] LittleFS mounted but dashboard files missing - recovery page enabled");
   }
+}
+
+void sendDashboardOrFallback(AsyncWebServerRequest* request) {
+  if (littlefsMounted && LittleFS.exists("/index.html")) {
+    request->send(LittleFS, "/index.html", "text/html");
+    return;
+  }
+  if (littlefsMounted && LittleFS.exists("/index.html.gz")) {
+    AsyncWebServerResponse* resp = request->beginResponse(LittleFS, "/index.html.gz", "text/html");
+    resp->addHeader("Content-Encoding", "gzip");
+    request->send(resp);
+    return;
+  }
+  request->send(200, "text/html", FALLBACK_FS_UPDATER_HTML);
 }
 
 void ensureWebServerStarted() {
@@ -3619,22 +3661,23 @@ void ensureWebServerStarted() {
     const bool correct = (fs != nullptr) &&
                          (fs->address == EXPECTED_FS_OFFSET) &&
                          (fs->size == EXPECTED_FS_SIZE);
-    char json[260];
+    char json[320];
     if (fs != nullptr) {
       snprintf(json, sizeof(json),
                "{\"correct\":%s,\"fs_addr\":\"0x%06lX\",\"fs_size\":\"0x%06lX\","
                "\"expected_addr\":\"0x%06lX\",\"expected_size\":\"0x%06lX\","
-               "\"littlefs_mounted\":%s,\"dashboard_found\":%s}",
+               "\"littlefs_mounted\":%s,\"dashboard_found\":%s,\"littlefs_empty\":%s}",
                correct ? "true" : "false",
                (unsigned long)fs->address, (unsigned long)fs->size,
                (unsigned long)EXPECTED_FS_OFFSET, (unsigned long)EXPECTED_FS_SIZE,
                littlefsMounted ? "true" : "false",
-               littlefsHasDashboard ? "true" : "false");
+               littlefsHasDashboard ? "true" : "false",
+               littlefsEmpty ? "true" : "false");
     } else {
       snprintf(json, sizeof(json),
                "{\"correct\":false,\"fs_addr\":null,\"fs_size\":null,"
                "\"expected_addr\":\"0x%06lX\",\"expected_size\":\"0x%06lX\","
-               "\"littlefs_mounted\":%s,\"dashboard_found\":false}",
+               "\"littlefs_mounted\":%s,\"dashboard_found\":false,\"littlefs_empty\":true}",
                (unsigned long)EXPECTED_FS_OFFSET, (unsigned long)EXPECTED_FS_SIZE,
                littlefsMounted ? "true" : "false");
     }
@@ -3654,16 +3697,20 @@ void ensureWebServerStarted() {
                                         ? "Update Success. Rebooting..."
                                         : (otaUploadResultMessage.isEmpty() ? "Update Failed!" : otaUploadResultMessage);
         AsyncWebServerResponse* response = request->beginResponse(
-            200, "text/plain", responseText);
+            shouldReboot ? 200 : 400, "text/plain", responseText);
         response->addHeader("Connection", "close");
         request->send(response);
         if (shouldReboot) {
           otaUploadResultMessage = "Update Success. Rebooting...";
+          Serial.println("[FS] LittleFS update finished successfully - rebooting");
           delay(300);
           ESP.restart();
         } else {
+          Serial.printf("[FS] LittleFS update failed: %s\n", otaUploadResultMessage.c_str());
           otaUploadInProgress = false;
           otaUploadRejected = false;
+          otaUploadPartitionSize = 0;
+          otaUploadBytesWritten = 0;
           initLittleFs();
         }
       },
@@ -3672,9 +3719,12 @@ void ensureWebServerStarted() {
           otaUploadInProgress = true;
           otaUploadRejected = false;
           otaUploadResultMessage = "";
+          otaUploadPartitionSize = 0;
+          otaUploadBytesWritten = 0;
           if (!filename.equalsIgnoreCase("littlefs.bin")) {
             otaUploadRejected = true;
             otaUploadResultMessage = "Update rejected: select littlefs.bin";
+            Serial.printf("[FS] Rejecting upload filename: %s\n", filename.c_str());
             Update.abort();
             return;
           }
@@ -3682,19 +3732,26 @@ void ensureWebServerStarted() {
           if (fs == nullptr) {
             otaUploadRejected = true;
             otaUploadResultMessage = "Update rejected: no LittleFS partition found";
+            Serial.println("[FS] Rejecting LittleFS upload: no filesystem partition found");
             Update.abort();
             return;
           }
           if ((fs->address != EXPECTED_FS_OFFSET) || (fs->size != EXPECTED_FS_SIZE)) {
             otaUploadRejected = true;
             otaUploadResultMessage = "Update rejected: incompatible partition layout";
+            Serial.printf("[FS] Rejecting LittleFS upload: fs@0x%06lX size=0x%06lX expected@0x%06lX size=0x%06lX\n",
+                          (unsigned long)fs->address,
+                          (unsigned long)fs->size,
+                          (unsigned long)EXPECTED_FS_OFFSET,
+                          (unsigned long)EXPECTED_FS_SIZE);
             Update.abort();
             return;
           }
-          const size_t uploadSize = request->contentLength();
-          if (uploadSize == 0) {
+          otaUploadPartitionSize = fs->size;
+          if (request->contentLength() == 0) {
             otaUploadRejected = true;
             otaUploadResultMessage = "Update rejected: empty upload";
+            Serial.println("[FS] Rejecting LittleFS upload: empty request body");
             Update.abort();
             return;
           }
@@ -3702,12 +3759,18 @@ void ensureWebServerStarted() {
             LittleFS.end();
             littlefsMounted = false;
             littlefsHasDashboard = false;
+            littlefsEmpty = true;
           }
           if (!Update.begin(UPDATE_SIZE_UNKNOWN, UPDATE_TYPE_SPIFFS)) {
             otaUploadRejected = true;
             otaUploadResultMessage = "Update init failed";
+            Update.printError(Serial);
+            otaUploadInProgress = false;
             return;
           }
+          Serial.printf("[FS] LittleFS upload started: %s (%u-byte partition)\n",
+                        filename.c_str(),
+                        (unsigned int)otaUploadPartitionSize);
         }
         if (otaUploadRejected || Update.hasError()) {
           if (final) {
@@ -3715,45 +3778,54 @@ void ensureWebServerStarted() {
           }
           return;
         }
-        if ((index + len) > EXPECTED_FS_SIZE) {
+        if ((otaUploadBytesWritten + len) > otaUploadPartitionSize) {
           otaUploadRejected = true;
-          otaUploadResultMessage = "Update rejected: image does not fit LittleFS partition";
+          otaUploadResultMessage = "Update rejected: image exceeds LittleFS partition size";
+          Serial.printf("[FS] Rejecting LittleFS upload: %u bytes exceed %u-byte partition\n",
+                        (unsigned int)(otaUploadBytesWritten + len),
+                        (unsigned int)otaUploadPartitionSize);
           Update.abort();
           otaUploadInProgress = false;
           return;
         }
-        if (Update.write(data, len) != len) {
+        const size_t written = Update.write(data, len);
+        if (written != len) {
           otaUploadRejected = true;
           otaUploadResultMessage = "Update write failed";
+          Update.printError(Serial);
           Update.abort();
           otaUploadInProgress = false;
           return;
         }
+        otaUploadBytesWritten += written;
         if (final) {
+          if (otaUploadBytesWritten != otaUploadPartitionSize) {
+            otaUploadRejected = true;
+            otaUploadResultMessage = String("Update rejected: image size ") +
+                                     String(otaUploadBytesWritten) +
+                                     " does not match LittleFS partition size " +
+                                     String(otaUploadPartitionSize);
+            Serial.printf("[FS] Rejecting LittleFS upload: image size %u does not match %u-byte partition\n",
+                          (unsigned int)otaUploadBytesWritten,
+                          (unsigned int)otaUploadPartitionSize);
+            Update.abort();
+            otaUploadInProgress = false;
+            return;
+          }
           if (!Update.end(true)) {
             otaUploadRejected = true;
             otaUploadResultMessage = "Update finalize failed";
+            Update.printError(Serial);
           } else {
             otaUploadResultMessage = "Update Success. Rebooting...";
+            Serial.printf("[FS] LittleFS image written: %u bytes\n", (unsigned int)otaUploadBytesWritten);
           }
         }
       });
-  server.on("/", HTTP_GET, [](AsyncWebServerRequest* request) {
-    if (littlefsMounted && LittleFS.exists("/index.html")) {
-      request->send(LittleFS, "/index.html", "text/html");
-      return;
-    }
-    if (littlefsMounted && LittleFS.exists("/index.html.gz")) {
-      AsyncWebServerResponse* resp = request->beginResponse(LittleFS, "/index.html.gz", "text/html");
-      resp->addHeader("Content-Encoding", "gzip");
-      request->send(resp);
-      return;
-    }
-    request->send(200, "text/html", FALLBACK_FS_UPDATER_HTML);
-  });
   if (littlefsMounted) {
-    server.serveStatic("/", LittleFS, "/");
+    server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html");
   }
+  server.on("/", HTTP_GET, [](AsyncWebServerRequest* request) { sendDashboardOrFallback(request); });
   server.begin();
   webServerStarted = true;
 }
