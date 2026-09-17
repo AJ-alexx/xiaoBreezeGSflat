@@ -1734,10 +1734,16 @@ function mapWeatherVisible() {
 }
 
 function mapPopupContent(entry) {
+  const state = entry.state;
+  const stateText = (typeof state === 'string' && state.trim().length > 0) ? state : '';
+  const isFlying = stateText.toLowerCase() === 'flying';
+  const typeLine = isFlying
+    ? `Type: ${aircraftTypeName(entry.acft)}`
+    : (stateText ? `State: ${stateText}` : `Type: ${aircraftTypeName(entry.acft)}`);
   const lines = [
     `<b>${entry.name || entry.id}</b>`,
     `ID: ${entry.id}`,
-    `Type: ${aircraftTypeName(entry.acft)}`,
+    typeLine,
     Number.isFinite(entry.alt) ? `Alt: ${entry.alt.toFixed(0)} m` : null,
     Number.isFinite(entry.spd) ? `Speed: ${entry.spd.toFixed(1)} km/h` : null,
     Number.isFinite(entry.climb) ? `Climb: ${entry.climb.toFixed(1)} m/s` : null
@@ -1899,6 +1905,7 @@ function mapUpdateTracking(trk, id) {
     mapState.aircraft.set(id, entry);
   }
   entry.name = trk.name || id;
+  entry.state = trk.state;
   entry.acft = trk.acft;
   entry.alt = Number(trk.alt);
   entry.spd = Number(trk.spd);
