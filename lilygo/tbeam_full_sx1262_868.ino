@@ -3243,6 +3243,7 @@ String packStatusJson() {
 }
 
 String packSnapshotJson() {
+  expireStalePilots(millis());
   JsonDocument doc;
   JsonArray pilots = doc["pilots"].to<JsonArray>();
   JsonArray weather = doc["weather"].to<JsonArray>();
@@ -3346,6 +3347,7 @@ void broadcastHwInfoUpdate(const HwInfoStatus& hwInfo) {
 }
 
 void broadcastSnapshot(AsyncWebSocketClient* client, uint32_t maxAgeSeconds) {
+  expireStalePilots(millis());
   auto sendText = [&](const String& msg) {
     if (client != nullptr) {
       client->text(msg);
@@ -4446,7 +4448,6 @@ void setup() {
 
 void loop() {
   pumpGps();
-  expireStalePilots(millis());
   if (dnsServerActive) {
     dnsServer.processNextRequest();
   }
