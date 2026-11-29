@@ -9,7 +9,6 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <RadioLib.h>
-#include <esp_heap_caps.h>
 #include <memory>
 #include <new>
 #include <vector>
@@ -18,19 +17,28 @@
 #include "helper.h"
 
 extern volatile bool receivedFlag;
-extern Settings settings;
 extern void webconsole_print(String in);
 extern void ota_status_v(const String& msg);
 extern void ota_progress_start(uint32_t totalChunks);
 extern void ota_progress_chunk(uint16_t seq, uint8_t retries, float snr, uint8_t ackResendCount,
                                 int8_t deviceSnr, int8_t deviceRssi, uint8_t proactiveAckResendCount);
 extern void ota_progress_end(bool success);
+extern Settings settings;
+extern String fw_version;
 
 #ifndef OTA_GS_BACKEND_URL
   #define OTA_GS_BACKEND_URL "http://fanet.breezedude.de/api/ota/check"
 #endif
 #ifndef OTA_GS_STATS_URL
   #define OTA_GS_STATS_URL "http://fanet.breezedude.de/api/ota/stats"
+#endif
+#ifndef OTA_GS_RESULT_URL
+  #define OTA_GS_RESULT_URL "http://fanet.breezedude.de/api/ota/result"
+#endif
+// The result report is sent after the radio is back in FANET mode, but it still
+// blocks the caller - keep it short, it is best effort and never retried.
+#ifndef OTA_GS_RESULT_TIMEOUT_MS
+  #define OTA_GS_RESULT_TIMEOUT_MS 3000
 #endif
 #ifndef OTA_GS_FAST_BW_KHZ
   #define OTA_GS_FAST_BW_KHZ 500
@@ -55,7 +63,13 @@ static constexpr uint8_t FANET_ACK_TYPE = 0x00u;
 static constexpr uint8_t OTA_DEBUG_TYPE = 0x02u;
 static constexpr uint8_t OTA_MAGIC0 = 'O';
 static constexpr uint8_t OTA_MAGIC1 = 'T';
-static constexpr uint8_t OTA_PROTO = 4u;
+static constexpr uint8_t OTA_PROTO = 4u;      // preferred / newest wire protocol
+static constexpr uint8_t OTA_PROTO_MIN = 3u;  // oldest wire protocol we can still speak
+// v3 and v4 share identical offer/chunk/finish/abort layouts and signed-manifest
+// payload; they differ only in the proto byte and the ACK trailer (v4 appends
+// ack_resend_count/chunk_snr/chunk_rssi/proactive_ack_resend_count). The GS
+// therefore speaks whichever version the device advertises in its HW-Info
+// announce (ann.otaProto), selected per transfer via s_active_proto below.
 static constexpr uint8_t OTA_OP_START = 0x01u;
 static constexpr uint8_t OTA_OP_CHUNK = 0x02u;
 static constexpr uint8_t OTA_OP_FINISH = 0x03u;
@@ -71,14 +85,6 @@ static constexpr uint32_t OTA_GS_ACK_TIMEOUT_MS = 4000UL;
 static constexpr uint16_t OTA_GS_POST_ACK_DELAY_MS = 35u;
 static constexpr uint16_t OTA_GS_RETRY_BACKOFF_MS = 80u;
 static constexpr uint8_t OTA_GS_CHUNK_MAX_ATTEMPTS = 15u;
-static constexpr size_t OTA_GS_MIN_FREE_INTERNAL_HEAP = 64u * 1024u;
-
-struct FirmwareImageDeleter {
-  void operator()(uint8_t* image) const {
-    heap_caps_free(image);
-  }
-};
-using FirmwareImage = std::unique_ptr<uint8_t, FirmwareImageDeleter>;
 
 // Per-chunk transfer stats are reported as two parallel 4-bit-per-chunk
 // nibble arrays (2 chunks packed per byte, high nibble = first chunk of the
@@ -172,9 +178,27 @@ struct OtaManifest {
   uint16_t chunkSize = OTA_MAX_CHUNK;
 };
 
+// Timing and progress of one OTA attempt, collected while it runs and sent to
+// the backend by reportOtaResult() where the attempt ends.
+struct OtaAttempt {
+  uint32_t announceMs = 0;  // millis() when the announcement was handled
+  uint32_t checkMs = 0;     // duration of the /check request
+  uint32_t downloadMs = 0;  // duration of the firmware download, 0 if not reached
+  uint32_t chunksSent = 0;  // chunks accepted by the device
+  uint32_t totalChunks = 0;
+};
+
 static bool s_busy = false;
 static uint32_t s_last_nonce = 0;
 static uint32_t s_last_attempt_ms = 0;
+// Wire protocol used for the device currently being served. Set from
+// ann.otaProto at the start of ota_gs_try_update(); drives both the outgoing
+// prefix.proto and how the device's ACK is parsed.
+static uint8_t s_active_proto = OTA_PROTO;
+
+// Common ACK length shared by all protocols (through accepted_chunk). v4 appends
+// a 4-byte telemetry trailer; v3 devices send only this common prefix.
+static constexpr size_t OTA_ACK_LEN_COMMON = sizeof(ota_ack_pkt_t) - 4u;
 
 static void ota_status(const String& msg) {
   Serial.println(msg);
@@ -290,7 +314,9 @@ static String ota_force_https_url(String url) {
   return url;
 }
 
-static bool queryBackend(const OtaAnnouncement& ann, OtaManifest& manifest) {
+// On failure `error` holds a short description if the backend was reached and
+// answered; it stays empty when the request never got there (no report then).
+static bool queryBackend(const OtaAnnouncement& ann, OtaManifest& manifest, String& error) {
   const String url = String(OTA_GS_BACKEND_URL) +
                      "?vendor=" + String(ann.vendor) +
                      "&address=" + String(ann.address) +
@@ -324,10 +350,14 @@ static bool queryBackend(const OtaAnnouncement& ann, OtaManifest& manifest) {
       return false;
     }
   }
+  http.addHeader("ID", settings.deviceName);
   code = http.GET();
 
   if(code != HTTP_CODE_OK) {
     ota_status(String("OTA: backend HTTP error ") + code);
+    if(code > 0) {
+      error = String("HTTP ") + code;
+    }
     http.end();
     return false;
   }
@@ -341,6 +371,7 @@ static bool queryBackend(const OtaAnnouncement& ann, OtaManifest& manifest) {
   if(err) {
     ota_status(String("OTA: JSON parse failed: ") + err.c_str());
     webconsole_print("OTA: Full response: " + responseBody);
+    error = String("JSON parse failed: ") + err.c_str();
     return false;
   }
 
@@ -382,6 +413,7 @@ static bool queryBackend(const OtaAnnouncement& ann, OtaManifest& manifest) {
 
   if(manifest.firmwareUrl.isEmpty() || manifest.imageSize == 0u || manifest.imageSha256.length() != 64u || strlen(signatureRawHexCstr) != 128u) {
     ota_status("OTA: backend manifest incomplete");
+    error = "manifest incomplete";
     manifest.available = false;
     return false;
   }
@@ -390,6 +422,7 @@ static bool queryBackend(const OtaAnnouncement& ann, OtaManifest& manifest) {
   if(!parseHexBytes(manifest.imageSha256, manifest.imageSha256Raw, sizeof(manifest.imageSha256Raw)) ||
      !parseHexBytes(signatureRawHex, manifest.signatureRaw, sizeof(manifest.signatureRaw))) {
     ota_status("OTA: signed manifest payload invalid");
+    error = "signed manifest payload invalid";
     manifest.available = false;
     return false;
   }
@@ -397,6 +430,7 @@ static bool queryBackend(const OtaAnnouncement& ann, OtaManifest& manifest) {
   const uint32_t nowTs = (uint32_t)time(nullptr);
   if(manifest.expires && nowTs && nowTs > manifest.expires) {
     ota_status("OTA: manifest expired");
+    error = String("manifest expired (") + manifest.expires + " < " + nowTs + ")";
     manifest.available = false;
     return false;
   }
@@ -427,7 +461,7 @@ static bool sendFanetAck(const OtaAnnouncement& ann) {
 static void fillPrefix(ota_pkt_prefix_t& prefix, uint8_t op) {
   prefix.magic0 = OTA_MAGIC0;
   prefix.magic1 = OTA_MAGIC1;
-  prefix.proto = OTA_PROTO;
+  prefix.proto = s_active_proto;
   prefix.op = op;
 }
 
@@ -478,12 +512,14 @@ struct OtaAckInfo {
 };
 
 static bool parseOtaAck(const uint8_t* packet, size_t len, uint32_t nonce, OtaAckInfo& info) {
-  if(len < sizeof(ota_ack_pkt_t)) {
+  // Accept the common (v3) length; the v4 telemetry trailer is optional.
+  if(len < OTA_ACK_LEN_COMMON) {
     return false;
   }
 
   const ota_ack_pkt_t* ack = (const ota_ack_pkt_t*)packet;
-  if(ack->prefix.magic0 != OTA_MAGIC0 || ack->prefix.magic1 != OTA_MAGIC1 || ack->prefix.proto != OTA_PROTO || ack->prefix.op != OTA_OP_ACK) {
+  if(ack->prefix.magic0 != OTA_MAGIC0 || ack->prefix.magic1 != OTA_MAGIC1 ||
+     ack->prefix.proto != s_active_proto || ack->prefix.op != OTA_OP_ACK) {
     return false;
   }
   if(ack->nonce != nonce) {
@@ -492,10 +528,20 @@ static bool parseOtaAck(const uint8_t* packet, size_t len, uint32_t nonce, OtaAc
 
   info.nextSeq = ack->next_seq;
   info.status = ack->status;
-  info.ackResendCount = ack->ack_resend_count;
-  info.chunkSnr = ack->chunk_snr;
-  info.chunkRssi = ack->chunk_rssi;
-  info.proactiveAckResendCount = ack->proactive_ack_resend_count;
+
+  // v4 devices append per-chunk telemetry; v3 devices do not. Only read the
+  // trailer when the device speaks v4 and actually sent the full-length ACK.
+  if(s_active_proto >= 4u && len >= sizeof(ota_ack_pkt_t)) {
+    info.ackResendCount = ack->ack_resend_count;
+    info.chunkSnr = ack->chunk_snr;
+    info.chunkRssi = ack->chunk_rssi;
+    info.proactiveAckResendCount = ack->proactive_ack_resend_count;
+  } else {
+    info.ackResendCount = 0;
+    info.chunkSnr = 0;
+    info.chunkRssi = 0;
+    info.proactiveAckResendCount = 0;
+  }
   return true;
 }
 
@@ -554,7 +600,8 @@ static void notifyNoUpdate(const OtaAnnouncement& ann) {
   applyRadioMode(false);
 }
 
-static bool downloadFirmwareImage(const OtaManifest& manifest, FirmwareImage& firmwareImage) {
+// On failure `error` holds a short reason for the result report.
+static bool downloadFirmwareImage(const OtaManifest& manifest, std::unique_ptr<uint8_t[]>& firmwareImage, String& error) {
   HTTPClient http;
   http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   int code = -1;
@@ -567,28 +614,23 @@ static bool downloadFirmwareImage(const OtaManifest& manifest, FirmwareImage& fi
   const bool useHttps = firmwareUrl.startsWith("https://");
   if(!http.begin(useHttps ? static_cast<WiFiClient&>(secureClient) : plainClient, firmwareUrl)) {
     ota_status("OTA: firmware download begin failed");
+    error = "begin failed";
     return false;
   }
 
+  http.addHeader("ID", settings.deviceName);
   code = http.GET();
   if(code != HTTP_CODE_OK) {
     ota_status(String("OTA: firmware download HTTP error ") + code);
+    error = String("HTTP ") + code;
     http.end();
     return false;
   }
 
-  const bool usePsram = psramFound();
-  const uint32_t capabilities = MALLOC_CAP_8BIT | (usePsram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL);
-  const size_t largestBlock = heap_caps_get_largest_free_block(capabilities);
-  if(!usePsram && (largestBlock <= OTA_GS_MIN_FREE_INTERNAL_HEAP ||
-                   manifest.imageSize > largestBlock - OTA_GS_MIN_FREE_INTERNAL_HEAP)) {
-    ota_status("OTA: insufficient internal RAM for firmware buffer");
-    http.end();
-    return false;
-  }
-  firmwareImage.reset(static_cast<uint8_t*>(heap_caps_malloc(manifest.imageSize, capabilities)));
+  firmwareImage.reset(new (std::nothrow) uint8_t[manifest.imageSize]);
   if(!firmwareImage) {
     ota_status("OTA: insufficient RAM for firmware buffer");
+    error = "no RAM";
     http.end();
     return false;
   }
@@ -602,7 +644,7 @@ static bool downloadFirmwareImage(const OtaManifest& manifest, FirmwareImage& fi
   while(received < manifest.imageSize) {
     if(stream->available()) {
       const size_t want = min((size_t)4096u, (size_t)(manifest.imageSize - received));
-      const int got = stream->read(&firmwareImage.get()[received], (int)want);
+      const int got = stream->read(&firmwareImage[received], (int)want);
       if(got > 0) {
         received += (size_t)got;
         stallDeadline = millis() + 15000UL;
@@ -622,6 +664,7 @@ static bool downloadFirmwareImage(const OtaManifest& manifest, FirmwareImage& fi
   http.end();
   if(received != manifest.imageSize) {
     ota_status(String("OTA: firmware preload incomplete ") + received + "/" + manifest.imageSize + " bytes");
+    error = String(received) + "/" + manifest.imageSize + " bytes";
     firmwareImage.reset();
     return false;
   }
@@ -892,9 +935,60 @@ static void postOtaStats(const OtaAnnouncement& ann, const OtaManifest& manifest
   }
 
   http.addHeader("Content-Type", "application/octet-stream");
+  http.addHeader("ID", settings.deviceName);
   const int code = http.POST(payload.data(), payload.size());
   if(code != HTTP_CODE_OK && code != HTTP_CODE_CREATED && code != HTTP_CODE_NO_CONTENT) {
     ota_status(String("OTA: stats upload HTTP error ") + code);
+  }
+  http.end();
+}
+
+// Tells the backend where an OTA attempt ended (reason "success" = installed).
+// Called once per attempt the backend offered an update for, after the radio is
+// back in FANET mode. One short POST, no retry; an endpoint the server does not
+// know yet (404) is tolerated silently.
+static void reportOtaResult(const OtaAnnouncement& ann, const OtaManifest& manifest, const OtaAttempt& attempt,
+                            const char* stage, const char* reason, const String& detail = String()) {
+  if(WiFi.status() != WL_CONNECTED) {
+    return;
+  }
+
+  JsonDocument doc;
+  doc["vendor"] = ann.vendor;
+  doc["address"] = ann.address;
+  doc["nonce"] = ann.nonce;
+  doc["version_bcd"] = ann.versionBcd;
+  doc["target_version_bcd"] = manifest.targetVersionBcd;
+  doc["ota_proto"] = ann.otaProto;
+  doc["stage"] = stage;
+  doc["result"] = strcmp(reason, "success") == 0 ? "ok" : "failed";
+  doc["reason"] = reason;
+  if(detail.length()) {
+    doc["detail"] = detail;
+  }
+  doc["ms_check"] = attempt.checkMs;
+  doc["ms_download"] = attempt.downloadMs;
+  doc["ms_since_announce"] = millis() - attempt.announceMs;
+  doc["chunks_sent"] = attempt.chunksSent;
+  doc["total_chunks"] = attempt.totalChunks;
+  doc["gs_fw"] = fw_version;
+  String body;
+  serializeJson(doc, body);
+  Serial.println("OTA: result report " + body);
+
+  WiFiClient client;
+  HTTPClient http;
+  http.setConnectTimeout(OTA_GS_RESULT_TIMEOUT_MS);
+  http.setTimeout(OTA_GS_RESULT_TIMEOUT_MS);
+  if(!http.begin(client, OTA_GS_RESULT_URL)) {
+    ota_status("OTA: result report begin failed");
+    return;
+  }
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("ID", settings.deviceName);
+  const int code = http.POST(body);
+  if(code <= 0) {
+    ota_status(String("OTA: result report failed ") + code);
   }
   http.end();
 }
@@ -904,7 +998,7 @@ void ota_gs_begin() {
 }
 
 void ota_gs_try_update(const hwInfoData& info) {
-  if(s_busy || WiFi.status() != WL_CONNECTED || info.vid == 0 || !settings.enableLoRaRemoteTx) {
+  if(s_busy || WiFi.status() != WL_CONNECTED || info.vid == 0) {
     return;
   }
 
@@ -913,6 +1007,15 @@ void ota_gs_try_update(const hwInfoData& info) {
     return;
   }
 
+  // Speak whatever OTA wire protocol the device advertises. v3 (firmware
+  // <= 1.0.x) and v4 (firmware >= 1.1.x, and the bootloader-OTA updater) are
+  // supported; anything else we cannot talk to.
+  if(ann.otaProto < OTA_PROTO_MIN || ann.otaProto > OTA_PROTO) {
+    ota_status(String("OTA: unsupported device OTA protocol v") + (int)ann.otaProto);
+    return;
+  }
+  s_active_proto = ann.otaProto;
+
   if(ann.nonce == s_last_nonce && (millis() - s_last_attempt_ms) < 30000UL) {
     return;
   }
@@ -920,13 +1023,20 @@ void ota_gs_try_update(const hwInfoData& info) {
   s_last_attempt_ms = millis();
 
   OtaManifest manifest;
+  OtaAttempt attempt;
+  attempt.announceMs = millis();
   s_busy = true;
   char deviceId[16];
   snprintf(deviceId, sizeof(deviceId), "%02X%04X", ann.vendor, ann.address);
   ota_status(String("OTA: request from ") + deviceId + " with version " + formatVersionBcd(ann.versionBcd));
 
-  bool ok = queryBackend(ann, manifest);
+  String error;
+  bool ok = queryBackend(ann, manifest, error);
+  attempt.checkMs = millis() - attempt.announceMs;
   if(!ok) {
+    if(error.length()) {
+      reportOtaResult(ann, manifest, attempt, "check", "backend_error", error);
+    }
     s_busy = false;
     return;
   }
@@ -957,15 +1067,24 @@ void ota_gs_try_update(const hwInfoData& info) {
   }
   ota_status("OTA: backend signature received, device will verify");
 
+  const uint32_t totalChunks = manifest.chunkSize ? (manifest.imageSize + manifest.chunkSize - 1u) / manifest.chunkSize : 0u;
+  attempt.totalChunks = totalChunks;
+
   if(manifest.imageSize > ((uint32_t)ann.slotCapacityKb * 1024u)) {
     ota_status("OTA: image does not fit into target flash");
+    reportOtaResult(ann, manifest, attempt, "download", "image_too_large",
+                    String(manifest.imageSize) + " > " + ann.slotCapacityKb + " KB");
     s_busy = false;
     return;
   }
 
-  FirmwareImage firmwareImage;
-  if(!downloadFirmwareImage(manifest, firmwareImage)) {
+  std::unique_ptr<uint8_t[]> firmwareImage;
+  const uint32_t downloadStartMs = millis();
+  const bool downloaded = downloadFirmwareImage(manifest, firmwareImage, error);
+  attempt.downloadMs = millis() - downloadStartMs;
+  if(!downloaded) {
     ota_status("OTA: firmware preload failed, aborting");
+    reportOtaResult(ann, manifest, attempt, "download", "download_failed", error);
     s_busy = false;
     return;
   }
@@ -973,6 +1092,7 @@ void ota_gs_try_update(const hwInfoData& info) {
 
   ota_status("OTA: sending FANET ACK handshake");
   if(!sendFanetAck(ann)) {
+    reportOtaResult(ann, manifest, attempt, "handshake", "fanet_ack_failed");
     s_busy = false;
     return;
   }
@@ -984,16 +1104,20 @@ void ota_gs_try_update(const hwInfoData& info) {
   ota_status("OTA: switching to transfer mode and sending start packet");
   if(!sendStart(ann, manifest)) {
     applyRadioMode(false);
+    reportOtaResult(ann, manifest, attempt, "handshake", "start_send_failed");
     s_busy = false;
     return;
   }
 
   OtaAckInfo ackInfo;
   //ota_status("OTA: waiting for device handshake response");
-  if(!waitForAck(ann.nonce, ackInfo, 4000) || ackInfo.status != OTA_STATE_RX) {
+  const bool startAcked = waitForAck(ann.nonce, ackInfo, 4000);
+  if(!startAcked || ackInfo.status != OTA_STATE_RX) {
     ota_status("OTA: start handshake not accepted by device");
     sendAbort(ann, OTA_ERR_TIMEOUT);
     applyRadioMode(false);
+    reportOtaResult(ann, manifest, attempt, "handshake", "start_not_acked",
+                    startAcked ? String("status=0x") + String(ackInfo.status, HEX) : String("timeout"));
     s_busy = false;
     return;
   }
@@ -1004,7 +1128,6 @@ void ota_gs_try_update(const hwInfoData& info) {
   // so the stats payload format already accounts for a future resumed
   // transfer continuing from the last successfully acked chunk.
   const uint16_t startSeq = 0u;
-  const uint32_t totalChunks = manifest.chunkSize ? (manifest.imageSize + manifest.chunkSize - 1u) / manifest.chunkSize : 0u;
   std::vector<uint8_t> chunkRetries;
   std::vector<float> chunkSnr;
   std::vector<uint8_t> chunkAckResends;
@@ -1022,10 +1145,13 @@ void ota_gs_try_update(const hwInfoData& info) {
                                           chunkDeviceSnr, chunkDeviceRssi, chunkProactiveAckResends);
   postOtaStats(ann, manifest, chunkRetries, chunkSnr, chunkAckResends, chunkDeviceSnr, chunkDeviceRssi, chunkProactiveAckResends, startSeq, transferOk);
   ota_progress_end(transferOk);
+  // The last stats entry of a failed transfer is the chunk that was not accepted.
+  attempt.chunksSent = chunkRetries.size() - ((!transferOk && !chunkRetries.empty()) ? 1u : 0u);
   if(!transferOk) {
     ota_status("OTA: firmware transfer failed");
     sendAbort(ann, OTA_ERR_TIMEOUT);
     applyRadioMode(false);
+    reportOtaResult(ann, manifest, attempt, "transfer", "transfer_failed");
     s_busy = false;
     return;
   }
@@ -1035,20 +1161,28 @@ void ota_gs_try_update(const hwInfoData& info) {
   if(!sendFinish(ann, manifest)) {
     sendAbort(ann, OTA_ERR_TIMEOUT);
     applyRadioMode(false);
+    reportOtaResult(ann, manifest, attempt, "finish", "finish_send_failed");
     s_busy = false;
     return;
   }
 
   OtaAckInfo finishAck;
+  const char* finishReason;
+  String finishDetail;
   if(waitForAck(ann.nonce, finishAck, 5000) && finishAck.status == OTA_STATE_READY) {
     ota_status("OTA: finished successfully");
+    finishReason = "success";
   } else if(finishAck.status != 0) {
     ota_status(String("OTA: finish rejected by device, status=0x") + String(finishAck.status, HEX));
+    finishReason = "finish_rejected";
+    finishDetail = String("status=0x") + String(finishAck.status, HEX);
   } else {
     ota_status("OTA: finish not acknowledged as ready");
+    finishReason = "finish_not_ready";
   }
 
   applyRadioMode(false);
+  reportOtaResult(ann, manifest, attempt, "finish", finishReason, finishDetail);
   s_busy = false;
 }
 

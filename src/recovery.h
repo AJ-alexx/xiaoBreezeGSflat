@@ -4,8 +4,6 @@
 #include <ESPAsyncWebServer.h>
 #include <AsyncTCP.h>
 
-void migratePartitionLayoutIfNeeded();
-
 void registerRecoveryRoutes(
   AsyncWebServer& server,
   AsyncWebSocket& ws,

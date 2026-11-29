@@ -59,10 +59,10 @@ void Aprs::sendLoginMsg(void){
 }
 
 String Aprs::calcPass(String user){
+    const int length = user.length();
+    uint8_t buffer[length];
     String myString = user.substring(0,10);
     myString.toUpperCase();
-    const size_t length = myString.length();
-    uint8_t buffer[10] = {};
     memcpy(buffer, myString.c_str(), length);
     uint16_t hash = 0x73e2;
     int i = 0;
@@ -78,8 +78,7 @@ String Aprs::calcPass(String user){
 }
 
 void Aprs::setAprsServer(String server, uint32_t port){
-    strncpy(aprs_server, server.c_str(), sizeof(aprs_server) - 1);
-    aprs_server[sizeof(aprs_server) - 1] = '\0';
+    strcpy(aprs_server, server.c_str());
     aprs_port = port;
 }
 
@@ -181,7 +180,7 @@ void Aprs::setGPS(float lat,float lon,float alt,float speed,float heading){
 }
 */
 
-uint8_t Aprs::getSenderDetails(bool OnlineTracking, aircraft_t aircraftType) {
+uint8_t Aprs::getSenderDetails(bool OnlineTracking, aircraft_t aircraftType, uint8_t srcProto) {
     /*
       OGN 'idXX' encoding proposal:
       - Bits 0..3: Aircraft type (0-15)
@@ -197,13 +196,19 @@ uint8_t Aprs::getSenderDetails(bool OnlineTracking, aircraft_t aircraftType) {
           111 = Other
 
       We will use:
-      Bits 5..7 = 011 for FANET -> 0x60
       Bit 4 = OnlineTracking << 4
       Bits 0..3 = aircraftType & 0x0F
+
+      For FLARM and ADS-L the caller passes the aircraft type in that protocol's
+      own numbering, which is what OGN expects in the low nibble.
     */
 
-    const uint8_t FANET_TECH_BITS = 0x60; // 0110 0000 -> FANET
-    uint8_t value = FANET_TECH_BITS | ((OnlineTracking ? 1 : 0) << 4) | (aircraftType & 0x0F);
+    // 001 = FLARM, 011 = FANET, 111 = other. ADS-L has no code of its own in
+    // the OGN id byte, so it is reported as "other".
+    uint8_t techBits = 0x60;
+    if (srcProto == TRACK_SRC_FLARM) techBits = 0x20;
+    else if (srcProto == TRACK_SRC_ADSL) techBits = 0xE0;
+    uint8_t value = techBits | ((OnlineTracking ? 1 : 0) << 4) | (aircraftType & 0x0F);
     return value;
 }
 
@@ -236,7 +241,7 @@ void Aprs::sendNameData(String devId,String name,float snr){
     String sTime = getActTimeString();
     if (sTime.length() <= 0) return;
     char buff[200];
-    snprintf(buff, sizeof(buff), "%s%s>%s,qAS,%s:>%sh Name=\"%s\" %0.1fdB\r\n","FNT",devId.c_str(),aprsTag,_user.c_str(),sTime.c_str(),name.c_str(),snr);
+    sprintf (buff,"%s%s>%s,qAS,%s:>%sh Name=\"%s\" %0.1fdB\r\n","FNT",devId.c_str(),aprsTag,_user.c_str(),sTime.c_str(),name.c_str(),snr);
     
     client->print(buff); 
     aprsconsole_print(buff);
@@ -264,37 +269,37 @@ bool Aprs::sendWeatherData(weatherData *wData){
     if (sTime.length() <= 0) return false;
     char buff[200];
     String send = "";
-    snprintf(buff, sizeof(buff), "FNT%s>%s,qAS,%s:/%sh%02d%02d.%02d%c/%03d%02d.%02d%c_%03d/%03dg%03d"
+    sprintf (buff,"FNT%s>%s,qAS,%s:/%sh%02d%02d.%02d%c/%03d%02d.%02d%c_%03d/%03dg%03d"
     ,wData->devId.c_str(),aprsTag,_user.c_str(),sTime.c_str(),latDeg,latMin/1000,latMin/10 %100,(wData->lat < 0)?'S':'N',lonDeg,lonMin/1000,lonMin/10 %100,(wData->lon < 0)?'W':'E',
     int(wData->wHeading),int(kmh2mph(wData->wSpeed)),int(kmh2mph(wData->wGust)));
     send += buff;
     if (wData->bTemp){
-        snprintf(buff, sizeof(buff), "t%03d",int(deg2f(wData->temp)));
+        sprintf (buff,"t%03d",int(deg2f(wData->temp)));
         send += buff;
     }
     if (wData->bRain){
         if (wData->rain1h >= 100){
             send += "r999";
         }else{
-            snprintf(buff, sizeof(buff), "r%03d",int(wData->rain1h * 10));
+            sprintf (buff,"r%03d",int(wData->rain1h * 10));
             send += buff;
         }
         if (wData->rain24h >= 100){
             send += "p999";
         }else{
-            snprintf(buff, sizeof(buff), "p%03d",int(wData->rain24h * 10));
+            sprintf (buff,"p%03d",int(wData->rain24h * 10));
             send += buff;
         }
     }
     if (wData->bHumidity){
-        snprintf(buff, sizeof(buff), "h%02d",mHum);
+        sprintf (buff,"h%02d",mHum);
         send += buff;
     }
     if (wData->bBaro){
-        snprintf(buff, sizeof(buff), "b%05d",int(wData->Baro * 10));
+        sprintf (buff,"b%05d",int(wData->Baro * 10));
         send += buff;
     }
-    snprintf(buff, sizeof(buff), " %0.1fdB\r\n",wData->snr);
+    sprintf (buff," %0.1fdB\r\n",wData->snr);
     send += buff;
 
     size_t res = client->print(send.c_str()); 
@@ -321,11 +326,11 @@ void Aprs::sendGroundTrackingData(time_t timestamp,float lat,float lon,float alt
   String sTime = getActTimeString(timestamp);
   if (sTime.length() <= 0) return;
   if (alt > 0.0){
-    snprintf(altBuff, sizeof(altBuff), "/A=%06d",int(alt * 3.28084));
+    sprintf(altBuff,"/A=%06d",int(alt * 3.28084));
   }else{
     altBuff[0] = 0;
   }
-  snprintf(buff, sizeof(buff), "%s%s>%s,qAS,%s:/%sh%02d%02d.%02d%c\\%03d%02d.%02d%cn%s !W%01d%01d! id%02X%s FNT%X %0.1fdB\r\n" //3F OGN-Tracker and device 15
+  sprintf (buff,"%s%s>%s,qAS,%s:/%sh%02d%02d.%02d%c\\%03d%02d.%02d%cn%s !W%01d%01d! id%02X%s FNT%X %0.1fdB\r\n" //3F OGN-Tracker and device 15
   ,getOrigin(adressType).c_str(),devId.c_str(),aprsTag,_user.c_str(),sTime.c_str(),latDeg,latMin/1000,latMin/10 %100,(lat < 0)?'S':'N',lonDeg,lonMin/1000,lonMin/10 %100,(lon < 0)?'W':'E',altBuff,int(latMin %10),int(latMin %10),getSenderDetails(true,aircraft_t::STATIC_OBJECT),devId.c_str(),state,snr);
   
   client->print(buff);
@@ -361,6 +366,8 @@ uint8_t Aprs::getFANETAircraftType(aircraft_t aircraftType){
 
 void Aprs::sendTrackingData(trackingData *td){
     if (initOk < INIT_FULL) return;
+    // Senders that asked not to be tracked are kept locally but never relayed.
+    if (td->noTrack) return;
     if ((td->aircraftType < 0) || (td->aircraftType > 15)){
         Serial.printf("wrong aircraftType %d --> set to unknown\n",(int)(td->aircraftType));
         td->aircraftType = acft_Other;
@@ -388,9 +395,16 @@ void Aprs::sendTrackingData(trackingData *td){
     pos += snprintf(&buff[pos],255-pos,"%03d/%03d",int(td->heading),int(td->speed * 0.53996));
     pos += snprintf(&buff[pos],255-pos,"/A=%06d",int(td->alt * 3.28084));
     pos += snprintf(&buff[pos],255-pos," !W%01d%01d! ",int(latMin %10),int(latMin %10));
-    pos += snprintf(&buff[pos],255-pos,"id%02X%s ",getSenderDetails(td->onlineTracking,(aircraft_t)(td->aircraftType)),td->devId.c_str());
+    // The id byte carries the technology and, for FLARM, the original FLARM
+    // aircraft type rather than the FANET type we mapped it to for the UI.
+    uint8_t idByte = (td->srcProto == TRACK_SRC_FANET)
+        ? getSenderDetails(td->onlineTracking,(aircraft_t)(td->aircraftType))
+        : getSenderDetails(td->onlineTracking,(aircraft_t)(td->nativeAircraftType), td->srcProto);
+    pos += snprintf(&buff[pos],255-pos,"id%02X%s ",idByte,td->devId.c_str());
     pos += snprintf(&buff[pos],255-pos,"%+04.ffpm ",td->climb*196.85f);
-    pos += snprintf(&buff[pos],255-pos,"FNT1%d ",getFANETAircraftType((aircraft_t)(td->aircraftType)));
+    if (td->srcProto == TRACK_SRC_FANET){
+        pos += snprintf(&buff[pos],255-pos,"FNT1%d ",getFANETAircraftType((aircraft_t)(td->aircraftType)));
+    }
     pos += snprintf(&buff[pos],255-pos,"%0.1fdB\r\n",td->snr);
     client->print(buff);
     aprsconsole_print(buff);
@@ -462,10 +476,10 @@ void Aprs::sendReceiverBeacon(String sTime){
     int lonMin = (roundf((lLon - int(lLon)) * 60 * 1000));
 
     if (AirMode){
-        snprintf(buff, sizeof(buff), "%s>%s,TCPIP*,qAC,%s:/%sh%02d%02d.%02d%cI%03d%02d.%02d%c&%03d/%03d/A=%06d !W%01d%01d!\r\n"
+        sprintf (buff,"%s>%s,TCPIP*,qAC,%s:/%sh%02d%02d.%02d%cI%03d%02d.%02d%c&%03d/%03d/A=%06d !W%01d%01d!\r\n"
                     ,_user.c_str(),aprsTag,_servername.c_str(),sTime.c_str(),latDeg,latMin/1000,latMin/10 %100,(_lat < 0)?'S':'N',lonDeg,lonMin/1000,lonMin/10 %100,(_lon < 0)?'W':'E',int(_heading),int(_speed * 0.53996),int(_alt * 3.28084),int(latMin %10),int(latMin %10));
     }else{
-        snprintf(buff, sizeof(buff), "%s>%s,TCPIP*,qAC,%s:/%sh%02d%02d.%02d%cI%03d%02d.%02d%c&/A=%06d\r\n"
+        sprintf (buff,"%s>%s,TCPIP*,qAC,%s:/%sh%02d%02d.%02d%cI%03d%02d.%02d%c&/A=%06d\r\n"
                     ,_user.c_str(),aprsTag,_servername.c_str(),sTime.c_str(),latDeg,latMin/1000,latMin/10 %100,(_lat < 0)?'S':'N',lonDeg,lonMin/1000,lonMin/10 %100,(_lon < 0)?'W':'E',int(_alt * 3.28084));
     }
 
@@ -482,7 +496,7 @@ String Aprs::getActTimeString(time_t timestamp){
   struct tm timeinfo;
   char buff[20];
   gmtime_r(&timestamp, &timeinfo);
-  snprintf(buff, sizeof(buff), "%02d%02d%02d",timeinfo.tm_hour,timeinfo.tm_min,timeinfo.tm_sec);
+  sprintf (buff,"%02d%02d%02d",timeinfo.tm_hour,timeinfo.tm_min,timeinfo.tm_sec);
   //log_i("%s",buff);
   return String(buff);
 }
@@ -491,7 +505,7 @@ String Aprs::getActTimeString(){
   char buff[20];
   if (timeStatus() == timeSet){
       //log_i("%d %d %d %d:%d:%d",year(),month(),day(),hour(),minute(),second());
-      snprintf(buff, sizeof(buff), "%02d%02d%02d",hour(),minute(),second());
+      sprintf (buff,"%02d%02d%02d",hour(),minute(),second());
       //log_i("%s",buff);
       return String(buff);
   }else{
@@ -502,7 +516,7 @@ String Aprs::getActTimeString(){
 String Aprs::getTimeStringFromTimestamp(time_t timestamp) {
     struct tm *tm = localtime(&timestamp);
     char buff[7]; // 6 digits + null terminator
-    snprintf(buff, sizeof(buff), "%02d%02d%02d", tm->tm_hour, tm->tm_min, tm->tm_sec);
+    sprintf(buff, "%02d%02d%02d", tm->tm_hour, tm->tm_min, tm->tm_sec);
     return String(buff);
 }
 

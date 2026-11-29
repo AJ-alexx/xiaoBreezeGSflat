@@ -12,8 +12,6 @@
 
 extern volatile bool receivedFlag;
 extern void webconsole_print(String in);
-extern Settings settings;
-// Note: Use getEffectiveMaxDevices() for runtime limit (may be reduced under memory pressure)
 extern weatherData weatherStore[MAX_DEVICES];
 extern trackingData trackingStore[MAX_DEVICES];
 
@@ -262,9 +260,6 @@ static bool transmitConfigPacket(const uint8_t* payload, size_t payloadLen) {
 }
 
 static void processConfigUpdate(const String& fanetId, uint32_t nonce = 0u) {
-  if(!settings.enableLoRaRemoteTx) {
-    return;
-  }
   // Loop until all pending configs for this device are confirmed.
   // The backend may track each setting as a separate session, so after one
   // confirm the next poll immediately re-checks rather than waiting 60 seconds.
@@ -340,10 +335,9 @@ static void processConfigUpdate(const String& fanetId, uint32_t nonce = 0u) {
 
 static String getUniqueDeviceIds(String* deviceIds, size_t maxDevices) {
   size_t count = 0;
-  int maxDev = getEffectiveMaxDevices();
   
   // Collect unique device IDs from weather stations
-  for(int i = 0; i < maxDev && count < maxDevices; i++) {
+  for(int i = 0; i < MAX_DEVICES && count < maxDevices; i++) {
     if(weatherStore[i].timestamp == 0 || weatherStore[i].vid == 0) {
       continue;
     }
@@ -367,7 +361,7 @@ static String getUniqueDeviceIds(String* deviceIds, size_t maxDevices) {
   }
   
   // Collect unique device IDs from tracking stations  
-  for(int i = 0; i < maxDev && count < maxDevices; i++) {
+  for(int i = 0; i < MAX_DEVICES && count < maxDevices; i++) {
     if(trackingStore[i].timestamp == 0 || trackingStore[i].vid == 0) {
       continue;
     }
@@ -401,7 +395,7 @@ void config_gs_begin() {
 }
 
 void config_gs_try_update(const hwInfoData& info) {
-  if(WiFi.status() != WL_CONNECTED || info.vid == 0 || !settings.enableLoRaRemoteTx) {
+  if(WiFi.status() != WL_CONNECTED || info.vid == 0) {
     return;
   }
 
@@ -424,7 +418,7 @@ void config_gs_try_update(const hwInfoData& info) {
 }
 
 void config_gs_check_device(const String& deviceId, uint32_t nonce) {
-  if(WiFi.status() != WL_CONNECTED || !settings.enableLoRaRemoteTx) {
+  if(WiFi.status() != WL_CONNECTED) {
     return;
   }
   processConfigUpdate(deviceId, nonce);

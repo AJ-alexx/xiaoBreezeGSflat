@@ -36,6 +36,16 @@ function sensorTypeToName(sensorType) {
   return `unknown(${sensorType})`;
 }
 
+const RESET_CAUSE_TEXT = ['power-on', 'watchdog', 'software', 'brown-out', 'external', 'several', 'unknown', 'unknown'];
+const AWAKE_CLASS_TEXT = ['< 1 %', '1-5 %', '5-20 %', '>= 20 %'];
+const SCHED_STATE_TEXT = ['free', 'learning', 'checking', 'synced', 'resync', '?', '?', '?'];
+const REPEATER_MODE_TEXT = ['off', 'classic', 'scheduled (listening)', 'scheduled'];
+
+function fanetIdText(vendor, address) {
+  return vendor.toString(16).toUpperCase().padStart(2, '0') +
+         address.toString(16).toUpperCase().padStart(4, '0');
+}
+
 function decodeHwInfoDebug(rawBytes) {
   const result = { decode_type: null };
   if (!Array.isArray(rawBytes) || rawBytes.length === 0) return result;
@@ -45,10 +55,17 @@ function decodeHwInfoDebug(rawBytes) {
   if (result.decode_type === 0x01 && bytes.length >= 11) {
     result.vbatt_mv = bytes[1] | (bytes[2] << 8);
     result.batt_perc = bytes[3];
-    result.pv_state = bytes[4];
+    // bit 0-1 charger state, bit 2-3 awake duty class (since firmware 1.2)
+    result.pv_state = bytes[4] & 0x03;
+    result.awake_class = (bytes[4] >> 2) & 0x03;
+    result.awake_class_text = AWAKE_CLASS_TEXT[result.awake_class];
     result.rx_count = bytes[5] | (bytes[6] << 8);
     result.forward_count = bytes[7] | (bytes[8] << 8);
     result.lbt_counter = bytes[9];
+    // resets since power-on mod 32, and the cause of the last one
+    result.resets = bytes[10] & 0x1F;
+    result.reset_cause = (bytes[10] >> 5) & 0x07;
+    result.reset_cause_text = RESET_CAUSE_TEXT[result.reset_cause];
   }
 
   if (result.decode_type === 0x02 && bytes.length >= 11) {
@@ -72,6 +89,43 @@ function decodeHwInfoDebug(rawBytes) {
     result.lbt_rssi_threshold = -bytes[2];
     result.sensor_integ_s = bytes[3];
     result.reduce_interval_voltage = 2 + bytes[4] / 100.0;
+    if (bytes.length >= 8) {
+      // Which pin map the firmware chose, and why; the bootloader version.
+      const hw = bytes[5];
+      result.hw_pin_map = hw & 0x0F;
+      result.hw_rev_text = result.hw_pin_map === 1 ? '2.5' : '2.4 or earlier';
+      result.hw_forced = ((hw >> 4) & 0x01) === 1;
+      result.hw_overruled = ((hw >> 5) & 0x01) === 1;
+      result.hw_id_pins = (hw >> 6) & 0x03;
+      const bl = bytes[6] | (bytes[7] << 8);
+      result.bootloader = bl ? `${(bl >> 12) & 0x0F}.${(bl >> 6) & 0x3F}.${bl & 0x3F}` : null;
+    }
+  }
+
+  if (result.decode_type === 0x04 && bytes.length >= 4) {
+    // Repeater report: header, then 5 bytes per followed station.
+    const flags = bytes[1];
+    result.repeater_mode = flags & 0x03;
+    result.repeater_mode_text = REPEATER_MODE_TEXT[result.repeater_mode];
+    result.repeater_scanning = ((flags >> 2) & 0x01) === 1;
+    result.repeater_stations_in_table = (flags >> 3) & 0x07;
+    result.repeater_dropped = ((flags >> 6) & 0x01) === 1;
+    result.repeater_rx_off = ((flags >> 7) & 0x01) === 1;
+    result.rx_duty = bytes[2];
+    result.forwarded = bytes[3];
+    result.stations = [];
+    for (let i = 4; i + 5 <= bytes.length; i += 5) {
+      const status = bytes[i + 4];
+      result.stations.push({
+        id: fanetIdText(bytes[i], bytes[i + 1] | (bytes[i + 2] << 8)),
+        period_s: bytes[i + 3],
+        state: status & 0x07,
+        state_text: SCHED_STATE_TEXT[status & 0x07],
+        misses: (status >> 3) & 0x03,
+        hw_state: (status >> 5) & 0x03,
+        hw_state_text: SCHED_STATE_TEXT[(status >> 5) & 0x03],
+      });
+    }
   }
 
   return result;
@@ -104,6 +158,8 @@ function buildHwInfoHtml(hi, merged) {
   }
   if (merged.vbatt_mv !== undefined)      items += row('Battery', (merged.vbatt_mv / 1000).toFixed(2) + ' V (' + merged.batt_perc + '%)');
   if (merged.pv_state !== undefined)      items += row('PV State', merged.pv_state);
+  if (merged.awake_class_text !== undefined) items += row('Awake', merged.awake_class_text);
+  if (merged.resets !== undefined)        items += row('Resets', merged.resets + ' (last: ' + merged.reset_cause_text + ')');
   if (merged.rx_count !== undefined)      items += row('FANET RX Count', merged.rx_count);
   if (merged.forward_count !== undefined) items += row('FANET FWD Count', merged.forward_count);
   if (merged.sensor_type_text !== undefined) items += row('Sensor Type', merged.sensor_type_text);
@@ -115,6 +171,20 @@ function buildHwInfoHtml(hi, merged) {
     if (merged.sensor_integ_s !== undefined) items += row('Sensor Integ.', merged.sensor_integ_s + ' s');
   }
   if (merged.reduce_interval_voltage !== undefined) items += row('Low Power Mode', merged.reduce_interval_voltage.toFixed(2) + ' V');
+  if (merged.hw_rev_text !== undefined)   items += row('Hardware', merged.hw_rev_text +
+                                            (merged.hw_forced ? ' (pinned)' : '') + (merged.hw_overruled ? ' (divider)' : ''));
+  if (merged.bootloader !== undefined)    items += row('Bootloader', merged.bootloader || 'unknown');
+  if (merged.repeater_mode !== undefined) {
+    items += row('Repeater', merged.repeater_mode_text +
+                 (merged.repeater_scanning ? ', scanning' : '') + (merged.repeater_rx_off ? ', RX off (undervoltage)' : ''));
+    items += row('Repeater RX duty', merged.rx_duty + ' %');
+    items += row('Forwarded', merged.forwarded + ' (' + merged.repeater_stations_in_table + ' stations' +
+                 (merged.repeater_dropped ? ', one dropped' : '') + ')');
+    (merged.stations || []).forEach((s) => {
+      items += row('  ' + s.id, (s.period_s ? s.period_s + ' s' : 'period ?') + ', ' + s.state_text +
+                   (s.misses ? ', ' + s.misses + ' missed' : '') + ', hwinfo ' + s.hw_state_text);
+    });
+  }
   // if (merged.slot_capacity_kb !== undefined) items += row('OTA Slot', merged.slot_capacity_kb + ' KiB');
   return `<div class="hwinfo-grid">${items}</div>`;
 }
@@ -184,6 +254,7 @@ const MOBILE_LABELS = {
   },
   trackingTable: {
     name: "Name",
+    src: "Src",
     acft: "Type",
     state: "State",
     dist: "Dist",
@@ -626,11 +697,6 @@ function getVal(id) {
 }
 
 function saveWiFi() {
-    if (!ws_connected) {
-      showError("WebSocket getrennt - WiFi speichern nicht möglich");
-      showToast("Speichern nicht möglich: keine Verbindung", "error");
-      return;
-    }
     const data = get_inputs_from_element('div_wifi')
     wsSend({ cmd: "save_wifi", ...data });
     setTimeout(loadFields, 150);
@@ -714,11 +780,42 @@ function updateAprsGuardUi(showMessage = false) {
   if (hint) {
     hint.style.display = setupComplete ? "none" : "block";
   }
+
+  // FLARM positions are transmitted relative to the receiver, so the station
+  // position has to be set before decoding can work at all. ADS-L sends absolute
+  // coordinates and has no such requirement.
+  const receiveFlarm = document.getElementById("receiveFlarm");
+  const flarmHint = document.getElementById("flarmHint");
+  if (receiveFlarm) {
+    receiveFlarm.disabled = !setupComplete;
+    if (!setupComplete) receiveFlarm.checked = false;
+  }
+  if (flarmHint) {
+    flarmHint.style.display = setupComplete ? "none" : "block";
+  }
+  updateRadioProtocolUi();
   if (!setupComplete && showMessage) {
     updateFieldsFromData({ msg: "APRS und Send-to-Breezedude bleiben deaktiviert: Bitte Name sowie Latitude/Longitude sorgsam setzen." });
   }
 }
 
+
+// The duty profile only means something when FANET has to share the radio with
+// at least one of the two FSK protocols. In every other case there is nothing to
+// divide, so the control is hidden rather than shown with no effect.
+function updateRadioProtocolUi() {
+  const fanet = document.getElementById("receiveFanet");
+  const flarm = document.getElementById("receiveFlarm");
+  const adsl  = document.getElementById("receiveAdsl");
+  const card  = document.getElementById("dutyProfileCard");
+  const warn  = document.getElementById("fanetOffWarning");
+
+  const fanetOn = !!(fanet && fanet.checked);
+  const fskOn   = !!((flarm && flarm.checked) || (adsl && adsl.checked));
+
+  if (card) card.style.display = (fanetOn && fskOn) ? "" : "none";
+  if (warn) warn.style.display = fanetOn ? "none" : "block";
+}
 
 function get_inputs_from_element(id){
   const inputs =  Array.from(document.getElementById(id).querySelectorAll("input, select"));
@@ -733,19 +830,18 @@ function get_inputs_from_element(id){
 }
 
 function saveSettings() {
-  if (!ws_connected) {
-    showError("WebSocket getrennt - Einstellungen speichern nicht möglich");
-    showToast("Speichern nicht möglich: keine Verbindung", "error");
-    return;
-  }
   const data = get_inputs_from_element('div_settings')
+  data.flarmDutyProfile = Number(data.flarmDutyProfile) || 0;
   if (!isRequiredSetupCompleteFromInputs()) {
     data.sendAPRS = false;
     data.sendBreezedude = false;
+    data.receiveFlarm = false;
     const sendAprs = document.getElementById("sendAPRS");
     const sendBreezedude = document.getElementById("sendBreezedude");
+    const receiveFlarm = document.getElementById("receiveFlarm");
     if (sendAprs) sendAprs.checked = false;
     if (sendBreezedude) sendBreezedude.checked = false;
+    if (receiveFlarm) receiveFlarm.checked = false;
     updateFieldsFromData({ msg: "APRS und Send-to-Breezedude bleiben deaktiviert bis Name und Position sorgsam gesetzt sind." });
   }
   wsSend({ cmd: "save_settings", ...data });
@@ -921,6 +1017,13 @@ setInterval(() => {
 
 function updateFieldsFromData(data) {
 
+  // Settings arriving from the device set the checkboxes directly, so the
+  // dependent visibility has to be re-evaluated afterwards.
+  if (data && (data.receiveFanet !== undefined || data.receiveFlarm !== undefined ||
+               data.receiveAdsl !== undefined)) {
+    setTimeout(updateRadioProtocolUi, 0);
+  }
+
   const updateLink = getEl("update_link");
   const updateNotice = getEl("update_notice");
 
@@ -1019,7 +1122,6 @@ function updateFieldsFromData(data) {
 
 window.addEventListener('load', () => {
   //document.getElementById("getLocationBtn").addEventListener("click", getUserLocation);
-    updateWsStatus(false);
     onWsReady(() => {
        // console.log("WebSocket connected, initializing requests...");
         loadFields();
@@ -1066,6 +1168,30 @@ window.addEventListener('load', () => {
         }
       });
     }
+
+    const flarmVerboseToggle = document.getElementById('flarmVerboseToggle');
+    if (flarmVerboseToggle) {
+      flarmVerboseToggle.addEventListener('change', () => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({cmd: "set_flarm_verbose", verbose: flarmVerboseToggle.checked}));
+        }
+      });
+    }
+
+    const adslVerboseToggle = document.getElementById('adslVerboseToggle');
+    if (adslVerboseToggle) {
+      adslVerboseToggle.addEventListener('change', () => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({cmd: "set_adsl_verbose", verbose: adslVerboseToggle.checked}));
+        }
+      });
+    }
+
+    ['receiveFanet', 'receiveFlarm', 'receiveAdsl'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', updateRadioProtocolUi);
+    });
+    updateRadioProtocolUi();
 
 });
 
@@ -1120,10 +1246,6 @@ function updateWsStatus(connected) {
     const wsStatus = document.getElementById('wsStatus');
     wsStatus.textContent = connected ? "Connected" : "Disconnected";
     wsStatus.style.color = connected ? "green" : "red";
-    const saveSettingsBtn = document.getElementById('saveSettingsBtn');
-    if (saveSettingsBtn) saveSettingsBtn.disabled = !connected;
-    const saveWiFiBtn = document.getElementById('saveWiFiBtn');
-    if (saveWiFiBtn) saveWiFiBtn.disabled = !connected;
 }
 
 // Display temporary error/status message
@@ -1156,6 +1278,14 @@ function initWebSocket() {
     const otaVerboseToggle = document.getElementById('otaVerboseToggle');
     if (otaVerboseToggle && otaVerboseToggle.checked) {
       ws.send(JSON.stringify({cmd: "set_ota_verbose", verbose: true}));
+    }
+    const flarmVerboseToggle = document.getElementById('flarmVerboseToggle');
+    if (flarmVerboseToggle && flarmVerboseToggle.checked) {
+      ws.send(JSON.stringify({cmd: "set_flarm_verbose", verbose: true}));
+    }
+    const adslVerboseToggle = document.getElementById('adslVerboseToggle');
+    if (adslVerboseToggle && adslVerboseToggle.checked) {
+      ws.send(JSON.stringify({cmd: "set_adsl_verbose", verbose: true}));
     }
 
     wsHeartbeatInterval = setInterval(() => {
@@ -1221,12 +1351,14 @@ function initWebSocket() {
     else if (data.weather && Array.isArray(data.weather)) {
       data.weather.forEach(station => {
           const stationId = station.vid.toString(16).toUpperCase().padStart(2, "0") + station.fanet_id.toString(16).toUpperCase().padStart(4, "0");
-          const hwInfo = stationHwInfo.get(stationId);
-          const fallbackName = hwInfo && hwInfo.merged ? hwInfo.merged.sensor_type_text : "";
+          if (isHiddenStationVid(station.vid)) {
+            removeWeatherStationById(stationId);
+            return;
+          }
 
           const rowData = {
               id: stationId,
-              name: station.name || fallbackName || "-",
+              name: station.name,
               lat: station.lat !== undefined ? station.lat.toFixed(5) : "-",
               lon: station.lon !== undefined ? station.lon.toFixed(5) : "-",
               dist: station.lat !== 0 ? calculateDistanceKm(station.lat, station.lon, getVal("lat"), getVal("lon")).toFixed(1) +" km" : "-",
@@ -1246,7 +1378,6 @@ function initWebSocket() {
           }
 
           upsertWeatherRow(rowData);
-          mapUpdateWeather(station, stationId);
       }); // {"weather":[{"vid":189,"fanet_id":50097,"name":"","rssi":-103,"snr":-9,"lat":47.74839,"lon":12.25035,"tLastMsg":1760421160,"temp":2,"wHeading":237.6563,"wSpeed":4.4,"wGust":8.6,"humidity":99.2,"baro":1028,"charge":93.33334}]}
 
     } else if (data.tracking && Array.isArray(data.tracking)) {
@@ -1269,19 +1400,23 @@ function initWebSocket() {
               snr: trk.snr !== undefined ? trk.snr + " dB" : "-",
               lastSeen: trk.tLastMsg !== undefined ? trk.tLastMsg*1000 : "-",
               state: trk.state !== undefined ? trk.state: "-",
+              // no-track targets are shown locally but never relayed to OGN
+              src: (trk.src || "FANET") + (trk.notrack ? " (no-track)" : ""),
           };
 
           upsertRow("trackingTable", rowData, liveTracking, [
-              "id", "name", "acft", "state", "dist", "alt", "spd", "climb", "heading", "rssi", "lastSeen" // "lat", "lon",
+              "id", "name", "src", "acft", "state", "dist", "alt", "spd", "climb", "heading", "rssi", "lastSeen" // "lat", "lon",
           ]);
-
-          mapUpdateTracking(trk, rowData.id);
       });
     }
     else if (data.hwinfo && Array.isArray(data.hwinfo)) {
       data.hwinfo.forEach(hi => {
         const fanetIdHex = Number(hi.fanet_id || 0).toString(16).toUpperCase().padStart(4, '0');
-        const hiddenStationVid = isHiddenStationVid(hi.vid);
+        if (isHiddenStationVid(hi.vid)) {
+          const hiddenStationId = hi.vid.toString(16).toUpperCase().padStart(2, "0") + fanetIdHex;
+          removeWeatherStationById(hiddenStationId);
+          return;
+        }
         const decodeType = Number.isFinite(Number(hi.decode_type))
           ? Number(hi.decode_type)
           : Number((Array.isArray(hi.rawBytes) && hi.rawBytes.length > 0) ? hi.rawBytes[0] : -1);
@@ -1300,9 +1435,6 @@ function initWebSocket() {
         stationHwInfo.set(stationId, { raw: hi, merged });
 
         if (!weatherStations.has(stationId)) {
-          if (hiddenStationVid) {
-            return;
-          }
           const lastSeen = newestHwTs > 0 ? newestHwTs * 1000 : Date.now();
           upsertWeatherRow({
             id: stationId,
@@ -1466,543 +1598,3 @@ function uploadFirmware() {
     };
     xhr.send(formData);
 }
-/* --- PAGE SWITCHER & TRACKING MAP --- */
-
-const LEAFLET_CSS_URL = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-const LEAFLET_JS_URL = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-const MAP_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const MAP_TILE_ATTRIBUTION = "&copy; OpenStreetMap contributors";
-const MAP_TRACK_MAX_POINTS = 500;
-const MAP_ENTRY_MAX_AGE_MS = 30 * 60 * 1000; // drop aircraft not seen for 30 min
-const AIRCRAFT_TYPE_NAMES = [
-  "Other", "Paraglider", "Hangglider", "Balloon",
-  "Glider", "Powered", "Helicopter", "UAV"
-];
-
-const PAGES = {
-  settings: { page: "page-settings", button: "navSettings" },
-  map: { page: "page-map", button: "navMap" }
-};
-
-const mapState = {
-  activePage: "settings",
-  requested: false,
-  ready: false,
-  fallback: false,
-  canvas: null,
-  map: null,
-  trackLayer: null,
-  weatherLayer: null,
-  gsMarker: null,
-  aircraft: new Map(),
-  weather: new Map(),
-  fittedBounds: null
-};
-
-function mapSetStatus(text) {
-  const el = getEl('mapStatus');
-  if (el) el.textContent = text;
-}
-
-function aircraftTypeName(acft) {
-  const idx = Number(acft);
-  return Number.isInteger(idx) && AIRCRAFT_TYPE_NAMES[idx] ? AIRCRAFT_TYPE_NAMES[idx] : "Unknown";
-}
-
-function showPage(name) {
-  const target = PAGES[name] ? name : "settings";
-  Object.keys(PAGES).forEach(key => {
-    const page = document.getElementById(PAGES[key].page);
-    const button = document.getElementById(PAGES[key].button);
-    const active = key === target;
-    if (page) page.classList.toggle('page--active', active);
-    if (button) {
-      button.classList.toggle('page-nav-btn--active', active);
-      button.setAttribute('aria-selected', active ? 'true' : 'false');
-    }
-  });
-  mapState.activePage = target;
-  try { localStorage.setItem('dashboardPage', target); } catch (e) { /* storage disabled */ }
-  if (target === 'map') loadMapLibrary();
-}
-
-function loadMapLibrary() {
-  if (mapState.ready) {
-    if (mapState.map) {
-      mapState.map.invalidateSize();
-      mapFitBounds(true);
-    }
-    return;
-  }
-  if (mapState.fallback) {
-    mapDrawFallback();
-    return;
-  }
-  if (mapState.requested) return;
-  mapState.requested = true;
-
-  const css = document.createElement('link');
-  css.rel = 'stylesheet';
-  css.href = LEAFLET_CSS_URL;
-  document.head.appendChild(css);
-
-  const script = document.createElement('script');
-  script.src = LEAFLET_JS_URL;
-  script.onload = () => initMap();
-  script.onerror = () => {
-    mapState.requested = false;
-    initFallbackMap();
-  };
-  document.head.appendChild(script);
-}
-
-function initMap() {
-  if (mapState.ready || typeof L === 'undefined') return;
-  const container = getEl('mapView');
-  if (!container) return;
-
-  const placeholder = getEl('mapPlaceholder');
-  if (placeholder) placeholder.remove();
-
-  mapState.map = L.map(container).setView([REQUIRED_DEFAULTS.lat, REQUIRED_DEFAULTS.lon], 9);
-  L.tileLayer(MAP_TILE_URL, { maxZoom: 18, attribution: MAP_TILE_ATTRIBUTION }).addTo(mapState.map);
-  mapState.trackLayer = L.layerGroup().addTo(mapState.map);
-  mapState.weatherLayer = L.layerGroup().addTo(mapState.map);
-  mapState.ready = true;
-
-  mapUpdateGroundStation();
-  mapState.aircraft.forEach(entry => mapRenderAircraft(entry));
-  mapState.weather.forEach(entry => mapRenderWeather(entry));
-  mapState.map.invalidateSize();
-  mapFitBounds(true);
-  mapUpdateStatus();
-}
-
-/* Offline fallback: simple canvas plot relative to the groundstation. */
-function initFallbackMap() {
-  if (mapState.fallback) return;
-  const container = getEl('mapView');
-  if (!container) return;
-
-  const placeholder = getEl('mapPlaceholder');
-  if (placeholder) placeholder.remove();
-
-  const canvas = document.createElement('canvas');
-  canvas.className = 'map-fallback-canvas';
-  container.appendChild(canvas);
-  mapState.fallback = true;
-  mapState.canvas = canvas;
-  mapSetStatus("Offline plot (no map tiles available)");
-  mapDrawFallback();
-}
-
-function mapDrawFallback() {
-  if (!mapState.fallback || mapState.activePage !== 'map') return;
-  const canvas = mapState.canvas;
-  if (!canvas || !canvas.getContext) return;
-
-  const rect = canvas.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
-  const width = Math.max(1, Math.round(rect.width));
-  const height = Math.max(1, Math.round(rect.height));
-  canvas.width = width * dpr;
-  canvas.height = height * dpr;
-
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-
-  const style = getComputedStyle(document.body);
-  const fg = style.color || '#000';
-  ctx.strokeStyle = fg;
-  ctx.fillStyle = fg;
-
-  const centerLat = parseFloat(getVal('lat'));
-  const centerLon = parseFloat(getVal('lon'));
-  const points = [];
-  mapState.aircraft.forEach(entry => entry.points.forEach(p => points.push(p)));
-  if (!Number.isFinite(centerLat) || !Number.isFinite(centerLon) || points.length === 0) {
-    ctx.globalAlpha = 0.7;
-    ctx.font = '14px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('No tracking data to plot', width / 2, height / 2);
-    return;
-  }
-
-  let maxDist = 1;
-  points.forEach(p => {
-    maxDist = Math.max(maxDist, calculateDistanceKm(centerLat, centerLon, p.lat, p.lon));
-  });
-  const radiusPx = Math.min(width, height) / 2 - 20;
-  const scale = radiusPx / (maxDist * 1.1);
-  const cx = width / 2;
-  const cy = height / 2;
-  const project = (lat, lon) => {
-    const x = calculateDistanceKm(centerLat, centerLon, centerLat, lon) * (lon >= centerLon ? 1 : -1);
-    const y = calculateDistanceKm(centerLat, centerLon, lat, centerLon) * (lat >= centerLat ? 1 : -1);
-    return [cx + x * scale, cy - y * scale];
-  };
-
-  ctx.globalAlpha = 0.25;
-  ctx.font = '11px sans-serif';
-  ctx.textAlign = 'left';
-  for (let i = 1; i <= 3; i++) {
-    const ringKm = (maxDist * 1.1) * i / 3;
-    ctx.beginPath();
-    ctx.arc(cx, cy, ringKm * scale, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillText(`${ringKm.toFixed(1)} km`, cx + 4, cy - ringKm * scale - 4);
-  }
-
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = '#dc2626';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 5, 0, Math.PI * 2);
-  ctx.fill();
-
-  const showTracks = mapTrackVisible();
-  mapState.aircraft.forEach(entry => {
-    if (!Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) return;
-    if (showTracks && entry.points.length > 1) {
-      ctx.strokeStyle = '#3b82f6';
-      ctx.beginPath();
-      entry.points.forEach((p, idx) => {
-        const [x, y] = project(p.lat, p.lon);
-        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-    }
-    const [x, y] = project(entry.lat, entry.lon);
-    ctx.fillStyle = '#3b82f6';
-    ctx.beginPath();
-    ctx.arc(x, y, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = fg;
-    ctx.font = '12px sans-serif';
-    ctx.fillText(entry.name || entry.id, x + 7, y + 4);
-  });
-
-  if (mapWeatherVisible()) {
-    mapState.weather.forEach(entry => {
-      if (!Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) return;
-      const [x, y] = project(entry.lat, entry.lon);
-      const heading = Number.isFinite(entry.wHeading) ? entry.wHeading : 0;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(heading * Math.PI / 180);
-      ctx.fillStyle = '#2faa75';
-      ctx.strokeStyle = '#1b6b48';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, -7);
-      ctx.lineTo(5, 6);
-      ctx.lineTo(0, 3);
-      ctx.lineTo(-5, 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    });
-    ctx.fillStyle = fg;
-  }
-}
-
-function mapUpdateGroundStation() {
-  if (!mapState.ready) return;
-  const lat = parseFloat(getVal('lat'));
-  const lon = parseFloat(getVal('lon'));
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-
-  if (!mapState.gsMarker) {
-    mapState.gsMarker = L.circleMarker([lat, lon], {
-      radius: 7, color: '#dc2626', weight: 2, fillColor: '#dc2626', fillOpacity: 0.8
-    }).bindTooltip('Groundstation').addTo(mapState.map);
-  } else {
-    mapState.gsMarker.setLatLng([lat, lon]);
-  }
-}
-
-function mapTrackVisible() {
-  const el = getEl('mapShowTracks');
-  return !el || el.checked;
-}
-
-function mapWeatherVisible() {
-  const el = getEl('mapShowWeather');
-  return !el || el.checked;
-}
-
-function escapeHtml(value) {
-  const text = String(value ?? '');
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function mapPopupContent(entry) {
-  const state = entry.state;
-  const stateText = (typeof state === 'string' && state.trim().length > 0) ? state : '';
-  const showState = stateText.length > 0 && stateText.toLowerCase() !== 'flying';
-  const safeName = escapeHtml(entry.name || entry.id);
-  const safeId = escapeHtml(entry.id);
-  const safeType = escapeHtml(aircraftTypeName(entry.acft));
-  const safeState = escapeHtml(stateText);
-  const lines = [
-    `<b>${safeName}</b>`,
-    `ID: ${safeId}`,
-    `Type: ${safeType}`,
-    showState ? `State: ${safeState}` : null,
-    Number.isFinite(entry.alt) ? `Alt: ${entry.alt.toFixed(0)} m` : null,
-    Number.isFinite(entry.spd) ? `Speed: ${entry.spd.toFixed(1)} km/h` : null,
-    Number.isFinite(entry.climb) ? `Climb: ${entry.climb.toFixed(1)} m/s` : null
-  ].filter(Boolean);
-  return lines.join('<br>');
-}
-
-function mapRenderAircraft(entry) {
-  if (!mapState.ready || !Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) return;
-
-  if (!entry.marker) {
-    entry.marker = L.circleMarker([entry.lat, entry.lon], {
-      radius: 6, color: '#1d4ed8', weight: 2, fillColor: '#3b82f6', fillOpacity: 0.9
-    }).addTo(mapState.trackLayer);
-  } else {
-    entry.marker.setLatLng([entry.lat, entry.lon]);
-  }
-  entry.marker.bindTooltip(entry.name || entry.id, { permanent: false });
-  entry.marker.bindPopup(mapPopupContent(entry));
-
-  const latlngs = entry.points.map(p => [p.lat, p.lon]);
-  if (!entry.line) {
-    entry.line = L.polyline(latlngs, { color: '#3b82f6', weight: 2, opacity: 0.8 }).addTo(mapState.trackLayer);
-  } else {
-    entry.line.setLatLngs(latlngs);
-  }
-  const showTrack = mapTrackVisible() && latlngs.length > 1;
-  entry.line.setStyle({ opacity: showTrack ? 0.8 : 0 });
-}
-
-function mapWindArrowHtml(heading) {
-  const rotation = Number.isFinite(heading) ? ((heading % 360) + 360) % 360 : 0;
-  return `<div class="wind-arrow" style="transform: rotate(${rotation}deg);">`
-    + '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">'
-    + '<path d="M12 2 L19 20 L12 16 L5 20 Z" fill="#2faa75" stroke="#1b6b48" stroke-width="1.5" stroke-linejoin="round"/>'
-    + '</svg></div>';
-}
-
-function mapWindArrowIcon(heading) {
-  return L.divIcon({
-    className: 'wind-arrow-icon',
-    html: mapWindArrowHtml(heading),
-    iconSize: [24, 24],
-    iconAnchor: [12, 12],
-    popupAnchor: [0, -12]
-  });
-}
-
-function mapRenderWeather(entry) {
-  if (!mapState.ready || !Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) return;
-
-  const heading = Number.isFinite(entry.wHeading) ? entry.wHeading : null;
-  if (!entry.marker) {
-    entry.marker = L.marker([entry.lat, entry.lon], {
-      icon: mapWindArrowIcon(heading)
-    }).addTo(mapState.weatherLayer);
-    entry.markerHeading = heading;
-  } else {
-    entry.marker.setLatLng([entry.lat, entry.lon]);
-    if (entry.markerHeading !== heading) {
-      entry.marker.setIcon(mapWindArrowIcon(heading));
-      entry.markerHeading = heading;
-    }
-  }
-  const details = [
-    `<b>${entry.name || entry.id}</b>`,
-    Number.isFinite(entry.temp) ? `Temp: ${entry.temp.toFixed(1)} °C` : null,
-    Number.isFinite(entry.wSpeed) ? `Wind: ${entry.wSpeed.toFixed(1)} km/h` : null,
-    Number.isFinite(entry.wGust) ? `Gust: ${entry.wGust.toFixed(1)} km/h` : null,
-    Number.isFinite(entry.wHeading) ? `Dir: ${entry.wHeading.toFixed(0)}°` : null
-  ].filter(Boolean);
-  entry.marker.bindPopup(details.join('<br>'));
-
-  if (mapState.weatherLayer) {
-    if (mapWeatherVisible()) {
-      if (!mapState.map.hasLayer(mapState.weatherLayer)) mapState.weatherLayer.addTo(mapState.map);
-    } else if (mapState.map.hasLayer(mapState.weatherLayer)) {
-      mapState.map.removeLayer(mapState.weatherLayer);
-    }
-  }
-}
-
-function mapRemoveEntry(collection, id) {
-  const entry = collection.get(id);
-  if (!entry) return;
-  if (entry.marker && entry.marker.remove) entry.marker.remove();
-  if (entry.line && entry.line.remove) entry.line.remove();
-  collection.delete(id);
-}
-
-function mapPruneOldEntries() {
-  const now = Date.now();
-  [mapState.aircraft, mapState.weather].forEach(collection => {
-    for (const [id, entry] of collection.entries()) {
-      if (now - Number(entry.lastSeen || now) > MAP_ENTRY_MAX_AGE_MS) {
-        mapRemoveEntry(collection, id);
-      }
-    }
-  });
-}
-
-function mapUpdateStatus() {
-  mapPruneOldEntries();
-  const count = mapState.aircraft.size;
-  if (mapState.fallback) {
-    mapSetStatus(count === 0
-      ? "Offline plot (no map tiles available)"
-      : `Offline plot - ${count} aircraft tracked`);
-  } else if (count === 0) {
-    mapSetStatus("No tracking data yet");
-  } else {
-    mapSetStatus(`${count} aircraft tracked`);
-  }
-}
-
-function mapCurrentBounds() {
-  const points = [];
-  mapState.aircraft.forEach(entry => {
-    if (Number.isFinite(entry.lat) && Number.isFinite(entry.lon)) {
-      points.push([entry.lat, entry.lon]);
-    }
-  });
-  if (mapState.gsMarker) points.push(mapState.gsMarker.getLatLng());
-  return points.length ? L.latLngBounds(points).pad(0.2) : null;
-}
-
-function mapFitBounds(force) {
-  if (!mapState.ready || mapState.activePage !== 'map') return;
-  const follow = getEl('mapFollow');
-  if (follow && !follow.checked) return;
-
-  const bounds = mapCurrentBounds();
-  if (!bounds) return;
-
-  if (!force && mapState.fittedBounds
-      && mapState.fittedBounds.contains(bounds.getSouthWest())
-      && mapState.fittedBounds.contains(bounds.getNorthEast())) {
-    if (typeof mapState.map.panInsideBounds === 'function') {
-      mapState.map.panInsideBounds(bounds, { padding: [20, 20] });
-    }
-    return;
-  }
-
-  mapState.fittedBounds = bounds;
-  mapState.map.fitBounds(bounds, { maxZoom: 14 });
-}
-
-function mapUpdateTracking(trk, id) {
-  const lat = Number(trk.lat);
-  const lon = Number(trk.lon);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
-
-  const rawTs = Number(trk.tLastMsg) * 1000;
-  const ts = rawTs > 100000000 ? rawTs : Date.now();
-
-  let entry = mapState.aircraft.get(id);
-  if (!entry) {
-    entry = { id, points: [], marker: null, line: null };
-    mapState.aircraft.set(id, entry);
-  }
-  entry.name = trk.name || id;
-  entry.state = trk.state;
-  entry.acft = trk.acft;
-  entry.alt = Number(trk.alt);
-  entry.spd = Number(trk.spd);
-  entry.climb = Number(trk.climb);
-  entry.lat = lat;
-  entry.lon = lon;
-  entry.lastSeen = ts;
-
-  const last = entry.points[entry.points.length - 1];
-  if (!last || last.lat !== lat || last.lon !== lon) {
-    entry.points.push({ lat, lon, ts });
-    if (entry.points.length > MAP_TRACK_MAX_POINTS) entry.points.shift();
-  }
-
-  mapUpdateGroundStation();
-  mapRenderAircraft(entry);
-  mapUpdateStatus();
-  mapFitBounds(false);
-  mapDrawFallback();
-}
-
-function mapUpdateWeather(station, id) {
-  const lat = Number(station.lat);
-  const lon = Number(station.lon);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
-
-  const rawTs = Number(station.tLastMsg) * 1000;
-  let entry = mapState.weather.get(id);
-  if (!entry) {
-    entry = { id, marker: null };
-    mapState.weather.set(id, entry);
-  }
-  entry.name = station.name || id;
-  entry.lat = lat;
-  entry.lon = lon;
-  entry.temp = Number(station.temp);
-  entry.wSpeed = Number(station.wSpeed);
-  entry.wGust = Number(station.wGust);
-  entry.wHeading = Number(station.wHeading);
-  entry.lastSeen = rawTs > 100000000 ? rawTs : Date.now();
-
-  mapRenderWeather(entry);
-  mapDrawFallback();
-}
-
-function mapClearTracks() {
-  mapState.aircraft.forEach(entry => {
-    entry.points = entry.lat !== undefined ? [{ lat: entry.lat, lon: entry.lon, ts: Date.now() }] : [];
-    if (entry.line) entry.line.setLatLngs(entry.points.map(p => [p.lat, p.lon]));
-  });
-  mapUpdateStatus();
-  mapDrawFallback();
-}
-
-window.addEventListener('load', () => {
-  let storedPage = null;
-  try { storedPage = localStorage.getItem('dashboardPage'); } catch (e) { /* storage disabled */ }
-  showPage(storedPage === 'map' ? 'map' : 'settings');
-
-  const clearBtn = getEl('mapClearTracks');
-  if (clearBtn) clearBtn.addEventListener('click', mapClearTracks);
-
-  const showTracks = getEl('mapShowTracks');
-  if (showTracks) {
-    showTracks.addEventListener('change', () => {
-      mapState.aircraft.forEach(entry => mapRenderAircraft(entry));
-      mapDrawFallback();
-    });
-  }
-
-  const showWeather = getEl('mapShowWeather');
-  if (showWeather) {
-    showWeather.addEventListener('change', () => {
-      mapDrawFallback();
-      if (!mapState.ready || !mapState.weatherLayer) return;
-      if (showWeather.checked) {
-        mapState.weatherLayer.addTo(mapState.map);
-      } else {
-        mapState.map.removeLayer(mapState.weatherLayer);
-      }
-    });
-  }
-
-  const follow = getEl('mapFollow');
-  if (follow) follow.addEventListener('change', () => mapFitBounds(true));
-
-  window.addEventListener('resize', () => mapDrawFallback());
-});
