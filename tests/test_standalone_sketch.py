@@ -21,7 +21,6 @@ class StandaloneSketchTest(unittest.TestCase):
         self.assertNotIn('#include "web_assets.h"', text)
         self.assertNotIn("esp32FOTA", text)
         self.assertNotIn("esp_rom_spiflash_write", text)
-        self.assertIn((ROOT / "LICENSE-FAMP.txt").read_text(), text)
 
     def test_embedded_gzip_assets_are_exact_upstream_web_files(self):
         header = BUILDER.web_header()

@@ -9,7 +9,7 @@
 // transmissions using SRD-860 frequency band", ED Decision 2022/024/R, and
 // cross-checked against SoftRF's ads-l.h reference implementation.
 //
-// The modulation is identical to FAMP - 2-GFSK, 100 kbps chip rate,
+// The physical layer is identical to FLARM legacy - 2-GFSK, 100 kbps chip rate,
 // +-50 kHz deviation, BT 0.5, Manchester encoded, on 868.2 and 868.4 MHz. Only
 // the sync word and the frame length differ, so the radio configuration is
 // shared with the FLARM path.

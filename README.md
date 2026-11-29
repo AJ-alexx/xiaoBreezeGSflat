@@ -130,36 +130,6 @@ Vorwaertsdeklarationen und die Trennung gleichnamiger privater Decoder-Helfer
 sind fuer die Zusammenfuehrung in einen Arduino-Sketch erforderlich.
 Die kompilierte Firmware ist nicht am realen Kit hardwaregetestet.
 
-## FLARM/FAMP-Empfang
-
-Der bisherige Legacy-v6/v7-Decoder wurde entfernt. Der optionale FLARM-Empfang
-verwendet jetzt **FAMP Version 3 nach FTD-116, Dokumentversion 1.02**.
-FAMP-Empfang benoetigt eine korrekt eingestellte Stationsposition und gueltige
-UTC-Zeit (NTP). Die Bodenstation sendet keine FLARM/FAMP-Funkpakete.
-Alte v6/v7-Geraete werden durch diesen Decoder nicht mehr empfangen.
-
-In Europa gelten 868,2 MHz von 450-820 ms und 868,4 MHz von 830-1200 ms
-nach jeder vollen UTC-Sekunde. Die Firmware nutzt weiterhin die waehlbare
-FANET/FLARM/ADS-L-Zeitaufteilung. Der SX1262 verwendet fuer den spezifizierten
-200-kHz-Kanal den naechstbreiteren verfuegbaren Empfangsfilter (234,3 kHz).
-FAMP-Hoehen beziehen sich auf das **WGS84-Ellipsoid**, nicht auf MSL.
-
-**No Track ist ein Datenschutzflag, kein Bodenstatus.** Solche Pakete werden
-nicht gespeichert, nicht im Debugprotokoll ausgegeben und nicht weitergeleitet.
-Der getrennte Bewegungszustand **On Ground** verhindert die Weiterleitung nicht.
-Stealth-Pakete bleiben wie bisher nur lokal. 32-Bit-EPRA- und erweiterte
-40-Bit-FLARM-Adressen werden vollstaendig lokal verarbeitet; aufeinanderfolgende
-EPRA-Adressen werden mit der angekuendigten Folgeadresse zusammengefuehrt.
-Sie werden nicht auf 24 Bit gekuerzt und nicht ueber das bisherige OGN/APRS-Format
-weitergeleitet. Neue FAMP-Flugzeugtypen werden fuer die Anzeige und, bei
-24-Bit-Adressen, fuer OGN auf die passenden vorhandenen Kategorien abgebildet.
-
-Die FLARM-Bedingungen aus Anhang 1 stehen in [LICENSE-FAMP.txt](LICENSE-FAMP.txt)
-und werden vollstaendig in den Einzel-Sketch eingebettet. Die oeffentliche
-FFPP-Lizenz ist auf nichtkommerziellen, privaten/Amateur- oder Forschungs-Empfang
-beschraenkt. Darueber hinausgehende Nutzung erfordert eine gesonderte Freigabe
-von FLARM Technology; die Projektlizenz erweitert diese Rechte nicht.
-
 ## Lizenz
 
 Copyright 2025 Breezedude. **CC BY-NC 4.0, nur nichtkommerzielle Nutzung**,

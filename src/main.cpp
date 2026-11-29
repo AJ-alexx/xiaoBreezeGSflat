@@ -201,19 +201,21 @@ void configure_lora_radio(bool fastMode) {
 // exclusive: FANET is LoRa, FLARM and ADS-L are 2-GFSK with different sync
 // words. Only one can be received at a time.
 //
-// FAMP uses 868.2 MHz between 450-820 ms and 868.4 MHz between 830-1200 ms
-// after each UTC second (FTD-116 v1.02). A stationary station with NTP can aim
+// FLARM does not transmit continuously: in zone 1 (Europe) it uses 868.2 MHz
+// between 400-800 ms and 868.4 MHz between 850-1200 ms after each UTC second,
+// and the band is silent in between (window boundaries from GXAirCom
+// lib/FANETLORA/radio/fmac.h). A stationary station with NTP can therefore aim
 // straight at those windows instead of sweeping blindly.
 //
 // ADS-L has no such structure - it uses CSMA with a random backoff (spec D.4),
 // so a sender may transmit at any time. Its capture rate is simply proportional
 // to dwell time, which means the ADS-L window can be placed anywhere.
 //
-// NTP is less precise than GPS PPS. Start early and listen beyond frame 2,
-// but switch channels in the actual 820-830 ms inter-frame gap.
+// The guard band is wider than GXAirCom's 30 ms because NTP jitters more than a
+// GPS PPS pulse.
 #define FLARM_GUARD_MS       60
-#define FLARM_LOW_BEGIN_MS   (450 - FLARM_GUARD_MS)
-#define FLARM_HIGH_BEGIN_MS  825
+#define FLARM_LOW_BEGIN_MS   (400 - FLARM_GUARD_MS)
+#define FLARM_HIGH_BEGIN_MS  (850 - FLARM_GUARD_MS)
 #define FLARM_WINDOW_END_MS  (1200 + FLARM_GUARD_MS)
 
 // ADS-L dwell, split evenly over both channels. Sized to match the FLARM
@@ -272,7 +274,7 @@ static const uint8_t* fsk_periods() {
   }
 }
 
-// FAMP uses adaptive coordinate compression, so
+// The FLARM v7 packet only carries the low bits of latitude/longitude, so
 // without a configured station position nothing can be reconstructed. ADS-L
 // transmits absolute coordinates and has no such requirement.
 static bool flarm_position_known() {
@@ -300,38 +302,28 @@ static bool mode_is_adsl(RadioMode m) {
   return m == RADIO_MODE_ADSL_LOW || m == RADIO_MODE_ADSL_HIGH;
 }
 
-// Keep ADS-L's existing receive filter; FAMP requires a 200 kHz channel.
-static int16_t radio_apply_fsk_protocol(RadioMode mode) {
+// Applies the sync word and frame length of one of the two GFSK protocols. They
+// share the entire modem configuration - 100 kbps, +-50 kHz, BT 0.5, Manchester,
+// same channels - and differ only in these two settings.
+static void radio_apply_fsk_protocol(RadioMode mode) {
   const bool adsl = mode_is_adsl(mode);
-  // Include the unencoded preamble suffix (1001 twice) before Manchester(sync).
-  static const uint8_t flarmSync[7] = { 0x99, 0xA5, 0xA9, 0x55, 0x66, 0x65, 0x96 };
+  static const uint8_t flarmSync[6] = { 0xA5, 0xA9, 0x55, 0x66, 0x65, 0x96 };
 
   // Sync word must be set before the packet length: RadioLib derives the
   // preamble detector length from the sync word and preamble length together.
-  int16_t state = adsl
-      ? radio_phy->setSyncWord((uint8_t*)ADSL_SYNCWORD, ADSL_SYNCWORD_LEN)
-      : radio_phy->setSyncWord((uint8_t*)flarmSync, sizeof(flarmSync));
-  if (state != RADIOLIB_ERR_NONE) return state;
-  // Detect 8 alternating symbols, accepting even FAMP's shortest 10-symbol
-  // preamble. The remaining 10011001 is consumed as part of the sync word.
-  state = radio_phy->setPreambleLength(8);
-  if (state != RADIOLIB_ERR_NONE) return state;
+  if (adsl) {
+    radio_phy->setSyncWord((uint8_t*)ADSL_SYNCWORD, ADSL_SYNCWORD_LEN);
+  } else {
+    radio_phy->setSyncWord((uint8_t*)flarmSync, sizeof(flarmSync));
+  }
 
   const uint8_t rawLen = adsl ? ADSL_RAW_LEN : FLARM_RAW_LEN;
   switch (lora_module) {
-    case RADIO_MODULE_SX1276:
-      state = radio_sx1276.setRxBandwidth(adsl ? 125.0f : 200.0f);
-      if (state == RADIOLIB_ERR_NONE) state = radio_sx1276.fixedPacketLengthMode(rawLen);
-      break;
-    case RADIO_MODULE_LLCC68:
-    case RADIO_MODULE_SX1262:
-      // SX126x has no exact 200 kHz filter; use the next wider supported one.
-      state = static_cast<SX126x*>(radio_phy)->setRxBandwidth(adsl ? 117.3f : 234.3f);
-      if (state == RADIOLIB_ERR_NONE) state = static_cast<SX126x*>(radio_phy)->fixedPacketLengthMode(rawLen);
-      break;
-    default: return RADIOLIB_ERR_UNKNOWN;
+    case RADIO_MODULE_SX1276: radio_sx1276.fixedPacketLengthMode(rawLen); break;
+    case RADIO_MODULE_LLCC68: radio_llcc68.fixedPacketLengthMode(rawLen); break;
+    case RADIO_MODULE_SX1262: radio_sx1262.fixedPacketLengthMode(rawLen); break;
+    default: break;
   }
-  return state;
 }
 
 static bool radio_apply_mode(RadioMode mode) {
@@ -345,11 +337,7 @@ static bool radio_apply_mode(RadioMode mode) {
   if (mode != RADIO_MODE_FANET && radio_mode != RADIO_MODE_FANET) {
     radio_phy->standby();
     if (mode_is_adsl(mode) != mode_is_adsl(radio_mode)) {
-      const int16_t state = radio_apply_fsk_protocol(mode);
-      if (state != RADIOLIB_ERR_NONE) {
-        Serial.printf("FSK protocol configuration failed: %d\n", state);
-        return false;
-      }
+      radio_apply_fsk_protocol(mode);
     }
     if (radio_phy->setFrequency(freq) != RADIOLIB_ERR_NONE) return false;
     radio_mode = mode;
@@ -388,8 +376,10 @@ static bool radio_apply_mode(RadioMode mode) {
     return true;
   }
 
-  // FAMP (FTD-116 section 2) and ADS-L use 2-GFSK, 100 kbps, +-50 kHz,
-  // BT 0.5 and Manchester encoding, with CRC checked in software.
+  // Shared GFSK PHY of FLARM (GXAirCom lib/FANETLORA/radio/LoRa.cpp) and ADS-L
+  // (EASA spec C.2): 2-GFSK, 100 kbps, +-50 kHz deviation, BT 0.5, 8 bit
+  // preamble, 6 byte sync word, Manchester encoded payload, no hardware CRC and
+  // no whitening. Sync word and frame length are set per protocol below.
   int16_t state = RADIOLIB_ERR_UNKNOWN;
 
   switch (lora_module) {
@@ -435,11 +425,7 @@ static bool radio_apply_mode(RadioMode mode) {
       break;
   }
 
-  state = radio_apply_fsk_protocol(mode);
-  if (state != RADIOLIB_ERR_NONE) {
-    Serial.printf("FSK protocol configuration failed: %d\n", state);
-    return false;
-  }
+  radio_apply_fsk_protocol(mode);
 
   radio_mode = mode;
   receivedFlag = false;
@@ -919,13 +905,13 @@ static void flarm_verbose_dump(const uint8_t* raw, const uint8_t* payload, int r
   flarm_debug_print(String("FLARM raw(52) rssi=") + rssi + "dBm: " + flarm_hex(raw, FLARM_RAW_LEN));
   flarm_debug_print(String("FLARM manchester-decoded(26): ") + flarm_hex(payload, FLARM_PAYLOAD_LEN));
 
-  uint16_t received = uint16_t(payload[24]) | (uint16_t(payload[25]) << 8);
+  uint16_t received = ((uint16_t)payload[24] << 8) | payload[25];
   uint16_t computed = flarm_crc(payload);
   char hdr[192];
   snprintf(hdr, sizeof(hdr),
            "FLARM header: addr=%02X%02X%02X byte3=0x%02X (type=%u addr_type=%u) crc rx=%04X calc=%04X %s",
            payload[2], payload[1], payload[0], payload[3],
-           payload[3] & 0x0F, (payload[3] >> 4) & 0x03,
+           payload[3] & 0x0F, (payload[3] >> 4) & 0x07,
            received, computed, (received == computed) ? "OK" : "MISMATCH");
   flarm_debug_print(hdr);
 }
@@ -942,7 +928,6 @@ void handle_flarm(){
   int state = radio_phy->readData(raw, FLARM_RAW_LEN);
   radio_phy->startReceive(); // keep listening for the rest of the window
   if (state != RADIOLIB_ERR_NONE) {
-    if (flarm_verbose_ws) flarm_debug_print(String("FAMP read failed: ") + state);
     return;
   }
   flarm_rx_frames++;
@@ -950,33 +935,16 @@ void handle_flarm(){
   uint8_t payload[FLARM_PAYLOAD_LEN];
   flarm_manchester_decode(raw, payload);
 
+  if (flarm_verbose_ws) {
+    flarm_verbose_dump(raw, payload, (int)radio_phy->getRSSI());
+  }
+
   // A failing CRC means the radio parameters are right but the frame was noise
   // or a collision; a failing decode points at the key schedule instead. Keeping
   // the two apart is what makes a field problem diagnosable.
   if (!flarm_check_crc(payload)) {
     flarm_crc_errors++;
     return;
-  }
-  // No Track forbids ground-station storage and forwarding, including raw logs.
-  if (payload[6] & 0x80) {
-    trackingData privateTarget{};
-    privateTarget.srcProto = TRACK_SRC_FLARM;
-    privateTarget.flarmAddressType = (payload[3] >> 4) & 3;
-    privateTarget.flarmAddress = uint32_t(payload[0]) | (uint32_t(payload[1]) << 8) |
-                                (uint32_t(payload[2]) << 16);
-    if (privateTarget.flarmAddressType == 0) {
-      privateTarget.flarmAddress |= uint64_t(payload[5]) << 24;
-    } else if (privateTarget.flarmAddressType == 3) {
-      privateTarget.flarmAddress |= uint64_t(payload[4]) << 24 | uint64_t(payload[5]) << 32;
-    }
-    privateTarget.timestamp = time(nullptr);
-    for (auto& stored : trackingStore) {
-      if (stored.timestamp && stored.matches(privateTarget)) stored = trackingData{};
-    }
-    return;
-  }
-  if (flarm_verbose_ws) {
-    flarm_verbose_dump(raw, payload, (int)radio_phy->getRSSI());
   }
 
   FlarmTarget target;
@@ -993,8 +961,8 @@ void handle_flarm(){
   if (flarm_verbose_ws) {
     char line[192];
     snprintf(line, sizeof(line),
-             "FAMP ok v%u addr=%010llX type=%u acft=%u %.5f/%.5f alt=%.0fm spd=%.0fkm/h climb=%.1f crs=%.0f%s%s",
-             target.protoVersion, (unsigned long long)target.addr, target.addrType, target.aircraftType,
+             "FLARM ok v%u addr=%06X type=%u acft=%u %.5f/%.5f alt=%.0fm spd=%.0fkm/h climb=%.1f crs=%.0f%s%s",
+             target.protoVersion, (unsigned)target.addr, target.addrType, target.aircraftType,
              target.lat, target.lon, target.altitude, target.speed, target.climb, target.course,
              target.noTrack ? " NOTRACK" : "", target.stealth ? " STEALTH" : "");
     flarm_debug_print(line);
@@ -1003,17 +971,10 @@ void handle_flarm(){
   trackingData td;
   td.vid       = (uint8_t)(target.addr >> 16);
   td.fanet_id  = (uint16_t)(target.addr & 0xFFFF);
-  char address[11];
-  const int addressWidth = target.addrType == 0 ? 8 : target.addrType == 3 ? 10 : 6;
-  snprintf(address, sizeof(address), "%0*llX", addressWidth, (unsigned long long)target.addr);
-  td.devId     = address;
-  td.flarmAddress = target.addr;
-  td.flarmNextAddress = target.nextAddr;
-  td.flarmAddressType = target.addrType;
+  td.devId     = FANET2String(td.vid, td.fanet_id);
   td.rssi      = (int)radio_phy->getRSSI();
   td.snr       = 0; // GFSK has no SNR figure
-  td.timestamp = target.timestamp;
-  td.last_send = 0;
+  td.timestamp = time(nullptr);
   td.lat       = target.lat;
   td.lon       = target.lon;
   td.alt       = target.altitude;
@@ -1025,17 +986,17 @@ void handle_flarm(){
   td.heading   = target.course;
   td.state     = target.onGround ? state_Other : state_Flying;
   td.srcProto  = TRACK_SRC_FLARM;
-  // Preserve the conservative stealth policy. APRS cannot represent EPRA or
-  // extended FLARM addresses without truncation, so those remain local.
-  td.noTrack   = target.stealth;
-  td.onlineTracking = !td.noTrack && (target.addrType == 1 || target.addrType == 2);
+  // Both flags mean "do not publish me"; keep them locally for debugging but
+  // never forward them.
+  td.noTrack   = target.noTrack || target.stealth;
+  td.onlineTracking = !td.noTrack;
   td.nativeAircraftType = target.aircraftType;
 
   int i = storeTrackingData(td);
   if (millis() - trackingStore[i].last_send > 800){ // filter forwarded duplicates
     trackingStore[i].last_send = millis();
     ws.textAll(packTracking(&trackingStore[i]));
-    if(td.onlineTracking && aprs.connected()){
+    if(!td.noTrack && aprs.connected()){
       aprs.sendTrackingData(&trackingStore[i]);
     }
   }
