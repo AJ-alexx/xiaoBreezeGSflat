@@ -208,7 +208,13 @@ uint8_t Aprs::getSenderDetails(bool OnlineTracking, aircraft_t aircraftType, uin
     uint8_t techBits = 0x60;
     if (srcProto == TRACK_SRC_FLARM) techBits = 0x20;
     else if (srcProto == TRACK_SRC_ADSL) techBits = 0xE0;
-    uint8_t value = techBits | ((OnlineTracking ? 1 : 0) << 4) | (aircraftType & 0x0F);
+    // FAMP adds eVTOL and three UAV categories beyond OGN's four-bit type field.
+    uint8_t ognAircraftType = uint8_t(aircraftType);
+    if (srcProto == TRACK_SRC_FLARM) {
+        if (ognAircraftType == 16) ognAircraftType = 3;
+        else if (ognAircraftType >= 17 && ognAircraftType <= 19) ognAircraftType = 13;
+    }
+    uint8_t value = techBits | ((OnlineTracking ? 1 : 0) << 4) | (ognAircraftType & 0x0F);
     return value;
 }
 
@@ -368,6 +374,8 @@ void Aprs::sendTrackingData(trackingData *td){
     if (initOk < INIT_FULL) return;
     // Senders that asked not to be tracked are kept locally but never relayed.
     if (td->noTrack) return;
+    if (td->srcProto == TRACK_SRC_FLARM &&
+        (td->flarmAddressType == 0 || td->flarmAddressType == 3)) return;
     if ((td->aircraftType < 0) || (td->aircraftType > 15)){
         Serial.printf("wrong aircraftType %d --> set to unknown\n",(int)(td->aircraftType));
         td->aircraftType = acft_Other;
