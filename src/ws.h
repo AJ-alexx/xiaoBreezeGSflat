@@ -335,6 +335,8 @@ String packTracking(trackingData *td) {
     t["vid"] = td->vid;
     t["name"] = td->name;
     t["fanet_id"] = td->fanet_id;
+    t["devId"] = td->devId;
+    if (td->srcProto == TRACK_SRC_FLARM) t["addressType"] = td->flarmAddressType;
     t["rssi"] = td->rssi;
     t["snr"] = td->snr;
     t["lat"] = td->lat;

@@ -913,7 +913,8 @@ function wsSend(obj) {
 
 // Function to create or update a table row
 function upsertRow(tableId, data, rowMap, columns) {
-  let row = rowMap.get(data.id);
+  const rowKey = data.rowKey || data.id;
+  let row = rowMap.get(rowKey);
 
   if (!row) {
     // Create a new row
@@ -928,7 +929,7 @@ function upsertRow(tableId, data, rowMap, columns) {
     
     // Append to table
     table.appendChild(row);
-    rowMap.set(data.id, row);
+    rowMap.set(rowKey, row);
   }
 
   // Update content
@@ -1383,7 +1384,7 @@ function initWebSocket() {
     } else if (data.tracking && Array.isArray(data.tracking)) {
       data.tracking.forEach(trk => {
           const rowData = {
-              id: (trk.vid.toString(16).toUpperCase().padStart(2, "0") + trk.fanet_id.toString(16).toUpperCase().padStart(4, "0")),
+              id: trk.devId || (trk.vid.toString(16).toUpperCase().padStart(2, "0") + trk.fanet_id.toString(16).toUpperCase().padStart(4, "0")),
               name: trk.name,
               lat: trk.lat !== undefined ? trk.lat.toFixed(5) : "-",
               lon: trk.lon !== undefined ? trk.lon.toFixed(5) : "-",
@@ -1400,9 +1401,10 @@ function initWebSocket() {
               snr: trk.snr !== undefined ? trk.snr + " dB" : "-",
               lastSeen: trk.tLastMsg !== undefined ? trk.tLastMsg*1000 : "-",
               state: trk.state !== undefined ? trk.state: "-",
-              // no-track targets are shown locally but never relayed to OGN
+              // FAMP No Track packets are discarded; stealth remains local.
               src: (trk.src || "FANET") + (trk.notrack ? " (no-track)" : ""),
           };
+          if (trk.src === "FLARM") rowData.rowKey = `FLARM:${trk.addressType}:${rowData.id}`;
 
           upsertRow("trackingTable", rowData, liveTracking, [
               "id", "name", "src", "acft", "state", "dist", "alt", "spd", "climb", "heading", "rssi", "lastSeen" // "lat", "lon",

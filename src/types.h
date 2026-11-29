@@ -182,9 +182,26 @@ struct trackingData : public FanetBase<trackingData> {
     uint8_t srcProto = TRACK_SRC_FANET; // which radio protocol delivered this
     bool noTrack = false;               // sender requested not to be tracked online
     uint8_t nativeAircraftType = 0;     // aircraft type in the source protocol's own numbering
+    uint64_t flarmAddress = 0;
+    uint32_t flarmNextAddress = 0;
+    uint8_t flarmAddressType = 0;
+
+    bool matches(const trackingData& other) const {
+        if (srcProto == TRACK_SRC_FLARM || other.srcProto == TRACK_SRC_FLARM) {
+            return srcProto == other.srcProto && flarmAddressType == other.flarmAddressType &&
+                (flarmAddress == other.flarmAddress ||
+                 (flarmAddressType == 0 && flarmNextAddress == other.flarmAddress &&
+                  other.timestamp >= timestamp && other.timestamp - timestamp <= 10));
+        }
+        return FanetBase<trackingData>::matches(other);
+    }
 
     void assign(const trackingData& other) {
+        const String stableId = devId;
+        const bool epraUpdate = srcProto == TRACK_SRC_FLARM && other.srcProto == TRACK_SRC_FLARM &&
+            flarmAddressType == 0 && other.flarmAddressType == 0 && matches(other);
         assignBase(other);
+        if (epraUpdate) devId = stableId;
         alt = other.alt;
         hdop = other.hdop;
         aircraftType = other.aircraftType;
@@ -197,6 +214,9 @@ struct trackingData : public FanetBase<trackingData> {
         srcProto = other.srcProto;
         noTrack = other.noTrack;
         nativeAircraftType = other.nativeAircraftType;
+        flarmAddress = other.flarmAddress;
+        flarmNextAddress = other.flarmNextAddress;
+        flarmAddressType = other.flarmAddressType;
     }
 };
 
