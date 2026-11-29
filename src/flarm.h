@@ -49,11 +49,13 @@ bool flarm_check_crc(const uint8_t* payload);
 // the receiver position is required to reconstruct them. The transmit second is
 // part of the key schedule and only known approximately, so the neighbouring
 // seconds are tried; candidates further than 100 km away are rejected as
-// mis-decodes, mirroring GXAirCom's plausibility check.
+// mis-decodes. V7 also verifies its encrypted timestamp bits and rejects
+// ambiguous timestamp candidates instead of publishing a guessed position.
 bool flarm_decode_payload(const uint8_t* payload, float refLat, float refLon, time_t nowUtc, FlarmTarget* out);
 
-// Describes why the last flarm_decode_payload() call gave up, using the attempt
-// with the unmodified timestamp. Only meaningful directly after a failed call.
+// Describes why the last flarm_decode_payload() call gave up. Normally reports
+// the unmodified timestamp attempt; ambiguity identifies both candidate times.
+// Only meaningful directly after a failed call.
 extern char flarm_debug_note[160];
 
 // FLARM aircraft type (0..15) mapped onto the FANET types used by the UI.

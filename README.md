@@ -14,8 +14,12 @@ Nur in der ESP-IDF-Version vorhandene Funktionen sind sichtbar, aber gesperrt;
 Akkuerfassung, Schlafmodus und automatische Heltec-Updates bleiben fuer dieses
 XIAO-Kit deaktiviert.
 
-Die FLARM- und ADS-L-Decoder sowie Manchester-Decodierung sind bereits
-identisch mit V0.7.4. Uebernommen wurden FANET-Bodentracking-Onlineflags und
+Die FLARM-/ADS-L-Decoder und Manchester-Decodierung stammen aus V0.7.4.
+Zusaetzlich prueft FLARM-V7 den entschluesselten Zeitstempel: Bei bis zu zwei
+Sekunden Uhrzeitversatz werden die Nachbarsekunden untersucht. Passen mehrere
+Zeitschluessel zu einer plausiblen Position, wird das Paket mit einer
+Diagnosemeldung verworfen statt eine moeglicherweise falsche Position zu senden.
+FLARM-V6 bleibt unveraendert. Uebernommen wurden FANET-Bodentracking-Onlineflags und
 die OGN/APRS-Korrekturen dieser Version: Protokollkennung, Flugzeugtypen,
 Datenschutzbits, Positionspraezision und UTC-Zeit. FANET-Bodenpositionen mit
 Status **Walking** werden pro Absender hoechstens einmal pro Minute an OGN
