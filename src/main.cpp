@@ -1113,6 +1113,25 @@ void handle_adsl(){
 
 #endif // BREEZEDUDE_GS_ENABLE_FSK_RX
 
+// Release 0.7.4 publishes walking pilots at most once a minute per sender.
+static bool ground_aprs_due(uint8_t vid, uint16_t addr) {
+  static const uint32_t intervalMs = 60000;
+  struct Slot { uint8_t vid; uint16_t addr; uint32_t lastMs; bool occupied; };
+  static Slot slots[16] = {};
+  const uint32_t now = millis();
+  Slot* oldest = &slots[0];
+  for (Slot& slot : slots) {
+    if (slot.occupied && slot.vid == vid && slot.addr == addr) {
+      if (now - slot.lastMs < intervalMs) return false;
+      slot.lastMs = now;
+      return true;
+    }
+    if (!slot.occupied || (oldest->occupied && now - slot.lastMs > now - oldest->lastMs)) oldest = &slot;
+  }
+  *oldest = {vid, addr, now, true};
+  return true;
+}
+
 void handle_fanet(){
   if (radio_phy == nullptr) {
     return;
@@ -1235,7 +1254,7 @@ void handle_fanet(){
     }
     else if(header->type == FANET_PCK_TYPE_TRACKING){
       trackingData td;
-      if(unpack_trackingdata(byteArr, &td, radio_phy->getSNR(), radio_phy->getRSSI())){
+      if(unpack_trackingdata(byteArr, &td, radio_phy->getRSSI(), radio_phy->getSNR())){
         int i = storeTrackingData(td); // sort and get position
         if (millis() - trackingStore[i].last_send > 800){ // filter forwareded duplicates
             trackingStore[i].last_send = millis();
@@ -1247,14 +1266,14 @@ void handle_fanet(){
       }
     } else if(header->type == FANET_PCK_TYPE_GROUND_TRACKING){
       trackingData td;
-      if(unpack_ground_trackingdata(byteArr, &td, radio_phy->getSNR(), radio_phy->getRSSI())){
+      if(unpack_ground_trackingdata(byteArr, &td, radio_phy->getRSSI(), radio_phy->getSNR())){
         int i = storeTrackingData(td); // sort and get position
         if (millis() - trackingStore[i].last_send > 800){ // filter forwareded duplicates
             trackingStore[i].last_send = millis();
           ws.textAll(packTracking(&trackingStore[i])); // send complete set including name
-        // if(aprs.connected()){
-        //   aprs.sendTrackingData(&td);
-        // }
+        }
+        if (td.state == state_Walking && aprs.connected() && ground_aprs_due(td.vid, td.fanet_id)) {
+          aprs.sendGroundTrackingData(&td);
         }
       }
     }

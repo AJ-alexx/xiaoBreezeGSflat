@@ -7,6 +7,24 @@ Branch **`arduino`**, Commit `11fa9ceeb8d043680164cbf9206c873a64dda464`.
 Die aktuelle `main`-Version des Originals verwendet ESP-IDF; hier wird bewusst
 die Arduino-Basis verwendet.
 
+Die Einstellungen verwenden das Kartenlayout aus **BreezedudeGS V0.7.4**
+(`9e2ab9ba8a34e1f5aa7be83f7d4a61e6ceca29c0`), mit den hier vorhandenen
+Arduino-Funktionen. WLAN und Stationsdaten werden getrennt gespeichert.
+Nur in der ESP-IDF-Version vorhandene Funktionen sind sichtbar, aber gesperrt;
+Akkuerfassung, Schlafmodus und automatische Heltec-Updates bleiben fuer dieses
+XIAO-Kit deaktiviert.
+
+Die FLARM- und ADS-L-Decoder sowie Manchester-Decodierung sind bereits
+identisch mit V0.7.4. Uebernommen wurden FANET-Bodentracking-Onlineflags und
+die OGN/APRS-Korrekturen dieser Version: Protokollkennung, Flugzeugtypen,
+Datenschutzbits, Positionspraezision und UTC-Zeit. FANET-Bodenpositionen mit
+Status **Walking** werden pro Absender hoechstens einmal pro Minute an OGN
+weitergeleitet, ohne erfundene Hoehe. Andere Bodenstatus bleiben lokal.
+Fuer FLARM/ADS-L wird kein kuenstlicher SNR-Wert gesendet, da diese Arduino-Basis
+keine Rauschbodenmessung bereitstellt. Funkparameter, Empfangszeitfenster und
+XIAO-TCXO/RF-Schalter bleiben unveraendert; RadioLib-8-/ESP-IDF-Treiber werden
+nicht in die Arduino-Basis kopiert. **FAMP ist nicht enthalten.**
+
 **Nur einen Sketch kopieren und flashen:**
 [`arduino/xiao_breezeGS/xiao_breezeGS.ino`](arduino/xiao_breezeGS/xiao_breezeGS.ino).
 Er enthaelt den gesamten Code und die Weboberflaeche. Keine weiteren

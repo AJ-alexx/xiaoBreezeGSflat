@@ -348,7 +348,8 @@ function appendConsoleText(textarea, text) {
 // Section toggler
 function toggleSection(header) {
   const content = header.nextElementSibling;
-  content.style.display = content.style.display === "block" ? "none" : "block";
+  const expandedDisplay = content.classList.contains("settings-layout") ? "grid" : "block";
+  content.style.display = getComputedStyle(content).display === "none" ? expandedDisplay : "none";
 }
 
 function show(id){
@@ -809,12 +810,14 @@ function updateRadioProtocolUi() {
   const adsl  = document.getElementById("receiveAdsl");
   const card  = document.getElementById("dutyProfileCard");
   const warn  = document.getElementById("fanetOffWarning");
+  const costWarning = document.getElementById("fskCostWarning");
 
   const fanetOn = !!(fanet && fanet.checked);
   const fskOn   = !!((flarm && flarm.checked) || (adsl && adsl.checked));
 
   if (card) card.style.display = (fanetOn && fskOn) ? "" : "none";
   if (warn) warn.style.display = fanetOn ? "none" : "block";
+  if (costWarning) costWarning.style.display = (fanetOn && fskOn) ? "block" : "none";
 }
 
 function get_inputs_from_element(id){
@@ -825,7 +828,6 @@ function get_inputs_from_element(id){
         if (!id) return;
         fields[id] = getVal(id);
     });
-    console.log(fields)
     return fields;
 }
 

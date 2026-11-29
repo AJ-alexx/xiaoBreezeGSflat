@@ -84,29 +84,32 @@
     </div>
   </div>
 
-<!-- WiFi Section -->
-<div class="section">
-  <div class="section-header" onclick="toggleSection(this)">WiFi</div>
-  <div id="div_wifi" class="section-content">
+<!-- Settings cards adapted from BreezedudeGS V0.7.4 for the Arduino API. -->
+<div class="section settings-section">
+  <div class="section-header" onclick="toggleSection(this)">Settings</div>
+  <div id="settingsForm" class="section-content settings-layout">
+  <section class="settings-card settings-wifi">
+    <h2>WiFi</h2>
+  <div id="div_wifi">
     <div class="form-grid">
 
-      <div class="form-card form-card--full" style="display:none;">
+      <div class="form-card form-card--full">
         <div class="wifi-scan-row">
-          <span class="wifi-scan-hint">Type manually or</span>
-          <button id="wifiScanBtn" onclick="scanWiFi()">Scan WiFi</button>
+          <span class="wifi-scan-hint">Choose a network or enter it below</span>
+          <button id="wifiScanBtn" onclick="scanWiFi()">Scan</button>
           <select id="wifiScanResults" onchange="applySelectedWiFi()" style="display:none">
           </select>
         </div>
       </div>
 
       <div class="form-card">
-        <span class="info-label">WiFi Network</span>
-        <input type="text" id="sta_ssid" name="sta_ssid" placeholder="STA SSID" oninput="validateMaxLength(this)">
+        <label class="info-label" for="sta_ssid">Network</label>
+        <input type="text" id="sta_ssid" name="sta_ssid" placeholder="STA SSID" maxlength="63" oninput="validateMaxLength(this)">
         <small id="sta_ssid_error" style="color:red; display:none;">Max. length is 64 characters</small>
       </div>
 
       <div class="form-card">
-        <span class="info-label">Password</span>
+        <label class="info-label" for="sta_password">Password</label>
         <div class="password-row">
           <input type="password" id="sta_password" name="sta_password" placeholder="Password" oninput="validateMaxLength(this)">
           <button type="button" class="pw-toggle" aria-label="Passwort anzeigen" title="Passwort anzeigen" onclick="togglePasswordVisibility('sta_password', this)"><span class="eye-glyph" aria-hidden="true">👁</span></button>
@@ -117,13 +120,13 @@
       <div class="form-section-divider">Access Point</div>
 
       <div class="form-card">
-        <span class="info-label">Hotspot Name</span>
+        <label class="info-label" for="ap_ssid">Access point name</label>
         <input type="text" id="ap_ssid" name="ap_ssid" placeholder="Access Point SSID" oninput="validateMaxLength(this)">
         <small id="ap_ssid_error" style="color:red; display:none;">Max. length is 64 characters</small>
       </div>
 
       <div class="form-card">
-        <span class="info-label">AP Password</span>
+        <label class="info-label" for="ap_password">Access point password</label>
         <div class="password-row">
           <input type="password" id="ap_password" name="ap_password" placeholder="Access Point Password" oninput="validateMaxLength(this)">
           <button type="button" class="pw-toggle" aria-label="Passwort anzeigen" title="Passwort anzeigen" onclick="togglePasswordVisibility('ap_password', this)"><span class="eye-glyph" aria-hidden="true">👁</span></button>
@@ -133,53 +136,62 @@
 
       <div class="form-card form-card--full">
         <label class="checkbox-label">
-          <input type="checkbox" id="keepAP" name="keepAP" onchange="checkBatteryApWarning()"> Keep the Access Point active even when connected to the WiFi network
+          <input type="checkbox" id="keepAP" name="keepAP" onchange="checkBatteryApWarning()"> <span>Access Point (AP) always on<small>Do not use for solar powered stations</small></span>
         </label>
         <small id="batteryApWarning" style="display:none; color: #e67e22; margin-top:4px; display:none;">&#9888; Keeping AP active nearly doubles power consumption (+50mA). Not recommended when battery-powered.</small>
       </div>
 
+      <div class="form-card form-card--full unavailable-option">
+        <label class="checkbox-label"><input type="checkbox" disabled><span>Turn on the AP for 3 minutes after reboot<small>Not available in this Arduino firmware</small></span></label>
+      </div>
     </div>
-    <button onclick="saveWiFi()">Save WiFi Settings</button>
+    <button class="settings-primary" onclick="saveWiFi()">Save WiFi</button>
   </div>
-</div>
+  </section>
 
-<!-- Settings Section -->
-<div class="section">
-  <div class="section-header" onclick="toggleSection(this)">Settings</div>
-  <div id="div_settings" class="section-content">
+  <div id="div_settings">
+    <section class="settings-card settings-station">
+    <h2>Station</h2>
     <div class="form-grid">
 
       <div class="form-card form-card--full">
-        <span class="info-label">Device Name</span>
-        <input type="text" id="deviceName" name="deviceName" placeholder="Name">
+        <label class="info-label" for="deviceName">Name</label>
+        <input type="text" id="deviceName" name="deviceName" placeholder="Name" maxlength="9" autocomplete="off">
         <small id="deviceNameError" style="color:red; display:none;">Invalid device name. Length 3-9 characters, chars and numbers only (A-Z, a-z and 0-9)</small>
       </div>
 
       <div class="form-card">
-        <span class="info-label">Longitude</span>
+        <label class="info-label" for="lon">Longitude</label>
         <input type="number" step="any" id="lon" name="lon" placeholder="Longitude">
       </div>
 
       <div class="form-card">
-        <span class="info-label">Latitude</span>
+        <label class="info-label" for="lat">Latitude</label>
         <input type="number" step="any" id="lat" name="lat" placeholder="Latitude">
       </div>
 
       <div class="form-card form-card--full">
-        <span class="info-label">Elevation (MSL)</span>
-        <input type="number" step="any" id="elevation" name="elevation" placeholder="Elevation (MSL)">
+        <label class="info-label" for="elevation">Elevation (m MSL)</label>
+        <input type="number" step="1" id="elevation" name="elevation" placeholder="Elevation (MSL)">
       </div>
 
-      <div class="form-card form-card--full">
+    </div>
+    <p class="settings-hint">Set a name and the exact position first: OGN, Breezedude and FLARM stay off until then.</p>
+    </section>
+
+    <section class="settings-card settings-power">
+    <h2>Power</h2>
+    <div class="form-grid">
+      <div class="form-card form-card--full unavailable-option">
         <label class="checkbox-label">
-          <input type="checkbox" id="batteryPowered" name="batteryPowered" disabled> Battery voltage sensing unavailable on XIAO
+          <input type="checkbox" id="batteryPowered" name="batteryPowered" disabled> <span>Battery powered<small>Battery voltage sensing is unavailable on XIAO</small></span>
         </label>
         <small id="batteryApWarningSettings" style="display:none; color: #e67e22; margin-top:4px;">&#9888; "Keep AP active" is still enabled in WiFi section. Not recommended when battery-powered.</small>
       </div>
 
       <div class="form-card form-card--full" id="batterySleepCard" style="display:none;">
         <label class="checkbox-label">
-          <input type="checkbox" id="sleepScheduleEnabled" name="sleepScheduleEnabled" onchange="toggleSleepScheduleUi()"> Time-based shutdown (local time)
+          <input type="checkbox" id="sleepScheduleEnabled" name="sleepScheduleEnabled" disabled> Time-based shutdown (local time)
         </label>
         <div id="sleepScheduleInputs" style="display:none; flex-direction:column; gap:6px; margin-top:6px; margin-left:22px;">
           <div>
@@ -193,9 +205,19 @@
         </div>
       </div>
 
+      <div class="form-card form-card--full unavailable-option">
+        <label class="checkbox-label"><input type="checkbox" disabled><span>Solar powered<small>Battery history is unavailable on XIAO</small></span></label>
+        <label class="checkbox-label"><input type="checkbox" disabled><span>Night power saving<small>Not available in this Arduino firmware</small></span></label>
+      </div>
+    </div>
+    </section>
+
+    <section class="settings-card settings-sharing">
+    <h2>Data sharing</h2>
+    <div class="form-grid">
       <div class="form-card form-card--full">
         <label class="checkbox-label">
-          <input type="checkbox" id="sendAPRS" name="sendAPRS" onchange="toggleAPRSInputs()"> Send data to APRS server (e.g. OGN)
+          <input type="checkbox" id="sendAPRS" name="sendAPRS" onchange="toggleAPRSInputs()"> <span>Send data to an APRS server (OGN)<small>Weather stations and trackers appear on glidernet.org</small></span>
         </label>
         <small id="aprsSetupHint" style="display:none; color: var(--muted-text);">APRS and Send-to-Breezedude are locked while default values are set. Please set device name and position (lat/lon) carefully.</small>
         <div id="aprsInputs" style="display:flex; flex-direction:column; gap:6px; margin-top:6px; margin-left:22px;">
@@ -212,32 +234,42 @@
 
       <div class="form-card form-card--full">
         <label class="checkbox-label">
-          <input type="checkbox" id="sendBreezedude" name="sendBreezedude"> <div class="tooltip">Send FANET data to Breezedude <span class="tooltiptext">This is required for detailed information such as battery charge</span></div>
+          <input type="checkbox" id="sendBreezedude" name="sendBreezedude"> <span>Send FANET data to Breezedude<small>Needed for sensor details like battery charge and sensor updates</small></span>
         </label>
       </div>
 
-      <div class="form-section-divider">Radio protocols</div>
+      <div class="form-card form-card--full unavailable-option">
+        <label class="checkbox-label"><input type="checkbox" disabled><span>Send GS diagnostics<small>The configurable 0.7.4 diagnostic reports are not available here</small></span></label>
+        <label class="checkbox-label"><input type="checkbox" disabled><span>Send packet history<small>Not available in this Arduino firmware</small></span></label>
+        <label class="checkbox-label"><input type="checkbox" disabled><span>Allow changes from the device portal<small>Not available in this Arduino firmware</small></span></label>
+      </div>
+    </div>
+    </section>
 
+    <section class="settings-card settings-radio">
+    <h2>Radio protocols</h2>
+    <div class="form-grid">
       <div class="form-card form-card--full">
         <label class="checkbox-label">
-          <input type="checkbox" id="receiveFanet" name="receiveFanet"> <div class="tooltip">Receive FANET<span class="tooltiptext">Weather stations and FANET tracking. Turning this off frees the radio entirely for FLARM and/or ADS-L.</span></div>
+          <input type="checkbox" id="receiveFanet" name="receiveFanet"> <span>FANET<small>Weather stations and FANET trackers</small></span>
         </label>
         <small id="fanetOffWarning" style="display:none; color:#e67e22; margin-top:4px;">&#9888; No weather station data will be received while FANET is off.</small>
       </div>
 
       <div class="form-card form-card--full">
         <label class="checkbox-label">
-          <input type="checkbox" id="receiveFlarm" name="receiveFlarm"> <div class="tooltip">Receive FLARM traffic<span class="tooltiptext">The radio can only listen to one protocol at a time, so enabling this costs some FANET reception. Requires a correct station position.</span></div>
+          <input type="checkbox" id="receiveFlarm" name="receiveFlarm"> <span>FLARM<small>Receive air traffic from FLARM equipped aircraft</small></span>
         </label>
         <small id="flarmHint" style="display:none;">Set name and latitude/longitude first.</small>
       </div>
 
       <div class="form-card form-card--full">
         <label class="checkbox-label">
-          <input type="checkbox" id="receiveAdsl" name="receiveAdsl"> <div class="tooltip">Receive ADS-L traffic<span class="tooltiptext">EASA ADS-L 4 SRD-860 on the M band. Shares the radio with FANET and FLARM; if FLARM is on as well, the two take turns so the total time away from FANET stays the same.</span></div>
+          <input type="checkbox" id="receiveAdsl" name="receiveAdsl"> <span>ADS-L<small>EASA ADS-L 4 SRD-860, M band</small></span>
         </label>
       </div>
 
+      <p class="settings-hint settings-warning form-card--full" id="fskCostWarning" style="display:none;">The radio can only listen to one protocol at a time. While it listens for FLARM or ADS-L it misses FANET packets. Only switch this on if you need the air traffic.</p>
       <div class="form-card" id="dutyProfileCard">
         <span class="info-label">Radio time for FLARM / ADS-L</span>
         <select id="flarmDutyProfile" name="flarmDutyProfile">
@@ -248,8 +280,12 @@
         <small style="margin-top:4px;">Share of radio time taken away from FANET. If FLARM and ADS-L are both on, they split this share between them.</small>
       </div>
 
-      <div class="form-section-divider">Firmware Updates</div>
+    </div>
+    </section>
 
+    <section class="settings-card settings-firmware">
+    <h2>Firmware</h2>
+    <div class="form-grid">
       <div class="form-card">
         <label class="checkbox-label">
           <input type="checkbox" id="autoUpdate" name="autoUpdate" disabled> Manual XIAO firmware updates only (Arduino or exported binary)
@@ -266,7 +302,20 @@
       </div>
 
     </div>
-    <button id="saveSettingsBtn" onclick="saveSettings()">Save Settings</button>
+    <p class="settings-hint">Use the manual firmware uploader below, or flash the standalone sketch through Arduino IDE. Do not install a Heltec or ESP-IDF release binary.</p>
+    </section>
+
+    <section class="settings-card settings-access">
+    <h2>Limit access</h2>
+    <p class="settings-hint">Password protection of settings is not available in this Arduino firmware. Anyone connected to the station's network can change its settings.</p>
+    <button type="button" disabled>Change password (unavailable)</button>
+    </section>
+
+    <div class="settings-savebar">
+      <span>Station settings and WiFi are saved separately.</span>
+      <button id="saveSettingsBtn" class="settings-primary" onclick="saveSettings()">Save settings</button>
+    </div>
+  </div>
   </div>
 </div>
 

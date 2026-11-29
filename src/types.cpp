@@ -394,6 +394,7 @@ bool unpack_ground_trackingdata(uint8_t *buffer, trackingData *data, int rssi, i
         lon_raw |= 0xFF000000;
     data->lon = (float)lon_raw / 46603.0f;
     data->state = packet->type;
+    data->onlineTracking = packet->track_online;
     data->climb = 0;
     data->heading = 0;
     data->aircraftType = acft_Other;
@@ -569,8 +570,8 @@ void print_fanet_packet_t4(fanet_packet_t4 *pkt) {
     Serial.printf("  bInternetGateway: %u\n", pkt->bInternetGateway);
 
     Serial.println(F("Data:"));
-    Serial.printf("  Latitude (raw): %ld\n", pkt->latitude);
-    Serial.printf("  Longitude (raw): %ld\n", pkt->longitude);
+    Serial.printf("  Latitude (raw): %ld\n", (long)pkt->latitude);
+    Serial.printf("  Longitude (raw): %ld\n", (long)pkt->longitude);
 
     Serial.printf("  Temp: %d\n", pkt->temp);
     Serial.printf("  Heading: %u\n", pkt->heading);
@@ -587,13 +588,13 @@ void print_fanet_packet_t4(fanet_packet_t4 *pkt) {
 
 void print_weatherData(weatherData *wData) {
     Serial.println(F("=== WeatherData ==="));
-    Serial.printf("Timestamp (tLastMsg): %lu ms\n", wData->timestamp);
+    Serial.printf("Timestamp (tLastMsg): %ld ms\n", (long)wData->timestamp);
     //Serial.printf("DevID: %lu\n", wData->devId);
     //Serial.printf("Name: %s\n", wData->name.c_str());
     Serial.printf("VID: %02X\n", wData->vid);
     Serial.printf("Fanet ID: %04X\n", wData->fanet_id);
     Serial.printf("RSSI: %d dBm\n", wData->rssi);
-    Serial.printf("SNR: %d dB\n", wData->snr);
+    Serial.printf("SNR: %.1f dB\n", wData->snr);
     Serial.printf("Latitude: %.6f°\n", wData->lat);
     Serial.printf("Longitude: %.6f°\n", wData->lon);
 
