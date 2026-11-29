@@ -26,7 +26,12 @@ struct Settings {
   bool sleepScheduleEnabled;
   uint16_t sleepOffMinutes;
   uint16_t sleepOnMinutes;
-  bool enableLoRaRemoteTx;
+  bool receiveFlarm;
+  // Share of radio time spent off FANET, for FLARM and ADS-L together:
+  // 0 = sparing (~10%), 1 = balanced (~23%), 2 = priority (~90%)
+  uint8_t flarmDutyProfile;
+  bool receiveAdsl;
+  bool receiveFanet;
 
   Settings() {
    strncpy(wifi_ssid, DEFAULT_STA_SSID, sizeof(wifi_ssid));
@@ -41,13 +46,16 @@ struct Settings {
    strncpy(deviceName, "MyGS", sizeof(deviceName));
    keepAP = true;
    sendBreezedude = true;
-   autoUpdate = true;
+   autoUpdate = false;
    strncpy(updateBranch, "stable", sizeof(updateBranch));
    batteryPowered = false;
    sleepScheduleEnabled = false;
    sleepOffMinutes = 22 * 60;
    sleepOnMinutes = 6 * 60;
-   enableLoRaRemoteTx = true;
+   receiveFlarm = false;
+   flarmDutyProfile = 0;
+   receiveAdsl = false;
+   receiveFanet = true;
  }
 };
 
@@ -70,8 +78,7 @@ typedef enum trck_state_ {
 
   
 
-#define TRCK_STATE_COUNT 17
-const String trck_state_names[TRCK_STATE_COUNT] = {"Other","Walking","Vehicle","Bike","Boot","5", "6","7","Need a ride","Landed well","10", "11","Need technical support","Need medical help","Distress call","Distress call automatically","Flying"};
+const String trck_state_names [17] = {"Other","Walking","Vehicle","Bike","Boot","5", "6","7","Need a ride","Landed well","10", "11","Need technical support","Need medical help","Distress call","Distress call automatically","Flying"};
 
 typedef enum trck_acft_type_ {
     acft_Other = 0,
@@ -153,6 +160,13 @@ struct weatherData : public FanetBase<weatherData> {
     }
 };
 
+// Which radio protocol a tracking target came in on.
+enum {
+    TRACK_SRC_FANET = 0,
+    TRACK_SRC_FLARM = 1,
+    TRACK_SRC_ADSL  = 2,
+};
+
 struct trackingData : public FanetBase<trackingData> {
     float alt;
     uint16_t hdop;
@@ -163,6 +177,11 @@ struct trackingData : public FanetBase<trackingData> {
     float heading;
     bool onlineTracking;
     trck_state state;
+    // Defaults matter: the FANET unpackers fill only the fields they know about,
+    // so these must not start as garbage on a stack-allocated trackingData.
+    uint8_t srcProto = TRACK_SRC_FANET; // which radio protocol delivered this
+    bool noTrack = false;               // sender requested not to be tracked online
+    uint8_t nativeAircraftType = 0;     // aircraft type in the source protocol's own numbering
 
     void assign(const trackingData& other) {
         assignBase(other);
@@ -175,6 +194,9 @@ struct trackingData : public FanetBase<trackingData> {
         heading = other.heading;
         onlineTracking = other.onlineTracking;
         state = other.state; // either groundmode_ or -1 for flying
+        srcProto = other.srcProto;
+        noTrack = other.noTrack;
+        nativeAircraftType = other.nativeAircraftType;
     }
 };
 
@@ -273,7 +295,7 @@ typedef struct {
     unsigned int charge        :8;
   } __attribute__((packed)) fanet_packet_t4;
 
-#define FANET_HWINFO_RAW_MAX 20
+#define FANET_HWINFO_RAW_MAX 24   // type 4 repeater report: 1 + 3 + 4 * 5 bytes
 #define HWINFO_MAX_STATIONS 8
 #define HWINFO_HISTORY_PER_STATION 5
 
@@ -339,29 +361,11 @@ struct hwInfoStationHistory {
 
 String FANET2String(uint8_t vid, uint16_t fid);
 
-#define MAX_DEVICES 30
-#define FANET_MAX_PACKET_LEN 250
-#define FANET_NAME_MAX_LEN 64
-#define FANET_TRACKING_MIN_LEN (sizeof(fanet_header) + 11u)
-#define FANET_GROUND_TRACKING_MIN_LEN (sizeof(fanet_header) + 7u)
-
-// Memory management thresholds for XIAO ESP32-S3
-#define MIN_FREE_HEAP_BYTES (50 * 1024)  // 50 KB minimum free RAM
-#define CRITICAL_FREE_HEAP_BYTES (30 * 1024)  // 30 KB critical threshold
-#define MEMORY_CHECK_INTERVAL_MS 30000  // Check memory every 30 seconds
-
+#define MAX_DEVICES 20
 extern weatherData weatherStore[MAX_DEVICES];
 extern trackingData trackingStore[MAX_DEVICES];
 extern hwInfoData hwInfoStore[HWINFO_MAX_STATIONS];
 extern hwInfoStationHistory hwInfoHistory[HWINFO_MAX_STATIONS];
-
-// Dynamic memory management functions
-uint32_t getFreeHeapBytes();
-int getEffectiveMaxDevices();
-bool isMemoryLow();
-void ensureMemoryForStores();
-void reduceMaxDevicesIfNeeded();
-void logMemoryStatus();
 
 void pack_weatherdata(weatherData *wData, uint8_t * buffer);
 bool unpack_weatherdata(const uint8_t *buffer, size_t len, weatherData *wData, float snr, float rssi);

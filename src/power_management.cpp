@@ -1,188 +1,67 @@
 #include "power_management.h"
 
 #include <WiFi.h>
-#include "esp_wifi.h"
-#include <esp_sleep.h>
 #include <esp_bt.h>
+#include <esp_wifi.h>
 #include <time.h>
 
-#include "helper.h"
-
 extern Settings settings;
-extern Aprs aprs;
-extern PhysicalLayer* radio_phy;
-extern volatile bool otaUploadInProgress;
 extern const char* ntpServer;
-extern void webconsole_print(String in);
 
-static constexpr uint32_t BATTERY_MEASUREMENT_INTERVAL_MS = 15000UL;
-static constexpr float BATTERY_UNDERVOLTAGE_THRESHOLD = 3.1f; // Volt
-static constexpr uint64_t LOW_BATTERY_SLEEP_SECONDS = 12ULL * 60ULL * 60ULL; // 12 hours
-
-static float filteredBatteryVoltage = NAN;
-static uint32_t lastBatteryMeasurementMs = 0;
-static uint32_t lastBatterySleepCheckMs = 0;
-
-static void configureTimeZoneFromLocationImpl() {
+void configureTimeZoneFromLocation() {
   char tzBuffer[40];
   bool inEurope = settings.latitude >= 35.0f && settings.latitude <= 72.0f &&
                   settings.longitude >= -10.0f && settings.longitude <= 40.0f;
-
+  int roundedOffset = (int)lroundf(settings.longitude / 15.0f);
   if (inEurope) {
-    int roundedOffset = (int)lroundf(settings.longitude / 15.0f);
-    if (roundedOffset < 0) {
-      roundedOffset = 0;
-    }
-    if (roundedOffset > 3) {
-      roundedOffset = 3;
-    }
+    roundedOffset = constrain(roundedOffset, 0, 3);
     snprintf(tzBuffer, sizeof(tzBuffer), "LOC%+dLOCST,M3.5.0/2,M10.5.0/3", -roundedOffset);
   } else {
-    int roundedOffset = (int)lroundf(settings.longitude / 15.0f);
-    if (roundedOffset > 12) {
-      roundedOffset = 12;
-    }
-    if (roundedOffset < -12) {
-      roundedOffset = -12;
-    }
+    roundedOffset = constrain(roundedOffset, -12, 12);
     snprintf(tzBuffer, sizeof(tzBuffer), "UTC%+d", -roundedOffset);
   }
-
   configTzTime(tzBuffer, ntpServer);
 }
 
-static void disableBluetoothForPowerSaveImpl() {
-  esp_bt_controller_status_t btStatus = esp_bt_controller_get_status();
-
-  if (btStatus == ESP_BT_CONTROLLER_STATUS_ENABLED) {
+void disableBluetoothForPowerSave() {
+  esp_bt_controller_status_t status = esp_bt_controller_get_status();
+  if (status == ESP_BT_CONTROLLER_STATUS_ENABLED) {
     esp_err_t err = esp_bt_controller_disable();
     if (err != ESP_OK) {
       Serial.printf("BT disable failed: %d\n", (int)err);
+      return;
     }
-    btStatus = esp_bt_controller_get_status();
+    status = esp_bt_controller_get_status();
   }
-
-  if (btStatus == ESP_BT_CONTROLLER_STATUS_INITED) {
+  if (status == ESP_BT_CONTROLLER_STATUS_INITED) {
     esp_err_t err = esp_bt_controller_deinit();
     if (err != ESP_OK) {
       Serial.printf("BT deinit failed: %d\n", (int)err);
+      return;
     }
   }
-
-  esp_err_t rel = esp_bt_mem_release(ESP_BT_MODE_BTDM);
-  if (rel != ESP_OK && rel != ESP_ERR_INVALID_STATE) {
-    Serial.printf("BT mem release failed: %d\n", (int)rel);
+  esp_err_t err = esp_bt_mem_release(ESP_BT_MODE_BLE);
+  if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+    Serial.printf("BT memory release failed: %d\n", (int)err);
   }
-}
-
-static float readBatteryMeasurement() {
-  // XIAO ESP32-S3 is USB-powered only (no battery).
-  // Battery monitoring is disabled.
-  filteredBatteryVoltage = NAN;
-  aprs.setBattVoltage(NAN);
-  return NAN;
-}
-
-static void updateBatteryMeasurement() {
-  // Battery monitoring disabled for USB-powered devices.
-  // Always set battery voltage to NAN.
-  if (!isnan(filteredBatteryVoltage)) {
-    filteredBatteryVoltage = NAN;
-    aprs.setBattVoltage(NAN);
-  }
-  return;
-}
-
-static String formatHm(uint16_t totalMinutes) {
-  char buffer[6];
-  uint16_t normalized = totalMinutes % (24 * 60);
-  snprintf(buffer, sizeof(buffer), "%02u:%02u", normalized / 60, normalized % 60);
-  return String(buffer);
-}
-
-static bool isWithinScheduledSleepWindow(uint16_t nowMinutes, uint16_t offMinutes, uint16_t onMinutes) {
-  if (offMinutes == onMinutes) {
-    return false;
-  }
-  if (offMinutes < onMinutes) {
-    return nowMinutes >= offMinutes && nowMinutes < onMinutes;
-  }
-  return nowMinutes >= offMinutes || nowMinutes < onMinutes;
-}
-
-static uint64_t computeSecondsUntilWake(uint16_t wakeMinutes, const struct tm& localTime, time_t now) {
-  struct tm wakeTime = localTime;
-  wakeTime.tm_sec = 0;
-  wakeTime.tm_min = wakeMinutes % 60;
-  wakeTime.tm_hour = wakeMinutes / 60;
-
-  uint16_t nowMinutes = (uint16_t)(localTime.tm_hour * 60 + localTime.tm_min);
-  if (wakeMinutes <= nowMinutes) {
-    wakeTime.tm_mday += 1;
-  }
-
-  time_t wakeEpoch = mktime(&wakeTime);
-  if (wakeEpoch <= now) {
-    wakeEpoch = now + 60;
-  }
-  return (uint64_t)(wakeEpoch - now);
-}
-
-static void enterDeepSleepForSeconds(uint64_t sleepSeconds, const String& reason) {
-  if (sleepSeconds == 0) {
-    return;
-  }
-
-  if (settings.sendAPRS && aprs.connected()) {
-    String note = reason + " " + String((unsigned long)(sleepSeconds / 60ULL)) + "min";
-    if (!aprs.sendSystemStatus(note)) {
-      Serial.println("APRS sleep status could not be sent");
-    }
-  }
-
-  webconsole_print("Entering deep sleep: " + reason + " for " + String((unsigned long)(sleepSeconds / 60ULL)) + " min");
-  delay(150);
-
-  if (radio_phy != nullptr) {
-    radio_phy->sleep();
-    radio_phy = nullptr;
-  }
-
-  WiFi.disconnect(true);
-  WiFi.mode(WIFI_OFF);
-  esp_sleep_enable_timer_wakeup(sleepSeconds * 1000000ULL);
-  esp_deep_sleep_start();
 }
 
 void initPowerManagementHardware() {
-  setCpuFrequencyMhz(80); // power saving, LoRa and WiFi can work fine at 80MHz
-  disableBluetoothForPowerSaveImpl(); // Disable BLE/Bluetooth immediately
-  esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
-  webconsole_print("Power Management: BT disabled, USB-powered mode (no battery monitoring)");
+  if (!setCpuFrequencyMhz(80)) Serial.println("CPU frequency configuration failed.");
+  disableBluetoothForPowerSave();
 }
 
-void disableBluetoothForPowerSave() {
-  disableBluetoothForPowerSaveImpl();
-}
-
-void configureTimeZoneFromLocation() {
-  configureTimeZoneFromLocationImpl();
-}
-
-float getBatteryVoltage() {
-  return filteredBatteryVoltage;
-}
+float getBatteryVoltage() { return NAN; }
 
 void handleBatteryAndSleep() {
-  // Battery monitoring is disabled for USB-powered devices.
-  // No low-battery checks or sleep scheduling.
-  // This function is kept as a stub for API compatibility.
-  return;
+  if (settings.batteryPowered || settings.sleepScheduleEnabled) {
+    Serial.println("XIAO has no battery voltage divider; battery sleep disabled.");
+    settings.batteryPowered = false;
+    settings.sleepScheduleEnabled = false;
+  }
 }
 
 void handleLowBatteryAtStartup() {
-  // Battery monitoring is disabled for USB-powered devices.
-  // No startup battery checks.
-  // This function is kept as a stub for API compatibility.
-  return;
+  Serial.println("XIAO: battery voltage sensing and low-battery protection unavailable.");
+  handleBatteryAndSleep();
 }

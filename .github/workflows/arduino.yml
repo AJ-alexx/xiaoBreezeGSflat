@@ -1,0 +1,43 @@
+name: Standalone XIAO Arduino sketch
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Check bundled sources and web installer
+        run: |
+          python -m unittest discover -s tests
+          node --check www/app.js
+      - name: Install board and libraries
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@2.0.17
+          arduino-cli lib install "RadioLib@7.1.1" "Time@1.6.1" "ESPAsyncWebServer@3.7.9" "AsyncTCP@3.4.5" "ArduinoJson@7.4.2"
+      - name: Compile the single file users paste into Arduino
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:XIAO_ESP32S3:USBMode=hwcdc,CDCOnBoot=default,FlashSize=8M,PartitionScheme=default_8MB,PSRAM=disabled \
+            --output-dir build \
+            arduino/xiao_breezeGS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xiao-breezeGS-Arduino
+          path: |
+            build/
+            arduino/xiao_breezeGS/xiao_breezeGS.ino
+            README.md
+            LICENSE.txt

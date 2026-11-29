@@ -3,9 +3,6 @@
 #include <LittleFS.h>
 #include <Update.h>
 #include <esp_partition.h>
-#include "esp32/rom/spi_flash.h"
-
-#include "target_partitions_bin.h"
 
 extern void webconsole_print(String in);
 
@@ -13,11 +10,6 @@ namespace {
 
 static constexpr uint32_t EXPECTED_FS_OFFSET = 0x670000;
 static constexpr uint32_t EXPECTED_FS_SIZE = 0x180000;
-static constexpr uint32_t PARTITION_TABLE_OFFSET = 0x8000;
-static constexpr uint32_t PARTITION_TABLE_SECTOR_SIZE = 0x1000;
-
-// Survives ESP.restart(); prevents migration-triggered reset loops.
-RTC_DATA_ATTR static uint32_t s_partitionMigrationRestartGuard = 0;
 
 static const char FALLBACK_FS_UPDATER_HTML[] PROGMEM = R"rawliteral(
 <!doctype html>
@@ -66,7 +58,7 @@ static const char FALLBACK_FS_UPDATER_HTML[] PROGMEM = R"rawliteral(
   </div>
 
   <div class="note">
-    <strong>GXAirCom migration:</strong> After the first firmware flash via GXAirCom the partition table is migrated automatically and the device reboots. A <em>second</em> firmware flash via GXAirCom may be required &ndash; after that upload littlefs.bin here.
+    <strong>XIAO recovery:</strong> Select 8MB flash and Default with spiffs (3MB APP/1.5MB SPIFFS) in Arduino, then upload the standalone sketch. The web interface installs itself. Do not upload Heltec firmware.
   </div>
   <hr>
   <h2>LittleFS Upload</h2>
@@ -230,77 +222,7 @@ bool isExpectedPartitionLayoutPresent() {
   return match;
 }
 
-// Buffers must live in DRAM - kTargetPartitionsBin is in DROM (flash) and must be
-// copied to DRAM before any flash-write operation that may stall the data cache.
-static uint8_t DRAM_ATTR s_ptWriteBuf[PARTITION_TABLE_SECTOR_SIZE];
-static uint8_t DRAM_ATTR s_ptVerifyBuf[PARTITION_TABLE_SECTOR_SIZE];
-
-// This inner function executes from IRAM so the CPU never needs to fetch instructions
-// from flash while the SPI0 bus is busy doing the erase/write.
-// esp_rom_spiflash_* are ROM functions and bypass the IDF dangerous-write safety check
-// that aborts on addresses < 0x10000 (which includes the partition table at 0x8000).
-IRAM_ATTR static bool doPartitionTableWrite(uint32_t sector, uint32_t alignedLen) {
-  if (esp_rom_spiflash_erase_sector(sector) != ESP_ROM_SPIFLASH_RESULT_OK) return false;
-  if (esp_rom_spiflash_write(PARTITION_TABLE_OFFSET, (const uint32_t*)s_ptWriteBuf, alignedLen) != ESP_ROM_SPIFLASH_RESULT_OK) return false;
-  if (esp_rom_spiflash_read(PARTITION_TABLE_OFFSET, (uint32_t*)s_ptVerifyBuf, alignedLen) != ESP_ROM_SPIFLASH_RESULT_OK) return false;
-  return true;
-}
-
-bool rewritePartitionTableRaw() {
-  if (kTargetPartitionsBinLen == 0 || kTargetPartitionsBinLen > PARTITION_TABLE_SECTOR_SIZE) {
-    Serial.println("Partition rewrite: invalid embedded partition table length");
-    return false;
-  }
-
-  // Copy source data from DROM to DRAM before we touch the SPI bus
-  const uint32_t alignedLen = (kTargetPartitionsBinLen + 3) & ~3u;
-  memset(s_ptWriteBuf, 0xFF, PARTITION_TABLE_SECTOR_SIZE);
-  memcpy(s_ptWriteBuf, kTargetPartitionsBin, kTargetPartitionsBinLen);
-
-  Serial.println("Partition rewrite: writing via ROM spiflash (bypasses IDF dangerous-write check)");
-  Serial.flush();
-
-  const uint32_t sector = PARTITION_TABLE_OFFSET / PARTITION_TABLE_SECTOR_SIZE;
-  if (!doPartitionTableWrite(sector, alignedLen)) {
-    Serial.println("Partition rewrite: ROM spiflash operation failed");
-    return false;
-  }
-
-  if (memcmp(s_ptVerifyBuf, kTargetPartitionsBin, kTargetPartitionsBinLen) != 0) {
-    Serial.println("Partition rewrite: verify mismatch");
-    return false;
-  }
-
-  Serial.println("Partition rewrite: success");
-  return true;
-}
-
 }  // namespace
-
-void migratePartitionLayoutIfNeeded() {
-  if (isExpectedPartitionLayoutPresent()) {
-    s_partitionMigrationRestartGuard = 0;
-    return;
-  }
-
-  if (s_partitionMigrationRestartGuard > 0) {
-    Serial.println("Partition migration: restart guard active, skipping auto-restart to avoid bootloop");
-    webconsole_print("Recovery: partition mismatch persists after migration reboot attempt; skipping further auto-restarts");
-    return;
-  }
-
-  Serial.println("Partition layout mismatch detected - attempting raw partition table migration");
-  webconsole_print("Recovery: partition layout mismatch detected, migrating partition table...");
-  if (rewritePartitionTableRaw()) {
-    s_partitionMigrationRestartGuard = 1;
-    webconsole_print("Recovery: partition table migrated, rebooting now");
-    Serial.flush();
-    delay(300);
-    ESP.restart();
-  }
-
-  webconsole_print("Recovery: partition table migration failed");
-}
 
 void registerRecoveryRoutes(
   AsyncWebServer& server,
@@ -392,7 +314,7 @@ void registerRecoveryRoutes(
             *otaUploadRejectedRef = true;
             Update.abort();
             webconsole_print("littlefs update rejected: partition mismatch (likely GXAirCom layout still active)");
-            wsRef->textAll("{\"otaStatus\":\"LittleFS rejected: wrong partition layout. Flash firmware again via GXAirCom first.\"}");
+            wsRef->textAll("{\"otaStatus\":\"LittleFS rejected: wrong partition layout. Upload the standalone XIAO sketch with the documented Arduino settings.\"}");
             Serial.printf("LittleFS update rejected: partition mismatch fs@0x%06lX size=0x%06lX expected@0x%06lX size=0x%06lX\n",
                           (unsigned long)fs->address, (unsigned long)fs->size,
                           (unsigned long)EXPECTED_FS_OFFSET, (unsigned long)EXPECTED_FS_SIZE);
