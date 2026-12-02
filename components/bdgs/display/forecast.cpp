@@ -2,6 +2,7 @@
 #include "forecast_json.h"
 #include "display_gs.h"
 #include "bd_state.h"
+#include "bd_web.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
