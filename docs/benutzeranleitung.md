@@ -15,6 +15,7 @@ frei von Flugverkehr ist.
 - [WLAN-Menue oeffnen und Einstellungen speichern](#wlan-menue-oeffnen-und-einstellungen-speichern)
 - [Die vier Hauptbereiche](#die-vier-hauptbereiche)
 - [Station und WLAN einrichten](#station-und-wlan-einrichten)
+- [Nachrichten mit ntfy anzeigen](#nachrichten-mit-ntfy-anzeigen)
 - [Funkempfang und Datenfreigabe](#funkempfang-und-datenfreigabe)
 - [Display, Filter und Favoriten](#display-filter-und-favoriten)
 - [Das Radar verstehen](#das-radar-verstehen)
@@ -37,10 +38,11 @@ frei von Flugverkehr ist.
 4. Aendere die gewuenschten Werte und speichere sie. Warte auf die Bestaetigung
    oder eine Fehlermeldung.
 
-**Zwei getrennte Speicherbereiche:** Station, WLAN, Datenfreigabe und
+**Getrennt speichern:** Station, WLAN, Datenfreigabe und
 Funkempfang werden mit **Save** unten gespeichert. Displayeinstellungen,
 Favoriten und saemtliche Widgets werden gemeinsam mit **Display speichern**
-im Bereich **Display** gespeichert. Nur das Aufklappen oder Wechseln einer
+im Bereich **Display** gespeichert. Nachrichten-Einstellungen haben den
+eigenen Knopf **ntfy speichern**. Nur das Aufklappen oder Wechseln einer
 Seite speichert noch nichts.
 
 **Discard** verwirft nicht gespeicherte allgemeine Einstellungen. Es ist kein
@@ -97,6 +99,90 @@ Einstellungen.
 
 Die beiden Einschaltoptionen schliessen sich gegenseitig aus. Ein dauerhaftes
 Stations-WLAN erhoeht den Stromverbrauch.
+
+## Nachrichten mit ntfy anzeigen
+
+Mit ntfy kannst du aus der ntfy-App oder ueber deinen ntfy-Server einen
+Text auf den Bildschirm senden. Die Station bestaetigt den Empfang im
+selben abonnierten Thema. Internet, eine gueltige Uhrzeit und ein
+eingeschaltetes Display sind fuer die normale Nutzung erforderlich.
+
+### Einrichten
+
+Oeffne **Settings / ntfy-Nachrichten**, direkt unter **WiFi**.
+
+| Einstellung | Was du eintraegst |
+|---|---|
+| **ntfy aktivieren** | Nachrichtenempfang ein- oder ausschalten |
+| **ntfy-Server** | Standardmaessig `https://ntfy.sh`, alternativ dein eigener HTTPS-Server; kein abschliessender Schraegstrich |
+| **Abonniertes Thema** | Dein Themenname, maximal 64 Buchstaben, Ziffern, Bindestriche oder Unterstriche |
+| **Zugriffstoken (optional)** | Bei einem geschuetzten Thema einen Token mit Lese- und Schreibberechtigung fuer dieses Thema |
+| **Gespeicherten Token entfernen** | Den bisherigen Token loeschen; ohne diese Auswahl behaelt ein leeres Tokenfeld den gespeicherten Wert |
+
+1. Abonniere in deiner ntfy-App denselben Server und exakt dasselbe Thema.
+2. Trage die Angaben an der Station ein und waehle **ntfy speichern**.
+3. Pruefe die Statuszeile. **ntfy verbunden** bestaetigt den erfolgreichen
+   Abruf; Fehler bei Verbindung oder Rueckantwort werden dort angezeigt.
+4. Sende **Hilfe** als Nachricht in das Thema. Die Station antwortet mit
+   den verfuegbaren Befehlen.
+
+**Zugriff schuetzen:** Jeder, der in das Thema schreiben darf, kann die
+Anzeige steuern. Ein schwer zu erratender oeffentlicher Themenname ersetzt
+keinen Zugriffsschutz. Verwende moeglichst ein geschuetztes Thema und
+schuetze auch die WLAN-Einstellungen mit **Limit access**. Server, Thema
+und Token muessen in der App und an der Station zusammenpassen.
+
+### Befehle
+
+| Nachricht an das Thema | Wirkung auf dem Display |
+|---|---|
+| `2.wechsel.Alles Gute Zum Geburtstag` | Zwei Stunden lang jeweils 15 Sekunden den Text, dann 15 Sekunden die aktuelle normale Ansicht zeigen |
+| `1,5.dauer.Dein Text` | Anderthalb Stunden ausschliesslich den Text zeigen |
+| `Stopp` | Die laufende Nachricht beenden und zur normalen Ansicht zurueckkehren |
+| `Hilfe` | Eine Befehlsanleitung ins Thema zuruecksenden; die laufende Anzeige bleibt unveraendert |
+
+Die Zahl vor dem ersten Punkt ist die Dauer in Stunden. Dezimalstunden
+werden mit **Komma** geschrieben: `0,5` bedeutet 30 Minuten. Nach dem
+ersten Punkt folgt **wechsel** oder **dauer**, nach dem zweiten der Text.
+Weitere Punkte im Text sind erlaubt. Gross- und Kleinschreibung sind bei
+den Befehlen und beim Modus egal.
+
+![Beispiel: Geburtstagsnachricht im Wechsel mit der normalen Ansicht](images/bedienung-ntfy.png)
+
+*Beispiel einer ntfy-Nachricht. Der Text erscheint schwarz auf weissem
+Grund und wird je nach Laenge automatisch groesser oder kleiner gesetzt.*
+
+Die Empfangsbestaetigung lautet **Nachricht erhalten, wird ausgefuehrt**.
+Bei **Stopp** bestaetigt die Station die Rueckkehr zur normalen Ansicht.
+Ungueltige Befehle werden mit einem Hinweis beantwortet. Eigene Antworten
+loesen keine weiteren Befehle aus.
+
+### Dauer, Schrift und Unterbrechungen
+
+Ein neuer Textbefehl ersetzt die vorherige Nachricht. Nach Ablauf der
+Stunden oder mit **Stopp** erscheint automatisch wieder die aktuelle
+Radar-, Widget- oder Wetteransicht. Deren Einstellungen bleiben erhalten;
+der Empfang laeuft im Hintergrund weiter.
+
+Kurze Texte sind besser lesbar. Maximal **1000 UTF-8-Bytes** Text und
+32 umgebrochene Zeilen sind moeglich; Umlaute zaehlen dabei mehr als ein
+Byte. Zeilenumbrueche sind erlaubt. Umlaute werden als **ae, oe, ue**
+beziehungsweise **Ae, Oe, Ue**, und scharfes S als **ss** dargestellt.
+Andere Sonderzeichen und Emojis koennen als **?** erscheinen.
+
+Die Station fragt neue Nachrichten normalerweise etwa alle fuenf Sekunden
+ab; die Bildschirmaktualisierung benoetigt zusaetzlich Zeit. Bei
+Verbindungsfehlern dauert der naechste Versuch mindestens 15 Sekunden.
+Eine bereits empfangene Nachricht laeuft auch ohne Internet weiter;
+neue Befehle und Bestaetigungen benoetigen die Verbindung.
+Verspaetet zugestellte Texte werden nur fuer ihre verbleibende Zeit
+angezeigt, bereits abgelaufene nicht mehr.
+
+Ein Neustart, das Ausschalten von ntfy oder das erneute Speichern der
+ntfy-Einstellungen beendet den laufenden Text. Alte Nachrichten von vor
+dem Neustart oder der erneuten Aktivierung werden nicht nachtraeglich
+ausgefuehrt. Bei ausgeschaltetem Display laeuft die Zeit trotzdem weiter;
+das letzte sichtbare Bild kann wie ueblich stehen bleiben.
 
 ## Funkempfang und Datenfreigabe
 
@@ -427,8 +513,9 @@ verwenden. Fehlermeldungen des Portals beachten.
 voruebergehend unterbrochen; die gespeicherten Einstellungen bleiben bestehen.
 
 **Export configuration** sichert die Einstellungen einschliesslich
-Display, Favoriten und Widgets. **Achtung: Die Sicherung enthaelt auch
-Passwoerter.** Bewahre sie geschuetzt auf und veroeffentliche sie nicht.
+Display, Favoriten, Widgets und ntfy. Fuer eine vollstaendige Sicherung
+zuerst entsperren. **Achtung: Die Sicherung enthaelt auch
+Passwoerter und den ntfy-Zugriffstoken.** Bewahre sie geschuetzt auf und veroeffentliche sie nicht.
 Mit **Import configuration** waehlst du eine vorherige Sicherung aus.
 Ergebnis pruefen und gegebenenfalls mit dem wiederhergestellten WLAN
 neu verbinden.
@@ -452,6 +539,8 @@ WLAN-Oberflaeche wird in dieser Ausgabe nicht angeboten.
 | Das Widget zeigt alte Werte. | Messalter im Widget und **Abruf vor ...** darunter getrennt pruefen. Auch die Wetterstation selbst kann laenger keine neue Messung geliefert haben. |
 | Es steht **Keine Widgetseiten aktiviert** da. | Mindestens einen ausgefuellten Widget-Eintrag fuer Seiten auswaehlen oder den Wetterbericht einschalten. |
 | Der Wetterbericht passt zum falschen Ort. | Gespeicherten Standort unter **Station** pruefen. Die Widget-ID bestimmt nicht den Vorhersageort. |
+| ntfy zeigt keinen Text oder sendet keine Bestaetigung. | ntfy aktiviert und separat gespeichert? Server, Thema, Internet und Statuszeile pruefen. Der Token muss Lesen und Schreiben erlauben. Fuer Text **Display aktiv** einschalten. |
+| Statt Radar oder Wetter sehe ich nur einen Text. | Eine ntfy-Daueranzeige ist aktiv. **Stopp** ins abonnierte Thema senden oder die angegebene Dauer abwarten. |
 | Alle Eingabefelder sind gesperrt. | Mit **Unlock** entsperren; einige grundsaetzlich nicht verfuegbare Optionen bleiben trotzdem grau. |
 | Empfangene Wetterstationen erscheinen nicht als Display-Widget. | Im Dashboard empfangene Stationen und Internet-Widgets sind getrennt. Gewuenschte Breezedude-ID unter **Display / Wetterstation widgets** eintragen. |
 | Fuer eine Aenderung kommt eine Fehlermeldung. | Eingabe korrigieren, erneut mit dem passenden Knopf speichern und die Bestaetigung abwarten. Die Oberflaeche gegebenenfalls neu laden. |

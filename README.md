@@ -201,6 +201,33 @@ veraltet; Daten fuer einen vorherigen Stationsstandort werden nicht angezeigt.
 Daten: **DWD / Open-Meteo**, CC BY 4.0, https://open-meteo.com/en/docs/dwd-api .
 Die kostenlose API ist fuer nichtkommerzielle Nutzung vorgesehen.
 
+## ntfy-Nachrichten
+
+Unter **Settings / ntfy-Nachrichten** werden HTTPS-Server, Thema und ein
+optionaler Zugriffstoken mit Lese-/Schreibberechtigung konfiguriert.
+**ntfy speichern** speichert unabhaengig von WLAN und Display.
+
+- `2.wechsel.Alles Gute Zum Geburtstag`: zwei Stunden, jeweils 15 Sekunden
+  Nachricht und aktuelle normale Ansicht im Wechsel.
+- `1,5.dauer.Dein Text`: ausschliesslich den Text fuer anderthalb Stunden.
+- `Stopp`: normale Anzeige fortsetzen. `Hilfe`: Befehlsanleitung anfordern.
+
+Die Station bestaetigt Befehle im selben Thema; markierte Rueckmeldungen
+werden nicht erneut verarbeitet. Neue Texte ersetzen die vorherige Nachricht.
+Neustart und erneutes Speichern der ntfy-Konfiguration beenden den Text;
+alte Cache-Nachrichten werden nach dem Start nicht wiederholt.
+Text maximal 1000 UTF-8-Bytes, schwarze Schrift auf weissem Grund.
+Funkempfang und normale Ansichtsplanung laufen weiter.
+
+Der Abruf verwendet kurze HTTPS-Polls mit Nachrichten-ID-Cursor und geprueftem
+Serverzertifikat, normalerweise alle fuenf Sekunden. Fehler erscheinen in
+der Statuszeile. Zugangsdaten sind in NVS gespeichert; der Token wird nur
+entsperrten Websitzungen fuer die Sicherung ausgegeben.
+Ein oeffentliches Thema ist kein Zugriffsschutz: Schreibberechtigte koennen
+die Anzeige steuern. Geschuetztes Thema und WLAN-Zugriffsschutz verwenden.
+Die [Benutzeranleitung](docs/benutzeranleitung.md#nachrichten-mit-ntfy-anzeigen)
+enthaelt Einrichtung, Beispiele und Hinweise zu Schrift und Laufzeit.
+
 ## Selbst bauen
 
 ESP-IDF **v5.5.6**, Ziel `esp32s3`, 8-MB-Flash. Das Projekt waehlt die

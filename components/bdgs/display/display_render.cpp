@@ -464,6 +464,40 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
   smallText(g, 16, 445, "Min/Max | Regenmenge | Wind/Boeen-Maximum | Symbole: Tageswetter");
 }
 
+static void noticePage(Adafruit_GFX& g, const Notice& notice) {
+  titleText(g, 24, 42, "Nachricht", 18);
+  g.drawFastHLine(16, 60, 768, BLACK);
+  std::string converted;
+  const char* begin = notice.text;
+  for (;;) {
+    const char* end = strchr(begin, '\n');
+    const std::string raw(begin, end ? static_cast<size_t>(end-begin) : strlen(begin));
+    char text[NTFY_TEXT_BYTES+1];
+    asciiText(text, sizeof(text), raw.c_str());
+    converted += text;
+    if (!end) break;
+    converted += '\n';
+    begin = end+1;
+  }
+  std::vector<std::string> lines;
+  int scale = 6;
+  for (; scale > 1; --scale) {
+    lines = noticeLines(converted.c_str(), 720/(6*scale));
+    if (lines.size()*static_cast<unsigned>(8*scale+4) <= 344) break;
+  }
+  if (scale == 1) lines = noticeLines(converted.c_str(), 120);
+  const int height = 8*scale+(scale == 1 ? 2 : 4);
+  int y = 80+(344-static_cast<int>(lines.size())*height)/2;
+  for (const auto& line : lines) {
+    smallText(g, (800-static_cast<int>(line.size())*6*scale)/2, y, line.c_str(), scale);
+    y += height;
+  }
+  g.drawFastHLine(16, 451, 768, BLACK);
+  smallText(g, 24, 465, notice.alternate ?
+      "ntfy | 15 Sekunden im Wechsel | Stopp beendet die Nachricht" :
+      "ntfy | Daueranzeige | Stopp beendet die Nachricht");
+}
+
 static void widgetTile(Adafruit_GFX& g, const Snapshot& snapshot, int slot,
                        int x, int y, int width, int height) {
   const WidgetImage& image = snapshot.widgets[slot];
@@ -523,6 +557,10 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   const bool forecast = page.kind == DisplayPageKind::Forecast;
   g.setTextWrap(false);
   g.fillScreen(WHITE);
+  if (snapshot.notice.visible) {
+    noticePage(g, snapshot.notice);
+    return;
+  }
   g.fillRect(0, 0, 800, 54, BLACK);
   char heading[65];
   asciiText(heading, sizeof(heading), forecast ? "Wetterbericht" :

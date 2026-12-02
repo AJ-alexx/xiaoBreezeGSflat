@@ -13,6 +13,7 @@
 #include <time.h>
 #include "bd_state.h"
 #include "bd_web.h"
+#include "bd_ntfy.h"
 #include "forecast.h"
 #include "widgets.h"
 #include "esp_heap_caps.h"
@@ -75,6 +76,8 @@ static void setPanelState(PanelState state) {
 static void runPanel(void*) {
   static flat::Snapshot frame;
   bool initialized = false, faulted = false, wasEnabled = false;
+  bool noticeShown = false;
+  uint32_t noticeRevision = 0;
   unsigned int refreshCount = 0;
   float range = 0;
   uint8_t* pixels = static_cast<uint8_t*>(
@@ -105,12 +108,14 @@ static void runPanel(void*) {
       initialized = false;
       faulted = false;
       wasEnabled = false;
+      noticeShown = false;
       setPanelState(PanelState::Off);
       continue;
     }
     if (!wasEnabled) refreshCount = 0;
     wasEnabled = true;
     if (faulted) continue;
+    if (noticeShown && frame.notice.visible && noticeRevision == frame.notice.revision) continue;
     setPanelState(PanelState::Updating);
     esp_pm_lock_acquire(awake);
     if (!initialized) {
@@ -131,6 +136,8 @@ static void runPanel(void*) {
       ESP_LOGE("epaper", "Display failed. Check wiring; toggle display off/on to retry.");
       setPanelState(PanelState::Error);
     } else {
+      noticeShown = frame.notice.visible;
+      noticeRevision = frame.notice.revision;
       setPanelState(PanelState::Ready);
     }
   }
@@ -411,11 +418,13 @@ void displayTick() {
   static flat::Snapshot snapshot;
   static flat::TrailHistory trails;
   static uint32_t lastPublish = 0, sequence = 0;
+  static uint32_t lastNoticeState = 0;
   if (!panelQueue || !panelTaskHandle || otaUploadInProgress) return;
   const uint32_t now = millis();
+  const uint32_t noticeState = ntfyDisplayState();
   if (xSemaphoreTake(panelConfigMutex, 0) != pdTRUE) return;
   const bool changed = publishedRevision != panelConfigRevision;
-  if (!changed && now - lastPublish < flat::REFRESH_MS) {
+  if (!changed && noticeState == lastNoticeState && now - lastPublish < flat::REFRESH_MS) {
     xSemaphoreGive(panelConfigMutex);
     return;
   }
@@ -428,6 +437,8 @@ void displayTick() {
   publishedRevision = panelConfigRevision;
   xSemaphoreGive(panelConfigMutex);
   lastPublish = now;
+  lastNoticeState = noticeState;
+  ntfyReadNotice(snapshot.notice);
   snapshot.sequence = sequence++;
   snapshot.elapsedMs = now;
   snapshot.targetCount = snapshot.weatherCount = 0;

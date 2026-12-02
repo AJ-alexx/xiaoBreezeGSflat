@@ -9,6 +9,7 @@
 #include "bd_fwstore.h"
 #include "bd_fwupdate.h"
 #include "bd_net.h"
+#include "bd_ntfy.h"
 #include "bd_night.h"
 #include "bd_power.h"
 #include "bd_radio.h"
@@ -309,6 +310,7 @@ size_t bd_ws_status_json(char* out, size_t cap) {
   }
 
   const BdWsOutStats wsOut = bd_ws_out_stats();
+  resp["ntfyStatus"] = ntfyStatus();
   JsonObject ws = resp["ws"].to<JsonObject>();
   ws["clients"] = wsOut.clients;
   ws["dropped"] = wsOut.dropped;
@@ -393,7 +395,7 @@ static bool changes_something(const char* cmd) {
   static const char* const kCommands[] = {
       "save_settings", "save_wifi",         "wifi_scan",         "check_update",     "reboot",
       "repeat_reset",  "set_ota_verbose",   "set_flarm_verbose", "set_adsl_verbose", "set_password",
-      "diag_claim", "save_display"};
+      "diag_claim", "save_display", "save_ntfy"};
   for (const char* c : kCommands) {
     if (strcmp(cmd, c) == 0) return true;
   }
@@ -575,8 +577,21 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     settings_unlock();
     resp["authRequired"] = bd_auth_required();
     displayReadSettings(resp);
+    ntfyReadSettings(resp, allowed);
     reply(fd, resp);
     bd_ws_send(fd, bd_fwupdate_channels_json());
+  }
+
+  else if (strcmp(cmd, "save_ntfy") == 0) {
+    String error;
+    JsonDocument response;
+    if (!ntfySaveSettings(doc.as<JsonVariantConst>(), error)) response["error"] = error;
+    else {
+      response["type"] = "ntfy_config";
+      response["msg"] = "ntfy-Einstellungen gespeichert";
+      ntfyReadSettings(response, true);
+    }
+    reply(fd, response);
   }
 
   else if (strcmp(cmd, "save_display") == 0) {

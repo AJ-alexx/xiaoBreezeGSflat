@@ -23,6 +23,7 @@
 #include "bd_fwupdate.h"
 #include "bd_migrate.h"
 #include "bd_net.h"
+#include "bd_ntfy.h"
 #include "bd_power.h"
 #include "bd_radio.h"
 #include "bd_state.h"
@@ -245,6 +246,7 @@ void bd_app_start(void) {
   }
 
   bd_stats_init();
+  ntfyBegin(resetConfig);
   displayBegin(resetConfig);
   bd_diag_begin();
   bd_power_init();

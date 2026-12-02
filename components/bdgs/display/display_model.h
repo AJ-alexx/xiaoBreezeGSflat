@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "forecast_model.h"
 #include "widget_model.h"
+#include "ntfy_model.h"
 
 namespace flat {
 
@@ -83,6 +84,7 @@ struct Weather {
 };
 
 struct Snapshot {
+  Notice notice;
   Forecast forecast;
   DisplayConfig config;
   bool stationValid = false;

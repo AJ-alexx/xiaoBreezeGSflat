@@ -268,6 +268,7 @@ function handleMessage(data) {
   if (data.type === 'info') return onInfo(data);
   if (data.type === 'config') return onConfig(data);
   if (data.type === 'display_config') return onDisplayConfig(data);
+  if (data.type === 'ntfy_config') return onNtfyConfig(data);
   if (data.repeat) return onRepeatLive(data.repeat);
   if (Array.isArray(data.weather)) return data.weather.forEach(onWeather);
   if (Array.isArray(data.tracking)) return data.tracking.forEach(onTracking);
@@ -308,6 +309,7 @@ setInterval(() => {
 
 // ----------------------------------------------------------------- status --
 function onStatus(s) {
+  if (s.ntfyStatus !== undefined) setText('ntfyStatus', s.ntfyStatus);
   if (s.displayStatus !== undefined) setText('displayStatus', s.displayStatus);
   if (s.forecastStatus !== undefined) setText('forecastStatus', s.forecastStatus);
   state.status = s;
@@ -1475,6 +1477,70 @@ const SETTINGS_FIELDS = ['deviceName', 'lat', 'lon', 'elevation', 'sendAPRS', 'a
 // Saved with save_settings too, but immediately, from the System tab.
 const UPDATE_FIELDS = ['autoUpdate', 'updateBranch'];
 const WIFI_FIELDS = ['sta_ssid', 'sta_password', 'ap_ssid', 'ap_password', 'keepAP', 'apAutoOff'];
+const NTFY_FIELDS = ['ntfyEnabled', 'ntfyServer', 'ntfyTopic'];
+let ntfyPending = null;
+
+function ntfyFieldValue(field) {
+  const value = readField(field);
+  if (field === 'ntfyServer') return value.trim().replace(/\/+$/, '');
+  if (field === 'ntfyTopic') return value.trim();
+  return value;
+}
+
+function ntfyDirty() {
+  return !!state.config && (NTFY_FIELDS.some(f => ntfyFieldValue(f) !== state.config[f]) ||
+    !!$('ntfyToken').value || $('ntfyClearToken').checked);
+}
+
+function ntfyPayload(source) {
+  const data = { cmd: 'save_ntfy' };
+  NTFY_FIELDS.forEach(f => { data[f] = source ? source[f] : readField(f); });
+  data.ntfyServer = String(data.ntfyServer || '').trim().replace(/\/+$/, '');
+  data.ntfyTopic = String(data.ntfyTopic || '').trim();
+  data.ntfyToken = source ? (source.ntfyToken || '') : $('ntfyToken').value;
+  data.ntfyClearToken = source ? source.ntfyToken === '' : $('ntfyClearToken').checked;
+  const rest = data.ntfyServer.slice(8);
+  if (typeof data.ntfyEnabled !== 'boolean' || data.ntfyServer.length > 192 ||
+      !/^https:\/\/[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(data.ntfyServer) ||
+      rest.includes('..') || rest.includes('//') ||
+      (data.ntfyTopic && !/^[A-Za-z0-9_-]{1,64}$/.test(data.ntfyTopic)) ||
+      (data.ntfyEnabled && !data.ntfyTopic) || !/^[!-~]{0,160}$/.test(data.ntfyToken)) {
+    throw new Error('ntfy: HTTPS-Server, Thema und Zugriffstoken pruefen.');
+  }
+  return data;
+}
+
+function writeNtfyConfig(data) {
+  NTFY_FIELDS.forEach(f => { if (data[f] !== undefined) writeField(f, data[f]); });
+  $('ntfyToken').value = '';
+  $('ntfyClearToken').checked = false;
+  setText('ntfyTokenHint', data.ntfyTokenSet ?
+    'Ein Token ist gespeichert. Leer lassen, um ihn zu behalten.' :
+    'Kein Token gespeichert. Falls verwendet: Lesen und Schreiben im Thema erlauben.');
+}
+
+function onNtfyConfig(data) {
+  const reset = !ntfyDirty() || (ntfyPending &&
+    NTFY_FIELDS.every(f => ntfyFieldValue(f) === ntfyPending[f]) &&
+    $('ntfyToken').value === ntfyPending.ntfyToken &&
+    $('ntfyClearToken').checked === ntfyPending.ntfyClearToken);
+  if (!state.config) state.config = {};
+  [...NTFY_FIELDS, 'ntfyToken', 'ntfyTokenSet'].forEach(f => {
+    if (data[f] !== undefined && (f !== 'ntfyToken' || unlocked())) state.config[f] = data[f];
+  });
+  if (reset) writeNtfyConfig(data);
+  ntfyPending = null;
+  setText('ntfyStatus', data.ntfyStatus || '');
+  if (data.msg) toast(data.msg);
+}
+
+$('saveNtfyBtn').addEventListener('click', () => {
+  if (!connected) return toast('Keine Verbindung zur Station.', 'error');
+  if (!unlocked()) return openAuth();
+  try { ntfyPending = ntfyPayload(); send(ntfyPending); }
+  catch (error) { ntfyPending = null; toast(error.message, 'error'); }
+});
+
 const DISPLAY_FIELDS = ['displayEnabled', 'displayTitle', 'displayFanet', 'displayFlarm', 'displayAdsl',
   'displayParagliders', 'displayAircraft', 'displayPedestrians', 'displayOtherTargets',
   'displayFavoritesOnly', 'displayRadarWeather', ...Array.from({ length: 6 }, (_, i) =>
@@ -1611,6 +1677,7 @@ function onConfig(c) {
   const keepSettings = settingsDirty();
   const keepWifi = wifiDirty();
   const keepDisplay = displayDirty();
+  const keepNtfy = ntfyDirty();
   // Without a session the station does not send the WiFi passwords.
   ['sta_password', 'ap_password'].forEach((f) => { if (c[f] === undefined) c[f] = ''; });
   state.config = c;
@@ -1624,6 +1691,8 @@ function onConfig(c) {
   UPDATE_FIELDS.forEach((f) => writeField(f, c[f]));
   if (!keepWifi) WIFI_FIELDS.forEach((f) => writeField(f, c[f]));
   if (!keepDisplay) DISPLAY_FIELDS.forEach((f) => writeField(f, c[f]));
+  if (!keepNtfy) writeNtfyConfig(c);
+  setText('ntfyStatus', c.ntfyStatus || '');
   setText('displayStatus', c.displayStatus || '');
   setText('forecastStatus', c.forecastStatus || '');
   setText('hdrName', c.deviceName || 'Groundstation');
@@ -2298,6 +2367,10 @@ function applyLock() {
   ['batteryPowered', 'solarPowered', 'sleepScheduleEnabled',
     'autoUpdate', 'updateBranch', 'checkUpdateBtn', 'fwPickBtn'].forEach((id) => { $(id).disabled = true; });
   if (locked) $('saveBar').classList.remove('visible');
+  if (locked) {
+    if (state.config) delete state.config.ntfyToken;
+    $('ntfyToken').value = '';
+  }
   // Fields that depend on others get their own state back.
   if (wasLocked && !locked) updateFormUi();
 
@@ -2722,7 +2795,9 @@ $('exportBtn').addEventListener('click', () => {
   const c = state.config;
   if (!c) return toast('No configuration loaded yet', 'error');
   const data = {};
-  SETTINGS_FIELDS.concat(UPDATE_FIELDS, WIFI_FIELDS, DISPLAY_FIELDS).forEach((f) => { data[f] = c[f]; });
+  SETTINGS_FIELDS.concat(UPDATE_FIELDS, WIFI_FIELDS, DISPLAY_FIELDS, NTFY_FIELDS)
+    .forEach((f) => { data[f] = c[f]; });
+  if (unlocked() && c.ntfyToken !== undefined) data.ntfyToken = c.ntfyToken;
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   const stamp = new Date().toISOString().slice(0, 16).replace('T', '_').replace(/:/g, '-');
@@ -2748,7 +2823,13 @@ $('importFile').addEventListener('change', (event) => {
     if (!confirm('Write this configuration to the station? WiFi settings are applied immediately.')) return;
     const settings = {};
     SETTINGS_FIELDS.concat(UPDATE_FIELDS).forEach((f) => { if (data[f] !== undefined) settings[f] = data[f]; });
+    let ntfy = null;
+    if (NTFY_FIELDS.every(f => data[f] !== undefined)) {
+      try { ntfy = ntfyPayload(data); }
+      catch (error) { $('importStatus').textContent = error.message; return; }
+    }
     send(settingsPayload(settings));
+    if (ntfy) send(ntfy);
     if (DISPLAY_FIELDS.every((field) => data[field] !== undefined)) {
       try { send(displayPayload(data)); }
       catch (error) { $('importStatus').textContent = error.message; return; }

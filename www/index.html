@@ -355,6 +355,35 @@
     </div>
 
     <div class="card">
+      <div class="card-head"><h2>ntfy-Nachrichten</h2></div>
+      <label class="check"><input type="checkbox" id="ntfyEnabled"><span class="text">ntfy aktivieren</span></label>
+      <p class="hint" id="ntfyStatus">ntfy startet</p>
+      <div class="field"><label for="ntfyServer">ntfy-Server</label>
+        <input id="ntfyServer" type="url" maxlength="192" value="https://ntfy.sh">
+        <small>HTTPS-Adresse ohne abschliessenden Schraegstrich.</small></div>
+      <div class="field"><label for="ntfyTopic">Abonniertes Thema</label>
+        <input id="ntfyTopic" maxlength="64" autocomplete="off">
+        <small>Buchstaben, Ziffern, Bindestrich und Unterstrich. In deiner ntfy-App dasselbe Thema abonnieren.</small></div>
+      <div class="field"><label for="ntfyToken">Zugriffstoken (optional)</label>
+        <div class="input-row"><input id="ntfyToken" type="password" maxlength="160" autocomplete="new-password" placeholder="Leer = gespeicherten Token behalten">
+          <button type="button" class="pw-toggle" data-for="ntfyToken">Show</button></div>
+        <small id="ntfyTokenHint">Falls verwendet: Lesen und Schreiben im Thema erlauben.</small></div>
+      <label class="check"><input type="checkbox" id="ntfyClearToken"><span class="text">Gespeicherten Token entfernen</span></label>
+      <p class="hint warn">Wer in dieses Thema schreiben darf, kann die Displayanzeige steuern.
+        Ein oeffentlicher Themenname ist kein Zugriffsschutz. Ein geschuetztes Thema verwenden.</p>
+      <details><summary>Befehle und Beispiele</summary>
+        <p><code>2.wechsel.Alles Gute Zum Geburtstag</code>: zwei Stunden lang jeweils 15 Sekunden im Wechsel mit der normalen Ansicht.</p>
+        <p><code>1,5.dauer.Dein Text</code>: anderthalb Stunden ausschliesslich den Text anzeigen.</p>
+        <p><code>Stopp</code> beendet die Nachricht. <code>Hilfe</code> erklaert die Befehle im selben Thema.
+          Empfangsbestaetigungen kommen ebenfalls dort an. Ein neuer Text ersetzt den vorherigen.
+          Bei einem Neustart endet die Nachricht.</p>
+        <p>Maximal 1000 UTF-8-Bytes Text; kurze Texte werden groesser angezeigt.
+          Umlaute erscheinen als ae/oe/ue und ss. Andere Sonderzeichen und Emojis koennen als ? erscheinen.</p>
+      </details>
+      <div class="btn-row"><button type="button" class="primary" id="saveNtfyBtn">ntfy speichern</button></div>
+    </div>
+
+    <div class="card">
       <div class="card-head"><h2>Data sharing</h2></div>
       <label class="check">
         <input type="checkbox" id="sendAPRS">

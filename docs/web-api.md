@@ -49,14 +49,40 @@ Requests are `{"cmd":...}`:
 | `save_settings`, `save_wifi`, `wifi_scan`, `check_update`, `reboot` | `{"msg":...}` |
 | `set_ota_verbose`, `set_flarm_verbose`, `set_adsl_verbose` | the new value |
 | `repeat_reset` | `{"repeat_reset":true}` to every client |
+| `save_ntfy` | `{"type":"ntfy_config","msg":...,"ntfyEnabled":...,"ntfyServer":...,"ntfyTopic":...,"ntfyTokenSet":...,"ntfyToken":...,"ntfyStatus":...}` or `{"error":...}` |
+
+### ntfy display messages
+
+`save_ntfy` is protected like `save_display`. Required fields:
+`ntfyEnabled` (boolean), `ntfyServer` (HTTPS URL, at most 192 bytes, no
+trailing slash), `ntfyTopic` (1-64 ASCII letters/digits/`_`/`-` when enabled),
+`ntfyToken` (0-160 printable ASCII bytes without spaces), and
+`ntfyClearToken` (boolean). Empty token preserves the stored secret unless
+clear is true; a nonempty new token takes precedence over clear.
+
+The regular `config` reply includes these settings, `ntfyTokenSet` and
+`ntfyStatus`; `ntfyToken` is omitted unless the session is authorized.
+The periodic `status` reply includes `ntfyStatus`, not credentials.
+Successful saves persist configuration separately in NVS and cancel the
+active display message. Configuration backup includes the token only while
+the browser session is unlocked.
+
+Incoming ntfy message bodies use `HOURS.wechsel.TEXT` or `HOURS.dauer.TEXT`,
+with decimal comma for fractional hours. `Stopp` cancels, `Hilfe` replies
+with help without changing the active message. Alternation is 15 seconds
+per view. Text is limited to 1000 UTF-8 bytes and 32 wrapped lines.
+Active messages are RAM-only. Reconnects use the last message-ID cursor;
+initial activation ignores the historical cache. Delayed text commands retain
+only their remaining lifetime. Replies are posted to the same topic with
+tag `breezegs-reply`, and messages with that tag are never interpreted.
 
 ### Write protection
 
 With a password set (`core/bd_auth.cpp`), every command that changes something
 needs `"auth":"<token>"` of a session: `save_settings`, `save_wifi`,
 `wifi_scan`, `check_update`, `reboot`, `repeat_reset`, `set_*_verbose`,
-`set_password`. Without it the answer is `{"error":...,"locked":true}`. `config`
-leaves out `sta_password` and `ap_password` and says `"authRequired":true`.
+`set_password`, `save_display`, `save_ntfy`. Without it the answer is `{"error":...,"locked":true}`. `config`
+leaves out `sta_password`, `ap_password` and `ntfyToken` and says `"authRequired":true`.
 Reading stays open. Without a password everything is open as before.
 
 | Command | Answer |
