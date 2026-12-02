@@ -1,5 +1,11 @@
 # xiaoBreezeGSflat
 
+**Bedienung und Einstellungen:** [Benutzeranleitung mit Beispielbildern](docs/benutzeranleitung.md).
+Sie erklaert ausschliesslich das WLAN-Menue und die Displayanzeigen,
+ohne Anschlussplaene oder Programmierhinweise.
+
+Die folgenden Abschnitte dokumentieren Aufbau, Installation und Entwicklung.
+
 FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
