@@ -519,6 +519,7 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
         resp["update_available"] = update_available;
         resp["update_version"] = update_available_version;
         resp["fanet_rx"] = fanet_rx_count;
+        displayReadStatus(resp);
         if (settings.receiveFlarm) {
             resp["flarm_status"] = flarm_enabled() ? "on" : "no position";
             resp["flarm_rx"] = flarm_decoded;

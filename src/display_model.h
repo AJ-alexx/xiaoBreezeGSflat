@@ -66,6 +66,7 @@ struct Rect {
 struct RadarLabel {
   Rect rect;
   bool visible = false;
+  int scale = 1;
   char text[25] = {};
 };
 

@@ -199,9 +199,34 @@ void rateLimit() {
   ++testMillis;
   check(ground_aprs_due(3, 3), "wrap blocked report at one minute");
 }
+void displayStorage() {
+  trackingData fanet{};
+  fanet.vid = 0xAB;
+  fanet.fanet_id = 0xCDEF;
+  fanet.timestamp = 1;
+  fanet.srcProto = TRACK_SRC_FANET;
+  fanet.name = "Anna";
+  testMillis = 1234;
+  int first = storeTrackingData(fanet);
+  check(trackingStore[first].received && trackingStore[first].receivedMs == 1234,
+        "display receive age must use monotonic packet time");
+  trackingData flarm = fanet;
+  flarm.srcProto = TRACK_SRC_FLARM;
+  flarm.name = "Markus";
+  int second = storeTrackingData(flarm);
+  check(first != second, "equal FANET and FLARM addresses must not overwrite each other");
+  fanet.timestamp = 100000;
+  fanet.name = "";
+  testMillis = 5678;
+  check(storeTrackingData(fanet) == first, "same protocol/address must update existing slot");
+  check(trackingStore[first].name == "Anna", "position updates must preserve received names");
+  check(trackingStore[second].name == "Markus", "protocol-separated names were corrupted");
+  check(trackingStore[first].receivedMs == 5678, "position update failed to refresh display age");
+}
 int main(int argc, char** argv) {
   check(argc == 2, "test mode missing");
   if (std::string(argv[1]) == "reports") reports();
+  else if (std::string(argv[1]) == "storage") displayStorage();
   else rateLimit();
 }
 ''')
@@ -219,4 +244,8 @@ int main(int argc, char** argv) {
 
     def test_ground_rate_limit_exact_boundary_and_millis_wrap(self):
         result = subprocess.run([str(self.binary), "rate"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_display_packet_age_and_protocol_separated_storage(self):
+        result = subprocess.run([str(self.binary), "storage"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -142,6 +142,10 @@ void displayReadSettings(JsonDocument& response) {
     }
     xSemaphoreGive(panelConfigMutex);
   }
+  displayReadStatus(response);
+}
+
+void displayReadStatus(JsonDocument& response) {
   portENTER_CRITICAL(&panelStatusMux);
   const PanelState state = panelState;
   portEXIT_CRITICAL(&panelStatusMux);

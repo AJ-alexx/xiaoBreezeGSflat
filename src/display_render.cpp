@@ -121,8 +121,7 @@ static void radar(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layou
     return;
   }
   constexpr int cx = 225, cy = 282, radius = 140;
-  for (int r = radius/3; r <= radius; r += radius/3) g.drawCircle(cx, cy, r, BLACK);
-  g.drawCircle(cx, cy, radius, BLACK);
+  for (int ring = 1; ring <= 3; ++ring) g.drawCircle(cx, cy, radius*ring/3, BLACK);
   for (int offset = -radius; offset <= radius; offset += 10) {
     g.drawPixel(cx+offset, cy, BLACK);
     g.drawPixel(cx, cy+offset, BLACK);
@@ -162,7 +161,7 @@ static void radar(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layou
     if (!label.visible) continue;
     const Rect& r = label.rect;
     g.fillRect(r.x, r.y, r.w, r.h, WHITE);
-    smallText(g, r.x+4, r.y+4, label.text);
+    smallText(g, r.x+4, r.y+4, label.text, label.scale);
   }
   if (hiddenLabels) {
     char hint[65];
@@ -183,7 +182,7 @@ static void pilotList(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& l
     const Target& t = snapshot.targets[index];
     const int y = 96 + row * layout.rowHeight;
     const int rank = layout.favoriteRank[index];
-    const int scale = layout.rowHeight >= 80 ? 3 : layout.rowHeight >= 48 ? 2 : 1;
+    const int scale = layout.rowHeight >= 80 ? 3 : 2;
     const int indent = rank < FAVORITES ? 30 : 0;
     g.drawFastHLine(479, y-3, 304, BLACK);
     if (rank < FAVORITES) {
@@ -201,10 +200,10 @@ static void pilotList(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& l
     if (layout.rowHeight < 48) {
       if (t.airborne) snprintf(line, sizeof(line), "%s %+.1fm/s %s", altitude, t.climb, range);
       else snprintf(line, sizeof(line), "Boden  %s", range);
-      smallText(g, 479, y+18, line);
+      smallText(g, 479, y+23, line);
       char age[20];
       ageText(age, sizeof(age), t.ageMs);
-      smallText(g, 722, y+18, age);
+      smallText(g, 722, y+23, age);
     } else {
       if (t.airborne) snprintf(line, sizeof(line), "%s %+.1fm/s %s", altitude, t.climb, range);
       else snprintf(line, sizeof(line), "Boden  %s", range);
@@ -224,11 +223,71 @@ static void pilotList(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& l
   }
 }
 
+static void singleWeather(Adafruit_GFX& g, const Weather& w) {
+  g.drawRoundRect(12, 68, 776, 382, 8, BLACK);
+  fitText(g, 30, 86, w.name[0] ? w.name : w.id, 730, 3);
+  char line[80], age[20];
+  ageText(age, sizeof(age), w.ageMs);
+  snprintf(line, sizeof(line), "FANET %s  |  %s", w.id, age);
+  smallText(g, 30, 119, line);
+  smallText(g, 35, 162, "WIND", 2);
+  if (w.hasWind) snprintf(line, sizeof(line), "%.1f km/h", w.wind);
+  else snprintf(line, sizeof(line), "-- km/h");
+  titleText(g, 30, 223, line, 24);
+  if (w.hasWind) snprintf(line, sizeof(line), "Boeen  %.1f km/h", w.gust);
+  else snprintf(line, sizeof(line), "Boeen  --");
+  smallText(g, 35, 253, line, 2);
+  if (w.hasWind) snprintf(line, sizeof(line), "Wind aus %.0f Grad", w.direction);
+  else snprintf(line, sizeof(line), "Windrichtung --");
+  smallText(g, 35, 285, line, 2);
+  constexpr int cx = 625, cy = 227, r = 68;
+  g.drawCircle(cx, cy, r, BLACK);
+  g.drawCircle(cx, cy, r-2, BLACK);
+  smallText(g, cx-6, cy-r-24, "N", 2);
+  smallText(g, cx-6, cy+r+9, "S", 2);
+  smallText(g, cx-r-26, cy-7, "W", 2);
+  smallText(g, cx+r+13, cy-7, "O", 2);
+  if (w.hasWind) {
+    const double a = w.direction * 3.14159265358979323846 / 180;
+    const int sx = static_cast<int>(lround(48*sin(a)));
+    const int sy = static_cast<int>(lround(-48*cos(a)));
+    g.drawLine(cx+sx, cy+sy, cx-sx, cy-sy, BLACK);
+    g.drawLine(cx+sx+1, cy+sy, cx-sx+1, cy-sy, BLACK);
+    g.fillTriangle(cx-sx, cy-sy,
+        cx-static_cast<int>(sx*0.55)-static_cast<int>(sy*0.2),
+        cy-static_cast<int>(sy*0.55)+static_cast<int>(sx*0.2),
+        cx-static_cast<int>(sx*0.55)+static_cast<int>(sy*0.2),
+        cy-static_cast<int>(sy*0.55)-static_cast<int>(sx*0.2), BLACK);
+  }
+  g.drawFastHLine(30, 334, 740, BLACK);
+  const char* labels[] = {"TEMPERATUR", "FEUCHTE", "LUFTDRUCK"};
+  for (int i = 0; i < 3; ++i) {
+    const int x = 35 + i*248;
+    smallText(g, x, 350, labels[i], 2);
+    if (i == 0) {
+      if (w.hasTemp) snprintf(line, sizeof(line), "%.1f C", w.temp);
+      else snprintf(line, sizeof(line), "-- C");
+    } else if (i == 1) {
+      if (w.hasHumidity) snprintf(line, sizeof(line), "%.0f %%", w.humidity);
+      else snprintf(line, sizeof(line), "-- %%");
+    } else {
+      if (w.hasPressure) snprintf(line, sizeof(line), "%.1f", w.pressure);
+      else snprintf(line, sizeof(line), "--");
+    }
+    titleText(g, x-3, 405, line, 18);
+    if (i == 2) smallText(g, x, 420, "hPa");
+  }
+}
+
 static void weatherDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
   if (!snapshot.weatherCount) {
     titleText(g, 70, 224, "Bereit fuer den naechsten Flug", 18);
     smallText(g, 166, 257, "Warte auf Piloten oder Wetterstationen...", 2);
     smallText(g, 170, 303, "FANET / FLARM / ADS-L gemaess WLAN-Einstellungen");
+    return;
+  }
+  if (snapshot.weatherCount == 1) {
+    singleWeather(g, snapshot.weather[0]);
     return;
   }
   const int perPage = std::min(6, snapshot.weatherCount);

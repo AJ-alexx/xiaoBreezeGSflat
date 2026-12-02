@@ -31,5 +31,5 @@
 #define PIN_EPD_CS 4
 #define PIN_EPD_DC 5
 #define PIN_EPD_RST 6
-#define PIN_EPD_BUSY 43
+#define PIN_EPD_BUSY 44
 #define RADIO_SX1262_TCXO_V 1.8f

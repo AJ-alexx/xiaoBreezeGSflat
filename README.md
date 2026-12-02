@@ -30,7 +30,7 @@ XIAO-Pads verbinden; nach Signalnamen, nicht nach Kabelfarben arbeiten:
 | CS | D3 | 4 |
 | DC | D4 | 5 |
 | RST | D5 | 6 |
-| BUSY | D6 / TX | 43 |
+| BUSY | D7 / RX | 44 |
 
 Nur **3,3-V-Versorgung und 3,3-V-Logik**, gemeinsame Masse, kurze Leitungen.
 Keine 5 V an XIAO-GPIOs anschliessen. Ggf. Stiftleisten und ein
@@ -40,8 +40,10 @@ entsprechend der Waveshare-Anleitung einstellen.
 
 Das Display bekommt **HSPI auf separaten Pins**. Der Wio-SX1262 bleibt auf
 seinem bisherigen SPI-Bus (GPIO7/8/9 und GPIO38-42).
-GPIO43 ist jetzt BUSY: UART0-Debugausgabe ist abgeschaltet, der serielle
+GPIO44 ist jetzt BUSY: UART0 ist abgeschaltet, der serielle
 Monitor funktioniert weiterhin ueber **USB CDC mit 115200 Baud**.
+GPIO43 bleibt frei, damit die ROM-Bootausgabe auf UART0-TX nicht gegen den
+BUSY-Ausgang des Displays treibt.
 Die belegten Anschlusspads muessen am zusammengesteckten Kit erreichbar bleiben.
 
 ## Anzeige und Bedienung
@@ -158,8 +160,8 @@ Dateisystem-Upload sind erforderlich.
    |---|---|
    | RadioLib | 7.1.1 |
    | Time | 1.6.1 |
-   | ESPAsyncWebServer | 3.7.9 |
-   | AsyncTCP | 3.4.5 |
+   | ESP Async WebServer | 3.7.9 |
+   | Async TCP | 3.4.5 |
    | ArduinoJson | 7.4.2 |
    | GxEPD2 | 1.6.9 |
    | Adafruit GFX Library | 1.12.4 |

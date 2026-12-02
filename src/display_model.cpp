@@ -209,17 +209,20 @@ Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRan
   for (int n = 0; n < count; ++n) {
     const int i = labelOrder[n];
     RadarLabel& label = layout.labels[i];
+    label.scale = count <= 7 ? 2 : 1;
     asciiText(label.text, sizeof(label.text), targetName(snapshot, i));
-    if (strlen(label.text) > 15) {
-      memcpy(label.text + 12, "...", 4);
+    const int maxChars = label.scale == 2 ? 12 : 15;
+    if (static_cast<int>(strlen(label.text)) > maxChars) {
+      memcpy(label.text + maxChars - 3, "...", 4);
     }
-    const int width = static_cast<int>(strlen(label.text)) * 6 + 8;
+    const int width = static_cast<int>(strlen(label.text)) * 6 * label.scale + 8;
+    const int height = label.scale * 8 + 8;
     const Point p = layout.points[i];
     const Rect candidates[] = {
-      {p.x+16, p.y-9, width, 16}, {p.x-width-16, p.y-9, width, 16},
-      {p.x-width/2, p.y-34, width, 16}, {p.x-width/2, p.y+22, width, 16},
-      {p.x+16, p.y-35, width, 16}, {p.x-width-16, p.y+22, width, 16},
-      {p.x+25, p.y+12, width, 16}, {p.x-width-25, p.y-30, width, 16}
+      {p.x+16, p.y-height/2, width, height}, {p.x-width-16, p.y-height/2, width, height},
+      {p.x-width/2, p.y-height-18, width, height}, {p.x-width/2, p.y+22, width, height},
+      {p.x+16, p.y-height-18, width, height}, {p.x-width-16, p.y+22, width, height},
+      {p.x+25, p.y+12, width, height}, {p.x-width-25, p.y-height-14, width, height}
     };
     for (const Rect& candidate : candidates) {
       if (candidate.x < 10 || candidate.y < 144 ||

@@ -1591,7 +1591,7 @@ static void handleSerialCommands() {
 static void initSerialOutputs() {
   Serial.begin(115200);
   Serial.setDebugOutput(true);
-  Serial.println("[serial] USB CDC only; GPIO43 is E-Paper BUSY.");
+  Serial.println("[serial] USB CDC only; GPIO44 is E-Paper BUSY.");
 }
 
 void setup() {
