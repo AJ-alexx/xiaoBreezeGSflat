@@ -14,6 +14,7 @@
 #include "bd_state.h"
 #include "bd_web.h"
 #include "forecast.h"
+#include "widgets.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pm.h"
@@ -32,6 +33,14 @@ struct LegacyDisplayConfig {
   uint32_t version;
   bool enabled;
   flat::Favorite favorites[flat::FAVORITES];
+};
+struct LegacyDisplayConfigV2 {
+  uint32_t version;
+  bool enabled;
+  flat::Favorite favorites[flat::FAVORITES];
+  char title[33];
+  uint8_t protocols, targetTypes;
+  bool favoritesOnly, radarWeather;
 };
 
 class PanelCanvas : public Adafruit_GFX {
@@ -111,7 +120,9 @@ static void runPanel(void*) {
     range = layout.rangeKm;
     const bool fullRefresh = refreshCount % 12 == 0;
     if (initialized) {
+      const bool locked = widgetsLock(frame);
       flat::renderDisplay(panel, frame, layout);
+      if (locked) widgetsUnlock();
       faulted = !flat_epaper_present(pixels, fullRefresh);
     } else faulted = true;
     esp_pm_lock_release(awake);
@@ -145,7 +156,21 @@ void displayBegin(bool resetSettings) {
     bool loaded = false;
     if (size == sizeof(panelConfig)) {
       loaded = storage.getBytes("config", &panelConfig, sizeof(panelConfig)) == sizeof(panelConfig) &&
-          panelConfig.version == 2;
+          panelConfig.version == 3;
+    } else if (size == sizeof(LegacyDisplayConfigV2)) {
+      LegacyDisplayConfigV2 legacy;
+      if (storage.getBytes("config", &legacy, sizeof(legacy)) == sizeof(legacy) &&
+          legacy.version == 2) {
+        panelConfig.enabled = legacy.enabled;
+        std::copy(legacy.favorites, legacy.favorites+flat::FAVORITES, panelConfig.favorites);
+        memcpy(panelConfig.title, legacy.title, sizeof(legacy.title));
+        panelConfig.protocols = legacy.protocols;
+        panelConfig.targetTypes = legacy.targetTypes;
+        panelConfig.favoritesOnly = legacy.favoritesOnly;
+        panelConfig.radarWeather = legacy.radarWeather;
+        ESP_LOGI("epaper", "Loaded display v2; Internet widgets start unconfigured");
+        loaded = true;
+      }
     } else if (size == sizeof(LegacyDisplayConfig)) {
       LegacyDisplayConfig legacy;
       if (storage.getBytes("config", &legacy, sizeof(legacy)) == sizeof(legacy) &&
@@ -168,6 +193,7 @@ void displayBegin(bool resetSettings) {
   }
   storage.end();
   forecastBegin();
+  widgetsBegin();
   panelQueue = xQueueCreate(1, sizeof(flat::Snapshot));
   if (!panelQueue || xTaskCreatePinnedToCore(runPanel, "epaper", 12288, nullptr, 1,
                                             &panelTaskHandle, 1) != pdPASS) {
@@ -184,6 +210,16 @@ bool displayIsEnabled() {
   return enabled;
 }
 
+bool displayWidgetSettings(flat::WidgetSettings& config, bool& enabled) {
+  if (!panelConfigMutex || xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) != pdTRUE)
+    return false;
+  config = panelConfig.widgets;
+  enabled = panelConfig.enabled;
+  if (!panelConfig.radarWeather) config.radarSlot = 0;
+  xSemaphoreGive(panelConfigMutex);
+  return true;
+}
+
 void displayReadSettings(JsonDocument& response) {
   if (panelConfigMutex && xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
     response["displayEnabled"] = panelConfig.enabled;
@@ -197,6 +233,19 @@ void displayReadSettings(JsonDocument& response) {
     response["displayOtherTargets"] = bool(panelConfig.targetTypes & 8);
     response["displayFavoritesOnly"] = panelConfig.favoritesOnly;
     response["displayRadarWeather"] = panelConfig.radarWeather;
+    response["widgetRadar"] = panelConfig.widgets.radarSlot;
+    response["widgetGrid"] = panelConfig.widgets.grid;
+    response["widgetForecast"] = panelConfig.widgets.forecast;
+    response["widgetInterval"] = panelConfig.widgets.intervalSeconds;
+    for (int i = 0; i < flat::MAX_WIDGETS; ++i) {
+      const auto& widget = panelConfig.widgets.slots[i];
+      response[String("widgetId")+(i+1)] = widget.station ? String(widget.station) : String("");
+      response[String("widgetStyle")+(i+1)] = widget.style;
+      response[String("widgetMinutes")+(i+1)] = widget.minutes;
+      response[String("widgetUnit")+(i+1)] = widget.unit;
+      response[String("widgetTimezone")+(i+1)] = widget.timezone;
+      response[String("widgetPage")+(i+1)] = widget.page;
+    }
     for (int i = 0; i < flat::FAVORITES; ++i) {
       response[String("displayFavorite") + (i+1)] = panelConfig.favorites[i].match;
       response[String("displayLabel") + (i+1)] = panelConfig.favorites[i].label;
@@ -264,6 +313,56 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
       (request["displayOtherTargets"].as<bool>() ? 8 : 0);
   next.favoritesOnly = request["displayFavoritesOnly"].as<bool>();
   next.radarWeather = request["displayRadarWeather"].as<bool>();
+  if (!request["widgetRadar"].is<int>() || request["widgetRadar"].as<int>() < 0 ||
+      request["widgetRadar"].as<int>() > flat::MAX_WIDGETS ||
+      !request["widgetInterval"].is<int>() || request["widgetInterval"].as<int>() < 10 ||
+      request["widgetInterval"].as<int>() > 120 || request["widgetInterval"].as<int>() % 10 ||
+      !request["widgetGrid"].is<bool>() || !request["widgetForecast"].is<bool>()) {
+    error = "Widget-Auswahl 0-12, Wechselzeit 10-120 Sekunden in 10er-Schritten.";
+    return false;
+  }
+  next.widgets.radarSlot = request["widgetRadar"].as<int>();
+  next.widgets.intervalSeconds = request["widgetInterval"].as<int>();
+  next.widgets.grid = request["widgetGrid"].as<bool>();
+  next.widgets.forecast = request["widgetForecast"].as<bool>();
+  for (int i = 0; i < flat::MAX_WIDGETS; ++i) {
+    const String number = String(i+1);
+    auto& widget = next.widgets.slots[i];
+    if (!request["widgetId"+number].is<const char*>() ||
+        !request["widgetTimezone"+number].is<const char*>() ||
+        !request["widgetStyle"+number].is<int>() || !request["widgetUnit"+number].is<int>() ||
+        !request["widgetMinutes"+number].is<int>() || !request["widgetPage"+number].is<bool>()) {
+      error = "Bitte alle zwoelf Widget-Konfigurationen uebertragen.";
+      return false;
+    }
+    String id = request["widgetId"+number].as<String>();
+    String zone = request["widgetTimezone"+number].as<String>();
+    id.trim();
+    zone.trim();
+    if ((!id.isEmpty() && !flat::widgetStationId(id.c_str(), widget.station)) ||
+        !flat::validTimezone(zone.c_str())) {
+      error = "Widget: numerische Stations-ID (z.B. w47800) und gueltige IANA-Zeitzone angeben.";
+      return false;
+    }
+    const int style = request["widgetStyle"+number].as<int>();
+    const int unit = request["widgetUnit"+number].as<int>();
+    const int minutes = request["widgetMinutes"+number].as<int>();
+    if (style < 0 || style > 1 || unit < 0 || unit > 2 || minutes < 30 ||
+        minutes > 360 || minutes % 30) {
+      error = "Widget: Verlauf/Windrose, gueltige Einheit und 30-360 Minuten in 30er-Schritten.";
+      return false;
+    }
+    widget.style = style;
+    widget.unit = unit;
+    widget.minutes = minutes;
+    widget.page = request["widgetPage"+number].as<bool>();
+    memcpy(widget.timezone, zone.c_str(), zone.length()+1);
+  }
+  if (next.widgets.radarSlot &&
+      !next.widgets.slots[next.widgets.radarSlot-1].station) {
+    error = "Fuer das Radar ein Widget mit eingetragener Stations-ID auswaehlen.";
+    return false;
+  }
   for (int i = 0; i < flat::FAVORITES; ++i) {
     const String key = String("displayFavorite") + (i+1);
     const String labelKey = String("displayLabel") + (i+1);
@@ -330,6 +429,7 @@ void displayTick() {
   xSemaphoreGive(panelConfigMutex);
   lastPublish = now;
   snapshot.sequence = sequence++;
+  snapshot.elapsedMs = now;
   snapshot.targetCount = snapshot.weatherCount = 0;
   settings_lock();
   snapshot.lat = settings.latitude;
@@ -366,23 +466,6 @@ void displayTick() {
       target.climb = t.climb;
       target.heading = t.heading;
       target.ageMs = now - t.receivedMs;
-    }
-    const weatherData& w = weatherStore[i];
-    if (w.received && now - w.receivedMs < flat::WEATHER_TTL_MS) {
-      flat::Weather& weather = snapshot.weather[snapshot.weatherCount++];
-      snprintf(weather.id, sizeof(weather.id), "%02X%04X", w.vid, w.fanet_id);
-      flat::asciiText(weather.name, sizeof(weather.name), w.name.c_str());
-      weather.hasTemp = w.bTemp && isfinite(w.temp);
-      weather.hasWind = w.bWind && isfinite(w.wSpeed) && isfinite(w.wGust) && isfinite(w.wHeading);
-      weather.hasHumidity = w.bHumidity && isfinite(w.Humidity);
-      weather.hasPressure = w.bBaro && isfinite(w.Baro);
-      weather.temp = weather.hasTemp ? w.temp : 0;
-      weather.wind = weather.hasWind ? w.wSpeed : 0;
-      weather.gust = weather.hasWind ? w.wGust : 0;
-      weather.direction = weather.hasWind ? w.wHeading : 0;
-      weather.humidity = weather.hasHumidity ? w.Humidity : 0;
-      weather.pressure = weather.hasPressure ? w.Baro : 0;
-      weather.ageMs = now - w.receivedMs;
     }
   }
   store_unlock();

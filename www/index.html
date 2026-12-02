@@ -452,7 +452,7 @@
 
 
     <div class="card display-card">
-      <div class="card-head"><h2>E-Paper / Radar</h2></div>
+      <div class="card-head"><h2>Display</h2></div>
       <label class="check">
         <input type="checkbox" id="displayEnabled">
         <span class="text">Display aktiv<small>Waveshare 7.5inch e-Paper HAT V2, 800 x 480, Schwarz/Weiss</small></span>
@@ -460,7 +460,7 @@
       <p class="hint" id="displayStatus">Display startet</p>
       <p class="hint" id="forecastStatus">Warte auf Wetterdaten</p>
       <div class="field">
-        <label for="displayTitle">Displaytitel fuer Radar und Wetterstationen</label>
+        <label for="displayTitle">Displaytitel fuer Radar und Widgetseiten</label>
         <input type="text" id="displayTitle" maxlength="32" placeholder="Leer = Stationsname" autocomplete="off">
         <small>Frei waehlbar, maximal 32 UTF-8-Bytes. Die Vorhersageseite heisst immer Wetterbericht.</small>
       </div>
@@ -480,12 +480,30 @@
         </div>
       </div>
       <label class="check"><input type="checkbox" id="displayFavoritesOnly"><span class="text">Nur Favoriten anzeigen</span></label>
-      <label class="check"><input type="checkbox" id="displayRadarWeather"><span class="text">Wetterstationen in der Radaransicht anzeigen</span></label>
       <p class="hint">Alle Filter sind frei kombinierbar und aendern nur Radar und Displayliste,
-        nicht den Funkempfang oder die Weiterleitung. Ohne passende Ziele folgen Wetterstationen / Wetterbericht.</p>
-      <p class="hint">Ohne Piloten: Wetterstationen und Dreitagesvorhersage im 30-Sekunden-Wechsel.
-        Ohne Funkdaten: nur Vorhersage. Standort aus den Stationskoordinaten.
+        nicht den Funkempfang oder die Weiterleitung. Ohne passende Ziele folgen Internet-Widgets / Wetterbericht.</p>
+      <p class="hint">Die Dreitagesvorhersage verwendet die gespeicherten Stationskoordinaten.
         ICON-D2 reicht bis 48 Stunden; weitere Stunden stammen klar gekennzeichnet aus ICON-EU.</p>
+      <details class="widget-settings">
+        <summary><strong>Wetterstation widgets</strong></summary>
+        <p class="hint">Bis zu zwoelf Original-Widgets von breezedude.de. Stations-ID z.B. 47800 oder w47800.
+          Empfangene FANET-Wetterstationen bleiben im WLAN sichtbar, erscheinen aber nicht mehr auf dem E-Paper.</p>
+        <label class="check"><input type="checkbox" id="displayRadarWeather"><span class="text">Widget im Radar aktivieren</span></label>
+        <div class="form-grid">
+          <div class="field"><label for="widgetRadar">Bestimmtes Widget rechts unten im Radar</label>
+            <select id="widgetRadar"></select>
+            <small>Die Pilotenliste darueber blaettert. Bei vielen Favoriten werden auch diese auf Seiten verteilt.</small></div>
+          <div class="field"><label for="widgetInterval">Seitenwechsel ohne angezeigte Piloten (Sekunden)</label>
+            <input id="widgetInterval" type="number" min="10" max="120" step="10" value="30"></div>
+        </div>
+        <label class="check"><input type="checkbox" id="widgetGrid"><span class="text">Kachelansicht: bis zu vier Widgets je Seite statt einzeln nacheinander</span></label>
+        <label class="check"><input type="checkbox" id="widgetForecast"><span class="text">Wetterbericht im Seitenwechsel anzeigen</span></label>
+        <p class="hint">Solange passende Piloten empfangen werden, bleibt das Radar sichtbar.
+          Ohne Piloten wechseln die ausgewaehlten Widgetseiten und optional der Wetterbericht.
+          Internet und NTP-Uhrzeit erforderlich; Abruf hoechstens einmal pro Minute je Widget.
+          Farben werden fuer Schwarz-Weiss gerastert. Keine Mausfunktionen auf dem E-Paper.</p>
+        <div id="displayWidgets"></div>
+      </details>
       <div class="form-grid" id="displayFavorites"></div>
       <p class="hint">Sechs Favoriten in dieser Reihenfolge: FANET:ABC123, FLARM:ABC123,
         ADSL:ABC123, sechsstellige Hex-Adresse oder exakter empfangener Name.

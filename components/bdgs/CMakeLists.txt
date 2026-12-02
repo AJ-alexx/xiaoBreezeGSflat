@@ -32,6 +32,8 @@ idf_component_register(
         "display/forecast.cpp"
         "display/forecast_model.cpp"
         "display/forecast_json.cpp"
+        "display/widget_model.cpp"
+        "display/widgets.cpp"
         "ota/ota_gs.cpp"
         "ota/config_gs.cpp"
     INCLUDE_DIRS "include" "display"
@@ -57,6 +59,7 @@ idf_component_register(
         nvs_flash
         gfx
         epaper
+        widget_svg
         spi_flash
 )
 

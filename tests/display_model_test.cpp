@@ -10,6 +10,40 @@ using namespace flat;
 
 int main() {
   {
+    WidgetSettings settings;
+    assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Forecast);
+    for (int i = 0; i < MAX_WIDGETS; ++i) settings.slots[i].station = 47800+i;
+    for (int i = 0; i < MAX_WIDGETS; ++i) {
+      const auto page = widgetPage(settings, 0, i*30000);
+      assert(page.kind == DisplayPageKind::Widgets && page.count == 1 && page.slots[0] == i);
+    }
+    assert(widgetPage(settings, 0, 360000).kind == DisplayPageKind::Forecast);
+    assert(widgetPage(settings, 1, 360000).kind == DisplayPageKind::Radar);
+    settings.grid = true;
+    for (int i = 0; i < 3; ++i) {
+      const auto page = widgetPage(settings, 0, i*30000);
+      assert(page.count == 4 && page.slots[0] == 4*i && page.slots[3] == 4*i+3);
+    }
+    settings.forecast = false;
+    for (auto& slot : settings.slots) slot.page = false;
+    assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Empty);
+    uint32_t station;
+    assert(widgetStationId("w47800", station) && station == 47800);
+    assert(widgetStationId("4294967295", station) && station == UINT32_MAX);
+    assert(!widgetStationId("4294967296", station));
+    assert(!widgetStationId("0", station));
+    assert(!widgetStationId("47800.svg", station));
+    WidgetConfig config;
+    config.station = 47800;
+    config.style = 1;
+    strcpy(config.timezone, "Etc/GMT+1");
+    char url[300];
+    assert(widgetUrl(config, url, sizeof(url)));
+    assert(strstr(url, "/47800.svg?style=rose") && strstr(url, "tz=Etc/GMT%2B1"));
+    config.minutes = 31;
+    assert(!widgetUrl(config, url, sizeof(url)));
+  }
+  {
     char normalized[49], error[112];
     assert(normalizeFavorite(" fanet:abc123, flarm:def456,adsl:123456 ",
                              normalized, sizeof(normalized), error, sizeof(error)));

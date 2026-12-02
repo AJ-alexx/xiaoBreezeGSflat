@@ -42,6 +42,9 @@ jobs:
             LICENSE.txt
             components/gfx/license.txt
             components/epaper/EPD_7in5_V2.c
+            components/widget_svg/fonts/OFL.txt
+            build/_deps/lunasvg-src/LICENSE
+            build/_deps/lunasvg-src/plutovg/LICENSE
   logic:
     runs-on: ubuntu-latest
     steps:
@@ -51,6 +54,12 @@ jobs:
           repository: bblanchon/ArduinoJson
           ref: v7.4.3
           path: host-deps/ArduinoJson
+      - uses: actions/checkout@v4
+        with:
+          repository: sammycage/lunasvg
+          ref: 83c58df8103dc7dca423dfd824992af94d49bed6
+          submodules: recursive
+          path: host-deps/LunaSVG
       - run: python -m unittest discover -s tests
       - run: node --check www/app.js
       - name: Verify the live DWD multi-model API contract

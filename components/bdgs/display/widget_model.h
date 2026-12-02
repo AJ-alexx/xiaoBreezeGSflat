@@ -1,0 +1,53 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+namespace flat {
+
+constexpr int MAX_WIDGETS = 12;
+constexpr int WIDGET_WIDTH = 660;
+constexpr int WIDGET_HEIGHT = 336;
+constexpr int WIDGET_PAGE_SIZE = 4;
+constexpr uint32_t WIDGET_REFRESH_MS = 60000;
+constexpr uint32_t WIDGET_STALE_MS = 900000;
+
+struct WidgetConfig {
+  uint32_t station = 0;
+  uint16_t minutes = 120;
+  uint8_t style = 0;
+  uint8_t unit = 0;
+  bool page = true;
+  char timezone[41] = "Europe/Berlin";
+};
+
+struct WidgetSettings {
+  WidgetConfig slots[MAX_WIDGETS];
+  uint16_t intervalSeconds = 30;
+  uint8_t radarSlot = 0;
+  bool grid = false;
+  bool forecast = true;
+};
+
+struct WidgetImage {
+  const uint8_t* pixels = nullptr;
+  uint32_t ageMs = 0;
+  bool loading = false;
+  char error[96] = {};
+};
+
+enum class DisplayPageKind { Radar, Widgets, Forecast, Empty };
+struct WidgetPage {
+  DisplayPageKind kind = DisplayPageKind::Empty;
+  int slots[WIDGET_PAGE_SIZE] = {};
+  int count = 0;
+  int index = 0, pages = 1;
+};
+
+bool sameWidget(const WidgetConfig& a, const WidgetConfig& b);
+bool validTimezone(const char* zone);
+bool widgetStationId(const char* text, uint32_t& station);
+bool widgetUrl(const WidgetConfig& config, char* output, size_t capacity);
+WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs);
+
+}  // namespace flat

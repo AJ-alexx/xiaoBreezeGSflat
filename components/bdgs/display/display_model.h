@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "forecast_model.h"
+#include "widget_model.h"
 
 namespace flat {
 
@@ -26,7 +27,7 @@ struct Favorite {
 };
 
 struct DisplayConfig {
-  uint32_t version = 2;
+  uint32_t version = 3;
   bool enabled = true;
   Favorite favorites[FAVORITES];
   char title[33] = {};
@@ -34,6 +35,7 @@ struct DisplayConfig {
   uint8_t targetTypes = 15;
   bool favoritesOnly = false;
   bool radarWeather = true;
+  WidgetSettings widgets;
 };
 
 struct Target {
@@ -88,6 +90,8 @@ struct Snapshot {
   char station[16] = {};
   char updated[16] = "--:--:--";
   uint32_t sequence = 0;
+  uint32_t elapsedMs = 0;
+  WidgetImage widgets[MAX_WIDGETS];
   int targetCount = 0, weatherCount = 0;
   Target targets[MAX_TARGETS];
   Weather weather[MAX_WEATHER];

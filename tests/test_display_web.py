@@ -20,6 +20,11 @@ const fields = {
   displayEnabled: { type: 'checkbox', checked: false },
   displayTitle: { value: 'Alpenblick' },
   displayFavorites: {},
+  displayWidgets: {},
+  widgetRadar: { value: '0' },
+  widgetInterval: { value: '30' },
+  widgetGrid: { type: 'checkbox', checked: false },
+  widgetForecast: { type: 'checkbox', checked: true },
   saveDisplayBtn: { addEventListener: (_, callback) => { save = callback; } },
 };
 for (let i = 1; i <= 6; i++) {
@@ -27,6 +32,14 @@ for (let i = 1; i <= 6; i++) {
   fields[`displayLabel${i}`] = { value: `Pilot ${i}` };
 }
 let save;
+for (let i = 1; i <= 12; i++) {
+  fields[`widgetId${i}`] = { value: '' };
+  fields[`widgetStyle${i}`] = { value: '0' };
+  fields[`widgetUnit${i}`] = { value: '0' };
+  fields[`widgetMinutes${i}`] = { value: '120' };
+  fields[`widgetTimezone${i}`] = { value: 'Europe/Berlin' };
+  fields[`widgetPage${i}`] = { type: 'checkbox', checked: true };
+}
 for (const name of ['displayFanet', 'displayFlarm', 'displayAdsl', 'displayParagliders',
   'displayAircraft', 'displayPedestrians', 'displayOtherTargets', 'displayRadarWeather',
   'displayFavoritesOnly']) {
@@ -49,7 +62,7 @@ assert.equal(messages[0].cmd, 'save_display');
 assert.equal(messages[0].displayEnabled, false);
 assert.equal(messages[0].displayTitle, 'Alpenblick');
 assert.equal(messages[0].auth, 'test-session-token');
-assert.equal(Object.keys(messages[0]).length, 25);
+assert.equal(Object.keys(messages[0]).length, 101);
 assert.equal(messages[0].displayFavoritesOnly, false);
 assert.equal(messages[0].displayFanet, true);
 for (let i = 1; i <= 6; i++) {
@@ -92,6 +105,29 @@ assert.equal(messages[2].displayRadarWeather, false);
 assert.equal(messages[2].displayFlarm, false);
 assert.equal(messages[2].displayAircraft, false);
 assert.equal(messages[2].displayFavorite1, 'FANET:ABC123,FLARM:DEF456,ADSL:123456');
+fields.widgetId12.value = 'w47800';
+fields.widgetRadar.value = '12';
+fields.widgetStyle12.value = '1';
+save();
+assert.equal(messages.length, 4);
+assert.equal(messages[3].widgetId12, 'w47800');
+assert.equal(messages[3].widgetRadar, 12);
+assert.equal(messages[3].widgetStyle12, 1);
+assert(Buffer.byteLength(JSON.stringify(messages[3])) < 8192);
+fields.widgetId12.value = 'https://other.invalid/widget/47800';
+save();
+assert.equal(messages.length, 4);
+fields.widgetId12.value = '';
+save();
+assert.equal(messages.length, 4);
+fields.widgetId12.value = '47800';
+fields.widgetMinutes12.value = '31';
+save();
+assert.equal(messages.length, 4);
+fields.widgetMinutes12.value = '360';
+fields.widgetTimezone12.value = 'Etc/GMT+1';
+save();
+assert.equal(messages.length, 5);
 '''
         subprocess.run(["node", "-e",
                         "const SOURCE = " + json.dumps(send + functions) + ";\n" + script],

@@ -96,20 +96,18 @@ es auf diesem Board nicht; deren Bedienelemente sind deaktiviert.
 - **Drei Minuten ohne neue Positionsmeldung:** Ziel verschwindet aus Radar
   und Pilotenliste, auch als Favorit. Ein neuer Empfang bringt es zurueck.
   Die sichtbare Umsetzung erfolgt beim naechsten Display-Refresh.
-- Wetterstationen stehen bei Pilotenempfang kompakt links oben. Ohne Piloten
-  werden sie gross angezeigt, eine einzelne Station nutzt die ganze Flaeche.
-  Mehrere Stationen erhalten angepasste Kacheln und gegebenenfalls Seiten.
-  Luftfeuchte wird auf dem E-Paper nicht angezeigt; im originalen WLAN-Bereich bleibt sie erhalten.
-  Messwerte werden nach 15 Minuten ohne Empfang entfernt.
-- Ohne zum Displayfilter passende Ziele wechseln Wetterstationen und Wetterbericht
-  etwa alle 30 Sekunden. Ohne Wetterstationen erscheint dann nur der Wetterbericht.
+- Auf dem E-Paper ersetzen Internet-Widgets von Breezedude die empfangenen
+  FANET-Wetterstationen. Deren Empfang, Weiterleitung und originale WLAN-Ansicht
+  einschliesslich Luftfeuchte bleiben unveraendert.
+- Ohne zum Displayfilter passende Ziele wechseln die konfigurierten Widgetseiten
+  und optional der Wetterbericht; standardmaessig alle 30 Sekunden.
 - Aktualisierung etwa alle zehn Sekunden; regelmaessiger Vollrefresh gegen
   Geisterbilder. Eine Bildschirmaktualisierung dauert mehrere Sekunden.
   Fehlendes BUSY-Signal fuehrt zu einem begrenzten Fehler statt einer Endlosschleife.
 
-Unter **Settings / E-Paper / Radar** kann das Display abgeschaltet werden
+Unter **Settings / Display** kann das Display abgeschaltet werden
 (das letzte E-Paper-Bild bleibt physikalisch sichtbar). Der manuell eingebbare
-Displaytitel gilt fuer Radar und Wetterstationen; leer bedeutet Stationsname.
+Displaytitel gilt fuer Radar und Widgetseiten; leer bedeutet Stationsname.
 Die Vorhersageseite traegt immer die Ueberschrift **Wetterbericht**.
 
 FANET, FLARM und ADS-L sind einzeln oder beliebig kombiniert waehlbar.
@@ -119,8 +117,8 @@ Bodenziele lassen sich ebenfalls unabhaengig auswaehlen. Gelandete Gleitschirme
 zaehlen als Fussgaenger, andere bekannte Luftfahrzeuge bleiben Flieger.
 **Nur Favoriten anzeigen** schliesst alle nicht favorisierten Ziele aus;
 ohne eingetragene Favoriten erscheinen in diesem Modus keine Ziele.
-Wetterstationen in der **Radaransicht** besitzen einen eigenen Schalter;
-die eigenstaendigen Wetterseiten bleiben davon unabhaengig.
+Das ausgewaehlte Internet-Widget in der **Radaransicht** besitzt einen eigenen
+Schalter; die eigenstaendigen Widgetseiten bleiben davon unabhaengig.
 Alle Filter gelten gleichzeitig fuer Radar und Displayliste und aendern weder
 Funkempfang noch Weiterleitung oder die originalen WLAN-Tabellen.
 Keine ausgewaehlte Funkquelle oder Zielart bedeutet keine angezeigten Funkziele.
@@ -131,8 +129,44 @@ sechsstellige Hex-Adresse oder exakter empfangener Name, plus optionaler Alias.
 Mehrere Adressen desselben Piloten koennen in einem Feld kommagetrennt stehen,
 hoechstens eine Adresse pro Protokoll.
 Nur empfangene, aktuelle Favoriten werden oben festgehalten. Danach folgen
-die uebrigen Ziele. Die Einstellungen werden getrennt in NVS gespeichert,
+die uebrigen Ziele. Mit Radar-Widget stehen vier Listenplaetze zur Verfuegung;
+bei vier oder mehr Favoriten blaettert die gesamte priorisierte Liste,
+damit kein Ziel dauerhaft unsichtbar bleibt. Die Einstellungen werden getrennt in NVS gespeichert,
 sind im Konfigurationsexport enthalten und benutzen den originalen Passwortschutz.
+
+## Wetterstation widgets
+
+Unter **Display / Wetterstation widgets** sind **zwoelf unabhaengige Eintraege**
+moeglich. Jeder hat seine eigene Stations-ID, Verlauf/Windrose, Rueckschau
+(30-360 Minuten in 30er-Schritten), Einheit (km/h, kt, m/s), IANA-Zeitzone und
+Auswahl fuer die Widgetseiten. Alle IDs sind anfangs leer; Beispielstationen
+sind nicht fest in der Firmware hinterlegt. `47800` und `w47800` sind gleichwertig.
+
+Ein bestimmter Eintrag kann rechts unten im Radar stehen. Die Pilotenliste
+darueber blaettert, das Radar bleibt bei passenden Piloten dauerhaft sichtbar.
+Ohne angezeigte Piloten erscheinen die ausgewaehlten Widgets einzeln nacheinander
+oder als Kacheln mit **bis zu vier Widgets je Seite**. Zwoelf Stationen ergeben
+damit zwoelf Einzel- oder drei Kachelseiten. Der Wetterbericht ist optional im
+Seitenwechsel enthalten. Die Wechselzeit ist von 10 bis 120 Sekunden einstellbar.
+Sind weder Widgetseiten noch Wetterbericht aktiviert, erscheint ein expliziter
+Konfigurationshinweis statt einer unerwuenschten Ersatzseite.
+
+Die Firmware laedt die originalen SVGs von `https://breezedude.de/widget/ID.svg`
+ueber zertifikatsgeprueftes HTTPS und rendert sie mit eingebetteter Schrift.
+Verlauf, Mittelwind, staerkste Boee und Windpfeile bleiben erhalten; Farben
+werden fuer das Schwarz-Weiss-Panel gerastert. Mausinfos/Links sind dort nicht
+bedienbar. Internet, NTP-Uhrzeit und ausreichend freier **PSRAM** sind erforderlich.
+Ein konfiguriertes, verwendetes Widget wird hoechstens einmal pro Minute geladen;
+bei Fehlern folgt der naechste Versuch nach fuenf Minuten. Datenverbrauch
+steigt mit der Widgetanzahl. Fehler und Cache-Alter werden sichtbar angezeigt,
+ein mehr als 15 Minuten alter Abruf wird als **VERALTET** markiert.
+Bei ausgeschaltetem Display erfolgen keine neuen Abrufe.
+
+Die SVGs sind auf 256 KiB und begrenzte Elementanzahl/Verschachtelung beschraenkt.
+Es werden ausschliesslich die fest eingestellten Breezedude-URLs abgerufen;
+fremde eingebettete Bilder, Skripte und externe SVG-Ressourcen sind nicht erlaubt.
+Die urspruenglichen Displayfavoriten und Filter aus NVS-Version 1/2 bleiben
+beim Laden erhalten; die Widgets starten dabei unkonfiguriert.
 
 ## Dreitagesvorhersage
 
@@ -165,13 +199,16 @@ XIAO-Defaults und `partitions_xiao.csv` automatisch.
 idf.py build
 python tools/merge_firmware.py
 git clone --depth 1 --branch v7.4.3 https://github.com/bblanchon/ArduinoJson.git host-deps/ArduinoJson
+git clone --depth 1 --branch v3.5.0 --recurse-submodules https://github.com/sammycage/lunasvg.git host-deps/LunaSVG
 python -m unittest discover -s tests
 node --check www/app.js
 ```
 
 Der Bildspeicher benoetigt 48.000 Bytes. Wenn verfuegbar wird octales PSRAM
 benutzt; der Rueckfall auf internen RAM wird protokolliert. Funk, Display und
-Wetterabruf besitzen getrennte Tasks. Der Wetterabruf ist groessenbegrenzt.
+Wetterabruf und Widgetabruf besitzen getrennte Tasks. Die Widgets benoetigen
+zusaetzlich bis zu etwa 2,7 MB PSRAM fuer zwoelf Bildcaches. Beim ersten Build
+laedt CMake den festgelegten SVG-Renderer samt Untermodul aus GitHub.
 
 ## Herkunft und Lizenzen
 
@@ -181,3 +218,10 @@ Basis: Breezedude/BreezedudeGS, Tag V0.7.4. Die urspruengliche Lizenz
 Print-Kompatibilitaet angepasst, ohne BusIO-Abhaengigkeit. Der Waveshare-V2-Treiber stammt aus
 waveshareteam/e-Paper, Stand `d28b3c4cfc78eef1c6cd6e6e3013654e449d2864`,
 MIT-Lizenztext im Quellkopf; angepasst fuer ESP-IDF und begrenztes BUSY-Warten.
+LunaSVG ist auf `83c58df8103dc7dca423dfd824992af94d49bed6` (v3.5.0)
+einschliesslich PlutoVG festgelegt; beide MIT-Lizenzen liegen im Build-Download.
+Die eingebettete Schrift **FlatWidgetSans** ist eine umbenannte, nicht gehintete
+Teilmenge von Lato Regular/Bold aus google/fonts
+`15e8fc68b03a0214ace8b52ca0153e1b597345ec` (Latin/Griechisch/Kyrillisch,
+Interpunktion und Pfeile). Die SIL-OFL-Lizenz liegt unter
+`components/widget_svg/fonts/OFL.txt`.

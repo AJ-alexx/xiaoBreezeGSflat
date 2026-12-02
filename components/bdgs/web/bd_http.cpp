@@ -63,7 +63,7 @@ static esp_err_t ws_handler(httpd_req_t* req) {
     bd_ws_out_remove_client(httpd_req_to_sockfd(req));
     return ESP_OK;
   }
-  if (frame.len == 0 || frame.len > 4096) return ESP_OK;
+  if (frame.len == 0 || frame.len > 8192) return ESP_OK;
 
   uint8_t* buffer = (uint8_t*)calloc(1, frame.len + 1);
   if (!buffer) return ESP_ERR_NO_MEM;

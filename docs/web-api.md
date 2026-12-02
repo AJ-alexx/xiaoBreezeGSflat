@@ -111,7 +111,7 @@ returns `displayEnabled`, `displayTitle`, `displayFanet`, `displayFlarm`, `displ
 `displayLabel1` through `displayLabel6`. `status` additionally returns
 `displayStatus` and `forecastStatus`; status updates never overwrite form inputs.
 
-`save_display` is a protected command and requires all twenty-three display fields,
+`save_display` is a protected command and requires all 99 display/widget fields,
 with the same `auth` session token as other writes. Favorites allow 48 UTF-8 bytes,
 labels and title 32 bytes. All switches must be JSON booleans. A successful response has `type: "display_config"` and contains
 the persisted display settings; failures have `error` and do not change NVS.
@@ -121,11 +121,44 @@ Source switches apply before cross-protocol identity merging; type and favorites
 filters apply afterward. All switches can be combined, including selecting no sources
 or no target types. Filters affect only the e-paper radar/list, not reception,
 forwarding or the original web tables. `displayRadarWeather` only controls the radar's
-weather strip, not standalone weather/forecast pages.
+selected Internet widget, not standalone widget/forecast pages.
 Identical 24-bit addresses merge automatically across protocols. A favorite may map
 different addresses with `FANET:ABC123,FLARM:DEF456,ADSL:123456` (one address per protocol).
 The latest selected source supplies position/state; names, known aircraft type and
 source labels are combined. No location/name heuristics are used for identity.
+
+### Internet weather widgets
+
+Display NVS version 3 preserves version 1/2 favorites and filters and initially
+leaves all twelve widget IDs empty. The protected save/config/export protocol adds:
+
+| Field | Type / values |
+|---|---|
+| `widgetRadar` | Integer 0 (none) or 1-12, referring to a configured slot |
+| `widgetInterval` | Integer 10-120 seconds, in steps of 10 |
+| `widgetGrid` | Boolean: four widgets per page instead of one |
+| `widgetForecast` | Boolean: include the forecast in idle page rotation |
+| `widgetId1` ... `widgetId12` | String: empty, positive 32-bit numeric ID, or ID prefixed with `w` |
+| `widgetStyle1` ... `widgetStyle12` | Integer 0 (timeline), 1 (timeline and rose) |
+| `widgetMinutes1` ... `widgetMinutes12` | Integer 30-360, in steps of 30 |
+| `widgetUnit1` ... `widgetUnit12` | Integer 0 (km/h), 1 (kt), 2 (m/s) |
+| `widgetTimezone1` ... `widgetTimezone12` | IANA name, at most 40 ASCII bytes, default `Europe/Berlin` |
+| `widgetPage1` ... `widgetPage12` | Boolean: include this slot in idle page rotation |
+
+Configuration responses normalize IDs to digits. Each slot is independent, including
+different views of one station. Widget pages rotate only when no filtered pilots
+are displayed. The chosen radar widget reduces the list to four visible rows;
+when favorites fill those rows, the complete priority-ordered list pages.
+Received FANET weather is no longer copied to the e-paper snapshot. Original
+web weather tables, forwarding and sensor functions remain unchanged.
+
+All SVG requests use the fixed HTTPS origin `breezedude.de`, German labels and a
+light theme. Rasterization includes text and dithers color to monochrome. No
+browser-side script, foreign image or arbitrary URL can be configured.
+Server responses are limited to 256 KiB, 4096 XML tags and nesting depth 64.
+Refresh is at most once per minute per used slot; failures retry after five minutes.
+Errors and cache age remain visible. WebSocket frames support up to 8192 bytes
+for the enlarged authenticated configuration.
 
 Ground-station self-update is disabled on this board. `POST /update` always
 returns HTTP 403; the original update manifest is not fetched. Sensor OTA remains

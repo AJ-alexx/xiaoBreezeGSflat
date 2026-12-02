@@ -1478,13 +1478,34 @@ const WIFI_FIELDS = ['sta_ssid', 'sta_password', 'ap_ssid', 'ap_password', 'keep
 const DISPLAY_FIELDS = ['displayEnabled', 'displayTitle', 'displayFanet', 'displayFlarm', 'displayAdsl',
   'displayParagliders', 'displayAircraft', 'displayPedestrians', 'displayOtherTargets',
   'displayFavoritesOnly', 'displayRadarWeather', ...Array.from({ length: 6 }, (_, i) =>
-  [`displayFavorite${i + 1}`, `displayLabel${i + 1}`]).flat()];
+  [`displayFavorite${i + 1}`, `displayLabel${i + 1}`]).flat(),
+  'widgetRadar', 'widgetInterval', 'widgetGrid', 'widgetForecast',
+  ...Array.from({ length: 12 }, (_, i) =>
+    ['widgetId', 'widgetStyle', 'widgetMinutes', 'widgetUnit', 'widgetTimezone', 'widgetPage']
+      .map(prefix => `${prefix}${i + 1}`)).flat()];
 let displayPending = null;
 $('displayFavorites').innerHTML = Array.from({ length: 6 }, (_, i) => `
   <div class="field"><label for="displayFavorite${i + 1}">Favorit ${i + 1}: Adresse / Name</label>
     <input type="text" id="displayFavorite${i + 1}" maxlength="48" autocomplete="off"></div>
   <div class="field"><label for="displayLabel${i + 1}">Anzeigename ${i + 1} (optional)</label>
     <input type="text" id="displayLabel${i + 1}" maxlength="32" autocomplete="off"></div>`).join('');
+$('widgetRadar').innerHTML = '<option value="0">Kein Radar-Widget</option>' +
+  Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">Widget ${i + 1}</option>`).join('');
+$('displayWidgets').innerHTML = Array.from({ length: 12 }, (_, i) => `
+  <details><summary>Widget ${i + 1}</summary><div class="form-grid">
+    <div class="field"><label for="widgetId${i + 1}">Breezedude-Stations-ID</label>
+      <input id="widgetId${i + 1}" type="text" maxlength="11" placeholder="Leer = nicht verwendet" autocomplete="off"></div>
+    <div class="field"><label for="widgetStyle${i + 1}">Darstellung</label><select id="widgetStyle${i + 1}">
+      <option value="0">Windverlauf</option><option value="1">Windverlauf mit Windrose</option></select></div>
+    <div class="field"><label for="widgetMinutes${i + 1}">Verlauf (Minuten)</label>
+      <input id="widgetMinutes${i + 1}" type="number" min="30" max="360" step="30" value="120"></div>
+    <div class="field"><label for="widgetUnit${i + 1}">Einheit</label><select id="widgetUnit${i + 1}">
+      <option value="0">km/h</option><option value="1">Knoten</option><option value="2">m/s</option></select></div>
+    <div class="field"><label for="widgetTimezone${i + 1}">IANA-Zeitzone</label>
+      <input id="widgetTimezone${i + 1}" type="text" maxlength="40" value="Europe/Berlin"></div>
+    <label class="check"><input id="widgetPage${i + 1}" type="checkbox" checked>
+      <span class="text">Ohne Piloten auf eigener Widgetseite anzeigen</span></label>
+  </div></details>`).join('');
 
 function displayDirty() {
   return !!state.config && DISPLAY_FIELDS.some((field) => readField(field) !== state.config[field]);
@@ -1505,6 +1526,28 @@ function displayPayload(source) {
         encoder.encode(data[`displayLabel${i}`] || '').length > 32) {
       throw new Error('Favoriten: maximal 48 Bytes fuer Adresse/Name und 32 Bytes fuer Anzeigename.');
     }
+  }
+  if (!Number.isInteger(data.widgetRadar) || data.widgetRadar < 0 || data.widgetRadar > 12 ||
+      !Number.isInteger(data.widgetInterval) || data.widgetInterval < 10 ||
+      data.widgetInterval > 120 || data.widgetInterval % 10) {
+    throw new Error('Widget-Auswahl 0-12; Seitenwechsel 10-120 Sekunden in 10er-Schritten.');
+  }
+  for (let i = 1; i <= 12; ++i) {
+    const id = data[`widgetId${i}`], zone = data[`widgetTimezone${i}`];
+    if ((id && (!/^[wW]?[0-9]{1,10}$/.test(id) || Number(id.replace(/^[wW]/, '')) < 1 ||
+        Number(id.replace(/^[wW]/, '')) > 4294967295)) ||
+        !zone || zone.length > 40 || !/^[A-Za-z0-9_+/-]+$/.test(zone) ||
+        zone.startsWith('/') || zone.endsWith('/') || zone.includes('//') || zone.includes('..')) {
+      throw new Error(`Widget ${i}: Stations-ID und IANA-Zeitzone pruefen.`);
+    }
+    const minutes = data[`widgetMinutes${i}`], style = data[`widgetStyle${i}`], unit = data[`widgetUnit${i}`];
+    if (!Number.isInteger(minutes) || minutes < 30 || minutes > 360 || minutes % 30 ||
+        ![0, 1].includes(style) || ![0, 1, 2].includes(unit)) {
+      throw new Error(`Widget ${i}: Darstellung, Einheit oder Zeitfenster ungueltig.`);
+    }
+  }
+  if (data.widgetRadar && !data[`widgetId${data.widgetRadar}`]) {
+    throw new Error('Fuer das Radar ein Widget mit Stations-ID auswaehlen.');
   }
   return data;
 }
@@ -1533,7 +1576,9 @@ $('saveDisplayBtn').addEventListener('click', () => {
     toast(error.message, 'error');
   }
 });
-const NUMERIC_FIELDS = new Set(['lat', 'lon', 'elevation', 'aprsPort', 'flarmDutyProfile']);
+const NUMERIC_FIELDS = new Set(['lat', 'lon', 'elevation', 'aprsPort', 'flarmDutyProfile',
+  'widgetRadar', 'widgetInterval', ...Array.from({ length: 12 }, (_, i) =>
+    ['widgetStyle', 'widgetMinutes', 'widgetUnit'].map(prefix => `${prefix}${i + 1}`)).flat()]);
 
 function readField(id) {
   const el = $(id);

@@ -464,8 +464,58 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
   smallText(g, 16, 445, "Min/Max | Regenmenge | Wind/Boeen-Maximum | Symbole: Tageswetter");
 }
 
+static void widgetTile(Adafruit_GFX& g, const Snapshot& snapshot, int slot,
+                       int x, int y, int width, int height) {
+  const WidgetImage& image = snapshot.widgets[slot];
+  if (!image.pixels) {
+    g.drawRoundRect(x, y, width, height-12, 8, BLACK);
+    char title[48];
+    snprintf(title, sizeof(title), "Widget %d / Station %lu", slot+1,
+             static_cast<unsigned long>(snapshot.config.widgets.slots[slot].station));
+    fitText(g, x+12, y+18, title, width-24, 2);
+    fitText(g, x+12, y+50, image.error[0] ? image.error : "Widget wird geladen",
+            width-24);
+    return;
+  }
+  const int h = std::min(height-12, width*WIDGET_HEIGHT/WIDGET_WIDTH);
+  const int w = h*WIDGET_WIDTH/WIDGET_HEIGHT;
+  const int left = x+(width-w)/2;
+  static const uint8_t bayer[4][4] = {
+    {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}
+  };
+  for (int yy = 0; yy < h; ++yy) {
+    for (int xx = 0; xx < w; ++xx) {
+      unsigned gray = 0;
+      for (int dy = 0; dy < 2; ++dy)
+        for (int dx = 0; dx < 2; ++dx) {
+          const int sx = std::min(WIDGET_WIDTH-1, (4*xx+1+2*dx)*WIDGET_WIDTH/(4*w));
+          const int sy = std::min(WIDGET_HEIGHT-1, (4*yy+1+2*dy)*WIDGET_HEIGHT/(4*h));
+          gray += image.pixels[sy*WIDGET_WIDTH+sx];
+        }
+      if (gray/4 < bayer[yy%4][xx%4]*16+8) g.drawPixel(left+xx, y+yy, BLACK);
+    }
+  }
+  char status[120], age[20];
+  ageText(age, sizeof(age), image.ageMs);
+  snprintf(status, sizeof(status), "%sAbruf %s%s%.70s",
+           image.ageMs > WIDGET_STALE_MS ? "VERALTET | " : "", age,
+           image.error[0] ? " | " : "", image.error);
+  fitText(g, x+4, y+h+3, status, width-8);
+}
+
+static void widgetDashboard(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage& page) {
+  const int columns = page.count == 1 ? 1 : 2;
+  const int rows = (page.count+columns-1)/columns;
+  const int width = (772-(columns-1)*12)/columns;
+  const int height = (386-(rows-1)*12)/rows;
+  for (int i = 0; i < page.count; ++i)
+    widgetTile(g, snapshot, page.slots[i], 14+(i%columns)*(width+12),
+               70+(i/columns)*(height+12), width, height);
+}
+
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
-  const bool forecast = showForecast(snapshot.targetCount, snapshot.weatherCount, snapshot.sequence);
+  const WidgetPage page = widgetPage(snapshot.config.widgets, snapshot.targetCount, snapshot.elapsedMs);
+  const bool forecast = page.kind == DisplayPageKind::Forecast;
   g.setTextWrap(false);
   g.fillScreen(WHITE);
   g.fillRect(0, 0, 800, 54, BLACK);
@@ -482,23 +532,30 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   char line[80];
   if (snapshot.targetCount)
     snprintf(line, sizeof(line), "%.15s  |  %d Ziele", snapshot.station, snapshot.targetCount);
-  else snprintf(line, sizeof(line), "%.15s  |  %d Wetter", snapshot.station, snapshot.weatherCount);
+  else snprintf(line, sizeof(line), "%.15s  |  Seite %d/%d", snapshot.station,
+                page.index+1, page.pages);
   smallText(g, 526, 13, line, 1, WHITE);
   snprintf(line, sizeof(line), "Stand %s  |  NORD OBEN", snapshot.updated);
   smallText(g, 526, 33, line, 1, WHITE);
   if (snapshot.targetCount) {
-    if (snapshot.config.radarWeather) weatherStrip(g, snapshot);
     radar(g, snapshot, layout);
     pilotList(g, snapshot, layout);
+    const unsigned slot = snapshot.config.widgets.radarSlot;
+    if (snapshot.config.radarWeather && slot && slot <= MAX_WIDGETS &&
+        snapshot.config.widgets.slots[slot-1].station)
+      widgetTile(g, snapshot, slot-1, 479, 300, 304, 163);
   } else if (forecast) {
     forecastDashboard(g, snapshot);
+  } else if (page.kind == DisplayPageKind::Widgets) {
+    widgetDashboard(g, snapshot, page);
   } else {
-    weatherDashboard(g, snapshot);
+    titleText(g, 35, 241, "Keine Widgetseiten aktiviert");
+    smallText(g, 35, 270, "WLAN: Display / Wetterstation widgets konfigurieren.");
   }
   g.drawFastHLine(0, 464, 800, BLACK);
   smallText(g, 14, 470, forecast ?
       "DWD / Open-Meteo (CC BY 4.0) | ICON-D2 / ICON-EU | Keine Flugwetterberatung" :
-      "Hoehe MSL | Ziele/Flugspur 3min, Wetter <15min | Kein Kollisionswarner");
+      "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");
 }
 
 }  // namespace flat

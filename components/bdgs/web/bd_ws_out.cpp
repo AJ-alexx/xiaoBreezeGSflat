@@ -27,8 +27,8 @@ static const char* TAG = "wsout";
 
 // Powers of two: read and write positions run freely and are masked.
 static constexpr uint32_t kEventBytes = 16 * 1024;
-static constexpr uint32_t kReplyBytes = 4 * 1024;
-static constexpr size_t kMaxFrame = 3072;
+static constexpr uint32_t kReplyBytes = 16 * 1024;
+static constexpr size_t kMaxFrame = 8192;
 static constexpr int kMaxClients = 7;
 static constexpr int kFramesPerPass = 8;
 // A client that takes nothing for this long is gone, whatever TCP thinks.

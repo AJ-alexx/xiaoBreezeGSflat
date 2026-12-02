@@ -430,7 +430,16 @@ Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRan
   }
   for (int i = 0; i < restCount; ++i) arranged[layout.pinnedCount + i] = rest[i];
   std::copy(arranged, arranged + count, layout.order);
-  const int capacity = count <= 4 ? 4 : count <= 7 ? 7 : 10;
+  const WidgetSettings& widgets = snapshot.config.widgets;
+  const bool radarWidget = snapshot.config.radarWeather && widgets.radarSlot &&
+      widgets.radarSlot <= MAX_WIDGETS &&
+      widgets.slots[widgets.radarSlot-1].station;
+  const int capacity = radarWidget ? 4 : count <= 4 ? 4 : count <= 7 ? 7 : 10;
+  if (layout.pinnedCount >= capacity) {
+    layout.pinnedCount = 0;
+    restCount = count;
+    std::copy(arranged, arranged+count, rest);
+  }
   const int available = capacity - layout.pinnedCount;
   layout.pages = std::max(1, (restCount + available - 1) / available);
   layout.page = static_cast<int>(pageTick % layout.pages);
@@ -441,7 +450,7 @@ Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRan
        i < std::min(restCount, (layout.page + 1) * available); ++i) {
     layout.visible[layout.visibleCount++] = rest[i];
   }
-  layout.rowHeight = 364 / std::max(1, std::min(count, capacity));
+  layout.rowHeight = (radarWidget ? 198 : 364) / std::max(1, std::min(count, capacity));
 
   if (!snapshot.stationValid) return layout;
   for (int i = 0; i < count; ++i) {
