@@ -279,7 +279,7 @@ void mergeDisplayTargets(Snapshot& snapshot) {
     incoming.trailCount = 0;
     incoming.sourceMask = 1u << incoming.protocol;
     memset(incoming.sourceIds, 0, sizeof(incoming.sourceIds));
-    snprintf(incoming.sourceIds[incoming.protocol], 7, "%s", incoming.id);
+    memcpy(incoming.sourceIds[incoming.protocol], incoming.id, 7);
     canonicalIdentity(snapshot.config, incoming.id, incoming.identityId);
     int found = -1;
     for (int j = 0; j < count; ++j)

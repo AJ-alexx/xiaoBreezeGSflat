@@ -9,8 +9,10 @@
 #include <algorithm>
 #include <ctype.h>
 #include <math.h>
+#include <string.h>
 #include <time.h>
 #include "bd_state.h"
+#include "bd_web.h"
 #include "forecast.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -244,7 +246,7 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
     error = "Displaytitel: maximal 32 UTF-8-Bytes.";
     return false;
   }
-  title.toCharArray(next.title, sizeof(next.title));
+  memcpy(next.title, title.c_str(), title.length()+1);
   const char* filters[] = {"displayFanet", "displayFlarm", "displayAdsl", "displayParagliders",
       "displayAircraft", "displayPedestrians", "displayOtherTargets", "displayFavoritesOnly",
       "displayRadarWeather"};
@@ -286,7 +288,7 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
       error = "Ein Anzeigename benoetigt eine Adresse oder einen empfangenen Namen.";
       return false;
     }
-    label.toCharArray(next.favorites[i].label, sizeof(next.favorites[i].label));
+    memcpy(next.favorites[i].label, label.c_str(), label.length()+1);
   }
   if (xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) != pdTRUE) {
     error = "Display beschaeftigt. Bitte erneut speichern.";
