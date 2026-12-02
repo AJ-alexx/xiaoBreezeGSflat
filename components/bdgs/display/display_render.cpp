@@ -84,6 +84,19 @@ static void drawAircraft(Adafruit_GFX& g, int x, int y, uint8_t aircraft, float 
   }
 }
 
+static void drawPedestrian(Adafruit_GFX& g, int x, int y) {
+  g.fillCircle(x+2, y-11, 3, BLACK);
+  g.drawLine(x+1, y-6, x-2, y+2, BLACK);
+  g.drawLine(x+2, y-6, x-1, y+2, BLACK);
+  g.drawLine(x, y-3, x-7, y, BLACK);
+  g.drawLine(x-7, y, x-10, y-4, BLACK);
+  g.drawLine(x+1, y-3, x+7, y+1, BLACK);
+  g.drawLine(x+7, y+1, x+10, y-1, BLACK);
+  g.drawLine(x-2, y+2, x-7, y+12, BLACK);
+  g.drawLine(x-2, y+2, x+5, y+7, BLACK);
+  g.drawLine(x+5, y+7, x+8, y+13, BLACK);
+}
+
 static void weatherSummary(char* out, size_t size, const Weather& weather) {
   char wind[45] = "Wind --", temp[24] = "T --";
   if (weather.hasWind) {
@@ -138,7 +151,9 @@ static void radar(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layou
 
   for (int i = 0; i < snapshot.targetCount; ++i) {
     const Point p = layout.points[i];
-    if (snapshot.targets[i].airborne) {
+    if (isPedestrian(snapshot.targets[i])) {
+      drawPedestrian(g, p.x, p.y);
+    } else if (snapshot.targets[i].airborne || snapshot.targets[i].aircraft != 0) {
       drawAircraft(g, p.x, p.y, snapshot.targets[i].aircraft, snapshot.targets[i].heading);
     } else {
       g.drawRect(p.x-5, p.y-5, 11, 11, BLACK);
@@ -195,14 +210,14 @@ static void pilotList(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& l
     }
     if (layout.rowHeight < 48) {
       if (t.airborne) snprintf(line, sizeof(line), "%s %+.1fm/s %s", altitude, t.climb, range);
-      else snprintf(line, sizeof(line), "Boden  %s", range);
+      else snprintf(line, sizeof(line), "%s  %s", isPedestrian(t) ? "Zu Fuss" : "Boden", range);
       smallText(g, 479, y+23, line);
       char age[20];
       ageText(age, sizeof(age), t.ageMs);
       smallText(g, 722, y+23, age);
     } else {
       if (t.airborne) snprintf(line, sizeof(line), "%s %+.1fm/s %s", altitude, t.climb, range);
-      else snprintf(line, sizeof(line), "Boden  %s", range);
+      else snprintf(line, sizeof(line), "%s  %s", isPedestrian(t) ? "Zu Fuss" : "Boden", range);
       smallText(g, 479, y+scale*8+9, line);
       if (layout.rowHeight >= 80) {
         const char* protocol = t.protocol == 1 ? "FLARM" : t.protocol == 2 ? "ADS-L" : "FANET";
@@ -327,11 +342,103 @@ static void weatherDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
   smallText(g, 680, 450, pageLabel);
 }
 
+static void forecastIcon(Adafruit_GFX& g, int x, int y, int code) {
+  if (code < 0) {
+    titleText(g, x-12, y+15, "?", 24);
+    return;
+  }
+  if (code <= 2) {
+    g.drawCircle(x-18, y-15, 23, BLACK);
+    g.drawCircle(x-18, y-15, 22, BLACK);
+    for (int i = 0; i < 8; ++i) {
+      const double angle = i * 3.14159265358979323846 / 4;
+      g.drawLine(x-18+int(30*cos(angle)), y-15+int(30*sin(angle)),
+                 x-18+int(39*cos(angle)), y-15+int(39*sin(angle)), BLACK);
+    }
+    if (code == 0) return;
+  }
+  g.fillCircle(x-23, y+3, 21, BLACK);
+  g.fillCircle(x+2, y-13, 30, BLACK);
+  g.fillCircle(x+31, y+5, 23, BLACK);
+  g.fillRoundRect(x-40, y, 91, 29, 13, BLACK);
+  g.fillCircle(x-23, y+3, 18, WHITE);
+  g.fillCircle(x+2, y-13, 27, WHITE);
+  g.fillCircle(x+31, y+5, 20, WHITE);
+  g.fillRoundRect(x-37, y, 85, 26, 10, WHITE);
+  if (code == 45 || code == 48) {
+    for (int row = 0; row < 3; ++row) g.drawFastHLine(x-45, y+36+row*8, 92, BLACK);
+  } else if (code >= 51 && code < 95) {
+    const bool snow = (code >= 71 && code <= 77) || code == 85 || code == 86;
+    for (int i = -1; i <= 1; ++i) {
+      const int xx = x+i*28;
+      if (snow) {
+        g.drawLine(xx-5, y+39, xx+5, y+49, BLACK);
+        g.drawLine(xx+5, y+39, xx-5, y+49, BLACK);
+        g.drawFastVLine(xx, y+37, 15, BLACK);
+      } else {
+        g.drawLine(xx+4, y+36, xx-3, y+51, BLACK);
+        g.drawLine(xx+5, y+36, xx-2, y+51, BLACK);
+      }
+    }
+  } else if (code >= 95) {
+    g.fillTriangle(x+4, y+30, x-13, y+52, x+5, y+48, BLACK);
+    g.fillTriangle(x+5, y+46, x-5, y+70, x+18, y+43, BLACK);
+  }
+}
+
+static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
+  const Forecast& forecast = snapshot.forecast;
+  if (!forecast.available) {
+    titleText(g, 26, 115, "Wettervorhersage", 24);
+    forecastIcon(g, 108, 225, -1);
+    fitText(g, 200, 190, forecast.fetching ? "ICON-Wetterdaten werden geladen ..." :
+        forecast.error, 565, 2);
+    fitText(g, 200, 236, "Stationsposition, WLAN und Internet erforderlich", 565);
+    fitText(g, 200, 262, "ICON-D2 bis 48h, danach ausdruecklich ICON-EU", 565);
+    return;
+  }
+  char line[128];
+  if (forecast.error[0]) snprintf(line, sizeof(line), "Abruf fehlgeschlagen: %.90s", forecast.error);
+  else if (forecast.stale) snprintf(line, sizeof(line), "ACHTUNG: gespeicherte Vorhersage ist aelter als 3 Stunden");
+  else {
+    time_t local = static_cast<time_t>(forecast.fetchedAt + forecast.utcOffset);
+    struct tm stamp;
+    gmtime_r(&local, &stamp);
+    strftime(line, sizeof(line), "3 Tage am Stationsstandort | Abruf %d.%m. %H:%M Ortszeit", &stamp);
+  }
+  fitText(g, 16, 68, line, 770);
+  for (int i = 0; i < 3; ++i) {
+    const ForecastDay& day = forecast.days[i];
+    const int x = 14+i*263;
+    g.drawRoundRect(x, 92, 248, 338, 10, BLACK);
+    snprintf(line, sizeof(line), "%.2s.%.2s.", day.date+8, day.date+5);
+    titleText(g, x+16, 124, line, 18);
+    fitText(g, x+16, 139, forecastModel(day), 218);
+    forecastIcon(g, x+120, 214, day.code);
+    fitText(g, x+16, 288, weatherText(day.code), 218, 2);
+    const int hours = day.d2Hours+day.euHours;
+    if (hours) {
+      snprintf(line, sizeof(line), "%.0f / %.0f C", day.low, day.high);
+      titleText(g, x+16, 336, line, 18);
+      snprintf(line, sizeof(line), "Regen %.1f mm", day.rain);
+      smallText(g, x+16, 352, line, 2);
+      snprintf(line, sizeof(line), "Wind %.0f / Boe %.0f km/h", day.wind, day.gust);
+      smallText(g, x+16, 380, line);
+      snprintf(line, sizeof(line), "%d/%d Stunden%s", hours, day.expectedHours,
+               hours < day.expectedHours ? " - unvollstaendig" : "");
+      fitText(g, x+16, 404, line, 218);
+    } else fitText(g, x+16, 336, "Noch keine Modelldaten", 218);
+  }
+  smallText(g, 16, 445, "Min/Max | Regenmenge | Wind/Boeen-Maximum | Symbole: Tageswetter");
+}
+
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
+  const bool forecast = showForecast(snapshot.targetCount, snapshot.weatherCount, snapshot.sequence);
   g.setTextWrap(false);
   g.fillScreen(WHITE);
   g.fillRect(0, 0, 800, 54, BLACK);
-  titleText(g, 16, 34, snapshot.targetCount ? "BREEZE / FLUGRADAR" : "BREEZE / WETTER", 12, WHITE);
+  titleText(g, 16, 34, snapshot.targetCount ? "BREEZE / FLUGRADAR" :
+            forecast ? "BREEZE / VORHERSAGE" : "BREEZE / WETTER", 12, WHITE);
   char line[80];
   snprintf(line, sizeof(line), "%.15s  |  %d Wetter", snapshot.station, snapshot.weatherCount);
   smallText(g, 526, 13, line, 1, WHITE);
@@ -341,11 +448,15 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
     weatherStrip(g, snapshot);
     radar(g, snapshot, layout);
     pilotList(g, snapshot, layout);
+  } else if (forecast) {
+    forecastDashboard(g, snapshot);
   } else {
     weatherDashboard(g, snapshot);
   }
   g.drawFastHLine(0, 464, 800, BLACK);
-  smallText(g, 14, 470, "Hoehe MSL | Ziele <2min, Wetter <15min | Kein Kollisionswarner");
+  smallText(g, 14, 470, forecast ?
+      "DWD / Open-Meteo (CC BY 4.0) | ICON-D2 / ICON-EU | Keine Flugwetterberatung" :
+      "Hoehe MSL | Ziele <2min, Wetter <15min | Kein Kollisionswarner");
 }
 
 }  // namespace flat

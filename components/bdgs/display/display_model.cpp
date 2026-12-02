@@ -7,6 +7,11 @@
 #include <string.h>
 
 namespace flat {
+bool isPedestrian(const Target& target) {
+  if (target.airborne) return false;
+  return (target.protocol == 0 && target.groundState == 1) ||
+      ((target.protocol == 0 || target.protocol == 1) && target.aircraft == 1);
+}
 
 static constexpr double PI_FLAT = 3.14159265358979323846;
 static constexpr double RAD = PI_FLAT / 180.0;

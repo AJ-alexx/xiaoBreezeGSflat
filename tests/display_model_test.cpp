@@ -9,6 +9,23 @@
 using namespace flat;
 
 int main() {
+  Target walker;
+  walker.aircraft = 1;
+  assert(!isPedestrian(walker));
+  walker.airborne = false;
+  assert(isPedestrian(walker));
+  walker.protocol = 1;
+  assert(isPedestrian(walker));
+  walker.aircraft = 4;
+  assert(!isPedestrian(walker));
+  walker.protocol = 0;
+  walker.aircraft = 0;
+  walker.groundState = 1;
+  assert(isPedestrian(walker));
+  walker.groundState = 2;
+  assert(!isPedestrian(walker));
+  walker.airborne = true;
+  assert(!isPedestrian(walker));
   Snapshot s;
   s.stationValid = true;
   s.lat = 47;

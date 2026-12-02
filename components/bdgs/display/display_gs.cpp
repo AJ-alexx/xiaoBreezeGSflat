@@ -1,8 +1,7 @@
 #include "display_gs.h"
 
-#include <GxEPD2_BW.h>
 #include <Preferences.h>
-#include <SPI.h>
+#include <Adafruit_GFX.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
@@ -11,22 +10,35 @@
 #include <ctype.h>
 #include <math.h>
 #include <time.h>
-#include "board_config.h"
+#include "bd_state.h"
+#include "forecast.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_pm.h"
 #include "display_model.h"
 #include "display_render.h"
 #include "types.h"
 
-extern Settings settings;
-extern bool isRequiredSetupComplete();
-extern volatile bool otaUploadInProgress;
+extern "C" {
+#include "DEV_Config.h"
+}
 
 static_assert(MAX_DEVICES <= flat::MAX_TARGETS && MAX_DEVICES <= flat::MAX_WEATHER,
               "Increase display snapshot capacities when increasing MAX_DEVICES.");
 
-// The radio owns FSPI. The panel uses HSPI and never touches the radio bus.
-static SPIClass panelSPI(HSPI);
-static GxEPD2_BW<GxEPD2_750_T7, 48> panel(
-    GxEPD2_750_T7(PIN_EPD_CS, PIN_EPD_DC, PIN_EPD_RST, PIN_EPD_BUSY));
+class PanelCanvas : public Adafruit_GFX {
+ public:
+  explicit PanelCanvas(uint8_t* pixels) : Adafruit_GFX(800, 480), pixels_(pixels) {}
+  void drawPixel(int16_t x, int16_t y, uint16_t color) override {
+    if (x < 0 || y < 0 || x >= 800 || y >= 480) return;
+    uint8_t& byte = pixels_[y * 100 + x / 8];
+    const uint8_t mask = 0x80 >> (x % 8);
+    if (color) byte |= mask;
+    else byte &= ~mask;
+  }
+ private:
+  uint8_t* pixels_;
+};
 static flat::DisplayConfig panelConfig;
 static SemaphoreHandle_t panelConfigMutex = nullptr;
 static QueueHandle_t panelQueue = nullptr;
@@ -34,8 +46,6 @@ static TaskHandle_t panelTaskHandle = nullptr;
 static portMUX_TYPE panelStatusMux = portMUX_INITIALIZER_UNLOCKED;
 enum class PanelState { Starting, Off, Updating, Ready, Error };
 static PanelState panelState = PanelState::Starting;
-static bool panelBusyTimedOut = false;
-static uint32_t panelBusyStarted = 0;
 static uint32_t panelConfigRevision = 1;
 static uint32_t publishedRevision = 0;
 
@@ -45,23 +55,35 @@ static void setPanelState(PanelState state) {
   portEXIT_CRITICAL(&panelStatusMux);
 }
 
-static void panelBusyYield(const void*) {
-  if (millis() - panelBusyStarted > 12000) panelBusyTimedOut = true;
-  vTaskDelay(pdMS_TO_TICKS(2));
-}
-
 static void runPanel(void*) {
   static flat::Snapshot frame;
   bool initialized = false, faulted = false, wasEnabled = false;
   unsigned int refreshCount = 0;
   float range = 0;
-  panelSPI.begin(PIN_EPD_SCK, -1, PIN_EPD_MOSI, PIN_EPD_CS);
-  panel.epd2.selectSPI(panelSPI, SPISettings(4000000, MSBFIRST, SPI_MODE0));
-  panel.epd2.setBusyCallback(panelBusyYield);
+  uint8_t* pixels = static_cast<uint8_t*>(
+      heap_caps_malloc(48000, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!pixels) {
+    ESP_LOGW("epaper", "No PSRAM framebuffer; allocating 48000 bytes of internal RAM");
+    pixels = static_cast<uint8_t*>(heap_caps_malloc(48000, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  }
+  esp_pm_lock_handle_t awake = nullptr;
+  if (!pixels || esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "epaper", &awake) != ESP_OK) {
+    ESP_LOGE("epaper", "Cannot allocate framebuffer or power-management lock");
+    free(pixels);
+    setPanelState(PanelState::Error);
+    vTaskDelete(nullptr);
+    return;
+  }
+  PanelCanvas panel(pixels);
   for (;;) {
-    if (xQueueReceive(panelQueue, &frame, portMAX_DELAY) != pdTRUE) continue;
+    displayTick();
+    if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) continue;
     if (!frame.config.enabled) {
-      if (initialized && !faulted) panel.hibernate();
+      if (initialized && !faulted) {
+        esp_pm_lock_acquire(awake);
+        flat_epaper_sleep();
+        esp_pm_lock_release(awake);
+      }
       initialized = false;
       faulted = false;
       wasEnabled = false;
@@ -72,28 +94,21 @@ static void runPanel(void*) {
     wasEnabled = true;
     if (faulted) continue;
     setPanelState(PanelState::Updating);
-    panelBusyTimedOut = false;
-    panelBusyStarted = millis();
+    esp_pm_lock_acquire(awake);
     if (!initialized) {
-      // Short reset pulse is required by recent Waveshare Driver HAT revisions.
-      panel.init(115200, true, 2, false);
-      initialized = true;
+      initialized = flat_epaper_init();
     }
     const flat::Layout layout = flat::makeLayout(frame, frame.sequence, range);
     range = layout.rangeKm;
     const bool fullRefresh = refreshCount % 12 == 0;
-    if (fullRefresh) panel.setFullWindow();
-    else panel.setPartialWindow(0, 0, 800, 480);
-    panel.firstPage();
-    do {
+    if (initialized) {
       flat::renderDisplay(panel, frame, layout);
-      vTaskDelay(1);
-    } while (panel.nextPage());
-    panel.powerOff();
+      faulted = !flat_epaper_present(pixels, fullRefresh);
+    } else faulted = true;
+    esp_pm_lock_release(awake);
     ++refreshCount;
-    if (panelBusyTimedOut) {
-      Serial.println("E-Paper: BUSY timeout. Check V2 panel, 3.3V, cable and pinout. Toggle display off/on to retry.");
-      faulted = true;
+    if (faulted) {
+      ESP_LOGE("epaper", "Display failed. Check wiring; toggle display off/on to retry.");
       setPanelState(PanelState::Error);
     } else {
       setPanelState(PanelState::Ready);
@@ -129,12 +144,21 @@ void displayBegin(bool resetSettings) {
     }
   }
   storage.end();
+  forecastBegin();
   panelQueue = xQueueCreate(1, sizeof(flat::Snapshot));
   if (!panelQueue || xTaskCreatePinnedToCore(runPanel, "epaper", 12288, nullptr, 1,
-                                            &panelTaskHandle, 0) != pdPASS) {
+                                            &panelTaskHandle, 1) != pdPASS) {
     Serial.println("E-Paper: insufficient RAM for queue/task. Radio remains active.");
     setPanelState(PanelState::Error);
   }
+}
+
+bool displayIsEnabled() {
+  if (!panelConfigMutex) return false;
+  xSemaphoreTake(panelConfigMutex, portMAX_DELAY);
+  const bool enabled = panelConfig.enabled;
+  xSemaphoreGive(panelConfigMutex);
+  return enabled;
 }
 
 void displayReadSettings(JsonDocument& response) {
@@ -158,6 +182,14 @@ void displayReadStatus(JsonDocument& response) {
       state == PanelState::Ready ? "Aktiv - Waveshare 7.5 V2" :
       state == PanelState::Error ? "Fehler - seriellen Monitor und Verkabelung pruefen" : "Startet";
   response["displayStatus"] = status;
+  settings_lock();
+  const double latitude = settings.latitude, longitude = settings.longitude;
+  settings_unlock();
+  flat::Forecast forecast;
+  forecastRead(forecast, latitude, longitude);
+  response["forecastStatus"] = forecast.fetching ? "ICON-Wetterdaten werden geladen" :
+      forecast.error[0] ? forecast.error : forecast.stale ? "Vorhersage veraltet (>3 Stunden)" :
+      "ICON-D2 / ICON-EU: Dreitagesvorhersage verfuegbar";
 }
 
 bool displaySaveSettings(JsonVariantConst request, String& error) {
@@ -247,11 +279,14 @@ void displayTick() {
   lastPublish = now;
   snapshot.sequence = sequence++;
   snapshot.targetCount = snapshot.weatherCount = 0;
+  settings_lock();
   snapshot.lat = settings.latitude;
   snapshot.lon = settings.longitude;
   snapshot.stationValid = isRequiredSetupComplete() &&
       flat::validPosition(snapshot.lat, snapshot.lon);
   flat::asciiText(snapshot.station, sizeof(snapshot.station), settings.deviceName);
+  settings_unlock();
+  forecastRead(snapshot.forecast, snapshot.lat, snapshot.lon);
   const time_t epoch = time(nullptr);
   struct tm local;
   if (epoch > 1700000000 && localtime_r(&epoch, &local)) {
@@ -260,6 +295,7 @@ void displayTick() {
     snprintf(snapshot.updated, sizeof(snapshot.updated), "+%lus",
              static_cast<unsigned long>(now / 1000));
   }
+  store_lock();
   for (int i = 0; i < MAX_DEVICES; ++i) {
     const trackingData& t = trackingStore[i];
     if (t.received && now - t.receivedMs < flat::TARGET_TTL_MS &&
@@ -269,6 +305,7 @@ void displayTick() {
       flat::asciiText(target.name, sizeof(target.name), t.name.c_str());
       target.protocol = t.srcProto;
       target.aircraft = t.aircraftType;
+      target.groundState = t.state;
       target.airborne = t.state == state_Flying;
       target.lat = t.lat;
       target.lon = t.lon;
@@ -278,6 +315,7 @@ void displayTick() {
       target.heading = t.heading;
       target.ageMs = now - t.receivedMs;
     }
+    store_unlock();
     const weatherData& w = weatherStore[i];
     if (w.received && now - w.receivedMs < flat::WEATHER_TTL_MS) {
       flat::Weather& weather = snapshot.weather[snapshot.weatherCount++];

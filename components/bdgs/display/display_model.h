@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "forecast_model.h"
 
 namespace flat {
 
@@ -28,6 +29,7 @@ struct Target {
   char name[49] = {};
   uint8_t protocol = 0;
   uint8_t aircraft = 0;
+  uint8_t groundState = 0;
   bool airborne = true;
   double lat = 0, lon = 0;
   float altitude = 0, speed = 0, climb = 0, heading = 0;
@@ -43,6 +45,7 @@ struct Weather {
 };
 
 struct Snapshot {
+  Forecast forecast;
   DisplayConfig config;
   bool stationValid = false;
   double lat = 0, lon = 0;
@@ -83,6 +86,7 @@ struct Layout {
 };
 
 bool validPosition(double lat, double lon);
+bool isPedestrian(const Target& target);
 bool overlaps(const Rect& a, const Rect& b);
 void asciiText(char* out, size_t capacity, const char* text);
 int favoriteRank(const DisplayConfig& config, const Target& target);

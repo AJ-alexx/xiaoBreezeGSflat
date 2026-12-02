@@ -1,0 +1,40 @@
+name: XIAO ESP-IDF firmware
+
+on:
+  push:
+    branches: [main, esp-idf-display]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.6
+          target: esp32s3
+          command: idf.py build && python tools/merge_firmware.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xiao-flat-USB-firmware
+          path: |
+            build/xiao-flat-all-in-one.bin
+            build/SHA256SUMS
+            build/flasher_args.json
+            build/partition_table/partition-table.bin
+            README.md
+            LICENSE.txt
+            components/gfx/license.txt
+            components/epaper/EPD_7in5_V2.c
+  logic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m unittest discover -s tests
+      - run: node --check www/app.js

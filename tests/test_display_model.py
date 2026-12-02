@@ -12,9 +12,11 @@ class DisplayModelTest(unittest.TestCase):
             executable = Path(directory) / "display_model_test"
             subprocess.run(
                 ["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
-                 "-I", str(ROOT / "src"),
+                 "-I", str(ROOT / "components/bdgs/display"),
                  str(ROOT / "tests/display_model_test.cpp"),
-                 str(ROOT / "src/display_model.cpp"), "-o", str(executable)],
+                 str(ROOT / "components/bdgs/display/display_model.cpp"),
+                 str(ROOT / "components/bdgs/display/forecast_model.cpp"),
+                 "-o", str(executable)],
                 check=True,
             )
             subprocess.run([str(executable)], check=True)
