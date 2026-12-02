@@ -1,0 +1,8 @@
+name: XIAO ESP-IDF firmware
+on:
+  workflow_dispatch:
+jobs:
+  migration:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Build the esp-idf-display branch until the native migration is released."
