@@ -835,6 +835,7 @@ void webconsole_sync_client(AsyncWebSocketClient *client) {
       }
 
       if (trackingStore[i].timestamp != 0 &&
+          trackingStore[i].srcProto == TRACK_SRC_FANET &&
           trackingStore[i].vid == vid &&
           trackingStore[i].fanet_id == fanet_id) {
         return trackingStore[i].name;
@@ -845,27 +846,31 @@ void webconsole_sync_client(AsyncWebSocketClient *client) {
   }
 
 void setDeviceName(uint8_t vid, uint16_t fanet_id, String name) {
+    bool found = false;
     for (int i = 0; i < MAX_DEVICES; i++) {
         if (weatherStore[i].timestamp != 0 &&
             weatherStore[i].vid == vid &&
             weatherStore[i].fanet_id == fanet_id) {
             
             weatherStore[i].name = name;
-            Serial.printf("Name for vid: %02X, fanet_id: %04X set to %s\n", vid, fanet_id, name.c_str());
-            return;
+            found = true;
         }
     }
     for (int i = 0; i < MAX_DEVICES; i++) {
         if (trackingStore[i].timestamp != 0 &&
+            trackingStore[i].srcProto == TRACK_SRC_FANET &&
             trackingStore[i].vid == vid &&
             trackingStore[i].fanet_id == fanet_id) {
             
             trackingStore[i].name = name;
-            Serial.printf("Name for vid: %02X, fanet_id: %04X set to %s\n", vid, fanet_id, name.c_str());
-            return;
+            found = true;
         }
     }
-    Serial.printf("Device with vid: %02X, fanet_id: %04X not found, cannot set name.\n", vid, fanet_id);
+    if (found) {
+      Serial.printf("Name for vid: %02X, fanet_id: %04X set to %s\n", vid, fanet_id, name.c_str());
+    } else {
+      Serial.printf("Device with vid: %02X, fanet_id: %04X not found, cannot set name.\n", vid, fanet_id);
+    }
 }
 
 

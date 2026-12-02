@@ -48,6 +48,13 @@ Die belegten Anschlusspads muessen am zusammengesteckten Kit erreichbar bleiben.
 
 ## Anzeige und Bedienung
 
+Die folgenden vier Ansichten wurden mit den tatsaechlichen
+Firmware-Renderfunktionen und **erfundenen Empfangsdaten** erzeugt, nicht mit
+einem angeschlossenen Panel fotografiert: Radar mit vier Zielen, eine
+Wetterstation, Radar mit 20 Zielen und sechs Wetterstationen.
+
+![Radar- und Wetteransichten mit simulierten Empfangsdaten](docs/display-preview.png)
+
 - **Mit Flugzielen:** nordorientiertes Radar links, Pilotenliste rechts.
   Gleitschirme bekommen ein Schirmsymbol, Drachen ein Dreieck,
   Flugzeuge/Segelflugzeuge ein Flugzeugsymbol. Hubschrauber und Ballons werden

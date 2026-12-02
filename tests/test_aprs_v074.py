@@ -80,6 +80,8 @@ inline int second() { return 3; }
 ''')
         main = (ROOT / "src/main.cpp").read_text()
         throttle = main[main.index("static bool ground_aprs_due("):main.index("void handle_fanet(){")]
+        name_start = main.index("  String getDeviceName(")
+        name_functions = main[name_start:main.index("#if BREEZEDUDE_GS_ENABLE_FSK_RX", name_start)]
         source = directory / "test.cpp"
         source.write_text(
             '#include <cassert>\n#include <cstdlib>\n#include <iostream>\n'
@@ -90,7 +92,7 @@ inline int second() { return 3; }
             f'#include "{ROOT / "src/aprs.cpp"}"\n'
             f'#include "{ROOT / "src/types.cpp"}"\n'
             'void aprsconsole_print(String) {}\n'
-            + throttle + r'''
+            + throttle + name_functions + r'''
 void check(bool condition, const char* message) {
   if (!condition) { std::cerr << message << '\n'; std::exit(1); }
 }
@@ -222,6 +224,9 @@ void displayStorage() {
   check(trackingStore[first].name == "Anna", "position updates must preserve received names");
   check(trackingStore[second].name == "Markus", "protocol-separated names were corrupted");
   check(trackingStore[first].receivedMs == 5678, "position update failed to refresh display age");
+  setDeviceName(fanet.vid, fanet.fanet_id, "AnnaLive");
+  check(trackingStore[first].name == "AnnaLive", "FANET name packet did not update target");
+  check(trackingStore[second].name == "Markus", "FANET name packet overwrote a FLARM target");
 }
 int main(int argc, char** argv) {
   check(argc == 2, "test mode missing");

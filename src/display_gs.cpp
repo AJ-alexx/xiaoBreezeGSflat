@@ -20,6 +20,9 @@ extern Settings settings;
 extern bool isRequiredSetupComplete();
 extern volatile bool otaUploadInProgress;
 
+static_assert(MAX_DEVICES <= flat::MAX_TARGETS && MAX_DEVICES <= flat::MAX_WEATHER,
+              "Increase display snapshot capacities when increasing MAX_DEVICES.");
+
 // The radio owns FSPI. The panel uses HSPI and never touches the radio bus.
 static SPIClass panelSPI(HSPI);
 static GxEPD2_BW<GxEPD2_750_T7, 48> panel(

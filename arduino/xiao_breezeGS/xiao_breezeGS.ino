@@ -2545,6 +2545,7 @@ void webconsole_sync_client(AsyncWebSocketClient *client) {
       }
 
       if (trackingStore[i].timestamp != 0 &&
+          trackingStore[i].srcProto == TRACK_SRC_FANET &&
           trackingStore[i].vid == vid &&
           trackingStore[i].fanet_id == fanet_id) {
         return trackingStore[i].name;
@@ -2555,27 +2556,31 @@ void webconsole_sync_client(AsyncWebSocketClient *client) {
   }
 
 void setDeviceName(uint8_t vid, uint16_t fanet_id, String name) {
+    bool found = false;
     for (int i = 0; i < MAX_DEVICES; i++) {
         if (weatherStore[i].timestamp != 0 &&
             weatherStore[i].vid == vid &&
             weatherStore[i].fanet_id == fanet_id) {
 
             weatherStore[i].name = name;
-            Serial.printf("Name for vid: %02X, fanet_id: %04X set to %s\n", vid, fanet_id, name.c_str());
-            return;
+            found = true;
         }
     }
     for (int i = 0; i < MAX_DEVICES; i++) {
         if (trackingStore[i].timestamp != 0 &&
+            trackingStore[i].srcProto == TRACK_SRC_FANET &&
             trackingStore[i].vid == vid &&
             trackingStore[i].fanet_id == fanet_id) {
 
             trackingStore[i].name = name;
-            Serial.printf("Name for vid: %02X, fanet_id: %04X set to %s\n", vid, fanet_id, name.c_str());
-            return;
+            found = true;
         }
     }
-    Serial.printf("Device with vid: %02X, fanet_id: %04X not found, cannot set name.\n", vid, fanet_id);
+    if (found) {
+      Serial.printf("Name for vid: %02X, fanet_id: %04X set to %s\n", vid, fanet_id, name.c_str());
+    } else {
+      Serial.printf("Device with vid: %02X, fanet_id: %04X not found, cannot set name.\n", vid, fanet_id);
+    }
 }
 
 
@@ -14448,6 +14453,9 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
 extern Settings settings;
 extern bool isRequiredSetupComplete();
 extern volatile bool otaUploadInProgress;
+
+static_assert(MAX_DEVICES <= flat::MAX_TARGETS && MAX_DEVICES <= flat::MAX_WEATHER,
+              "Increase display snapshot capacities when increasing MAX_DEVICES.");
 
 // The radio owns FSPI. The panel uses HSPI and never touches the radio bus.
 static SPIClass panelSPI(HSPI);
