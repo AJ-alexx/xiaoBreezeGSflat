@@ -21,7 +21,9 @@ def web_header():
             continue
         raw = path.read_bytes()
         digest.update(path.name.encode() + b"\0" + raw)
-        data = gzip.compress(raw, compresslevel=9, mtime=0)
+        data = bytearray(gzip.compress(raw, compresslevel=9, mtime=0))
+        data[9] = 255  # Normalize the gzip OS byte across Python versions.
+        data = bytes(data)
         symbol = "web_" + re.sub(r"\W", "_", path.name)
         definitions.append(f"static const uint8_t {symbol}[] PROGMEM = {{\n")
         for offset in range(0, len(data), 20):

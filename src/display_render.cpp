@@ -188,8 +188,7 @@ static void pilotList(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& l
     g.drawFastHLine(479, y-3, 304, BLACK);
     if (rank < FAVORITES) {
       g.fillRoundRect(479, y+1, 23, 18, 3, BLACK);
-      char badge[4];
-      snprintf(badge, sizeof(badge), "%d", rank+1);
+      char badge[] = {static_cast<char>('1' + rank), '\0'};
       smallText(g, 487, y+6, badge, 1, WHITE);
     }
     fitText(g, 479+indent, y+3, targetName(snapshot, index), 304-indent, scale);

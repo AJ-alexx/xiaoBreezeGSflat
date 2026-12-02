@@ -185,6 +185,10 @@ struct trackingData : public FanetBase<trackingData> {
     bool noTrack = false;               // sender requested not to be tracked online
     uint8_t nativeAircraftType = 0;     // aircraft type in the source protocol's own numbering
 
+    bool matches(const trackingData& other) const {
+        return vid == other.vid && fanet_id == other.fanet_id && srcProto == other.srcProto;
+    }
+
     void assign(const trackingData& other) {
         assignBase(other);
         alt = other.alt;
