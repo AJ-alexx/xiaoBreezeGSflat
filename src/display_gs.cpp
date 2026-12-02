@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <ctype.h>
 #include <math.h>
+#include <time.h>
 #include "board_config.h"
 #include "display_model.h"
 #include "display_render.h"
@@ -17,7 +18,7 @@
 
 extern Settings settings;
 extern bool isRequiredSetupComplete();
-extern bool otaUploadInProgress;
+extern volatile bool otaUploadInProgress;
 
 // The radio owns FSPI. The panel uses HSPI and never touches the radio bus.
 static SPIClass panelSPI(HSPI);
@@ -248,6 +249,14 @@ void displayTick() {
   snapshot.stationValid = isRequiredSetupComplete() &&
       flat::validPosition(snapshot.lat, snapshot.lon);
   flat::asciiText(snapshot.station, sizeof(snapshot.station), settings.deviceName);
+  const time_t epoch = time(nullptr);
+  struct tm local;
+  if (epoch > 1700000000 && localtime_r(&epoch, &local)) {
+    strftime(snapshot.updated, sizeof(snapshot.updated), "%H:%M:%S", &local);
+  } else {
+    snprintf(snapshot.updated, sizeof(snapshot.updated), "+%lus",
+             static_cast<unsigned long>(now / 1000));
+  }
   for (int i = 0; i < MAX_DEVICES; ++i) {
     const trackingData& t = trackingStore[i];
     if (t.received && now - t.receivedMs < flat::TARGET_TTL_MS &&

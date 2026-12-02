@@ -96,6 +96,7 @@ def render_sketch():
         "struct OtaAttempt;\n"
         "struct OtaAckInfo;\n"
         "struct ota_pkt_prefix_t;\n"
+        "enum class PanelState;\n"
     )
     for name in (
         "main.cpp", "types.cpp", "aprs.cpp", "manchester.cpp",

@@ -30,6 +30,7 @@ struct OtaManifest;
 struct OtaAttempt;
 struct OtaAckInfo;
 struct ota_pkt_prefix_t;
+enum class PanelState;
 
 // --- main.cpp ---
 #include <Arduino.h>
@@ -13771,6 +13772,7 @@ struct Snapshot {
   bool stationValid = false;
   double lat = 0, lon = 0;
   char station[16] = {};
+  char updated[16] = "--:--:--";
   uint32_t sequence = 0;
   int targetCount = 0, weatherCount = 0;
   Target targets[MAX_TARGETS];
@@ -14229,10 +14231,6 @@ static void radar(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layou
       ++hiddenLabels;
       continue;
     }
-    const Rect& r = label.rect;
-    const Point& p = layout.points[i];
-    g.drawLine(p.x, p.y, std::max(r.x, std::min(p.x, r.x+r.w-1)),
-               std::max(r.y, std::min(p.y, r.y+r.h-1)), BLACK);
   }
   for (int i = 0; i < snapshot.targetCount; ++i) {
     const RadarLabel& label = layout.labels[i];
@@ -14391,7 +14389,7 @@ static void weatherDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
     else snprintf(line, sizeof(line), "Wind --");
     if (shown >= 3) fitText(g, x+16, top-12, line, width-40, 2);
     else titleText(g, x+16, top, line, big);
-    const int step = shown == 1 ? 52 : shown == 2 ? 42 : rows == 2 ? 26 : 20;
+    const int step = shown == 1 ? 52 : shown == 2 ? 42 : rows == 2 ? 26 : 18;
     if (w.hasWind) snprintf(line, sizeof(line), "Boeen %.1f km/h   aus %.0f Grad", w.gust, w.direction);
     else snprintf(line, sizeof(line), "Boeen / Richtung --");
     fitText(g, x+16, top+step-8, line, width-40, shown == 1 ? 2 : 1);
@@ -14417,7 +14415,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   char line[80];
   snprintf(line, sizeof(line), "%.15s  |  %d Wetter", snapshot.station, snapshot.weatherCount);
   smallText(g, 526, 13, line, 1, WHITE);
-  smallText(g, 526, 33, "NORD OBEN  /  LIVE ALLE 10 s", 1, WHITE);
+  snprintf(line, sizeof(line), "Stand %s  |  NORD OBEN", snapshot.updated);
+  smallText(g, 526, 33, line, 1, WHITE);
   if (snapshot.targetCount) {
     weatherStrip(g, snapshot);
     radar(g, snapshot, layout);
@@ -14444,10 +14443,11 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
 #include <algorithm>
 #include <ctype.h>
 #include <math.h>
+#include <time.h>
 
 extern Settings settings;
 extern bool isRequiredSetupComplete();
-extern bool otaUploadInProgress;
+extern volatile bool otaUploadInProgress;
 
 // The radio owns FSPI. The panel uses HSPI and never touches the radio bus.
 static SPIClass panelSPI(HSPI);
@@ -14678,6 +14678,14 @@ void displayTick() {
   snapshot.stationValid = isRequiredSetupComplete() &&
       flat::validPosition(snapshot.lat, snapshot.lon);
   flat::asciiText(snapshot.station, sizeof(snapshot.station), settings.deviceName);
+  const time_t epoch = time(nullptr);
+  struct tm local;
+  if (epoch > 1700000000 && localtime_r(&epoch, &local)) {
+    strftime(snapshot.updated, sizeof(snapshot.updated), "%H:%M:%S", &local);
+  } else {
+    snprintf(snapshot.updated, sizeof(snapshot.updated), "+%lus",
+             static_cast<unsigned long>(now / 1000));
+  }
   for (int i = 0; i < MAX_DEVICES; ++i) {
     const trackingData& t = trackingStore[i];
     if (t.received && now - t.receivedMs < flat::TARGET_TTL_MS &&

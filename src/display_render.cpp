@@ -151,10 +151,6 @@ static void radar(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layou
       ++hiddenLabels;
       continue;
     }
-    const Rect& r = label.rect;
-    const Point& p = layout.points[i];
-    g.drawLine(p.x, p.y, std::max(r.x, std::min(p.x, r.x+r.w-1)),
-               std::max(r.y, std::min(p.y, r.y+r.h-1)), BLACK);
   }
   for (int i = 0; i < snapshot.targetCount; ++i) {
     const RadarLabel& label = layout.labels[i];
@@ -313,7 +309,7 @@ static void weatherDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
     else snprintf(line, sizeof(line), "Wind --");
     if (shown >= 3) fitText(g, x+16, top-12, line, width-40, 2);
     else titleText(g, x+16, top, line, big);
-    const int step = shown == 1 ? 52 : shown == 2 ? 42 : rows == 2 ? 26 : 20;
+    const int step = shown == 1 ? 52 : shown == 2 ? 42 : rows == 2 ? 26 : 18;
     if (w.hasWind) snprintf(line, sizeof(line), "Boeen %.1f km/h   aus %.0f Grad", w.gust, w.direction);
     else snprintf(line, sizeof(line), "Boeen / Richtung --");
     fitText(g, x+16, top+step-8, line, width-40, shown == 1 ? 2 : 1);
@@ -339,7 +335,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   char line[80];
   snprintf(line, sizeof(line), "%.15s  |  %d Wetter", snapshot.station, snapshot.weatherCount);
   smallText(g, 526, 13, line, 1, WHITE);
-  smallText(g, 526, 33, "NORD OBEN  /  LIVE ALLE 10 s", 1, WHITE);
+  snprintf(line, sizeof(line), "Stand %s  |  NORD OBEN", snapshot.updated);
+  smallText(g, 526, 33, line, 1, WHITE);
   if (snapshot.targetCount) {
     weatherStrip(g, snapshot);
     radar(g, snapshot, layout);

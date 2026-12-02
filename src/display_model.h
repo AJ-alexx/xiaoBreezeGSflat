@@ -47,6 +47,7 @@ struct Snapshot {
   bool stationValid = false;
   double lat = 0, lon = 0;
   char station[16] = {};
+  char updated[16] = "--:--:--";
   uint32_t sequence = 0;
   int targetCount = 0, weatherCount = 0;
   Target targets[MAX_TARGETS];
