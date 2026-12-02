@@ -1475,7 +1475,9 @@ const SETTINGS_FIELDS = ['deviceName', 'lat', 'lon', 'elevation', 'sendAPRS', 'a
 // Saved with save_settings too, but immediately, from the System tab.
 const UPDATE_FIELDS = ['autoUpdate', 'updateBranch'];
 const WIFI_FIELDS = ['sta_ssid', 'sta_password', 'ap_ssid', 'ap_password', 'keepAP', 'apAutoOff'];
-const DISPLAY_FIELDS = ['displayEnabled', ...Array.from({ length: 6 }, (_, i) =>
+const DISPLAY_FIELDS = ['displayEnabled', 'displayTitle', 'displayFanet', 'displayFlarm', 'displayAdsl',
+  'displayParagliders', 'displayAircraft', 'displayPedestrians', 'displayOtherTargets',
+  'displayFavoritesOnly', 'displayRadarWeather', ...Array.from({ length: 6 }, (_, i) =>
   [`displayFavorite${i + 1}`, `displayLabel${i + 1}`]).flat()];
 let displayPending = null;
 $('displayFavorites').innerHTML = Array.from({ length: 6 }, (_, i) => `
@@ -1490,8 +1492,14 @@ function displayDirty() {
 
 function displayPayload(source) {
   const data = { cmd: 'save_display' };
-  DISPLAY_FIELDS.forEach((field) => { data[field] = source ? source[field] : readField(field); });
+  DISPLAY_FIELDS.forEach((field) => {
+    const value = source ? source[field] : readField(field);
+    data[field] = typeof value === 'string' ? value.trim() : value;
+  });
   const encoder = new TextEncoder();
+  if (encoder.encode(data.displayTitle || '').length > 32) {
+    throw new Error('Displaytitel: maximal 32 UTF-8-Bytes.');
+  }
   for (let i = 1; i <= 6; ++i) {
     if (encoder.encode(data[`displayFavorite${i}`] || '').length > 48 ||
         encoder.encode(data[`displayLabel${i}`] || '').length > 32) {
@@ -1504,7 +1512,9 @@ function displayPayload(source) {
 function onDisplayConfig(data) {
   if (!state.config) state.config = {};
   DISPLAY_FIELDS.forEach((field) => {
-    if (displayPending && readField(field) === displayPending[field]) writeField(field, data[field]);
+    const live = readField(field);
+    const current = typeof live === 'string' ? live.trim() : live;
+    if (displayPending && current === displayPending[field]) writeField(field, data[field]);
     state.config[field] = data[field];
   });
   displayPending = null;

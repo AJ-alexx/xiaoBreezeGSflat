@@ -26,6 +26,12 @@ extern "C" {
 static_assert(MAX_DEVICES <= flat::MAX_TARGETS && MAX_DEVICES <= flat::MAX_WEATHER,
               "Increase display snapshot capacities when increasing MAX_DEVICES.");
 
+struct LegacyDisplayConfig {
+  uint32_t version;
+  bool enabled;
+  flat::Favorite favorites[flat::FAVORITES];
+};
+
 class PanelCanvas : public Adafruit_GFX {
  public:
   explicit PanelCanvas(uint8_t* pixels) : Adafruit_GFX(800, 480), pixels_(pixels) {}
@@ -71,6 +77,7 @@ static void runPanel(void*) {
     ESP_LOGE("epaper", "Cannot allocate framebuffer or power-management lock");
     free(pixels);
     setPanelState(PanelState::Error);
+    panelTaskHandle = nullptr;
     vTaskDelete(nullptr);
     return;
   }
@@ -132,9 +139,22 @@ void displayBegin(bool resetSettings) {
   if (resetSettings) {
     if (!storage.clear()) Serial.println("E-Paper: resetting NVS settings failed.");
   } else if (storage.isKey("config")) {
-    if (storage.getBytesLength("config") != sizeof(panelConfig) ||
-        storage.getBytes("config", &panelConfig, sizeof(panelConfig)) != sizeof(panelConfig) ||
-        panelConfig.version != 1) {
+    const size_t size = storage.getBytesLength("config");
+    bool loaded = false;
+    if (size == sizeof(panelConfig)) {
+      loaded = storage.getBytes("config", &panelConfig, sizeof(panelConfig)) == sizeof(panelConfig) &&
+          panelConfig.version == 2;
+    } else if (size == sizeof(LegacyDisplayConfig)) {
+      LegacyDisplayConfig legacy;
+      if (storage.getBytes("config", &legacy, sizeof(legacy)) == sizeof(legacy) &&
+          legacy.version == 1) {
+        panelConfig.enabled = legacy.enabled;
+        std::copy(legacy.favorites, legacy.favorites+flat::FAVORITES, panelConfig.favorites);
+        ESP_LOGI("epaper", "Loaded legacy display favorites; empty title uses station name");
+        loaded = true;
+      }
+    }
+    if (!loaded) {
       Serial.println("E-Paper: incompatible NVS settings; using display defaults.");
       panelConfig = flat::DisplayConfig();
     }
@@ -142,6 +162,7 @@ void displayBegin(bool resetSettings) {
       favorite.match[sizeof(favorite.match)-1] = '\0';
       favorite.label[sizeof(favorite.label)-1] = '\0';
     }
+    panelConfig.title[sizeof(panelConfig.title)-1] = '\0';
   }
   storage.end();
   forecastBegin();
@@ -164,6 +185,16 @@ bool displayIsEnabled() {
 void displayReadSettings(JsonDocument& response) {
   if (panelConfigMutex && xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
     response["displayEnabled"] = panelConfig.enabled;
+    response["displayTitle"] = panelConfig.title;
+    response["displayFanet"] = bool(panelConfig.protocols & 1);
+    response["displayFlarm"] = bool(panelConfig.protocols & 2);
+    response["displayAdsl"] = bool(panelConfig.protocols & 4);
+    response["displayParagliders"] = bool(panelConfig.targetTypes & 1);
+    response["displayAircraft"] = bool(panelConfig.targetTypes & 2);
+    response["displayPedestrians"] = bool(panelConfig.targetTypes & 4);
+    response["displayOtherTargets"] = bool(panelConfig.targetTypes & 8);
+    response["displayFavoritesOnly"] = panelConfig.favoritesOnly;
+    response["displayRadarWeather"] = panelConfig.radarWeather;
     for (int i = 0; i < flat::FAVORITES; ++i) {
       response[String("displayFavorite") + (i+1)] = panelConfig.favorites[i].match;
       response[String("displayLabel") + (i+1)] = panelConfig.favorites[i].label;
@@ -203,6 +234,34 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
   }
   flat::DisplayConfig next;
   next.enabled = request["displayEnabled"].as<bool>();
+  if (!request["displayTitle"].is<const char*>()) {
+    error = "Displaytitel fehlt oder ist ungueltig.";
+    return false;
+  }
+  String title = request["displayTitle"].as<String>();
+  title.trim();
+  if (title.length() >= sizeof(next.title)) {
+    error = "Displaytitel: maximal 32 UTF-8-Bytes.";
+    return false;
+  }
+  title.toCharArray(next.title, sizeof(next.title));
+  const char* filters[] = {"displayFanet", "displayFlarm", "displayAdsl", "displayParagliders",
+      "displayAircraft", "displayPedestrians", "displayOtherTargets", "displayFavoritesOnly",
+      "displayRadarWeather"};
+  for (const char* field : filters) {
+    if (!request[field].is<bool>()) {
+      error = "Bitte alle Displayfilter uebertragen.";
+      return false;
+    }
+  }
+  next.protocols = (request["displayFanet"].as<bool>() ? 1 : 0) |
+      (request["displayFlarm"].as<bool>() ? 2 : 0) | (request["displayAdsl"].as<bool>() ? 4 : 0);
+  next.targetTypes = (request["displayParagliders"].as<bool>() ? 1 : 0) |
+      (request["displayAircraft"].as<bool>() ? 2 : 0) |
+      (request["displayPedestrians"].as<bool>() ? 4 : 0) |
+      (request["displayOtherTargets"].as<bool>() ? 8 : 0);
+  next.favoritesOnly = request["displayFavoritesOnly"].as<bool>();
+  next.radarWeather = request["displayRadarWeather"].as<bool>();
   for (int i = 0; i < flat::FAVORITES; ++i) {
     const String key = String("displayFavorite") + (i+1);
     const String labelKey = String("displayLabel") + (i+1);
@@ -213,35 +272,20 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
     String match = request[key].as<String>(), label = request[labelKey].as<String>();
     match.trim();
     label.trim();
-    if (match.length() >= sizeof(next.favorites[i].match) ||
-        label.length() >= sizeof(next.favorites[i].label)) {
+    if (label.length() >= sizeof(next.favorites[i].label)) {
       error = "Favorit: maximal 48 Bytes fuer Adresse/Name und 32 Bytes fuer Anzeigename.";
       return false;
     }
-    const int colon = match.indexOf(':');
-    if (colon >= 0) {
-      String protocol = match.substring(0, colon);
-      protocol.toUpperCase();
-      String id = match.substring(colon+1);
-      if ((protocol != "FANET" && protocol != "FLARM" && protocol != "ADSL") ||
-          id.length() != 6) {
-        error = "Adressformat: FANET:ABC123, FLARM:ABC123 oder ADSL:ABC123.";
-        return false;
-      }
-      for (size_t j = 0; j < id.length(); ++j) {
-        if (!isxdigit(static_cast<unsigned char>(id[j]))) {
-          error = "Eine Funkadresse muss aus sechs Hex-Zeichen bestehen.";
-          return false;
-        }
-      }
-      id.toUpperCase();
-      match = protocol + ":" + id;
+    char reason[112];
+    if (!flat::normalizeFavorite(match.c_str(), next.favorites[i].match,
+                                sizeof(next.favorites[i].match), reason, sizeof(reason))) {
+      error = reason;
+      return false;
     }
     if (match.isEmpty() && !label.isEmpty()) {
       error = "Ein Anzeigename benoetigt eine Adresse oder einen empfangenen Namen.";
       return false;
     }
-    match.toCharArray(next.favorites[i].match, sizeof(next.favorites[i].match));
     label.toCharArray(next.favorites[i].label, sizeof(next.favorites[i].label));
   }
   if (xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) != pdTRUE) {
@@ -274,6 +318,11 @@ void displayTick() {
     xSemaphoreGive(panelConfigMutex);
     return;
   }
+  bool identityChanged = snapshot.config.protocols != panelConfig.protocols;
+  for (int i = 0; i < flat::FAVORITES; ++i)
+    identityChanged = identityChanged ||
+        strcmp(snapshot.config.favorites[i].match, panelConfig.favorites[i].match);
+  if (identityChanged) trails.clear();
   snapshot.config = panelConfig;
   publishedRevision = panelConfigRevision;
   xSemaphoreGive(panelConfigMutex);
@@ -315,9 +364,7 @@ void displayTick() {
       target.climb = t.climb;
       target.heading = t.heading;
       target.ageMs = now - t.receivedMs;
-      trails.update(target, t.receivedMs, now);
     }
-    store_unlock();
     const weatherData& w = weatherStore[i];
     if (w.received && now - w.receivedMs < flat::WEATHER_TTL_MS) {
       flat::Weather& weather = snapshot.weather[snapshot.weatherCount++];
@@ -336,6 +383,11 @@ void displayTick() {
       weather.ageMs = now - w.receivedMs;
     }
   }
+  store_unlock();
+  flat::mergeDisplayTargets(snapshot);
+  flat::filterDisplayTargets(snapshot);
+  for (int i = 0; i < snapshot.targetCount; ++i)
+    trails.update(snapshot.targets[i], now-snapshot.targets[i].ageMs, now);
   // Queue holds a single immutable latest snapshot; no Strings cross task boundaries.
   xQueueOverwrite(panelQueue, &snapshot);
 }

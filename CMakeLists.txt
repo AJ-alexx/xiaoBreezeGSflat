@@ -7,7 +7,7 @@
 # flashed into the "www" partition alongside the application.
 cmake_minimum_required(VERSION 3.16)
 
-set(SUPPORTED_TARGETS esp32s3 esp32c6)
+set(SUPPORTED_TARGETS esp32s3)
 set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.defaults.esp32s3;sdkconfig.defaults.xiao")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)

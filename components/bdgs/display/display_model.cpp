@@ -9,8 +9,8 @@
 namespace flat {
 bool isPedestrian(const Target& target) {
   if (target.airborne) return false;
-  return (target.protocol == 0 && target.groundState == 1) ||
-      ((target.protocol == 0 || target.protocol == 1) && target.aircraft == 1);
+  return ((target.protocol == 0 || (target.sourceMask & 1)) && target.groundState == 1) ||
+      target.aircraft == 1;
 }
 
 bool targetFresh(bool received, uint32_t receivedMs, uint32_t now) {
@@ -26,12 +26,18 @@ bool validPosition(double lat, double lon) {
          lon >= -180 && lon <= 180;
 }
 
+void TrailHistory::clear() {
+  for (Record& record : records_) record = Record();
+}
+
 void TrailHistory::update(Target& target, uint32_t receivedMs, uint32_t now) {
   target.trailCount = 0;
   int slot = -1;
   for (int i = 0; i < MAX_TARGETS; ++i) {
-    if (records_[i].used && records_[i].protocol == target.protocol &&
-        !strcmp(records_[i].id, target.id)) { slot = i; break; }
+    if (records_[i].used &&
+        !strcmp(records_[i].id, target.identityId[0] ? target.identityId : target.id)) {
+      slot = i; break;
+    }
   }
   if (!target.airborne || !validPosition(target.lat, target.lon)) {
     if (slot >= 0) records_[slot] = Record();
@@ -48,34 +54,43 @@ void TrailHistory::update(Target& target, uint32_t receivedMs, uint32_t now) {
     }
     records_[slot] = Record();
     records_[slot].used = true;
-    records_[slot].protocol = target.protocol;
-    snprintf(records_[slot].id, sizeof(records_[slot].id), "%s", target.id);
+    snprintf(records_[slot].id, sizeof(records_[slot].id), "%s",
+             target.identityId[0] ? target.identityId : target.id);
   }
   Record& record = records_[slot];
   record.lastSeen = receivedMs;
   int keep = 0;
   for (int i = 0; i < record.count; ++i) {
-    if (now - record.points[i].ageMs <= TRAIL_TTL_MS)
+    if (now - record.points[i].receivedMs <= TRAIL_TTL_MS)
       record.points[keep++] = record.points[i];
   }
   record.count = keep;
-  // In the history ageMs holds the reception timestamp; snapshots hold its age.
   if (now - receivedMs <= TRAIL_TTL_MS &&
-      (!record.count || receivedMs - record.points[record.count-1].ageMs >= 10000)) {
+      (!record.count || (now-receivedMs <= now-record.points[record.count-1].receivedMs &&
+                        receivedMs-record.points[record.count-1].receivedMs >= 10000))) {
     if (record.count == TRAIL_POINTS) {
       for (int i = 1; i < record.count; ++i) record.points[i-1] = record.points[i];
       --record.count;
     }
-    TrailPoint& point = record.points[record.count++];
+    Sample& point = record.points[record.count++];
     point.lat = target.lat;
     point.lon = target.lon;
-    point.ageMs = receivedMs;
+    point.receivedMs = receivedMs;
   }
   for (int i = 0; i < record.count; ++i) {
-    target.trail[i] = record.points[i];
-    target.trail[i].ageMs = now - record.points[i].ageMs;
+    target.trail[i].lat = record.points[i].lat;
+    target.trail[i].lon = record.points[i].lon;
+    target.trail[i].ageMs = now - record.points[i].receivedMs;
   }
   target.trailCount = record.count;
+  if (record.count && target.trailCount < TRAIL_POINTS &&
+      now-receivedMs < now-record.points[record.count-1].receivedMs &&
+      now-receivedMs <= TRAIL_TTL_MS) {
+    TrailPoint& current = target.trail[target.trailCount++];
+    current.lat = target.lat;
+    current.lon = target.lon;
+    current.ageMs = now-receivedMs;
+  }
 }
 
 bool overlaps(const Rect& a, const Rect& b) {
@@ -128,28 +143,182 @@ static bool equalFold(const char* a, const char* b) {
   return *a == *b;
 }
 
-static bool matchesFavorite(const Favorite& favorite, const Target& target) {
-  if (!favorite.match[0]) return false;
-  const char* value = favorite.match;
-  bool explicitId = false;
-  if (strncmp(value, "FANET:", 6) == 0) {
-    if (target.protocol != 0) return false;
-    value += 6;
-    explicitId = true;
-  } else if (strncmp(value, "FLARM:", 6) == 0) {
-    if (target.protocol != 1) return false;
-    value += 6;
-    explicitId = true;
-  } else if (strncmp(value, "ADSL:", 5) == 0) {
-    if (target.protocol != 2) return false;
-    value += 5;
-    explicitId = true;
+static bool addressToken(const char* value, size_t length, int& protocol, char id[7]) {
+  while (length && isspace(static_cast<unsigned char>(*value))) { ++value; --length; }
+  while (length && isspace(static_cast<unsigned char>(value[length-1]))) --length;
+  const char* protocols[] = {"FANET:", "FLARM:", "ADSL:"};
+  for (int p = 0; p < 3; ++p) {
+    const size_t prefix = strlen(protocols[p]);
+    if (length != prefix+6) continue;
+    bool match = true;
+    for (size_t i = 0; i < prefix; ++i)
+      if (toupper(static_cast<unsigned char>(value[i])) != protocols[p][i]) match = false;
+    if (!match) continue;
+    for (int i = 0; i < 6; ++i) {
+      const unsigned char c = value[prefix+i];
+      if (!isxdigit(c)) return false;
+      id[i] = toupper(c);
+    }
+    id[6] = '\0';
+    protocol = p;
+    return true;
   }
-  if (equalFold(value, target.id)) return true;
-  if (explicitId) return false;
+  return false;
+}
+
+bool normalizeFavorite(const char* input, char* output, size_t capacity,
+                       char* error, size_t errorSize) {
+  const auto fail = [&](const char* reason) {
+    snprintf(error, errorSize, "%s", reason);
+    return false;
+  };
+  size_t size = strlen(input);
+  while (size && isspace(static_cast<unsigned char>(*input))) { ++input; --size; }
+  while (size && isspace(static_cast<unsigned char>(input[size-1]))) --size;
+  if (!memchr(input, ':', size)) {
+    if (size >= capacity) return fail("Favorit: maximal 48 UTF-8-Bytes.");
+    memcpy(output, input, size);
+    output[size] = '\0';
+    return true;
+  }
+  size_t used = 0, pos = 0;
+  unsigned mask = 0;
+  const char* protocols[] = {"FANET", "FLARM", "ADSL"};
+  while (pos < size) {
+    size_t end = pos;
+    while (end < size && input[end] != ',') ++end;
+    int protocol = -1;
+    char id[7];
+    if (!addressToken(input+pos, end-pos, protocol, id))
+      return fail("Adressformat: FANET:ABC123,FLARM:DEF456,ADSL:123456.");
+    if (mask & (1u << protocol)) return fail("Pro Pilot nur eine Adresse je Funkprotokoll.");
+    mask |= 1u << protocol;
+    char token[16];
+    const int written = snprintf(token, sizeof(token), "%s%s:%s",
+                                 used ? "," : "", protocols[protocol], id);
+    if (used+written >= capacity) return fail("Favorit: maximal 48 UTF-8-Bytes.");
+    memcpy(output+used, token, written);
+    used += written;
+    if (end < size && end+1 == size) return fail("Nach dem Komma fehlt eine Funkadresse.");
+    pos = end+1;
+  }
+  output[used] = '\0';
+  return true;
+}
+
+static bool matchesFavorite(const Favorite& favorite, const Target& target) {
+  const char* value = favorite.match;
+  if (!*value) return false;
+  if (strchr(value, ':')) {
+    do {
+      const char* end = strchr(value, ',');
+      int protocol;
+      char id[7];
+      if (!addressToken(value, end ? size_t(end-value) : strlen(value), protocol, id)) return false;
+      if (equalFold(id, target.id) || equalFold(id, target.identityId)) return true;
+      for (const auto& source : target.sourceIds)
+        if (equalFold(id, source)) return true;
+      if (!end) break;
+      value = end+1;
+    } while (*value);
+    return false;
+  }
+  if (equalFold(value, target.id) || equalFold(value, target.identityId)) return true;
+  for (const auto& source : target.sourceIds)
+    if (equalFold(value, source)) return true;
   char clean[49];
   asciiText(clean, sizeof(clean), value);
   return target.name[0] && equalFold(clean, target.name);
+}
+
+static void canonicalIdentity(const DisplayConfig& config, const char* id, char canonical[7]) {
+  char reachable[1+FAVORITES*3][7];
+  int reached = 1;
+  snprintf(reachable[0], 7, "%s", id);
+  for (int pass = 0; pass <= FAVORITES; ++pass) {
+    bool changed = false;
+    for (const Favorite& favorite : config.favorites) {
+      if (!strchr(favorite.match, ':') || !strchr(favorite.match, ',')) continue;
+      char ids[3][7];
+      int count = 0;
+      const char* value = favorite.match;
+      bool contains = false;
+      while (*value && count < 3) {
+        const char* end = strchr(value, ',');
+        int protocol;
+        if (!addressToken(value, end ? size_t(end-value) : strlen(value), protocol, ids[count])) break;
+        for (int i = 0; i < reached; ++i)
+          contains = contains || equalFold(reachable[i], ids[count]);
+        ++count;
+        if (!end) break;
+        value = end+1;
+      }
+      if (!contains) continue;
+      for (int i = 0; i < count; ++i) {
+        bool known = false;
+        for (int j = 0; j < reached; ++j) known = known || equalFold(ids[i], reachable[j]);
+        if (!known && reached < 1+FAVORITES*3) {
+          memcpy(reachable[reached++], ids[i], 7);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  memcpy(canonical, reachable[0], 7);
+  for (int i = 1; i < reached; ++i)
+    if (strcmp(reachable[i], canonical) < 0) memcpy(canonical, reachable[i], 7);
+}
+
+void mergeDisplayTargets(Snapshot& snapshot) {
+  int count = 0;
+  for (int i = 0; i < snapshot.targetCount; ++i) {
+    Target incoming = snapshot.targets[i];
+    if (incoming.protocol > 2 || !(snapshot.config.protocols & (1u << incoming.protocol)) ||
+        incoming.ageMs >= TARGET_TTL_MS) continue;
+    incoming.trailCount = 0;
+    incoming.sourceMask = 1u << incoming.protocol;
+    memset(incoming.sourceIds, 0, sizeof(incoming.sourceIds));
+    snprintf(incoming.sourceIds[incoming.protocol], 7, "%s", incoming.id);
+    canonicalIdentity(snapshot.config, incoming.id, incoming.identityId);
+    int found = -1;
+    for (int j = 0; j < count; ++j)
+      if (!strcmp(snapshot.targets[j].identityId, incoming.identityId)) { found = j; break; }
+    if (found < 0) {
+      snapshot.targets[count++] = incoming;
+      continue;
+    }
+    Target& current = snapshot.targets[found];
+    char ids[3][7];
+    memcpy(ids, current.sourceIds, sizeof(ids));
+    snprintf(ids[incoming.protocol], 7, "%s", incoming.id);
+    const uint8_t mask = current.sourceMask | incoming.sourceMask;
+    if (incoming.ageMs < current.ageMs ||
+        (incoming.ageMs == current.ageMs && incoming.protocol < current.protocol)) {
+      if (!incoming.name[0]) snprintf(incoming.name, sizeof(incoming.name), "%s", current.name);
+      if (!incoming.aircraft) incoming.aircraft = current.aircraft;
+      current = incoming;
+    } else {
+      if (!current.name[0]) snprintf(current.name, sizeof(current.name), "%s", incoming.name);
+      if (!current.aircraft) current.aircraft = incoming.aircraft;
+    }
+    current.sourceMask = mask;
+    memcpy(current.sourceIds, ids, sizeof(ids));
+  }
+  snapshot.targetCount = count;
+}
+
+void filterDisplayTargets(Snapshot& snapshot) {
+  int count = 0;
+  for (int i = 0; i < snapshot.targetCount; ++i) {
+    const Target& target = snapshot.targets[i];
+    const unsigned category = isPedestrian(target) ? 4 :
+        target.aircraft == 1 ? 1 : (target.airborne || target.aircraft != 0) ? 2 : 8;
+    if (!(snapshot.config.targetTypes & category)) continue;
+    if (snapshot.config.favoritesOnly && favoriteRank(snapshot.config, target) == FAVORITES) continue;
+    snapshot.targets[count++] = target;
+  }
+  snapshot.targetCount = count;
 }
 
 int favoriteRank(const DisplayConfig& config, const Target& target) {
@@ -223,6 +392,16 @@ Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRan
     if (snapshot.stationValid) {
       farthest = std::max(farthest, distanceKm(snapshot.lat, snapshot.lon,
           snapshot.targets[i].lat, snapshot.targets[i].lon));
+      const Target& target = snapshot.targets[i];
+      if (target.airborne) {
+        for (int j = 0; j < target.trailCount; ++j) {
+          if (target.trail[j].ageMs <= TRAIL_TTL_MS &&
+              validPosition(target.trail[j].lat, target.trail[j].lon)) {
+            farthest = std::max(farthest, distanceKm(snapshot.lat, snapshot.lon,
+                target.trail[j].lat, target.trail[j].lon));
+          }
+        }
+      }
     }
   }
   std::sort(layout.order, layout.order + count, [&](int a, int b) {
@@ -269,11 +448,39 @@ Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRan
     layout.points[i] = projectPosition(snapshot, snapshot.targets[i].lat,
                                       snapshot.targets[i].lon, layout.rangeKm);
   }
-  Rect occupied[MAX_TARGETS * 2 + 1];
+  Rect occupied[MAX_TARGETS * 2 + 3];
   int occupiedCount = 0;
   occupied[occupiedCount++] = {CENTER_X-28, CENTER_Y-13, 56, 38};
   for (int i = 0; i < count; ++i) {
     occupied[occupiedCount++] = {layout.points[i].x-13, layout.points[i].y-15, 26, 31};
+  }
+  for (int i = 0; i < 2; ++i) {
+    RangeLabel& label = layout.ranges[i];
+    const float km = layout.rangeKm * (i+1) / 2;
+    if (km < 1) snprintf(label.text, sizeof(label.text), "%.0f m", km*1000);
+    else if (floorf(km) == km) snprintf(label.text, sizeof(label.text), "%.0f km", km);
+    else snprintf(label.text, sizeof(label.text), "%.1f km", km);
+    const int width = strlen(label.text)*12+8;
+    const int radius = RADIUS*(i+1)/2;
+    const int angles[] = {45, 135, 225, 315, 30, 150, 210, 330};
+    bool placed = false;
+    for (int angle : angles) {
+      Rect candidate(CENTER_X+int(lround(radius*cos(angle*RAD)))-width/2,
+                     CENTER_Y+int(lround(radius*sin(angle*RAD)))-12, width, 24);
+      bool blocked = candidate.x < 10 || candidate.y < 144 ||
+          candidate.x+candidate.w > 447 || candidate.y+candidate.h > 440;
+      for (int j = 0; j < occupiedCount && !blocked; ++j)
+        blocked = overlaps(candidate, occupied[j]);
+      if (!blocked) { label.rect = candidate; placed = true; break; }
+    }
+    if (!placed) {
+      char distance[20];
+      snprintf(distance, sizeof(distance), "%s", label.text);
+      snprintf(label.text, sizeof(label.text), "R%d %.12s", (i+1)*2, distance);
+      label.scale = 1;
+      label.rect = Rect(14, 151+i*20, strlen(label.text)*6+8, 14);
+    }
+    occupied[occupiedCount++] = label.rect;
   }
   // Favor the targets on the current list page, then label the remaining ones.
   int labelOrder[MAX_TARGETS], labelCount = 0;

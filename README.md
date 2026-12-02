@@ -36,7 +36,7 @@ dieses Komplettimage, nicht fuer eine einzelne Anwendungsdatei.**
 
 Die Umstellung von Arduino auf ESP-IDF aendert die Flash-Aufteilung.
 **Vorher Einstellungen exportieren; beim ersten Umstieg den gesamten Flash
-loeschen und danach neu einrichten.** Ein kompletter Flash-Reset loescht
+loeschen und danach neu einrichten.** Jedes Flashen des Komplettimages loescht
 WLAN-Zugang, Passwortschutz, Displayfavoriten und Sensor-Firmwarecache.
 Ein vorhandener Arduino-Sketch ist keine aktuelle Firmware mehr; der alte
 Stand bleibt in der Git-Historie erhalten.
@@ -76,6 +76,13 @@ es auf diesem Board nicht; deren Bedienelemente sind deaktiviert.
 
 - Nordorientiertes Radar mit automatischem Reichweitenwechsel, benannten
   Gleitschirmen und Flugzeugsymbolen; rechts adaptive Pilotenliste mit Seitenwechsel.
+- Der zweite und vierte Entfernungskreis zeigen ihren Radius ab Bodenstation
+  lesbar in Metern oder Kilometern; die Beschriftung folgt dem Autozoom.
+- Gleiche Funkadressen werden ueber FANET, FLARM und ADS-L hinweg als **ein Pilot**
+  dargestellt, mit der neuesten Position und gemeinsamer Flugspur.
+  Unterschiedliche Adressen lassen sich ueber einen gemeinsamen Favoriten verknuepfen:
+  `FANET:ABC123,FLARM:DEF456,ADSL:123456`.
+  Name oder raeumliche Naehe allein fuehren nicht zur Zusammenfassung.
 - **Gleitschirme am Boden werden bei FANET und FLARM als Fussgaenger dargestellt.**
   Explizites FANET-Walking funktioniert auch ohne zuvor empfangenen Flugzeugtyp.
   FANET-Bodenpakete enthalten keinen Flugzeugtyp; ein zuvor erkannter Typ bleibt
@@ -92,17 +99,37 @@ es auf diesem Board nicht; deren Bedienelemente sind deaktiviert.
 - Wetterstationen stehen bei Pilotenempfang kompakt links oben. Ohne Piloten
   werden sie gross angezeigt, eine einzelne Station nutzt die ganze Flaeche.
   Mehrere Stationen erhalten angepasste Kacheln und gegebenenfalls Seiten.
+  Luftfeuchte wird auf dem E-Paper nicht angezeigt; im originalen WLAN-Bereich bleibt sie erhalten.
   Messwerte werden nach 15 Minuten ohne Empfang entfernt.
-- Ohne Piloten wechseln Wetterstationen und Vorhersage etwa alle 30 Sekunden.
-  Ohne Piloten und Wetterstationen erscheint nur die Vorhersage.
+- Ohne zum Displayfilter passende Ziele wechseln Wetterstationen und Wetterbericht
+  etwa alle 30 Sekunden. Ohne Wetterstationen erscheint dann nur der Wetterbericht.
 - Aktualisierung etwa alle zehn Sekunden; regelmaessiger Vollrefresh gegen
   Geisterbilder. Eine Bildschirmaktualisierung dauert mehrere Sekunden.
   Fehlendes BUSY-Signal fuehrt zu einem begrenzten Fehler statt einer Endlosschleife.
 
 Unter **Settings / E-Paper / Radar** kann das Display abgeschaltet werden
-(das letzte E-Paper-Bild bleibt physikalisch sichtbar). Dort sind sechs
+(das letzte E-Paper-Bild bleibt physikalisch sichtbar). Der manuell eingebbare
+Displaytitel gilt fuer Radar und Wetterstationen; leer bedeutet Stationsname.
+Die Vorhersageseite traegt immer die Ueberschrift **Wetterbericht**.
+
+FANET, FLARM und ADS-L sind einzeln oder beliebig kombiniert waehlbar.
+Bei Mehrprotokoll-Piloten werden nur die ausgewaehlten Funkquellen zur Anzeige
+herangezogen. Gleitschirme, Flieger/andere Luftfahrzeuge, Fussgaenger und sonstige
+Bodenziele lassen sich ebenfalls unabhaengig auswaehlen. Gelandete Gleitschirme
+zaehlen als Fussgaenger, andere bekannte Luftfahrzeuge bleiben Flieger.
+**Nur Favoriten anzeigen** schliesst alle nicht favorisierten Ziele aus;
+ohne eingetragene Favoriten erscheinen in diesem Modus keine Ziele.
+Wetterstationen in der **Radaransicht** besitzen einen eigenen Schalter;
+die eigenstaendigen Wetterseiten bleiben davon unabhaengig.
+Alle Filter gelten gleichzeitig fuer Radar und Displayliste und aendern weder
+Funkempfang noch Weiterleitung oder die originalen WLAN-Tabellen.
+Keine ausgewaehlte Funkquelle oder Zielart bedeutet keine angezeigten Funkziele.
+
+Dort sind sechs
 geordnete Favoriten moeglich: `FANET:ABC123`, `FLARM:ABC123`, `ADSL:ABC123`,
 sechsstellige Hex-Adresse oder exakter empfangener Name, plus optionaler Alias.
+Mehrere Adressen desselben Piloten koennen in einem Feld kommagetrennt stehen,
+hoechstens eine Adresse pro Protokoll.
 Nur empfangene, aktuelle Favoriten werden oben festgehalten. Danach folgen
 die uebrigen Ziele. Die Einstellungen werden getrennt in NVS gespeichert,
 sind im Konfigurationsexport enthalten und benutzen den originalen Passwortschutz.
@@ -137,6 +164,7 @@ XIAO-Defaults und `partitions_xiao.csv` automatisch.
 ```sh
 idf.py build
 python tools/merge_firmware.py
+git clone --depth 1 --branch v7.4.3 https://github.com/bblanchon/ArduinoJson.git host-deps/ArduinoJson
 python -m unittest discover -s tests
 node --check www/app.js
 ```
@@ -149,7 +177,7 @@ Wetterabruf besitzen getrennte Tasks. Der Wetterabruf ist groessenbegrenzt.
 
 Basis: Breezedude/BreezedudeGS, Tag V0.7.4. Die urspruengliche Lizenz
 `LICENSE.txt` bleibt gueltig. Adafruit GFX 1.12.4 liegt unter BSD-Lizenz
-(`components/gfx/license.txt`); lediglich die unbenutzte BusIO-Abhaengigkeit
-wurde aus dem Header entfernt. Der Waveshare-V2-Treiber stammt aus
+(`components/gfx/license.txt`); der Header ist an die vorhandene native
+Print-Kompatibilitaet angepasst, ohne BusIO-Abhaengigkeit. Der Waveshare-V2-Treiber stammt aus
 waveshareteam/e-Paper, Stand `d28b3c4cfc78eef1c6cd6e6e3013654e449d2864`,
 MIT-Lizenztext im Quellkopf; angepasst fuer ESP-IDF und begrenztes BUSY-Warten.

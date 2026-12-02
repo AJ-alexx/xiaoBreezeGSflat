@@ -402,13 +402,9 @@ static bool apply_remote_setting(const char* key, JsonVariantConst value, bool* 
   } else if (strcmp(key, "flarmDutyProfile") == 0 && value.is<int>() && value.as<int>() >= 0 &&
              value.as<int>() <= 2) {
     settings.flarmDutyProfile = (uint8_t)value.as<int>();
-  } else if (strcmp(key, "autoUpdate") == 0 && value.is<bool>()) {
-    settings.autoUpdate = value.as<bool>();
-  } else if (strcmp(key, "updateBranch") == 0 && value.is<const char*>() &&
-             update_branch_allowed(value.as<const char*>())) {
-    *branchChanged = strcmp(settings.updateBranch, value.as<const char*>()) != 0;
-    strncpy(settings.updateBranch, value.as<const char*>(), sizeof(settings.updateBranch));
-    settings.updateBranch[sizeof(settings.updateBranch) - 1] = '\0';
+  } else if (strcmp(key, "autoUpdate") == 0 || strcmp(key, "updateBranch") == 0) {
+    ESP_LOGW(TAG, "XIAO rejects remote firmware-update setting %s; use USB", key);
+    return false;
   } else {
     return false;
   }

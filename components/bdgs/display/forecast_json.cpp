@@ -62,6 +62,7 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
         }
       }
       if (!valid) continue;
+      if (numbers[2] < 0 || numbers[2] > 99) continue;
       const int code = static_cast<int>(numbers[2]);
       if (numbers[0] < -100 || numbers[0] > 80 || numbers[1] < 0 ||
           numbers[1] > 500 || numbers[3] < 0 || numbers[3] > 500 ||

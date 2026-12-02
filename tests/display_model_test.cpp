@@ -9,6 +9,115 @@
 using namespace flat;
 
 int main() {
+  {
+    char normalized[49], error[112];
+    assert(normalizeFavorite(" fanet:abc123, flarm:def456,adsl:123456 ",
+                             normalized, sizeof(normalized), error, sizeof(error)));
+    assert(!strcmp(normalized, "FANET:ABC123,FLARM:DEF456,ADSL:123456"));
+    assert(!normalizeFavorite("FANET:ZZZZZZ", normalized, sizeof(normalized), error, sizeof(error)));
+    assert(!normalizeFavorite("FANET:ABC123,", normalized, sizeof(normalized), error, sizeof(error)));
+    assert(!normalizeFavorite("FANET:ABC123,FANET:123456",
+                              normalized, sizeof(normalized), error, sizeof(error)));
+    Snapshot raw;
+    raw.targetCount = 3;
+    for (int i = 0; i < 3; ++i) {
+      Target& target = raw.targets[i];
+      strcpy(target.id, "ABCDEF");
+      target.protocol = i;
+      target.aircraft = i == 0 ? 1 : 0;
+      target.ageMs = (3-i)*1000;
+      target.altitude = 1200+i*100;
+    }
+    strcpy(raw.targets[0].name, "Anna");
+    Snapshot merged = raw;
+    mergeDisplayTargets(merged);
+    assert(merged.targetCount == 1 && merged.targets[0].sourceMask == 7);
+    assert(merged.targets[0].protocol == 2 && merged.targets[0].altitude == 1400);
+    assert(merged.targets[0].aircraft == 1 && !strcmp(merged.targets[0].name, "Anna"));
+    for (int mask = 0; mask < 8; ++mask) {
+      merged = raw;
+      merged.config.protocols = mask;
+      mergeDisplayTargets(merged);
+      assert(merged.targetCount == (mask ? 1 : 0));
+      if (mask) assert(merged.targets[0].sourceMask == mask);
+    }
+    merged = raw;
+    merged.config.protocols = 1;
+    mergeDisplayTargets(merged);
+    assert(merged.targetCount == 1 && merged.targets[0].protocol == 0 &&
+           merged.targets[0].sourceMask == 1 && merged.targets[0].altitude == 1200);
+    merged = raw;
+    merged.config.protocols = 0;
+    mergeDisplayTargets(merged);
+    assert(merged.targetCount == 0);
+    strcpy(raw.targets[0].id, "ABC123");
+    strcpy(raw.targets[1].id, "DEF456");
+    strcpy(raw.targets[2].id, "123456");
+    strcpy(raw.targets[1].name, "Anna");
+    merged = raw;
+    mergeDisplayTargets(merged);
+    assert(merged.targetCount == 3);  // Names or proximity are not identity proof.
+    strcpy(raw.config.favorites[0].match, "FANET:ABC123,FLARM:DEF456,ADSL:123456");
+    strcpy(raw.config.favorites[0].label, "Anna Berg");
+    merged = raw;
+    mergeDisplayTargets(merged);
+    assert(merged.targetCount == 1 && favoriteRank(merged.config, merged.targets[0]) == 0);
+    assert(!strcmp(targetName(merged, 0), "Anna Berg"));
+    merged.config.favoritesOnly = true;
+    filterDisplayTargets(merged);
+    assert(merged.targetCount == 1);
+    merged = raw;
+    merged.config.favorites[0] = Favorite();
+    merged.config.favoritesOnly = true;
+    mergeDisplayTargets(merged);
+    filterDisplayTargets(merged);
+    assert(merged.targetCount == 0);
+    merged = raw;
+    mergeDisplayTargets(merged);
+    merged.config.targetTypes = 1;
+    filterDisplayTargets(merged);
+    assert(merged.targetCount == 1);
+    merged.config.targetTypes = 4;
+    merged.targets[0].airborne = false;
+    filterDisplayTargets(merged);
+    assert(merged.targetCount == 1 && isPedestrian(merged.targets[0]));
+    merged.config.targetTypes = 2;
+    filterDisplayTargets(merged);
+    assert(merged.targetCount == 0);
+    raw.targets[0].ageMs = raw.targets[1].ageMs = 180000;
+    raw.targets[2].ageMs = 179999;
+    merged = raw;
+    mergeDisplayTargets(merged);
+    assert(merged.targetCount == 1 && merged.targets[0].sourceMask == 4);
+    raw.targets[2].ageMs = 180000;
+    mergeDisplayTargets(raw);
+    assert(raw.targetCount == 0);
+    Snapshot linked;
+    linked.targetCount = 3;
+    strcpy(linked.targets[0].id, "000001");
+    strcpy(linked.targets[1].id, "000002");
+    strcpy(linked.targets[2].id, "FFFFFF");
+    strcpy(linked.config.favorites[0].match, "FANET:000001,FLARM:FFFFFF");
+    strcpy(linked.config.favorites[1].match, "FANET:000002,ADSL:FFFFFF");
+    mergeDisplayTargets(linked);
+    assert(linked.targetCount == 1);
+    assert(!strcmp(linked.targets[0].identityId, "000001"));
+    for (int mask = 0; mask < 16; ++mask) {
+      Snapshot types;
+      types.config.targetTypes = mask;
+      types.targetCount = 4;
+      types.targets[0].aircraft = 1;
+      types.targets[1].aircraft = 5;
+      types.targets[1].airborne = false;
+      types.targets[2].airborne = false;
+      types.targets[2].groundState = 1;
+      types.targets[3].airborne = false;
+      filterDisplayTargets(types);
+      int expected = 0;
+      for (int bit = 0; bit < 4; ++bit) expected += bool(mask & (1 << bit));
+      assert(types.targetCount == expected);
+    }
+  }
   assert(!targetFresh(false, 0, 0));
   assert(targetFresh(true, 0, 179999));
   assert(!targetFresh(true, 0, 180000));
@@ -32,14 +141,19 @@ int main() {
     assert(target.trailCount == 2 && target.trail[0].ageMs == 180000);
     history.update(target, 180000, 180001);
     assert(target.trailCount == 1 && target.trail[0].ageMs == 1);
+    strcpy(target.identityId, target.id);
+    strcpy(target.id, "999999");
     target.protocol = 1;
     history.update(target, 180002, 180002);
-    assert(target.trailCount == 1);
+    assert(target.trailCount == 2);
     target.airborne = false;
     history.update(target, 180003, 180003);
     assert(target.trailCount == 0);
     target.airborne = true;
     history.update(target, 180004, 180004);
+    assert(target.trailCount == 1);
+    history.clear();
+    history.update(target, 180005, 180005);
     assert(target.trailCount == 1);
     for (uint32_t t = 190004; t < 600000; t += 1000) {
       target.lat += 0.00001;
@@ -117,7 +231,7 @@ int main() {
   strcpy(s.config.favorites[0].match, "FLARM:000014");
   assert(favoriteRank(s.config, s.targets[19]) == 0);
   s.targets[19].protocol = 0;
-  assert(favoriteRank(s.config, s.targets[19]) == FAVORITES);
+  assert(favoriteRank(s.config, s.targets[19]) == 0);
   strcpy(s.config.favorites[0].match, "pIlOt 20");
   assert(favoriteRank(s.config, s.targets[19]) == 0);
   strcpy(s.config.favorites[0].match, "does not exist");
@@ -162,6 +276,7 @@ int main() {
       Rect icon(l.points[j].x-13, l.points[j].y-15, 26, 31);
       assert(!overlaps(a.rect, icon));
     }
+    for (const RangeLabel& range : l.ranges) assert(!overlaps(a.rect, range.rect));
   }
   assert(labels > 0);
   for (int i = 0; i < 20; ++i) {

@@ -89,35 +89,8 @@ if(CONFIG_BDGS_ENABLE_LORA_OTA)
     )
 endif()
 
-# The partition tables this firmware can run with, embedded so a station on an
-# older layout can be migrated into one of them (core/bd_migrate.cpp): the 4 MB
-# table, and the same plus a second image store for boards with 8 MB. Generated
-# with the same options as IDF's own partition-table.bin.
-idf_build_get_property(project_dir PROJECT_DIR)
-idf_build_get_property(idf_path IDF_PATH)
-idf_build_get_property(python PYTHON)
 # Certificate roots for the HTTPS diagnostic reports (net/bd_diag.cpp).
 target_add_binary_data(${COMPONENT_LIB} "certs/isrg_roots.pem" TEXT)
-
-if(CONFIG_BDGS_MIGRATE_ARDUINO_LAYOUT)
-foreach(size 4MB 8MB)
-    string(TOLOWER ${size} lower)
-    set(csv "${project_dir}/partitions_${lower}.csv")
-    set(bin "${CMAKE_CURRENT_BINARY_DIR}/target_partitions_${lower}.bin")
-    add_custom_command(
-        OUTPUT ${bin}
-        COMMAND ${python} ${idf_path}/components/partition_table/gen_esp32part.py -q
-                --offset ${CONFIG_PARTITION_TABLE_OFFSET}
-                --primary-bootloader-offset ${CONFIG_BOOTLOADER_OFFSET_IN_FLASH}
-                --flash-size ${size}
-                ${csv} ${bin}
-        DEPENDS ${csv} ${idf_path}/components/partition_table/gen_esp32part.py
-        VERBATIM
-    )
-    add_custom_target(bd_target_partitions_${lower} DEPENDS ${bin})
-    target_add_binary_data(${COMPONENT_LIB} ${bin} BINARY DEPENDS bd_target_partitions_${lower})
-endforeach()
-endif()
 
 # Protocol decoders and the OTA gateway are tight loops over small buffers; the
 # size optimisation of the rest of the project costs real receive performance

@@ -459,12 +459,39 @@
       </label>
       <p class="hint" id="displayStatus">Display startet</p>
       <p class="hint" id="forecastStatus">Warte auf Wetterdaten</p>
+      <div class="field">
+        <label for="displayTitle">Displaytitel fuer Radar und Wetterstationen</label>
+        <input type="text" id="displayTitle" maxlength="32" placeholder="Leer = Stationsname" autocomplete="off">
+        <small>Frei waehlbar, maximal 32 UTF-8-Bytes. Die Vorhersageseite heisst immer Wetterbericht.</small>
+      </div>
+      <div class="form-grid">
+        <div>
+          <div class="section-title">Funkquellen auf dem Display</div>
+          <label class="check"><input type="checkbox" id="displayFanet"><span class="text">FANET</span></label>
+          <label class="check"><input type="checkbox" id="displayFlarm"><span class="text">FLARM</span></label>
+          <label class="check"><input type="checkbox" id="displayAdsl"><span class="text">ADS-L</span></label>
+        </div>
+        <div>
+          <div class="section-title">Zielarten auf dem Display</div>
+          <label class="check"><input type="checkbox" id="displayParagliders"><span class="text">Gleitschirme</span></label>
+          <label class="check"><input type="checkbox" id="displayAircraft"><span class="text">Flieger / andere Luftfahrzeuge</span></label>
+          <label class="check"><input type="checkbox" id="displayPedestrians"><span class="text">Fussgaenger</span></label>
+          <label class="check"><input type="checkbox" id="displayOtherTargets"><span class="text">Sonstige Bodenziele</span></label>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="displayFavoritesOnly"><span class="text">Nur Favoriten anzeigen</span></label>
+      <label class="check"><input type="checkbox" id="displayRadarWeather"><span class="text">Wetterstationen in der Radaransicht anzeigen</span></label>
+      <p class="hint">Alle Filter sind frei kombinierbar und aendern nur Radar und Displayliste,
+        nicht den Funkempfang oder die Weiterleitung. Ohne passende Ziele folgen Wetterstationen / Wetterbericht.</p>
       <p class="hint">Ohne Piloten: Wetterstationen und Dreitagesvorhersage im 30-Sekunden-Wechsel.
         Ohne Funkdaten: nur Vorhersage. Standort aus den Stationskoordinaten.
         ICON-D2 reicht bis 48 Stunden; weitere Stunden stammen klar gekennzeichnet aus ICON-EU.</p>
       <div class="form-grid" id="displayFavorites"></div>
       <p class="hint">Sechs Favoriten in dieser Reihenfolge: FANET:ABC123, FLARM:ABC123,
         ADSL:ABC123, sechsstellige Hex-Adresse oder exakter empfangener Name.
+        Unterschiedliche Adressen desselben Piloten gemeinsam eintragen, z.B.
+        FANET:ABC123,FLARM:DEF456,ADSL:123456 (je eine Adresse pro Protokoll).
+        Gleiche Adressen werden automatisch zu einem Piloten zusammengefasst.
         Ein optionaler Anzeigename ersetzt den Namen auf dem Display.</p>
       <div class="btn-row"><button type="button" class="primary" id="saveDisplayBtn">Display speichern</button></div>
     </div>

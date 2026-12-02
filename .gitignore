@@ -3,6 +3,7 @@ managed_components/
 sdkconfig
 sdkconfig.old
 dependencies.lock
+host-deps/
 __pycache__/
 *.pyc
 *.bin

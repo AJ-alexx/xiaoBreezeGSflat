@@ -101,3 +101,39 @@ live packets are dropped and counted.
 
 `tools/stress_web.py` loads a real station with several clients, one of which
 stops reading, and fails if anything goes missing or the station restarts.
+
+## XIAO / e-paper extension
+
+The original protocol and authentication remain unchanged. `config` additionally
+returns `displayEnabled`, `displayTitle`, `displayFanet`, `displayFlarm`, `displayAdsl`,
+`displayParagliders`, `displayAircraft`, `displayPedestrians`, `displayOtherTargets`,
+`displayFavoritesOnly`, `displayRadarWeather`, `displayFavorite1` through `displayFavorite6` and
+`displayLabel1` through `displayLabel6`. `status` additionally returns
+`displayStatus` and `forecastStatus`; status updates never overwrite form inputs.
+
+`save_display` is a protected command and requires all twenty-three display fields,
+with the same `auth` session token as other writes. Favorites allow 48 UTF-8 bytes,
+labels and title 32 bytes. All switches must be JSON booleans. A successful response has `type: "display_config"` and contains
+the persisted display settings; failures have `error` and do not change NVS.
+Display settings are included in configuration export/import.
+
+Source switches apply before cross-protocol identity merging; type and favorites-only
+filters apply afterward. All switches can be combined, including selecting no sources
+or no target types. Filters affect only the e-paper radar/list, not reception,
+forwarding or the original web tables. `displayRadarWeather` only controls the radar's
+weather strip, not standalone weather/forecast pages.
+Identical 24-bit addresses merge automatically across protocols. A favorite may map
+different addresses with `FANET:ABC123,FLARM:DEF456,ADSL:123456` (one address per protocol).
+The latest selected source supplies position/state; names, known aircraft type and
+source labels are combined. No location/name heuristics are used for identity.
+
+Ground-station self-update is disabled on this board. `POST /update` always
+returns HTTP 403; the original update manifest is not fetched. Sensor OTA remains
+available. `save_settings` rejects original auto-update and unsupported
+battery-measurement/scheduled-battery-sleep options instead of applying them.
+The firmware uses native USB serial, never UART0 RX on display BUSY GPIO44.
+
+On the e-paper display, targets expire after three minutes without a new
+position, including favorites. Their flight trails contain only received
+positions from the last three minutes; gaps in that window are joined, while
+older points are removed. Original web-table retention is unchanged.

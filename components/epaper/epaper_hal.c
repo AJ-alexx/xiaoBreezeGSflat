@@ -60,6 +60,7 @@ bool flat_epaper_init(void) {
     }
     gpio_set_level(EPD_CS_PIN, 1);
     gpio_set_direction(EPD_BUSY_PIN, GPIO_MODE_INPUT);
+    gpio_pulldown_en(EPD_BUSY_PIN);
     gpio_sleep_sel_dis(EPD_BUSY_PIN);
     spi_bus_config_t bus = {
         .mosi_io_num = 2, .miso_io_num = -1, .sclk_io_num = 1,

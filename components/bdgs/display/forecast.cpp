@@ -6,6 +6,7 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -46,6 +47,7 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
     body = static_cast<char*>(heap_caps_malloc(MAX_BODY + 1, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   }
   bool ok = false;
+  const int64_t started = esp_timer_get_time();
   esp_err_t status = body ? esp_http_client_open(client, 0) : ESP_ERR_NO_MEM;
   if (status == ESP_OK) {
     const int64_t length = esp_http_client_fetch_headers(client);
@@ -56,8 +58,9 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
       do {
         count = esp_http_client_read(client, body + used, MAX_BODY - used);
         if (count > 0) used += count;
-      } while (count > 0 && used < MAX_BODY);
-      if (count >= 0 && used < MAX_BODY && esp_http_client_is_complete_data_received(client)) {
+      } while (count > 0 && used < MAX_BODY && esp_timer_get_time()-started < 30000000);
+      if (count >= 0 && used < MAX_BODY && esp_timer_get_time()-started < 30000000 &&
+          esp_http_client_is_complete_data_received(client)) {
         body[used] = '\0';
         ok = flat::parseForecast(body, used, time(nullptr), result, error, errorSize);
       } else {

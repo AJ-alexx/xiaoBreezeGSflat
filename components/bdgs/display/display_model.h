@@ -26,15 +26,23 @@ struct Favorite {
 };
 
 struct DisplayConfig {
-  uint32_t version = 1;
+  uint32_t version = 2;
   bool enabled = true;
   Favorite favorites[FAVORITES];
+  char title[33] = {};
+  uint8_t protocols = 7;
+  uint8_t targetTypes = 15;
+  bool favoritesOnly = false;
+  bool radarWeather = true;
 };
 
 struct Target {
   char id[7] = {};
   char name[49] = {};
   uint8_t protocol = 0;
+  uint8_t sourceMask = 0;
+  char identityId[7] = {};
+  char sourceIds[3][7] = {};
   uint8_t aircraft = 0;
   uint8_t groundState = 0;
   bool airborne = true;
@@ -47,15 +55,19 @@ struct Target {
 
 class TrailHistory {
  public:
+  void clear();
   void update(Target& target, uint32_t receivedMs, uint32_t now);
  private:
+  struct Sample {
+    float lat = 0, lon = 0;
+    uint32_t receivedMs = 0;
+  };
   struct Record {
     char id[7] = {};
-    uint8_t protocol = 0;
     bool used = false;
     uint32_t lastSeen = 0;
     int count = 0;
-    TrailPoint points[TRAIL_POINTS];
+    Sample points[TRAIL_POINTS];
   };
   Record records_[MAX_TARGETS];
 };
@@ -98,7 +110,14 @@ struct RadarLabel {
   char text[25] = {};
 };
 
+struct RangeLabel {
+  Rect rect;
+  char text[20] = {};
+  int scale = 2;
+};
+
 struct Layout {
+  RangeLabel ranges[2];
   int order[MAX_TARGETS] = {};
   int favoriteRank[MAX_TARGETS] = {};
   int visible[MAX_TARGETS] = {};
@@ -112,6 +131,10 @@ struct Layout {
 bool validPosition(double lat, double lon);
 bool isPedestrian(const Target& target);
 bool targetFresh(bool received, uint32_t receivedMs, uint32_t now);
+bool normalizeFavorite(const char* input, char* output, size_t capacity,
+                       char* error, size_t errorSize);
+void mergeDisplayTargets(Snapshot& snapshot);
+void filterDisplayTargets(Snapshot& snapshot);
 Point projectPosition(const Snapshot& snapshot, double lat, double lon, float range);
 bool clipRadarSegment(Point& start, Point& end);
 bool overlaps(const Rect& a, const Rect& b);

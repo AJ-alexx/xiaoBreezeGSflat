@@ -7,6 +7,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 namespace flat {
 
@@ -162,7 +163,7 @@ static void radar(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layou
     return;
   }
   constexpr int cx = 225, cy = 282, radius = 140;
-  for (int ring = 1; ring <= 3; ++ring) g.drawCircle(cx, cy, radius*ring/3, BLACK);
+  for (int ring = 1; ring <= 4; ++ring) g.drawCircle(cx, cy, radius*ring/4, BLACK);
   for (int offset = -radius; offset <= radius; offset += 10) {
     g.drawPixel(cx+offset, cy, BLACK);
     g.drawPixel(cx, cy+offset, BLACK);
@@ -175,6 +176,10 @@ static void radar(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layou
   snprintf(scale, sizeof(scale), "AUTOZOOM  RADIUS %.0f km", layout.rangeKm);
   smallText(g, 14, 134, scale);
   drawTrails(g, snapshot, layout);
+  for (const RangeLabel& label : layout.ranges) {
+    g.fillRect(label.rect.x, label.rect.y, label.rect.w, label.rect.h, WHITE);
+    smallText(g, label.rect.x+4, label.rect.y+4, label.text, label.scale);
+  }
   g.fillTriangle(cx, cy-7, cx-6, cy+5, cx+6, cy+5, BLACK);
   smallText(g, cx-21, cy+12, "Station");
 
@@ -249,7 +254,10 @@ static void pilotList(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& l
       else snprintf(line, sizeof(line), "%s  %s", isPedestrian(t) ? "Zu Fuss" : "Boden", range);
       smallText(g, 479, y+scale*8+9, line);
       if (layout.rowHeight >= 80) {
-        const char* protocol = t.protocol == 1 ? "FLARM" : t.protocol == 2 ? "ADS-L" : "FANET";
+        const char* sources[] = {"?", "FANET", "FLARM", "FANET+FLARM",
+                                "ADS-L", "FANET+ADS-L", "FLARM+ADS-L", "FANET+FLARM+ADS-L"};
+        const unsigned mask = t.sourceMask ? t.sourceMask : (1u << t.protocol);
+        const char* protocol = sources[mask & 7];
         char age[20];
         ageText(age, sizeof(age), t.ageMs);
         snprintf(line, sizeof(line), "%s %s  %s", protocol, t.id, age);
@@ -300,22 +308,19 @@ static void singleWeather(Adafruit_GFX& g, const Weather& w) {
         cy-static_cast<int>(sy*0.55)-static_cast<int>(sx*0.2), BLACK);
   }
   g.drawFastHLine(30, 334, 740, BLACK);
-  const char* labels[] = {"TEMPERATUR", "FEUCHTE", "LUFTDRUCK"};
-  for (int i = 0; i < 3; ++i) {
-    const int x = 35 + i*248;
+  const char* labels[] = {"TEMPERATUR", "LUFTDRUCK"};
+  for (int i = 0; i < 2; ++i) {
+    const int x = 35 + i*390;
     smallText(g, x, 350, labels[i], 2);
     if (i == 0) {
       if (w.hasTemp) snprintf(line, sizeof(line), "%.1f C", w.temp);
       else snprintf(line, sizeof(line), "-- C");
-    } else if (i == 1) {
-      if (w.hasHumidity) snprintf(line, sizeof(line), "%.0f %%", w.humidity);
-      else snprintf(line, sizeof(line), "-- %%");
     } else {
       if (w.hasPressure) snprintf(line, sizeof(line), "%.1f", w.pressure);
       else snprintf(line, sizeof(line), "--");
     }
-    titleText(g, x-3, 405, line, 18);
-    if (i == 2) smallText(g, x, 420, "hPa");
+    titleText(g, x-3, 414, line, 24);
+    if (i == 1) smallText(g, x, 436, "hPa");
   }
 }
 
@@ -360,10 +365,8 @@ static void weatherDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
     if (w.hasTemp) snprintf(line, sizeof(line), "Temperatur %.1f C", w.temp);
     else snprintf(line, sizeof(line), "Temperatur --");
     fitText(g, x+16, top+2*step-8, line, width-40, shown <= 2 ? 2 : 1);
-    char hum[24] = "Feuchte --", pressure[24] = "Luftdruck --";
-    if (w.hasHumidity) snprintf(hum, sizeof(hum), "Feuchte %.0f%%", w.humidity);
-    if (w.hasPressure) snprintf(pressure, sizeof(pressure), "%.1f hPa", w.pressure);
-    snprintf(line, sizeof(line), "%s  |  %s", hum, pressure);
+    if (w.hasPressure) snprintf(line, sizeof(line), "Luftdruck %.1f hPa", w.pressure);
+    else snprintf(line, sizeof(line), "Luftdruck --");
     fitText(g, x+16, top+3*step-8, line, width-40, shown == 1 ? 2 : 1);
   }
   char pageLabel[48];
@@ -466,15 +469,25 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   g.setTextWrap(false);
   g.fillScreen(WHITE);
   g.fillRect(0, 0, 800, 54, BLACK);
-  titleText(g, 16, 34, snapshot.targetCount ? "BREEZE / FLUGRADAR" :
-            forecast ? "BREEZE / VORHERSAGE" : "BREEZE / WETTER", 12, WHITE);
+  char heading[65];
+  asciiText(heading, sizeof(heading), forecast ? "Wetterbericht" :
+      snapshot.config.title[0] ? snapshot.config.title : snapshot.station);
+  g.setFont(&FreeSansBold12pt7b);
+  g.setTextSize(1);
+  int16_t left, top;
+  uint16_t width, height;
+  g.getTextBounds(heading, 0, 0, &left, &top, &width, &height);
+  if (width <= 480) titleText(g, 16, 34, heading, 12, WHITE);
+  else smallText(g, 16, 18, heading, 2, WHITE);
   char line[80];
-  snprintf(line, sizeof(line), "%.15s  |  %d Wetter", snapshot.station, snapshot.weatherCount);
+  if (snapshot.targetCount)
+    snprintf(line, sizeof(line), "%.15s  |  %d Ziele", snapshot.station, snapshot.targetCount);
+  else snprintf(line, sizeof(line), "%.15s  |  %d Wetter", snapshot.station, snapshot.weatherCount);
   smallText(g, 526, 13, line, 1, WHITE);
   snprintf(line, sizeof(line), "Stand %s  |  NORD OBEN", snapshot.updated);
   smallText(g, 526, 33, line, 1, WHITE);
   if (snapshot.targetCount) {
-    weatherStrip(g, snapshot);
+    if (snapshot.config.radarWeather) weatherStrip(g, snapshot);
     radar(g, snapshot, layout);
     pilotList(g, snapshot, layout);
   } else if (forecast) {

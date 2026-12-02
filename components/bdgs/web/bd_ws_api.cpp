@@ -607,9 +607,7 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
   }
 
   else if (strcmp(cmd, "check_update") == 0) {
-    force_update_check = true;
-    bd_net_reevaluate();
-    bd_ws_send(fd, "{\"msg\":\"Checking for firmware updates...\"}");
+    bd_ws_send(fd, "{\"error\":\"XIAO: ground-station updates are USB-only.\"}");
   }
 
   else if (strcmp(cmd, "save_wifi") == 0) {

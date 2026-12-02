@@ -1,15 +1,15 @@
 # ---------------------------------------------------------------------------
-# Breezedude GS - common defaults (both targets)
+# xiaoBreezeGSflat - native XIAO ESP32S3 defaults
 # ---------------------------------------------------------------------------
 
 # --- partition layout / flash ---------------------------------------------
 CONFIG_PARTITION_TABLE_CUSTOM=y
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_4mb.csv"
-CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_xiao.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 
 # --- application version ---------------------------------------------------
 CONFIG_APP_PROJECT_VER_FROM_CONFIG=y
-CONFIG_APP_PROJECT_VER="0.7.4"
+CONFIG_APP_PROJECT_VER="0.7.4-flat.2"
 
 # --- build ------------------------------------------------------------------
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
@@ -77,17 +77,15 @@ CONFIG_LWIP_SO_RCVBUF=y
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=5760
 CONFIG_LWIP_TCP_WND_DEFAULT=5760
 
-# --- HTTP client / TLS for self-update ------------------------------------
-# The update backend serves plain HTTP. esp_https_ota refuses that unless this
-# is set - without it the self-update never starts (found in the rollout test).
-CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y
-CONFIG_ESP_TLS_INSECURE=y
-CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY=y
+# --- authenticated HTTPS for forecast and diagnostics -----------------------
+CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=n
+CONFIG_ESP_TLS_INSECURE=n
+CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY=n
 CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=n
 
-# --- console: UART0, log output is mirrored to USB-Serial-JTAG at runtime --
-CONFIG_ESP_CONSOLE_UART_DEFAULT=y
-CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+# --- native USB console: GPIO44 belongs to the display BUSY input ------------
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
 # --- bootloader -------------------------------------------------------------
 # Quiet unless something is wrong: the partition table dump on every boot only
