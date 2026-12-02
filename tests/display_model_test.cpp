@@ -39,6 +39,14 @@ int main() {
     strcpy(config.timezone, "Etc/GMT+1");
     char url[300];
     assert(widgetUrl(config, url, sizeof(url)));
+    config.style = 2;
+    assert(widgetUrl(config, url, sizeof(url)) && strstr(url, "style=timeline"));
+    config.style = 3;
+    assert(widgetUrl(config, url, sizeof(url)) && strstr(url, "style=rose"));
+    config.style = 4;
+    assert(!widgetUrl(config, url, sizeof(url)));
+    config.style = 1;
+    assert(widgetUrl(config, url, sizeof(url)));
     assert(strstr(url, "/47800.svg?style=rose") && strstr(url, "tz=Etc/GMT%2B1"));
     config.minutes = 31;
     assert(!widgetUrl(config, url, sizeof(url)));

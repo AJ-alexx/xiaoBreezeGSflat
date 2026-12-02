@@ -23,15 +23,24 @@ int main(int argc, char** argv) {
   std::string svg = "<svg width=\"330\" height=\"168\" viewBox=\"0 0 330 168\">"
       "<style>text{fill:var(--ink);font-size:20px}svg{--ink:#16181b;--bg:#fafaf8}</style>"
       "<rect width=\"330\" height=\"168\" fill=\"var(--bg)\"/>"
-      "<text x=\"14\" y=\"40\">Böen Ø 7,4 km/h</text>"
+      "<text x=\"14\" y=\"40\" fill=\"#85888e\">Böen Ø 7,4 km/h</text>"
+      "<line x1=\"14\" x2=\"80\" y1=\"90\" y2=\"90\" class=\"grid\"/>"
       "<path d=\"M14 140V90h25V140Z\" fill=\"#34c759\"/></svg>";
   assert(flat::prepareWidgetSvg(svg, error, sizeof(error)));
   assert(svg.find("var(") == std::string::npos);
   assert(flat::renderWidgetSvg(svg, pixels.data(), 660, 336, error, sizeof(error)));
   int ink = 0;
   for (int y = 35; y < 82; ++y)
-    for (int x = 25; x < 340; ++x) ink += pixels[y*660+x] < 100;
+    for (int x = 25; x < 340; ++x) {
+      const auto pixel = pixels[y*660+x];
+      ink += pixel < 100;
+      assert(pixel >= 240 || pixel == 1);
+    }
   assert(ink > 300);  // Text must survive; a geometry-only SVG decoder is insufficient.
+  assert((pixels[250*660+50] & 1) == 0 && pixels[250*660+50] < 240);
+  std::vector<uint8_t> compact(pixels.size());
+  assert(flat::renderWidgetSvg(svg, compact.data(), 660, 336, error, sizeof(error), false));
+  assert(compact[250*660+50] >= 240);
   std::string unsafe = "<svg><image href=\"file:///private\"/></svg>";
   assert(!flat::prepareWidgetSvg(unsafe, error, sizeof(error)));
   unsafe = std::string(262145, 'x');
@@ -50,5 +59,11 @@ int main(int argc, char** argv) {
     output << "P5\n660 336\n255\n";
     output.write(reinterpret_cast<const char*>(pixels.data()), pixels.size());
     assert(output);
+    assert(flat::renderWidgetSvg(original, compact.data(), 660, 336,
+                                 error, sizeof(error), false));
+    std::ofstream small(std::string(argv[i])+".compact.pgm", std::ios::binary);
+    small << "P5\n660 336\n255\n";
+    small.write(reinterpret_cast<const char*>(compact.data()), compact.size());
+    assert(small);
   }
 }

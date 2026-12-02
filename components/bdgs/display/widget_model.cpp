@@ -35,7 +35,7 @@ bool widgetStationId(const char* text, uint32_t& station) {
 }
 
 bool widgetUrl(const WidgetConfig& config, char* output, size_t capacity) {
-  if (!config.station || config.style > 1 || config.unit > 2 ||
+  if (!config.station || config.style > 3 || config.unit > 2 ||
       config.minutes < 30 || config.minutes > 360 || config.minutes % 30 ||
       !validTimezone(config.timezone)) return false;
   char zone[123];
@@ -48,7 +48,7 @@ bool widgetUrl(const WidgetConfig& config, char* output, size_t capacity) {
   const char* units[] = {"kmh", "kt", "ms"};
   const int length = snprintf(output, capacity,
       "https://breezedude.de/widget/%lu.svg?style=%s&theme=light&t=%u&unit=%s&lang=de&tz=%s",
-      static_cast<unsigned long>(config.station), config.style ? "rose" : "timeline",
+      static_cast<unsigned long>(config.station), (config.style & 1) ? "rose" : "timeline",
       unsigned(config.minutes), units[config.unit], zone);
   return length > 0 && static_cast<size_t>(length) < capacity;
 }

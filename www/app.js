@@ -1496,8 +1496,10 @@ $('displayWidgets').innerHTML = Array.from({ length: 12 }, (_, i) => `
     <div class="field"><label for="widgetId${i + 1}">Breezedude-Stations-ID</label>
       <input id="widgetId${i + 1}" type="text" maxlength="11" placeholder="Leer = nicht verwendet" autocomplete="off"></div>
     <div class="field"><label for="widgetStyle${i + 1}">Darstellung</label><select id="widgetStyle${i + 1}">
-      <option value="0">Windverlauf</option><option value="1">Windverlauf mit Windrose</option></select></div>
-    <div class="field"><label for="widgetMinutes${i + 1}">Verlauf (Minuten)</label>
+      <option value="0">Windverlauf</option><option value="1">Windverlauf mit Windrose</option>
+      <option value="2">Aktueller Wind ohne Verlauf</option>
+      <option value="3">Windrose ohne Verlauf</option></select></div>
+    <div class="field"><label for="widgetMinutes${i + 1}">Zeitraum (Minuten)</label>
       <input id="widgetMinutes${i + 1}" type="number" min="30" max="360" step="30" value="120"></div>
     <div class="field"><label for="widgetUnit${i + 1}">Einheit</label><select id="widgetUnit${i + 1}">
       <option value="0">km/h</option><option value="1">Knoten</option><option value="2">m/s</option></select></div>
@@ -1542,7 +1544,7 @@ function displayPayload(source) {
     }
     const minutes = data[`widgetMinutes${i}`], style = data[`widgetStyle${i}`], unit = data[`widgetUnit${i}`];
     if (!Number.isInteger(minutes) || minutes < 30 || minutes > 360 || minutes % 30 ||
-        ![0, 1].includes(style) || ![0, 1, 2].includes(unit)) {
+        ![0, 1, 2, 3].includes(style) || ![0, 1, 2].includes(unit)) {
       throw new Error(`Widget ${i}: Darstellung, Einheit oder Zeitfenster ungueltig.`);
     }
   }

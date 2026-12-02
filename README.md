@@ -1,6 +1,7 @@
 # xiaoBreezeGSflat
 
 **Bedienung und Einstellungen:** [Benutzeranleitung mit Beispielbildern](docs/benutzeranleitung.md).
+Auch als [PDF zum Herunterladen](docs/benutzeranleitung.pdf) verfuegbar.
 Sie erklaert ausschliesslich das WLAN-Menue und die Displayanzeigen,
 ohne Anschlussplaene oder Programmierhinweise.
 
@@ -143,7 +144,8 @@ sind im Konfigurationsexport enthalten und benutzen den originalen Passwortschut
 ## Wetterstation widgets
 
 Unter **Display / Wetterstation widgets** sind **zwoelf unabhaengige Eintraege**
-moeglich. Jeder hat seine eigene Stations-ID, Verlauf/Windrose, Rueckschau
+moeglich. Jeder hat seine eigene Stations-ID, Ansicht mit/ohne Verlauf und
+mit/ohne Windrose, Rueckschau
 (30-360 Minuten in 30er-Schritten), Einheit (km/h, kt, m/s), IANA-Zeitzone und
 Auswahl fuer die Widgetseiten. Alle IDs sind anfangs leer; Beispielstationen
 sind nicht fest in der Firmware hinterlegt. `47800` und `w47800` sind gleichwertig.
@@ -160,7 +162,10 @@ Konfigurationshinweis statt einer unerwuenschten Ersatzseite.
 Die Firmware laedt die originalen SVGs von `https://breezedude.de/widget/ID.svg`
 ueber zertifikatsgeprueftes HTTPS und rendert sie mit eingebetteter Schrift.
 Verlauf, Mittelwind, staerkste Boee und Windpfeile bleiben erhalten; Farben
-werden fuer das Schwarz-Weiss-Panel gerastert. Mausinfos/Links sind dort nicht
+werden nur in Flaechen fuer das Schwarz-Weiss-Panel gerastert. Schrift und
+Zahlen bleiben durchgehend schwarz, Rahmen und Balkenkonturen sind schwarze
+Linien. Die Ansicht ohne Verlauf blendet Zeitbalken lokal aus; Zeitraumwerte
+und eine gegebenenfalls ausgewaehlte Windrose bleiben erhalten. Mausinfos/Links sind dort nicht
 bedienbar. Internet, NTP-Uhrzeit und ausreichend freier **PSRAM** sind erforderlich.
 Ein konfiguriertes, verwendetes Widget wird hoechstens einmal pro Minute geladen;
 bei Fehlern folgt der naechste Versuch nach fuenf Minuten. Datenverbrauch

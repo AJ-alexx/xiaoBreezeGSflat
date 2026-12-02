@@ -126,7 +126,7 @@ void runWidgets(void*) {
         ok = download(requested, svg, error, sizeof(error)) &&
             flat::prepareWidgetSvg(svg, error, sizeof(error)) &&
             flat::renderWidgetSvg(svg, pixels, flat::WIDGET_WIDTH, flat::WIDGET_HEIGHT,
-                                  error, sizeof(error));
+                                  error, sizeof(error), requested.style < 2);
       }
       xSemaphoreTake(mutex, portMAX_DELAY);
       item.loading = false;

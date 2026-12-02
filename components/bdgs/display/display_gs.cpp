@@ -347,7 +347,7 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
     const int style = request["widgetStyle"+number].as<int>();
     const int unit = request["widgetUnit"+number].as<int>();
     const int minutes = request["widgetMinutes"+number].as<int>();
-    if (style < 0 || style > 1 || unit < 0 || unit > 2 || minutes < 30 ||
+    if (style < 0 || style > 3 || unit < 0 || unit > 2 || minutes < 30 ||
         minutes > 360 || minutes % 30) {
       error = "Widget: Verlauf/Windrose, gueltige Einheit und 30-360 Minuten in 30er-Schritten.";
       return false;

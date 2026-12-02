@@ -139,7 +139,7 @@ leaves all twelve widget IDs empty. The protected save/config/export protocol ad
 | `widgetGrid` | Boolean: four widgets per page instead of one |
 | `widgetForecast` | Boolean: include the forecast in idle page rotation |
 | `widgetId1` ... `widgetId12` | String: empty, positive 32-bit numeric ID, or ID prefixed with `w` |
-| `widgetStyle1` ... `widgetStyle12` | Integer 0 (timeline), 1 (timeline and rose) |
+| `widgetStyle1` ... `widgetStyle12` | Integer 0 (timeline), 1 (timeline and rose), 2 (current wind only), 3 (rose without timeline) |
 | `widgetMinutes1` ... `widgetMinutes12` | Integer 30-360, in steps of 30 |
 | `widgetUnit1` ... `widgetUnit12` | Integer 0 (km/h), 1 (kt), 2 (m/s) |
 | `widgetTimezone1` ... `widgetTimezone12` | IANA name, at most 40 ASCII bytes, default `Europe/Berlin` |
@@ -153,7 +153,12 @@ Received FANET weather is no longer copied to the e-paper snapshot. Original
 web weather tables, forwarding and sensor functions remain unchanged.
 
 All SVG requests use the fixed HTTPS origin `breezedude.de`, German labels and a
-light theme. Rasterization includes text and dithers color to monochrome. No
+light theme. Text is rendered as solid-black lettering independently of
+halftoned fills, with black widget borders and bar outlines.
+Styles 2/3 hide the timeline locally while retaining current values and,
+for style 3, the original rose. Period statistics still use `widgetMinutes`.
+The original HTTPS URL requests `timeline` for styles 0/2 and `rose` for 1/3;
+no unsupported remote parameter is invented. No
 browser-side script, foreign image or arbitrary URL can be configured.
 Server responses are limited to 256 KiB, 4096 XML tags and nesting depth 64.
 Refresh is at most once per minute per used slot; failures retry after five minutes.

@@ -1,5 +1,7 @@
 # Benutzeranleitung
 
+[Diese Anleitung als PDF herunterladen](benutzeranleitung.pdf).
+
 Diese Anleitung erklaert die Bedienung, die Einstellungen im WLAN-Menue und die
 Anzeigen auf dem Bildschirm. Die englischen Menuebezeichnungen stehen jeweils
 dabei, damit du sie in der Oberflaeche wiederfindest.
@@ -245,11 +247,16 @@ keine Beispielstation ist fest vorgegeben.
 | Einstellung je Eintrag | Bedeutung |
 |---|---|
 | **Breezedude-Stations-ID** | Gewuenschte Station; leer bedeutet unbenutzter Eintrag |
-| **Darstellung** | Windverlauf oder Windverlauf mit Windrose |
-| **Verlauf (Minuten)** | Rueckblick von 30 bis 360 Minuten in 30-Minuten-Schritten |
+| **Darstellung** | Windverlauf, Windverlauf mit Windrose, aktueller Wind ohne Verlauf oder Windrose ohne Verlauf |
+| **Zeitraum (Minuten)** | Rueckblick von 30 bis 360 Minuten in 30-Minuten-Schritten |
 | **Einheit** | km/h, Knoten oder m/s; fuer jeden Eintrag separat |
 | **IANA-Zeitzone** | Zeitzone der Widget-Uhrzeiten; fuer Deutschland normalerweise `Europe/Berlin` |
 | **Ohne Piloten auf eigener Widgetseite anzeigen** | Diesen Eintrag in den Seitenwechsel aufnehmen |
+
+Verlauf und Windrose kannst du damit fuer jeden Eintrag unabhaengig ein- oder
+ausblenden. Ohne Verlauf bleiben die aktuellen Werte und gegebenenfalls die
+Windrose sichtbar. Durchschnitt, Boeenspitze und Windrose beziehen sich
+weiterhin auf den eingestellten Zeitraum.
 
 Du kannst zwoelf verschiedene Stationen oder dieselbe Station mehrfach mit
 unterschiedlichen Darstellungen einrichten. Ein Eintrag ohne ausgefuellte ID
@@ -272,7 +279,10 @@ weist auf stark wechselnde Windrichtung hin.
 
 Die zusaetzliche Windrose zeigt die Herkunftsrichtungen der Messungen;
 aeltere Messungen erscheinen blasser. Farben der Internetdarstellung werden
-auf dem Display durch Schwarz-Weiss-Abstufungen dargestellt. Eine Anzeige
+auf dem Display durch Schwarz-Weiss-Abstufungen dargestellt. **Schrift und
+Zahlen sind immer durchgehend schwarz**, ohne graue Rasterung. Grautoene
+werden nur fuer Flaechen verwendet; Rahmen und Balkenkonturen sind duenne
+schwarze Linien. Eine Anzeige
 durch Beruehren oder mit der Maus gibt es auf dem Display nicht.
 
 **Messalter und Abrufalter sind nicht dasselbe:** Die Zeitangabe im Widget
@@ -323,8 +333,9 @@ gegebenenfalls der Wetterbericht. Bei nur einer Seite bleibt diese stehen.
 
 ![Beispiel: vier Widgets gemeinsam auf einer Seite](images/bedienung-widgetkacheln.png)
 
-*Layoutbeispiel mit vier Eintraegen derselben Beispielstation, teils mit
-Windrose. Im Alltag kannst du dafuer vier unterschiedliche Stationen waehlen.*
+*Layoutbeispiel mit den vier Darstellungen derselben Beispielstation:
+oben mit Verlauf, unten ohne Verlauf, jeweils ohne und mit Windrose.
+Im Alltag kannst du dafuer vier unterschiedliche Stationen waehlen.*
 
 Es stehen **bis zu vier Widgets auf einer Kachelseite**. Zwoelf ausgewaehlte
 Eintraege ergeben drei Kachelseiten oder zwoelf Einzelseiten; mit

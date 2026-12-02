@@ -70,22 +70,62 @@ bool widgetFonts(const void* regular, size_t regularSize, const void* bold, size
 }
 
 bool renderWidgetSvg(const std::string& svg, uint8_t* gray, int width, int height,
-                     char* error, size_t errorSize) {
+                     char* error, size_t errorSize, bool showHistory) {
   auto document = lunasvg::Document::loadFromData(svg);
   if (!document || document->width() != 330 || document->height() != 168) {
     snprintf(error, errorSize, "Widget-SVG ist ungueltig oder hat ein neues Format");
     return false;
   }
-  auto bitmap = document->renderToBitmap(width, height, 0xffffffff);
+  if (!showHistory) {
+    bool history = false;
+    for (const auto& node : document->documentElement().children()) {
+      auto element = node.toElement();
+      if (!element) continue;
+      history = history || element.getAttribute("class") == "grid";
+      if (history) element.setAttribute("display", "none");
+    }
+    if (!history && !document->querySelectorAll(".gh,.axis").empty()) {
+      snprintf(error, errorSize, "Widget-Format geaendert: Verlauf nicht abtrennbar");
+      return false;
+    }
+    document->documentElement().setAttribute("viewBox", "0 0 330 100");
+  }
+  document->applyStyleSheet(
+      "svg text,svg tspan{visibility:hidden}"
+      "svg .bg{fill:#fff;stroke:none}"
+      "svg path,svg polygon{stroke:#000;stroke-width:0.7;stroke-linejoin:round}"
+      "svg .gh{opacity:1;fill-opacity:0.32}");
+  {
+    auto bitmap = document->renderToBitmap(width, height, 0xffffffff);
+    if (bitmap.isNull()) {
+      snprintf(error, errorSize, "Nicht genug Speicher fuer Widget-Grafik");
+      return false;
+    }
+    for (int y = 0; y < height; ++y) {
+      const auto* row = bitmap.data()+y*bitmap.stride();
+      for (int x = 0; x < width; ++x) {
+        uint32_t pixel;
+        memcpy(&pixel, row+4*x, sizeof(pixel));
+        gray[y*width+x] = ((77*((pixel>>16)&255)+150*((pixel>>8)&255)+29*(pixel&255))>>8) & 254;
+      }
+    }
+  }
+  // Keep lettering separate from halftoned fills, including after downscaling.
+  document->applyStyleSheet(
+      "svg *{visibility:hidden}"
+      "svg text,svg tspan{visibility:visible;fill:#000;fill-opacity:1;opacity:1;stroke:none}"
+      "svg .tip text,svg .tip tspan{visibility:hidden}");
+  auto bitmap = document->renderToBitmap(width, height, 0x00000000);
   if (bitmap.isNull()) {
     snprintf(error, errorSize, "Nicht genug Speicher fuer Widget-Grafik");
     return false;
   }
   for (int y = 0; y < height; ++y) {
-    const auto* row = reinterpret_cast<const uint32_t*>(bitmap.data()+y*bitmap.stride());
+    const auto* row = bitmap.data()+y*bitmap.stride();
     for (int x = 0; x < width; ++x) {
-      const uint32_t pixel = row[x];
-      gray[y*width+x] = (77*((pixel>>16)&255)+150*((pixel>>8)&255)+29*(pixel&255))>>8;
+      uint32_t pixel;
+      memcpy(&pixel, row+4*x, sizeof(pixel));
+      if ((pixel>>24) >= 128) gray[y*width+x] = 1;
     }
   }
   return true;

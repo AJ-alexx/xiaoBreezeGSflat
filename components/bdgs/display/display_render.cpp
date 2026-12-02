@@ -486,14 +486,19 @@ static void widgetTile(Adafruit_GFX& g, const Snapshot& snapshot, int slot,
   for (int yy = 0; yy < h; ++yy) {
     for (int xx = 0; xx < w; ++xx) {
       unsigned gray = 0;
+      bool lettering = false;
       for (int dy = 0; dy < 2; ++dy)
         for (int dx = 0; dx < 2; ++dx) {
           const int sx = std::min(WIDGET_WIDTH-1, (4*xx+1+2*dx)*WIDGET_WIDTH/(4*w));
           const int sy = std::min(WIDGET_HEIGHT-1, (4*yy+1+2*dy)*WIDGET_HEIGHT/(4*h));
-          gray += image.pixels[sy*WIDGET_WIDTH+sx];
+          const uint8_t pixel = image.pixels[sy*WIDGET_WIDTH+sx];
+          lettering = lettering || (pixel & 1);
+          gray += pixel & 254;
         }
-      if (gray/4 < bayer[yy%4][xx%4]*16+8) g.drawPixel(left+xx, y+yy, BLACK);
+      if (lettering || gray/4 < bayer[yy%4][xx%4]*16+8)
+        g.drawPixel(left+xx, y+yy, BLACK);
     }
+    g.drawRoundRect(left, y, w, h, 8, BLACK);
   }
   char status[120], age[20];
   ageText(age, sizeof(age), image.ageMs);

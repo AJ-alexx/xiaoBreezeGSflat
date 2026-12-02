@@ -7,8 +7,9 @@
 namespace flat {
 
 bool prepareWidgetSvg(std::string& svg, char* error, size_t errorSize);
+// Cache pixels are even grayscale values, or 1 for solid-black text.
 bool renderWidgetSvg(const std::string& svg, uint8_t* gray, int width, int height,
-                     char* error, size_t errorSize);
+                     char* error, size_t errorSize, bool showHistory = true);
 bool widgetFonts(const void* regular, size_t regularSize, const void* bold, size_t boldSize);
 
 }

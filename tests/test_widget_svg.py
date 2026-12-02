@@ -21,8 +21,11 @@ class WidgetSvgTest(unittest.TestCase):
             subprocess.run(["cmake", "--build", str(build), "-j2"],
                            check=True, stdout=subprocess.DEVNULL)
             executable = build / "widget_svg_test"
-            subprocess.run([str(executable), str(ROOT / "components/widget_svg/fonts")],
-                           check=True)
+            arguments = [str(executable), str(ROOT / "components/widget_svg/fonts")]
+            if os.environ.get("WIDGET_SVG_SAMPLE_DIR"):
+                samples = Path(os.environ["WIDGET_SVG_SAMPLE_DIR"])
+                arguments += [str(samples / name) for name in ("timeline.svg", "rose.svg")]
+            subprocess.run(arguments, check=True)
 
 
 if __name__ == "__main__":

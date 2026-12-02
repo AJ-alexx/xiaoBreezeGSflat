@@ -39,6 +39,7 @@ jobs:
             build/flasher_args.json
             build/partition_table/partition-table.bin
             README.md
+            docs/benutzeranleitung.pdf
             LICENSE.txt
             components/gfx/license.txt
             components/epaper/EPD_7in5_V2.c

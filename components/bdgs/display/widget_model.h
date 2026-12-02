@@ -15,7 +15,7 @@ constexpr uint32_t WIDGET_STALE_MS = 900000;
 struct WidgetConfig {
   uint32_t station = 0;
   uint16_t minutes = 120;
-  uint8_t style = 0;
+  uint8_t style = 0;  // Bit 0: windrose; bit 1: hide timeline.
   uint8_t unit = 0;
   bool page = true;
   char timezone[41] = "Europe/Berlin";
