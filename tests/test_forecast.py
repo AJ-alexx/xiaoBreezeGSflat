@@ -1,0 +1,87 @@
+import copy
+import datetime
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DISPLAY = ROOT / "components/bdgs/display"
+
+
+def build_parser(output):
+    headers = Path(os.environ.get(
+        "ARDUINOJSON_INCLUDE_DIR", ROOT / "host-deps/ArduinoJson/src"))
+    subprocess.run([
+        "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+        "-I", str(DISPLAY), "-I", str(headers),
+        str(ROOT / "tests/forecast_json_test.cpp"),
+        str(DISPLAY / "forecast_json.cpp"), str(DISPLAY / "forecast_model.cpp"),
+        "-o", str(output),
+    ], check=True)
+
+
+class ForecastTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.directory = Path(cls.temp.name)
+        cls.binary = cls.directory / "forecast"
+        build_parser(cls.binary)
+        start = datetime.datetime(2023, 11, 14)
+        times = [(start + datetime.timedelta(hours=i)).isoformat(timespec="minutes")
+                 for i in range(72)]
+        cls.fixture = {"utc_offset_seconds": 0, "hourly": {"time": times}, "hourly_units": {}}
+        fields = ["temperature_2m", "precipitation", "weather_code",
+                  "wind_speed_10m", "wind_gusts_10m"]
+        units = ["\u00b0C", "mm", "wmo code", "km/h", "km/h"]
+        for model in ["d2", "eu"]:
+            for field, unit in zip(fields, units):
+                key = f"{field}_icon_{model}"
+                cls.fixture["hourly_units"][key] = unit
+                values = []
+                for hour in range(72):
+                    value = {"temperature_2m": (5 if model == "d2" else 20) + hour // 24,
+                             "precipitation": 1 if model == "d2" else 2,
+                             "weather_code": 2, "wind_speed_10m": 10,
+                             "wind_gusts_10m": 20}[field]
+                    values.append(None if model == "d2" and hour >= 48 else value)
+                cls.fixture["hourly"][key] = values
+
+    def check_fixture(self, data, mode):
+        path = self.directory / "response.json"
+        path.write_text(json.dumps(data))
+        subprocess.run([str(self.binary), str(path), mode], check=True)
+
+    def test_d2_then_eu_and_midnight_rollover(self):
+        self.check_fixture(self.fixture, "full")
+
+    def test_missing_d2_hour_falls_back_to_complete_eu_hour(self):
+        data = copy.deepcopy(self.fixture)
+        data["hourly"]["temperature_2m_icon_d2"][12] = None
+        data["hourly"]["weather_code_icon_eu"][12] = 95
+        self.check_fixture(data, "mixed")
+
+    def test_missing_both_models_does_not_invent_zero_values(self):
+        data = copy.deepcopy(self.fixture)
+        for model in ["d2", "eu"]:
+            data["hourly"][f"temperature_2m_icon_{model}"][0] = None
+        self.check_fixture(data, "partial")
+
+    def test_rejects_bad_units_truncated_arrays_and_missing_models(self):
+        for change in ["units", "truncated", "missing", "empty"]:
+            with self.subTest(change=change):
+                data = copy.deepcopy(self.fixture)
+                if change == "units":
+                    data["hourly_units"]["wind_speed_10m_icon_d2"] = "m/s"
+                elif change == "truncated":
+                    data["hourly"]["wind_gusts_10m_icon_eu"].pop()
+                elif change == "missing":
+                    del data["hourly"]["precipitation_icon_eu"]
+                else:
+                    for model in ["d2", "eu"]:
+                        data["hourly"][f"temperature_2m_icon_{model}"] = [None] * 72
+                self.check_fixture(data, "invalid")

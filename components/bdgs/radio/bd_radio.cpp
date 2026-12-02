@@ -1039,19 +1039,19 @@ static bool mode_is_adsl(RadioMode) { return false; }
 // Ground positions go to OGN at most once a minute per sender.
 static bool ground_aprs_due(uint8_t vid, uint16_t addr) {
   static const uint32_t kIntervalMs = 60000;
-  struct Slot { uint8_t vid; uint16_t addr; uint32_t lastMs; };
+  struct Slot { uint8_t vid; uint16_t addr; uint32_t lastMs; bool occupied; };
   static Slot slots[16] = {};
   const uint32_t now = millis();
   Slot* oldest = &slots[0];
   for (Slot& s : slots) {
-    if (s.lastMs && s.vid == vid && s.addr == addr) {
+    if (s.occupied && s.vid == vid && s.addr == addr) {
       if (now - s.lastMs < kIntervalMs) return false;
-      s.lastMs = now | 1;
+      s.lastMs = now;
       return true;
     }
-    if (!s.lastMs || (oldest->lastMs && (int32_t)(s.lastMs - oldest->lastMs) < 0)) oldest = &s;
+    if (!s.occupied || (oldest->occupied && now-s.lastMs > now-oldest->lastMs)) oldest = &s;
   }
-  *oldest = {vid, addr, now | 1};
+  *oldest = {vid, addr, now, true};
   return true;
 }
 

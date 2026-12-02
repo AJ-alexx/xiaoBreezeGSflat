@@ -126,6 +126,34 @@ static void weatherStrip(Adafruit_GFX& g, const Snapshot& snapshot) {
   g.drawFastHLine(14, 124, 430, BLACK);
 }
 
+static void drawTrails(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
+  for (int i = 0; i < snapshot.targetCount; ++i) {
+    const Target& target = snapshot.targets[i];
+    if (!target.airborne) continue;
+    for (int j = 1; j < target.trailCount; ++j) {
+      const TrailPoint& a = target.trail[j-1];
+      const TrailPoint& b = target.trail[j];
+      if (a.ageMs > TRAIL_TTL_MS || b.ageMs > a.ageMs) continue;
+      Point start = projectPosition(snapshot, a.lat, a.lon, layout.rangeKm);
+      Point end = projectPosition(snapshot, b.lat, b.lon, layout.rangeKm);
+      if (!clipRadarSegment(start, end)) continue;
+      const int dx = abs(end.x-start.x), sx = start.x < end.x ? 1 : -1;
+      const int dy = -abs(end.y-start.y), sy = start.y < end.y ? 1 : -1;
+      int error = dx+dy, step = 0;
+      for (;;) {
+        const int xx = start.x-225, yy = start.y-282;
+        if (xx*xx+yy*yy <= 140*140 && step % 4 < (a.ageMs > 90000 ? 1 : 3))
+          g.drawPixel(start.x, start.y, BLACK);
+        if (start.x == end.x && start.y == end.y) break;
+        const int twice = 2*error;
+        if (twice >= dy) { error += dy; start.x += sx; }
+        if (twice <= dx) { error += dx; start.y += sy; }
+        ++step;
+      }
+    }
+  }
+}
+
 static void radar(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
   if (!snapshot.stationValid) {
     titleText(g, 35, 241, "Stationsposition fehlt");
@@ -146,6 +174,7 @@ static void radar(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layou
   char scale[40];
   snprintf(scale, sizeof(scale), "AUTOZOOM  RADIUS %.0f km", layout.rangeKm);
   smallText(g, 14, 134, scale);
+  drawTrails(g, snapshot, layout);
   g.fillTriangle(cx, cy-7, cx-6, cy+5, cx+6, cy+5, BLACK);
   smallText(g, cx-21, cy+12, "Station");
 
@@ -456,7 +485,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   g.drawFastHLine(0, 464, 800, BLACK);
   smallText(g, 14, 470, forecast ?
       "DWD / Open-Meteo (CC BY 4.0) | ICON-D2 / ICON-EU | Keine Flugwetterberatung" :
-      "Hoehe MSL | Ziele <2min, Wetter <15min | Kein Kollisionswarner");
+      "Hoehe MSL | Ziele/Flugspur 3min, Wetter <15min | Kein Kollisionswarner");
 }
 
 }  // namespace flat

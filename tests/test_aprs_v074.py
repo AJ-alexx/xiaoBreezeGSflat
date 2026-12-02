@@ -50,9 +50,29 @@ struct SerialStub {
 inline SerialStub Serial;
 inline uint32_t testMillis = 0;
 inline uint32_t millis() { return testMillis; }
+inline double radians(double value) { return value * 3.14159265358979323846 / 180; }
+struct { uint64_t getEfuseMac() { return 0; } } ESP;
 #define F(text) text
 #define log_i(...) ((void)0)
+#define ESP_LOGI(...) ((void)0)
+#define ESP_LOGD(...) ((void)0)
 #define constrain(x, low, high) ((x) < (low) ? (low) : ((x) > (high) ? (high) : (x)))
+''')
+        (directory / "RadioLib.h").write_text(r'''
+#pragma once
+class PhysicalLayer {};
+class SX1276 {};
+class LLCC68 {};
+class SX1262 {};
+''')
+        (directory / "esp_partition.h").write_text(r'''
+#pragma once
+#include <cstddef>
+constexpr int ESP_PARTITION_TYPE_DATA = 1, ESP_PARTITION_SUBTYPE_ANY = 2;
+struct esp_partition_t { size_t size; };
+inline const esp_partition_t* esp_partition_find_first(int, int, const char*) {
+  return nullptr;
+}
 ''')
         (directory / "WiFi.h").write_text(r'''
 #pragma once
@@ -78,19 +98,22 @@ inline int hour() { return 1; }
 inline int minute() { return 2; }
 inline int second() { return 3; }
 ''')
-        main = (ROOT / "src/main.cpp").read_text()
-        throttle = main[main.index("static bool ground_aprs_due("):main.index("void handle_fanet(){")]
-        name_start = main.index("  String getDeviceName(")
-        name_functions = main[name_start:main.index("#if BREEZEDUDE_GS_ENABLE_FSK_RX", name_start)]
+        radio = (ROOT / "components/bdgs/radio/bd_radio.cpp").read_text()
+        throttle = radio[radio.index("static bool ground_aprs_due("):
+                         radio.index("static float bd_radio_packet_rssi(")]
+        state = (ROOT / "components/bdgs/core/bd_state.cpp").read_text()
+        name_functions = state[state.index("String getDeviceName("):]
         source = directory / "test.cpp"
         source.write_text(
             '#include <cassert>\n#include <cstdlib>\n#include <iostream>\n'
             '#include "Arduino.h"\n#include "WiFi.h"\n'
             '#define private public\n'
-            f'#include "{ROOT / "src/aprs.h"}"\n'
+            f'#include "{ROOT / "components/bdgs/include/aprs.h"}"\n'
             '#undef private\n'
-            f'#include "{ROOT / "src/aprs.cpp"}"\n'
-            f'#include "{ROOT / "src/types.cpp"}"\n'
+            f'#include "{ROOT / "components/bdgs/aprs/aprs.cpp"}"\n'
+            f'#include "{ROOT / "components/bdgs/core/types.cpp"}"\n'
+            'void store_lock() {}\nvoid store_unlock() {}\n'
+            'float bd_radio_noise_floor() { return NAN; }\n'
             'void aprsconsole_print(String) {}\n'
             + throttle + name_functions + r'''
 void check(bool condition, const char* message) {
@@ -207,6 +230,8 @@ void displayStorage() {
   fanet.fanet_id = 0xCDEF;
   fanet.timestamp = 1;
   fanet.srcProto = TRACK_SRC_FANET;
+  fanet.aircraftType = acft_Paraglider;
+  fanet.state = state_Flying;
   fanet.name = "Anna";
   testMillis = 1234;
   int first = storeTrackingData(fanet);
@@ -224,6 +249,12 @@ void displayStorage() {
   check(trackingStore[first].name == "Anna", "position updates must preserve received names");
   check(trackingStore[second].name == "Markus", "protocol-separated names were corrupted");
   check(trackingStore[first].receivedMs == 5678, "position update failed to refresh display age");
+  fanet.state = state_Walking;
+  fanet.aircraftType = acft_Other;
+  storeTrackingData(fanet);
+  check(trackingStore[first].aircraftType == acft_Paraglider &&
+        trackingStore[first].state == state_Walking,
+        "ground packets must retain a known paraglider type for the pedestrian icon");
   setDeviceName(fanet.vid, fanet.fanet_id, "AnnaLive");
   check(trackingStore[first].name == "AnnaLive", "FANET name packet did not update target");
   check(trackingStore[second].name == "Markus", "FANET name packet overwrote a FLARM target");
@@ -237,7 +268,9 @@ int main(int argc, char** argv) {
 ''')
         cls.binary = directory / "test"
         result = subprocess.run(
-            ["g++", "-std=c++17", "-I", str(directory), str(source), "-o", str(cls.binary)],
+            ["g++", "-std=c++17", "-I", str(directory),
+             "-I", str(ROOT / "components/bdgs/include"),
+             str(source), "-o", str(cls.binary)],
             capture_output=True, text=True,
         )
         if result.returncode:

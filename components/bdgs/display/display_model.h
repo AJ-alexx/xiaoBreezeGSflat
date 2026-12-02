@@ -9,9 +9,16 @@ namespace flat {
 constexpr int MAX_TARGETS = 20;
 constexpr int MAX_WEATHER = 20;
 constexpr int FAVORITES = 6;
-constexpr uint32_t TARGET_TTL_MS = 120000;
+constexpr uint32_t TARGET_TTL_MS = 180000;
 constexpr uint32_t WEATHER_TTL_MS = 900000;
 constexpr uint32_t REFRESH_MS = 10000;
+constexpr uint32_t TRAIL_TTL_MS = 180000;
+constexpr int TRAIL_POINTS = 20;
+
+struct TrailPoint {
+  float lat = 0, lon = 0;
+  uint32_t ageMs = 0;
+};
 
 struct Favorite {
   char match[49] = {};
@@ -34,6 +41,23 @@ struct Target {
   double lat = 0, lon = 0;
   float altitude = 0, speed = 0, climb = 0, heading = 0;
   uint32_t ageMs = 0;
+  int trailCount = 0;
+  TrailPoint trail[TRAIL_POINTS];
+};
+
+class TrailHistory {
+ public:
+  void update(Target& target, uint32_t receivedMs, uint32_t now);
+ private:
+  struct Record {
+    char id[7] = {};
+    uint8_t protocol = 0;
+    bool used = false;
+    uint32_t lastSeen = 0;
+    int count = 0;
+    TrailPoint points[TRAIL_POINTS];
+  };
+  Record records_[MAX_TARGETS];
 };
 
 struct Weather {
@@ -87,6 +111,9 @@ struct Layout {
 
 bool validPosition(double lat, double lon);
 bool isPedestrian(const Target& target);
+bool targetFresh(bool received, uint32_t receivedMs, uint32_t now);
+Point projectPosition(const Snapshot& snapshot, double lat, double lon, float range);
+bool clipRadarSegment(Point& start, Point& end);
 bool overlaps(const Rect& a, const Rect& b);
 void asciiText(char* out, size_t capacity, const char* text);
 int favoriteRank(const DisplayConfig& config, const Target& target);

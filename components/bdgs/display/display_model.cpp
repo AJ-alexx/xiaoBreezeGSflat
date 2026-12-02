@@ -13,6 +13,10 @@ bool isPedestrian(const Target& target) {
       ((target.protocol == 0 || target.protocol == 1) && target.aircraft == 1);
 }
 
+bool targetFresh(bool received, uint32_t receivedMs, uint32_t now) {
+  return received && now-receivedMs < TARGET_TTL_MS;
+}
+
 static constexpr double PI_FLAT = 3.14159265358979323846;
 static constexpr double RAD = PI_FLAT / 180.0;
 static constexpr int CENTER_X = 225, CENTER_Y = 282, RADIUS = 140;
@@ -20,6 +24,58 @@ static constexpr int CENTER_X = 225, CENTER_Y = 282, RADIUS = 140;
 bool validPosition(double lat, double lon) {
   return isfinite(lat) && isfinite(lon) && lat >= -90 && lat <= 90 &&
          lon >= -180 && lon <= 180;
+}
+
+void TrailHistory::update(Target& target, uint32_t receivedMs, uint32_t now) {
+  target.trailCount = 0;
+  int slot = -1;
+  for (int i = 0; i < MAX_TARGETS; ++i) {
+    if (records_[i].used && records_[i].protocol == target.protocol &&
+        !strcmp(records_[i].id, target.id)) { slot = i; break; }
+  }
+  if (!target.airborne || !validPosition(target.lat, target.lon)) {
+    if (slot >= 0) records_[slot] = Record();
+    return;
+  }
+  if (slot < 0) {
+    for (int i = 0; i < MAX_TARGETS; ++i) {
+      if (!records_[i].used) { slot = i; break; }
+    }
+    if (slot < 0) {
+      slot = 0;
+      for (int i = 1; i < MAX_TARGETS; ++i)
+        if (now - records_[i].lastSeen > now - records_[slot].lastSeen) slot = i;
+    }
+    records_[slot] = Record();
+    records_[slot].used = true;
+    records_[slot].protocol = target.protocol;
+    snprintf(records_[slot].id, sizeof(records_[slot].id), "%s", target.id);
+  }
+  Record& record = records_[slot];
+  record.lastSeen = receivedMs;
+  int keep = 0;
+  for (int i = 0; i < record.count; ++i) {
+    if (now - record.points[i].ageMs <= TRAIL_TTL_MS)
+      record.points[keep++] = record.points[i];
+  }
+  record.count = keep;
+  // In the history ageMs holds the reception timestamp; snapshots hold its age.
+  if (now - receivedMs <= TRAIL_TTL_MS &&
+      (!record.count || receivedMs - record.points[record.count-1].ageMs >= 10000)) {
+    if (record.count == TRAIL_POINTS) {
+      for (int i = 1; i < record.count; ++i) record.points[i-1] = record.points[i];
+      --record.count;
+    }
+    TrailPoint& point = record.points[record.count++];
+    point.lat = target.lat;
+    point.lon = target.lon;
+    point.ageMs = receivedMs;
+  }
+  for (int i = 0; i < record.count; ++i) {
+    target.trail[i] = record.points[i];
+    target.trail[i].ageMs = now - record.points[i].ageMs;
+  }
+  target.trailCount = record.count;
 }
 
 bool overlaps(const Rect& a, const Rect& b) {
@@ -126,17 +182,35 @@ float niceRange(float km) {
   return steps[sizeof(steps) / sizeof(steps[0]) - 1];
 }
 
-static Point project(const Snapshot& snapshot, const Target& target, float range) {
-  const double dlon = (target.lon - snapshot.lon) * RAD;
-  const double lat1 = snapshot.lat * RAD, lat2 = target.lat * RAD;
+Point projectPosition(const Snapshot& snapshot, double lat, double lon, float range) {
+  const double dlon = (lon - snapshot.lon) * RAD;
+  const double lat1 = snapshot.lat * RAD, lat2 = lat * RAD;
   const double bearing = atan2(sin(dlon) * cos(lat2),
       cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dlon));
-  const double pixels = distanceKm(snapshot.lat, snapshot.lon, target.lat, target.lon) *
+  const double pixels = distanceKm(snapshot.lat, snapshot.lon, lat, lon) *
       RADIUS / range;
   Point point;
   point.x = CENTER_X + static_cast<int>(lround(pixels * sin(bearing)));
   point.y = CENTER_Y - static_cast<int>(lround(pixels * cos(bearing)));
   return point;
+}
+
+bool clipRadarSegment(Point& start, Point& end) {
+  const double x = start.x - CENTER_X, y = start.y - CENTER_Y;
+  const double dx = double(end.x) - start.x, dy = double(end.y) - start.y;
+  const double a = dx*dx + dy*dy;
+  const double c = x*x+y*y-RADIUS*RADIUS;
+  if (!a) return c <= 0;
+  const double b = 2*(x*dx+y*dy);
+  const double discriminant = b*b-4*a*c;
+  if (discriminant < 0) return false;
+  const double root = sqrt(discriminant);
+  const double low = std::max(0.0, (-b-root)/(2*a));
+  const double high = std::min(1.0, (-b+root)/(2*a));
+  if (low > high) return false;
+  end = Point(int(lround(start.x+high*dx)), int(lround(start.y+high*dy)));
+  start = Point(int(lround(start.x+low*dx)), int(lround(start.y+low*dy)));
+  return true;
 }
 
 Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRange) {
@@ -192,7 +266,8 @@ Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRan
 
   if (!snapshot.stationValid) return layout;
   for (int i = 0; i < count; ++i) {
-    layout.points[i] = project(snapshot, snapshot.targets[i], layout.rangeKm);
+    layout.points[i] = projectPosition(snapshot, snapshot.targets[i].lat,
+                                      snapshot.targets[i].lon, layout.rangeKm);
   }
   Rect occupied[MAX_TARGETS * 2 + 1];
   int occupiedCount = 0;

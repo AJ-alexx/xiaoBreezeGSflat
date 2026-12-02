@@ -1,283 +1,155 @@
 # xiaoBreezeGSflat
 
-FANET-/FLARM-/ADS-L-Bodenstation mit **7,5-Zoll-Schwarz-Weiss-E-Paper-Radar**
-fuer **Seeed XIAO ESP32S3 + Wio-SX1262 Kit**.
-Basis ist `AJ-alexx/xiao-breezeGS`; Funkkonfiguration und Weboberflaeche bleiben
-erhalten. Zusaetzlich gibt es eine Display-Karte im WLAN-Einstellungsbereich.
+FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
+und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
+(RPI-EINK75, EAN 5904422338558).
 
-## Das passende Display
+Die native ESP-IDF-Firmware basiert auf **BreezedudeGS V0.7.4**
+(`9e2ab9ba8a34e1f5aa7be83f7d4a61e6ceca29c0`). Dessen Weboberflaeche,
+Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
+Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
+Wettervorhersage. **Die urspruenglichen Bodenstations-Firmwareupdates sind
+gesperrt**, damit keine Heltec-Firmware das XIAO ueberschreibt.
 
-**Waveshare 7.5inch e-Paper HAT V2**, 800 x 480, Schwarz/Weiss,
-Artikel **RPI-EINK75**, EAN **5904422338558**, mit **ePaper Driver HAT**.
-Treiberprofil: `GxEPD2_750_T7` (GDEW075T7 / GD7965).
-Nicht fuer die alte 640-x-384-Version, Rot-/Gelb-Displays oder NFC-Displays.
-Falls der Haendler unter gleicher Artikelnummer eine andere Panelrevision
-liefert, vor dem Anschliessen die Panelkennung mit diesem Profil vergleichen.
-Die Raspberry-Pi-Aufsteckleiste passt nicht direkt auf den XIAO.
+**Status:** Software-Build und Tests ersetzen keinen Versuch am echten Board.
+Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
+angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
+Flugwetterberatung.
 
-### Verdrahtung am XIAO
+## USB flashen
 
-**Stromversorgung vor dem Verdrahten trennen.** Das Flachbandkabel des Panels
-gehoert in den Driver HAT. Dessen beschriftete SPI-Anschluesse mit den folgenden
-XIAO-Pads verbinden; nach Signalnamen, nicht nach Kabelfarben arbeiten:
+Die GitHub Action **XIAO ESP-IDF firmware** erzeugt das ZIP-Artefakt
+**xiao-flat-USB-firmware**. Daraus nur die Datei
+**`xiao-flat-all-in-one.bin`** als Komplettimage verwenden:
 
-| Driver HAT | XIAO-Pad | GPIO |
-|---|---|---:|
+1. Board ueber ein USB-Datenkabel anschliessen. Falls noetig BOOT halten,
+   RESET kurz druecken und BOOT wieder loslassen.
+2. Einen ESP-Web-Flasher in Chrome oder Edge oeffnen, zum Beispiel
+   https://espressif.github.io/esptool-js/ .
+3. Verbinden, **`xiao-flat-all-in-one.bin` bei Adresse `0x0`** auswaehlen und
+   flashen; anschliessend neu starten.
+
+Die Datei ist 8 MiB gross und enthaelt Bootloader, Partitionstabelle,
+Boot-Auswahl, Anwendung und Web-Dateisystem. **`0x0` gilt ausschliesslich fuer
+dieses Komplettimage, nicht fuer eine einzelne Anwendungsdatei.**
+`SHA256SUMS` dient zur Pruefung der heruntergeladenen Datei.
+
+Die Umstellung von Arduino auf ESP-IDF aendert die Flash-Aufteilung.
+**Vorher Einstellungen exportieren; beim ersten Umstieg den gesamten Flash
+loeschen und danach neu einrichten.** Ein kompletter Flash-Reset loescht
+WLAN-Zugang, Passwortschutz, Displayfavoriten und Sensor-Firmwarecache.
+Ein vorhandener Arduino-Sketch ist keine aktuelle Firmware mehr; der alte
+Stand bleibt in der Git-Historie erhalten.
+
+Nach einer Neueinrichtung: WLAN **`BD-Groundstation`**, Standardpasswort
+**`configureme`**, Weboberflaeche normalerweise **http://192.168.4.1/**.
+WLAN-Zugang, Stationsname, Hoehe sowie exakte Laengen-/Breitenkoordinaten
+eintragen. Danach AP- und Zugriffs-Passwoerter aendern.
+BOOT beim Start setzt die Stations- und Displayeinstellungen zurueck.
+
+## Anschliessen
+
+Nur **3,3 V**, gemeinsame Masse und kurze Leitungen verwenden.
+Der Raspberry-Pi-HAT wird ueber Leitungen verbunden, nicht auf den XIAO gesteckt.
+
+| E-Paper Driver HAT | XIAO-Anschluss | GPIO |
+|---|---|---|
 | VCC | 3V3 | - |
 | GND | GND | - |
+| CLK | D0 | 1 |
 | DIN / MOSI | D1 | 2 |
-| CLK / SCK | D0 | 1 |
 | CS | D3 | 4 |
 | DC | D4 | 5 |
 | RST | D5 | 6 |
 | BUSY | D7 / RX | 44 |
 
-Nur **3,3-V-Versorgung und 3,3-V-Logik**, gemeinsame Masse, kurze Leitungen.
-Keine 5 V an XIAO-GPIOs anschliessen. Ggf. Stiftleisten und ein
-achtpoliges SPI-Kabel zusaetzlich besorgen.
-Der Driver HAT verwendet **4-wire SPI**; eine vorhandene Schnittstellenbruecke
-entsprechend der Waveshare-Anleitung einstellen.
+Der Funk bleibt auf SPI2: SCK 7, MISO 8, MOSI 9, CS 41, RESET 42, DIO1 39,
+BUSY 40, RXEN 38; TCXO ueber DIO3 mit **1,8 V**, RF-Schalter ueber DIO2.
+Das Display besitzt einen eigenen SPI3-Bus. USB ist die serielle Schnittstelle:
+UART0 darf GPIO44 nicht als RX beanspruchen. GPIO43 ist wegen des ROM-UART-TX
+**kein geeigneter Ersatz fuer BUSY**.
 
-Das Display bekommt **HSPI auf separaten Pins**. Der Wio-SX1262 bleibt auf
-seinem bisherigen SPI-Bus (GPIO7/8/9 und GPIO38-42).
-GPIO44 ist jetzt BUSY: UART0 ist abgeschaltet, der serielle
-Monitor funktioniert weiterhin ueber **USB CDC mit 115200 Baud**.
-GPIO43 bleibt frei, damit die ROM-Bootausgabe auf UART0-TX nicht gegen den
-BUSY-Ausgang des Displays treibt.
-Die belegten Anschlusspads muessen am zusammengesteckten Kit erreichbar bleiben.
+Die LED auf GPIO21 ist aktiv LOW. Eine Heltec-Batteriespannungsmessung gibt
+es auf diesem Board nicht; deren Bedienelemente sind deaktiviert.
 
-## Anzeige und Bedienung
+## Display
 
-Die folgenden vier Ansichten wurden mit den tatsaechlichen
-Firmware-Renderfunktionen und **erfundenen Empfangsdaten** erzeugt, nicht mit
-einem angeschlossenen Panel fotografiert: Radar mit vier Zielen, eine
-Wetterstation, Radar mit 20 Zielen und sechs Wetterstationen.
+- Nordorientiertes Radar mit automatischem Reichweitenwechsel, benannten
+  Gleitschirmen und Flugzeugsymbolen; rechts adaptive Pilotenliste mit Seitenwechsel.
+- **Gleitschirme am Boden werden bei FANET und FLARM als Fussgaenger dargestellt.**
+  Explizites FANET-Walking funktioniert auch ohne zuvor empfangenen Flugzeugtyp.
+  FANET-Bodenpakete enthalten keinen Flugzeugtyp; ein zuvor erkannter Typ bleibt
+  deshalb erhalten. Ein unbekanntes Bodenobjekt wird nicht als Flugzeug erfunden.
+- Flugspuren zeigen ausschliesslich die **letzten drei Minuten** gemessener
+  Positionen, mit ungefaehr zehn Sekunden Abstand zwischen gespeicherten Punkten.
+  Empfangsluecken innerhalb dieses Fensters werden geradlinig verbunden;
+  diese Verbindung ist keine Messung des tatsaechlichen Flugwegs.
+  Aeltere Punkte und Luecken ueber drei Minuten werden nie verbunden.
+  Beim Landen endet die Flugspur.
+- **Drei Minuten ohne neue Positionsmeldung:** Ziel verschwindet aus Radar
+  und Pilotenliste, auch als Favorit. Ein neuer Empfang bringt es zurueck.
+  Die sichtbare Umsetzung erfolgt beim naechsten Display-Refresh.
+- Wetterstationen stehen bei Pilotenempfang kompakt links oben. Ohne Piloten
+  werden sie gross angezeigt, eine einzelne Station nutzt die ganze Flaeche.
+  Mehrere Stationen erhalten angepasste Kacheln und gegebenenfalls Seiten.
+  Messwerte werden nach 15 Minuten ohne Empfang entfernt.
+- Ohne Piloten wechseln Wetterstationen und Vorhersage etwa alle 30 Sekunden.
+  Ohne Piloten und Wetterstationen erscheint nur die Vorhersage.
+- Aktualisierung etwa alle zehn Sekunden; regelmaessiger Vollrefresh gegen
+  Geisterbilder. Eine Bildschirmaktualisierung dauert mehrere Sekunden.
+  Fehlendes BUSY-Signal fuehrt zu einem begrenzten Fehler statt einer Endlosschleife.
 
-![Radar- und Wetteransichten mit simulierten Empfangsdaten](docs/display-preview.png)
+Unter **Settings / E-Paper / Radar** kann das Display abgeschaltet werden
+(das letzte E-Paper-Bild bleibt physikalisch sichtbar). Dort sind sechs
+geordnete Favoriten moeglich: `FANET:ABC123`, `FLARM:ABC123`, `ADSL:ABC123`,
+sechsstellige Hex-Adresse oder exakter empfangener Name, plus optionaler Alias.
+Nur empfangene, aktuelle Favoriten werden oben festgehalten. Danach folgen
+die uebrigen Ziele. Die Einstellungen werden getrennt in NVS gespeichert,
+sind im Konfigurationsexport enthalten und benutzen den originalen Passwortschutz.
 
-- **Mit Flugzielen:** nordorientiertes Radar links, Pilotenliste rechts.
-  Gleitschirme bekommen ein Schirmsymbol, Drachen ein Dreieck,
-  Flugzeuge/Segelflugzeuge ein Flugzeugsymbol. Hubschrauber und Ballons werden
-  ebenfalls unterschieden, Bodenziele als Quadrat angezeigt.
-  Automatischer Radius mit Reservemarge und Hysterese; die Stationsposition
-  muss zuvor korrekt im WLAN gespeichert sein.
-- **Namen:** empfangener Name, sonst Funkadresse. Ein Favoriten-Anzeigename
-  ersetzt beides. Die Beschriftungslogik sucht freie Plaetze um jedes Symbol
-  und vermeidet andere Namen, Symbole und die Stationsbeschriftung.
-  Bei extrem dichter Belegung bleiben nicht platzierbare Namen nur rechts
-  sichtbar; die Anzeige nennt deren Anzahl. Lange Radarnamen werden gekuerzt.
-- **Pilotenliste:** bis zu 20 gleichzeitig gespeicherte Ziele. Je nach Anzahl
-  grosse, mittlere oder kompakte Zeilen, maximal zehn pro Seite.
-  Mehr Ziele wechseln alle zehn Sekunden seitenweise durch.
-  Empfangene Favoriten bleiben auf jeder Seite oben, in Rangfolge 1 bis 6.
-  Nicht empfangene/veraltete Favoriten belegen keinen Platz.
-- **Wetter und Piloten:** oben links zwei kompakte Wetterzeilen; weitere
-  Stationen wechseln automatisch. Ohne frische Flugziele nutzt Wetter den
-  ganzen Bildschirm: eine Station als Grossansicht, mehrere als adaptive
-  Kacheln, maximal sechs pro Seite mit automatischem Seitenwechsel.
-  Bis zu 20 Wetterstationen sind gespeichert.
-- **Aktualitaet:** Flugziele verschwinden nach zwei Minuten ohne neues Paket,
-  Wetter nach 15 Minuten. Die Altersbestimmung verwendet `millis()`, nicht NTP;
-  die Anzeige funktioniert auch ohne Internet. Fehlende Wetterwerte erscheinen
-  als `--`, nicht als erfundene Nullwerte.
+## Dreitagesvorhersage
 
-Unter **Settings > E-Paper / Flugradar** den Schalter und bis zu sechs Favoriten
-mit **Display speichern** sichern. Das wird getrennt von WLAN-/Stationsdaten in
-NVS gespeichert und gilt ohne Neustart beim naechsten Displayzyklus.
-Favoriten sind **keine Empfangsfilter**: andere Piloten bleiben sichtbar.
+Standort sind die gespeicherten GPS-Koordinaten der Bodenstation, nicht der
+Browserstandort. Die Station benoetigt Internet und eine gueltige NTP-Uhrzeit.
+HTTPS prueft das Serverzertifikat ueber das ESP-IDF-Zertifikatsbuendel.
 
-| Favoriteneingabe | Bedeutung |
-|---|---|
-| `FANET:ABC123` | Genau diese FANET-Adresse |
-| `FLARM:ABC123` | Genau diese FLARM-Adresse |
-| `ADSL:ABC123` | Genau diese ADS-L-Adresse |
-| `ABC123` | Adresse, unabhaengig vom Funkprotokoll |
-| `Anna` | Vollstaendiger empfangener Name, ohne Beachtung der Gross-/Kleinschreibung |
+**ICON-D2 reicht nur bis 48 Stunden.** Pro Stunde wird ein vollstaendiger
+ICON-D2-Datensatz bevorzugt, fehlende Stunden kommen aus **ICON-EU**.
+Jeder Tag zeigt eindeutig `ICON-D2`, `ICON-EU` oder `ICON-D2 + ICON-EU`.
+Die drei lokalen Kalendertage zeigen Minimum/Maximum der Temperatur,
+Niederschlagssumme, Wind-/Boeen-Maxima und ein gezeichnetes Wettersymbol.
+Unvollstaendige Tagesabdeckung, fehlende Daten, Abruffehler und veraltete
+Vorhersagen werden nicht durch erfundene Nullwerte ersetzt.
 
-Zusaetzlich kann z.B. der Anzeigename `Anna` fuer eine feste Adresse gesetzt
-werden. Das ist bei FLARM sinnvoll, wenn kein Name mitgesendet wird.
-Bei gleichem Namen mehrerer Ziele wird nur eines pro Favoritenrang festgehalten;
-fuer eindeutige Zuordnung eine protokollspezifische Adresse verwenden.
-Wechselnde Funkadressen muessen nachgepflegt werden. Umlaute werden fuer die
-Display-Schrift als `ae/oe/ue/ss` dargestellt.
+Abruf normalerweise stuendlich, bei Fehlern fruehestens nach fuenf Minuten;
+nach Ortswechsel oder erneuter WLAN-Verbindung frueher. Bei abgeschaltetem
+Display erfolgen keine neuen Abrufe. Nach drei Stunden gilt der Cache als
+veraltet; Daten fuer einen vorherigen Stationsstandort werden nicht angezeigt.
 
-Das Panel aktualisiert alle zehn Sekunden, mit einer Vollaktualisierung alle
-zwoelf Bilder gegen Ghosting, dazwischen Teilaktualisierungen. Ein separater
-FreeRTOS-Task und unveraenderliche Datenschnappschuesse entkoppeln das Display
-vom Funkempfang. Der Bildpuffer umfasst nur **48 Zeilen = 4.800 Bytes**;
-zusaetzlich benoetigt die Erweiterung RAM fuer Task, Queue, Daten und Layout.
-Es ist keine PSRAM erforderlich.
+Daten: **DWD / Open-Meteo**, CC BY 4.0, https://open-meteo.com/en/docs/dwd-api .
+Die kostenlose API ist fuer nichtkommerzielle Nutzung vorgesehen.
 
-**Ausschalten bedeutet keine weiteren Displayupdates; das letzte Bild bleibt
-physikalisch sichtbar.** Bei BUSY-Timeout wird die Anzeige gestoppt und ein
-Fehler in Webstatus/seriellem Monitor gemeldet; nach Kabelkontrolle im WLAN
-aus- und wieder einschalten. Ein Funkempfaenger plus E-Paper ist **kein
-Kollisionswarner oder Navigationsinstrument**. E-Paper hat keine Beleuchtung.
-Die Firmware ist ohne angeschlossenes reales Kit entwickelt; Verdrahtung,
-Panelrevision, Spannungsversorgung und Empfang unter Displaylast muessen am
-Geraet bestaetigt werden.
+## Selbst bauen
 
-## Firmwarebasis und Arduino-Installation
-
-FANET/OGN-Bodenstation fuer das **Seeed XIAO ESP32S3 + Wio-SX1262 Kit
-(862-930 MHz)**. Die Firmware ersetzt den bisherigen Projektstand und basiert
-neu auf [Breezedude/breezedudeGS](https://github.com/Breezedude/breezedudeGS),
-Branch **`arduino`**, Commit `11fa9ceeb8d043680164cbf9206c873a64dda464`.
-Die aktuelle `main`-Version des Originals verwendet ESP-IDF; hier wird bewusst
-die Arduino-Basis verwendet.
-
-Die Einstellungen verwenden das Kartenlayout aus **BreezedudeGS V0.7.4**
-(`9e2ab9ba8a34e1f5aa7be83f7d4a61e6ceca29c0`), mit den hier vorhandenen
-Arduino-Funktionen. WLAN und Stationsdaten werden getrennt gespeichert.
-Nur in der ESP-IDF-Version vorhandene Funktionen sind sichtbar, aber gesperrt;
-Akkuerfassung, Schlafmodus und automatische Heltec-Updates bleiben fuer dieses
-XIAO-Kit deaktiviert.
-
-Die FLARM-/ADS-L-Decoder und Manchester-Decodierung stammen aus V0.7.4.
-Zusaetzlich prueft FLARM-V7 den entschluesselten Zeitstempel: Bei bis zu zwei
-Sekunden Uhrzeitversatz werden die Nachbarsekunden untersucht. Passen mehrere
-Zeitschluessel zu einer plausiblen Position, wird das Paket mit einer
-Diagnosemeldung verworfen statt eine moeglicherweise falsche Position zu senden.
-FLARM-V6 bleibt unveraendert. Uebernommen wurden FANET-Bodentracking-Onlineflags und
-die OGN/APRS-Korrekturen dieser Version: Protokollkennung, Flugzeugtypen,
-Datenschutzbits, Positionspraezision und UTC-Zeit. FANET-Bodenpositionen mit
-Status **Walking** werden pro Absender hoechstens einmal pro Minute an OGN
-weitergeleitet, ohne erfundene Hoehe. Andere Bodenstatus bleiben lokal.
-Fuer FLARM/ADS-L wird kein kuenstlicher SNR-Wert gesendet, da diese Arduino-Basis
-keine Rauschbodenmessung bereitstellt. Funkparameter, Empfangszeitfenster und
-XIAO-TCXO/RF-Schalter bleiben unveraendert; RadioLib-8-/ESP-IDF-Treiber werden
-nicht in die Arduino-Basis kopiert. **FAMP ist nicht enthalten.**
-
-**Nur einen Sketch kopieren und flashen:**
-[`arduino/xiao_breezeGS/xiao_breezeGS.ino`](arduino/xiao_breezeGS/xiao_breezeGS.ino).
-Er enthaelt den gesamten Code und die Weboberflaeche. Keine weiteren
-Sketch-Dateien, kein PlatformIO, kein LittleFS-Plugin und kein separater
-Dateisystem-Upload sind erforderlich.
-
-## Arduino IDE
-
-1. Arduino IDE 2 installieren. Im Boardverwalter **esp32 by Espressif Systems,
-   Version 2.0.17**, installieren. Falls das Paket nicht angeboten wird, unter
-   Einstellungen diese zusaetzliche Boardverwalter-URL eintragen:
-   `https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json`.
-2. Im Bibliotheksverwalter folgende Bibliotheken installieren; die angegebenen
-   Versionen verwenden, insbesondere **nicht RadioLib 8**:
-
-   | Bibliothek | Version |
-   |---|---|
-   | RadioLib | 7.1.1 |
-   | Time | 1.6.1 |
-   | ESP Async WebServer | 3.7.9 |
-   | Async TCP | 3.4.5 |
-   | ArduinoJson | 7.4.2 |
-   | GxEPD2 | 1.6.9 |
-   | Adafruit GFX Library | 1.12.4 |
-   | Adafruit BusIO | 1.17.4 |
-
-   WiFi, SPI, Preferences, LittleFS, DNSServer und HTTPClient gehoeren bereits
-   zum ESP32-Boardpaket. Bluetooth wird von dieser Bodenstation nicht verwendet.
-3. Die oben verlinkte `.ino`-Datei oeffnen, **Raw** waehlen und den **gesamten
-   Inhalt** in einen neuen Arduino-Sketch kopieren. Als `xiao_breezeGS` speichern.
-   Keine alten Sketch-Tabs oder andere Projektdateien hinzufuegen.
-4. Unter Werkzeuge einstellen:
-
-   | Einstellung | Wert |
-   |---|---|
-   | Board | **XIAO_ESP32S3** |
-   | Flash Size | **8MB (64Mb)** |
-   | Partition Scheme | **Default with spiffs (3MB APP/1.5MB SPIFFS)** |
-   | USB Mode | **Hardware CDC and JTAG** |
-   | USB CDC On Boot | **Enabled** |
-   | Flash Mode | **QIO 80MHz** |
-   | PSRAM | **Disabled** (nicht erforderlich) |
-   | Port | USB-Port des XIAO |
-
-5. Eine passende **868-MHz-Antenne anschliessen**, das zusammengesteckte Kit
-   ueber USB verbinden und **Hochladen** anklicken. Wird es nicht erkannt:
-   BOOT gedrueckt halten, Reset kurz druecken, BOOT loslassen und den neu
-   erschienenen Port auswaehlen. Nach dem Upload BOOT loslassen und Reset
-   druecken. BOOT nicht beim normalen Start gedrueckt halten, ausser zum
-   Zuruecksetzen der Einstellungen.
-
-Beim ersten Start formatiert die Firmware eine unformatierte
-Dateisystempartition und installiert die eingebaute Weboberflaeche automatisch.
-Bei einer geaenderten Weboberflaeche wird sie beim naechsten Start erneuert.
-Bestehende WLAN- und Stationsdaten in NVS werden dabei nicht geloescht; nach
-dem Austausch alter Firmware diese Einstellungen kontrollieren.
-Ein falsches Partitionsschema wird gemeldet, **nicht** automatisch umgeschrieben.
-
-## Einrichtung
-
-Mit dem WLAN **BD-Groundstation**, Passwort **configureme**, verbinden und
-**http://192.168.4.1/** oeffnen. Eigenes WLAN, Stationsname, genaue Position und
-Hoehe eintragen. APRS/OGN und Breezedude-Weiterleitung erst nach korrekter
-Einrichtung einschalten. Fuer die Diagnose den seriellen Monitor mit
-**115200 Baud** verwenden.
-
-Zum Zuruecksetzen: Reset kurz druecken, unmittelbar danach die **BOOT-Taste
-(GPIO0)** etwa eine Sekunde gedrueckt halten. Die aktive LOW-LED auf GPIO21
-bestaetigt das Zuruecksetzen. Gemeint ist die BOOT-Taste des XIAO, nicht eine
-eventuell vorhandene Taste der Erweiterungsplatine.
-
-## Hardwareanpassung
-
-Das Wio-Modul wird mit dem vorgesehenen Board-to-Board-Stecker des Kits
-verbunden; keine alternative SPI-Verdrahtung erforderlich.
-
-| Signal | XIAO-GPIO |
-|---|---:|
-| SCK / MISO / MOSI | **7 / 8 / 9** |
-| NSS / RESET | **41 / 42** |
-| DIO1 / BUSY | **39 / 40** |
-| RXEN / RF-Switch | **38** |
-| Status-LED, aktiv LOW | **21** |
-| BOOT-Taste, aktiv LOW | **0** |
-
-Der SX1262 verwendet **1,8 V TCXO ueber DIO3**, den DIO2-RF-Schalter und
-zusaetzlich GPIO38 als RXEN. Diese Einstellung bleibt auch beim Wechsel
-zwischen LoRa und FSK erhalten. Die FANET-Funkparameter der Basis bleiben
-**868,2 MHz, SF7, 250 kHz, CR 4/5, Syncwort 0xF1**.
-Die Belegung entspricht der
-[Meshtastic-XIAO-Variante](https://github.com/meshtastic/firmware/blob/master/variants/esp32s3/seeed_xiao_s3/variant.h)
-fuer SPI, SX1262, TCXO und RXEN sowie den
-[Arduino-XIAO-Pins](https://github.com/espressif/arduino-esp32/blob/2.0.17/variants/XIAO_ESP32S3/pins_arduino.h)
-fuer SPI und LED.
-
-Erhalten sind FANET-Empfang, OGN/APRS, Breezedude-Weiterleitung, Weboberflaeche,
-optionaler FLARM/ADS-L-Empfang und LoRa-Updates/Remote-Konfiguration der
-Breezedude-Sensoren. Das Kit wird damit **nicht zu einem Meshtastic-Knoten**;
-die Meshtastic-Firmware wird durch diese Bodenstationsfirmware ersetzt.
-
-Das XIAO hat keinen eingebauten Batteriespannungsteiler. Batteriespannung,
-Unterspannungsschutz und der daran gekoppelte Schlafmodus sind deshalb
-deaktiviert; es werden keine erfundenen Batteriewerte angezeigt.
-**Automatische Heltec-Firmwareupdates sind gesperrt**, damit sie die
-XIAO-Anpassung nicht ueberschreiben. Aktualisierungen erfolgen mit diesem
-Arduino-Sketch oder dessen ueber die Arduino IDE exportierter App-Binaerdatei
-ueber den manuellen Web-Updater. Keine Heltec- oder ESP-IDF-Binaerdateien verwenden.
-
-## Entwicklung
-
-`src/` enthaelt die angepasste Arduino-Quellbasis, `www/` die Weboberflaeche.
-Nach Aenderungen den Einzel-Sketch mit Python 3 neu erzeugen:
+ESP-IDF **v5.5.6**, Ziel `esp32s3`, 8-MB-Flash. Das Projekt waehlt die
+XIAO-Defaults und `partitions_xiao.csv` automatisch.
 
 ```sh
-python tools/build_sketch.py
+idf.py build
+python tools/merge_firmware.py
 python -m unittest discover -s tests
-arduino-cli compile \
-  --fqbn esp32:esp32:XIAO_ESP32S3:USBMode=hwcdc,CDCOnBoot=default,FlashSize=8M,PartitionScheme=default_8MB,PSRAM=disabled \
-  arduino/xiao_breezeGS
+node --check www/app.js
 ```
 
-Der Generator bettet gzip-Webdateien reproduzierbar ein. Die benoetigten
-Vorwaertsdeklarationen und die Trennung gleichnamiger privater Decoder-Helfer
-sind fuer die Zusammenfuehrung in einen Arduino-Sketch erforderlich.
-Die kompilierte Firmware ist nicht am realen Kit hardwaregetestet.
+Der Bildspeicher benoetigt 48.000 Bytes. Wenn verfuegbar wird octales PSRAM
+benutzt; der Rueckfall auf internen RAM wird protokolliert. Funk, Display und
+Wetterabruf besitzen getrennte Tasks. Der Wetterabruf ist groessenbegrenzt.
 
-## Lizenz
+## Herkunft und Lizenzen
 
-Copyright 2025 Breezedude. **CC BY-NC 4.0, nur nichtkommerzielle Nutzung**,
-siehe [LICENSE.txt](LICENSE.txt). Die XIAO-Anpassungen werden unter denselben
-Bedingungen bereitgestellt. Kommerzielle Nutzung erfordert eine separate
-Genehmigung des Rechteinhabers. Upstream-Herkunft und Aenderungen sind oben
-dokumentiert.
+Basis: Breezedude/BreezedudeGS, Tag V0.7.4. Die urspruengliche Lizenz
+`LICENSE.txt` bleibt gueltig. Adafruit GFX 1.12.4 liegt unter BSD-Lizenz
+(`components/gfx/license.txt`); lediglich die unbenutzte BusIO-Abhaengigkeit
+wurde aus dem Header entfernt. Der Waveshare-V2-Treiber stammt aus
+waveshareteam/e-Paper, Stand `d28b3c4cfc78eef1c6cd6e6e3013654e449d2864`,
+MIT-Lizenztext im Quellkopf; angepasst fuer ESP-IDF und begrenztes BUSY-Warten.

@@ -390,6 +390,10 @@ static bool decode_v7(uint8_t* pktBuf, float refLat, float refLon, uint32_t time
     return false;
   }
 
+  if (pkt->tstamp != (timestamp & 0x0F)) {
+    note("v7: timestamp low bits=%u (want %u)", pkt->tstamp, (unsigned)(timestamp & 0x0F));
+    return false;
+  }
   out->addr         = pkt->addr;
   out->addrType     = pkt->addr_type;
   out->aircraftType = pkt->aircraft_type;
@@ -438,6 +442,9 @@ bool flarm_decode_payload(const uint8_t* payload, float refLat, float refLon, ti
   // The key schedule of both generations depends on the transmit second, which
   // we only know approximately. Try the neighbouring seconds like GXAirCom does.
   static const int8_t offsets[] = { 0, 1, -1, 2, -2 };
+  FlarmTarget v7Candidate;
+  bool v7Found = false;
+  uint32_t v7Timestamp = 0;
 
   for (size_t i = 0; i < sizeof(offsets); i++) {
     // The decoders decrypt in place, so every attempt needs a fresh copy.
@@ -465,8 +472,21 @@ bool flarm_decode_payload(const uint8_t* payload, float refLat, float refLon, ti
       continue;
     }
 
+    if (type == 0) return true;
+    // V7 has no authenticated plaintext checksum; do not guess between keys.
+    if (v7Found) {
+      snprintf(flarm_debug_note, sizeof(flarm_debug_note),
+               "v7: ambiguous timestamps %lu and %lu - rejected",
+               (unsigned long)v7Timestamp, (unsigned long)ts);
+      return false;
+    }
+    v7Candidate = *out;
+    v7Timestamp = ts;
+    v7Found = true;
+  }
+  if (v7Found) {
+    *out = v7Candidate;
     return true;
   }
-
   return false;
 }

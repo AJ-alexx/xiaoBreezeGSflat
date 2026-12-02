@@ -264,6 +264,7 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
 
 void displayTick() {
   static flat::Snapshot snapshot;
+  static flat::TrailHistory trails;
   static uint32_t lastPublish = 0, sequence = 0;
   if (!panelQueue || !panelTaskHandle || otaUploadInProgress) return;
   const uint32_t now = millis();
@@ -298,7 +299,7 @@ void displayTick() {
   store_lock();
   for (int i = 0; i < MAX_DEVICES; ++i) {
     const trackingData& t = trackingStore[i];
-    if (t.received && now - t.receivedMs < flat::TARGET_TTL_MS &&
+    if (flat::targetFresh(t.received, t.receivedMs, now) &&
         flat::validPosition(t.lat, t.lon)) {
       flat::Target& target = snapshot.targets[snapshot.targetCount++];
       snprintf(target.id, sizeof(target.id), "%02X%04X", t.vid, t.fanet_id);
@@ -314,6 +315,7 @@ void displayTick() {
       target.climb = t.climb;
       target.heading = t.heading;
       target.ageMs = now - t.receivedMs;
+      trails.update(target, t.receivedMs, now);
     }
     store_unlock();
     const weatherData& w = weatherStore[i];

@@ -1,3 +1,4 @@
+import json
 import subprocess
 import unittest
 from pathlib import Path
@@ -6,52 +7,67 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DisplayWebTest(unittest.TestCase):
-    def test_six_favorites_are_saved_separately_and_utf8_limits_are_enforced(self):
+    def test_display_payload_authentication_and_utf8_limits(self):
         source = (ROOT / "www/app.js").read_text()
-        save_display = source[source.index("function saveDisplay()"):
-                              source.index("function saveWiFi()")]
+        functions = source[source.index("const DISPLAY_FIELDS"):
+                           source.index("function writeField")]
+        send = source[source.index("function send(obj)"):
+                      source.index("function setConnected")]
         script = r'''
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
-const fields = { displayEnabled: { checked: false } };
+const fields = {
+  displayEnabled: { type: 'checkbox', checked: false },
+  displayFavorites: {},
+  saveDisplayBtn: { addEventListener: (_, callback) => { save = callback; } },
+};
 for (let i = 1; i <= 6; i++) {
-  fields[`displayFavorite${i}`] = { value: ` FANET:00000${i} ` };
-  fields[`displayLabel${i}`] = { value: ` Pilot ${i} ` };
+  fields[`displayFavorite${i}`] = { value: `FANET:00000${i}` };
+  fields[`displayLabel${i}`] = { value: `Pilot ${i}` };
 }
+let save;
 const messages = [], errors = [];
 const context = {
-  TextEncoder,
-  getEl: key => fields[key],
-  wsSend: data => messages.push(JSON.parse(JSON.stringify(data))),
-  showToast: error => errors.push(error),
+  TextEncoder, $: key => fields[key], connected: true,
+  unlocked: () => true, openAuth: () => { throw Error('unexpected auth prompt'); },
+  toast: message => errors.push(message),
+  state: { config: null }, auth: { token: 'test-session-token' },
+  WebSocket: { OPEN: 1 },
+  ws: { readyState: 1, send: text => messages.push(JSON.parse(text)) },
 };
 vm.createContext(context);
 vm.runInContext(SOURCE, context);
-vm.runInContext("saveDisplay()", context);
+save();
 assert.equal(messages.length, 1);
-assert.equal(messages[0].cmd, "save_display");
+assert.equal(messages[0].cmd, 'save_display');
 assert.equal(messages[0].displayEnabled, false);
-assert.equal(Object.keys(messages[0]).length, 14);
+assert.equal(messages[0].auth, 'test-session-token');
+assert.equal(Object.keys(messages[0]).length, 15);
 for (let i = 1; i <= 6; i++) {
   assert.equal(messages[0][`displayFavorite${i}`], `FANET:00000${i}`);
   assert.equal(messages[0][`displayLabel${i}`], `Pilot ${i}`);
 }
-fields.displayFavorite1.value = "ä".repeat(25);
-vm.runInContext("saveDisplay()", context);
+fields.displayFavorite1.value = 'ä'.repeat(25);
+save();
 assert.equal(messages.length, 1);
 assert.equal(errors.length, 1);
-fields.displayFavorite1.value = "a".repeat(48);
-fields.displayLabel1.value = "ü".repeat(17);
-vm.runInContext("saveDisplay()", context);
+fields.displayFavorite1.value = 'a'.repeat(48);
+fields.displayLabel1.value = 'ü'.repeat(17);
+save();
 assert.equal(messages.length, 1);
 assert.equal(errors.length, 2);
-fields.displayLabel1.value = "ü".repeat(16);
+fields.displayLabel1.value = 'ü'.repeat(16);
 fields.displayEnabled.checked = true;
-vm.runInContext("saveDisplay()", context);
+save();
 assert.equal(messages.length, 2);
 assert.equal(messages[1].displayEnabled, true);
+context.connected = false;
+save();
+assert.equal(messages.length, 2);
+assert.equal(errors.length, 3);
 '''
-        subprocess.run(["node", "-e", "const SOURCE = " + repr(save_display) + ";\n" + script],
+        subprocess.run(["node", "-e",
+                        "const SOURCE = " + json.dumps(send + functions) + ";\n" + script],
                        check=True)
 
 

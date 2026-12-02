@@ -9,6 +9,62 @@
 using namespace flat;
 
 int main() {
+  assert(!targetFresh(false, 0, 0));
+  assert(targetFresh(true, 0, 179999));
+  assert(!targetFresh(true, 0, 180000));
+  assert(!targetFresh(true, 0, 180001));
+  assert(targetFresh(true, 180001, 180001));
+  const uint32_t lastBeforeWrap = UINT32_MAX-90000;
+  assert(targetFresh(true, lastBeforeWrap, lastBeforeWrap+179999u));
+  assert(!targetFresh(true, lastBeforeWrap, lastBeforeWrap+180000u));
+  {
+    TrailHistory history;
+    Target target;
+    strcpy(target.id, "ABCDEF");
+    target.lat = 48;
+    target.lon = 11;
+    history.update(target, 0, 0);
+    assert(target.trailCount == 1);
+    history.update(target, 0, 5000);
+    assert(target.trailCount == 1 && target.trail[0].ageMs == 5000);
+    target.lat = 48.01;
+    history.update(target, 180000, 180000);
+    assert(target.trailCount == 2 && target.trail[0].ageMs == 180000);
+    history.update(target, 180000, 180001);
+    assert(target.trailCount == 1 && target.trail[0].ageMs == 1);
+    target.protocol = 1;
+    history.update(target, 180002, 180002);
+    assert(target.trailCount == 1);
+    target.airborne = false;
+    history.update(target, 180003, 180003);
+    assert(target.trailCount == 0);
+    target.airborne = true;
+    history.update(target, 180004, 180004);
+    assert(target.trailCount == 1);
+    for (uint32_t t = 190004; t < 600000; t += 1000) {
+      target.lat += 0.00001;
+      history.update(target, t, t);
+      assert(target.trailCount <= TRAIL_POINTS);
+      assert(target.trail[0].ageMs <= TRAIL_TTL_MS);
+    }
+    TrailHistory wrap;
+    const uint32_t beforeWrap = UINT32_MAX-90000;
+    wrap.update(target, beforeWrap, beforeWrap);
+    const uint32_t afterWrap = beforeWrap+180000u;
+    wrap.update(target, afterWrap, afterWrap);
+    assert(target.trailCount == 2 && target.trail[0].ageMs == 180000);
+    wrap.update(target, afterWrap, afterWrap+1);
+    assert(target.trailCount == 1);
+    TrailHistory longGap;
+    longGap.update(target, 0, 0);
+    longGap.update(target, 180001, 180001);
+    assert(target.trailCount == 1);
+    Point start(-10000, 282), end(10000, 282);
+    assert(clipRadarSegment(start, end));
+    assert(start.x == 85 && end.x == 365 && start.y == 282 && end.y == 282);
+    start = Point(0, 0); end = Point(799, 0);
+    assert(!clipRadarSegment(start, end));
+  }
   Target walker;
   walker.aircraft = 1;
   assert(!isPedestrian(walker));
