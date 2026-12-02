@@ -5,12 +5,18 @@ on:
     branches: [main, esp-idf-display]
   pull_request:
   workflow_dispatch:
+    inputs:
+      widget_probe:
+        description: Inspect the public Breezedude widget SVG without rebuilding firmware
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   firmware:
+    if: ${{ !inputs.widget_probe }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -49,3 +55,18 @@ jobs:
       - run: node --check www/app.js
       - name: Verify the live DWD multi-model API contract
         run: python tools/check_forecast_api.py
+      - name: Fetch public Breezedude widget samples
+        if: ${{ inputs.widget_probe }}
+        run: |
+          mkdir -p widget-samples
+          for style in timeline rose; do
+            curl --fail --show-error --location --max-time 25 --max-filesize 262144 \
+              "https://breezedude.de/widget/47800.svg?theme=light&style=${style}&lang=de&unit=kmh&t=120" \
+              -o "widget-samples/${style}.svg"
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.widget_probe }}
+        with:
+          name: breezedude-widget-samples
+          path: widget-samples/*.svg
+          if-no-files-found: error
