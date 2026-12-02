@@ -6,11 +6,17 @@ hwInfoData hwInfoStore[HWINFO_MAX_STATIONS];
 hwInfoStationHistory hwInfoHistory[HWINFO_MAX_STATIONS];
 
 int storeWeatherData(const weatherData& newData) {
-    return storeFanetData(weatherStore, MAX_DEVICES, newData);
+    const int index = storeFanetData(weatherStore, MAX_DEVICES, newData);
+    weatherStore[index].receivedMs = millis();
+    weatherStore[index].received = true;
+    return index;
 }
 
 int storeTrackingData(const trackingData& newData) {
-    return storeFanetData(trackingStore, MAX_DEVICES, newData);
+    const int index = storeFanetData(trackingStore, MAX_DEVICES, newData);
+    trackingStore[index].receivedMs = millis();
+    trackingStore[index].received = true;
+    return index;
 }
 
 int storeHwInfoData(const hwInfoData& newData) {

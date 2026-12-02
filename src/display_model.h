@@ -1,0 +1,92 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+namespace flat {
+
+constexpr int MAX_TARGETS = 20;
+constexpr int MAX_WEATHER = 20;
+constexpr int FAVORITES = 6;
+constexpr uint32_t TARGET_TTL_MS = 120000;
+constexpr uint32_t WEATHER_TTL_MS = 900000;
+constexpr uint32_t REFRESH_MS = 10000;
+
+struct Favorite {
+  char match[49] = {};
+  char label[33] = {};
+};
+
+struct DisplayConfig {
+  uint32_t version = 1;
+  bool enabled = true;
+  Favorite favorites[FAVORITES];
+};
+
+struct Target {
+  char id[7] = {};
+  char name[49] = {};
+  uint8_t protocol = 0;
+  uint8_t aircraft = 0;
+  bool airborne = true;
+  double lat = 0, lon = 0;
+  float altitude = 0, speed = 0, climb = 0, heading = 0;
+  uint32_t ageMs = 0;
+};
+
+struct Weather {
+  char id[7] = {};
+  char name[49] = {};
+  bool hasTemp = false, hasWind = false, hasHumidity = false, hasPressure = false;
+  float temp = 0, wind = 0, gust = 0, direction = 0, humidity = 0, pressure = 0;
+  uint32_t ageMs = 0;
+};
+
+struct Snapshot {
+  DisplayConfig config;
+  bool stationValid = false;
+  double lat = 0, lon = 0;
+  char station[16] = {};
+  uint32_t sequence = 0;
+  int targetCount = 0, weatherCount = 0;
+  Target targets[MAX_TARGETS];
+  Weather weather[MAX_WEATHER];
+};
+
+struct Point {
+  int x, y;
+  Point(int x = 0, int y = 0) : x(x), y(y) {}
+};
+
+struct Rect {
+  int x, y, w, h;
+  Rect(int x = 0, int y = 0, int w = 0, int h = 0) : x(x), y(y), w(w), h(h) {}
+};
+
+struct RadarLabel {
+  Rect rect;
+  bool visible = false;
+  char text[25] = {};
+};
+
+struct Layout {
+  int order[MAX_TARGETS] = {};
+  int favoriteRank[MAX_TARGETS] = {};
+  int visible[MAX_TARGETS] = {};
+  int visibleCount = 0, pinnedCount = 0;
+  int page = 0, pages = 1, rowHeight = 0;
+  float rangeKm = 1;
+  Point points[MAX_TARGETS];
+  RadarLabel labels[MAX_TARGETS];
+};
+
+bool validPosition(double lat, double lon);
+bool overlaps(const Rect& a, const Rect& b);
+void asciiText(char* out, size_t capacity, const char* text);
+int favoriteRank(const DisplayConfig& config, const Target& target);
+const char* targetName(const Snapshot& snapshot, int index);
+float distanceKm(double lat1, double lon1, double lat2, double lon2);
+float niceRange(float km);
+Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRange = 0);
+
+}  // namespace flat

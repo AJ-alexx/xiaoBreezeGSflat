@@ -95,6 +95,8 @@ const String trck_acft_names[8] = {"Other","Paraglider","Hangglider","Balloon","
 
 template <typename Derived>
 struct FanetBase {
+    uint32_t receivedMs = 0;
+    bool received = false;
     String name;
     String devId;
     uint8_t vid;

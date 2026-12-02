@@ -4,7 +4,7 @@
 #error "Select XIAO_ESP32S3 in the Arduino IDE."
 #endif
 
-#define FW_VERSION "0.6.8-xiao.1"
+#define FW_VERSION "0.6.8-flat.1"
 #define BREEZEDUDE_GS_ENABLE_LORA_OTA 1
 #define BREEZEDUDE_GS_ENABLE_FSK_RX 1
 #define BREEZEDUDE_RADIO_SX1276 0
@@ -26,4 +26,10 @@
 #define PIN_LORA_RXEN 38
 #define PIN_LED 21
 #define PIN_USERBTN 0
+#define PIN_EPD_SCK 1
+#define PIN_EPD_MOSI 2
+#define PIN_EPD_CS 4
+#define PIN_EPD_DC 5
+#define PIN_EPD_RST 6
+#define PIN_EPD_BUSY 43
 #define RADIO_SX1262_TCXO_V 1.8f

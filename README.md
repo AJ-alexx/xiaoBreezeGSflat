@@ -1,4 +1,114 @@
-# xiao-breezeGS
+# xiaoBreezeGSflat
+
+FANET-/FLARM-/ADS-L-Bodenstation mit **7,5-Zoll-Schwarz-Weiss-E-Paper-Radar**
+fuer **Seeed XIAO ESP32S3 + Wio-SX1262 Kit**.
+Basis ist `AJ-alexx/xiao-breezeGS`; Funkkonfiguration und Weboberflaeche bleiben
+erhalten. Zusaetzlich gibt es eine Display-Karte im WLAN-Einstellungsbereich.
+
+## Das passende Display
+
+**Waveshare 7.5inch e-Paper HAT V2**, 800 x 480, Schwarz/Weiss,
+Artikel **RPI-EINK75**, EAN **5904422338558**, mit **ePaper Driver HAT**.
+Treiberprofil: `GxEPD2_750_T7` (GDEW075T7 / GD7965).
+Nicht fuer die alte 640-x-384-Version, Rot-/Gelb-Displays oder NFC-Displays.
+Falls der Haendler unter gleicher Artikelnummer eine andere Panelrevision
+liefert, vor dem Anschliessen die Panelkennung mit diesem Profil vergleichen.
+Die Raspberry-Pi-Aufsteckleiste passt nicht direkt auf den XIAO.
+
+### Verdrahtung am XIAO
+
+**Stromversorgung vor dem Verdrahten trennen.** Das Flachbandkabel des Panels
+gehoert in den Driver HAT. Dessen beschriftete SPI-Anschluesse mit den folgenden
+XIAO-Pads verbinden; nach Signalnamen, nicht nach Kabelfarben arbeiten:
+
+| Driver HAT | XIAO-Pad | GPIO |
+|---|---|---:|
+| VCC | 3V3 | - |
+| GND | GND | - |
+| DIN / MOSI | D1 | 2 |
+| CLK / SCK | D0 | 1 |
+| CS | D3 | 4 |
+| DC | D4 | 5 |
+| RST | D5 | 6 |
+| BUSY | D6 / TX | 43 |
+
+Nur **3,3-V-Versorgung und 3,3-V-Logik**, gemeinsame Masse, kurze Leitungen.
+Keine 5 V an XIAO-GPIOs anschliessen. Ggf. Stiftleisten und ein
+achtpoliges SPI-Kabel zusaetzlich besorgen.
+Der Driver HAT verwendet **4-wire SPI**; eine vorhandene Schnittstellenbruecke
+entsprechend der Waveshare-Anleitung einstellen.
+
+Das Display bekommt **HSPI auf separaten Pins**. Der Wio-SX1262 bleibt auf
+seinem bisherigen SPI-Bus (GPIO7/8/9 und GPIO38-42).
+GPIO43 ist jetzt BUSY: UART0-Debugausgabe ist abgeschaltet, der serielle
+Monitor funktioniert weiterhin ueber **USB CDC mit 115200 Baud**.
+Die belegten Anschlusspads muessen am zusammengesteckten Kit erreichbar bleiben.
+
+## Anzeige und Bedienung
+
+- **Mit Flugzielen:** nordorientiertes Radar links, Pilotenliste rechts.
+  Gleitschirme bekommen ein Schirmsymbol, Drachen ein Dreieck,
+  Flugzeuge/Segelflugzeuge ein Flugzeugsymbol. Hubschrauber und Ballons werden
+  ebenfalls unterschieden, Bodenziele als Quadrat angezeigt.
+  Automatischer Radius mit Reservemarge und Hysterese; die Stationsposition
+  muss zuvor korrekt im WLAN gespeichert sein.
+- **Namen:** empfangener Name, sonst Funkadresse. Ein Favoriten-Anzeigename
+  ersetzt beides. Die Beschriftungslogik sucht freie Plaetze um jedes Symbol
+  und vermeidet andere Namen, Symbole und die Stationsbeschriftung.
+  Bei extrem dichter Belegung bleiben nicht platzierbare Namen nur rechts
+  sichtbar; die Anzeige nennt deren Anzahl. Lange Radarnamen werden gekuerzt.
+- **Pilotenliste:** bis zu 20 gleichzeitig gespeicherte Ziele. Je nach Anzahl
+  grosse, mittlere oder kompakte Zeilen, maximal zehn pro Seite.
+  Mehr Ziele wechseln alle zehn Sekunden seitenweise durch.
+  Empfangene Favoriten bleiben auf jeder Seite oben, in Rangfolge 1 bis 6.
+  Nicht empfangene/veraltete Favoriten belegen keinen Platz.
+- **Wetter und Piloten:** oben links zwei kompakte Wetterzeilen; weitere
+  Stationen wechseln automatisch. Ohne frische Flugziele nutzt Wetter den
+  ganzen Bildschirm: eine Station als Grossansicht, mehrere als adaptive
+  Kacheln, maximal sechs pro Seite mit automatischem Seitenwechsel.
+  Bis zu 20 Wetterstationen sind gespeichert.
+- **Aktualitaet:** Flugziele verschwinden nach zwei Minuten ohne neues Paket,
+  Wetter nach 15 Minuten. Die Altersbestimmung verwendet `millis()`, nicht NTP;
+  die Anzeige funktioniert auch ohne Internet. Fehlende Wetterwerte erscheinen
+  als `--`, nicht als erfundene Nullwerte.
+
+Unter **Settings > E-Paper / Flugradar** den Schalter und bis zu sechs Favoriten
+mit **Display speichern** sichern. Das wird getrennt von WLAN-/Stationsdaten in
+NVS gespeichert und gilt ohne Neustart beim naechsten Displayzyklus.
+Favoriten sind **keine Empfangsfilter**: andere Piloten bleiben sichtbar.
+
+| Favoriteneingabe | Bedeutung |
+|---|---|
+| `FANET:ABC123` | Genau diese FANET-Adresse |
+| `FLARM:ABC123` | Genau diese FLARM-Adresse |
+| `ADSL:ABC123` | Genau diese ADS-L-Adresse |
+| `ABC123` | Adresse, unabhaengig vom Funkprotokoll |
+| `Anna` | Vollstaendiger empfangener Name, ohne Beachtung der Gross-/Kleinschreibung |
+
+Zusaetzlich kann z.B. der Anzeigename `Anna` fuer eine feste Adresse gesetzt
+werden. Das ist bei FLARM sinnvoll, wenn kein Name mitgesendet wird.
+Bei gleichem Namen mehrerer Ziele wird nur eines pro Favoritenrang festgehalten;
+fuer eindeutige Zuordnung eine protokollspezifische Adresse verwenden.
+Wechselnde Funkadressen muessen nachgepflegt werden. Umlaute werden fuer die
+Display-Schrift als `ae/oe/ue/ss` dargestellt.
+
+Das Panel aktualisiert alle zehn Sekunden, mit einer Vollaktualisierung alle
+zwoelf Bilder gegen Ghosting, dazwischen Teilaktualisierungen. Ein separater
+FreeRTOS-Task und unveraenderliche Datenschnappschuesse entkoppeln das Display
+vom Funkempfang. Der Bildpuffer umfasst nur **48 Zeilen = 4.800 Bytes**;
+zusaetzlich benoetigt die Erweiterung RAM fuer Task, Queue, Daten und Layout.
+Es ist keine PSRAM erforderlich.
+
+**Ausschalten bedeutet keine weiteren Displayupdates; das letzte Bild bleibt
+physikalisch sichtbar.** Bei BUSY-Timeout wird die Anzeige gestoppt und ein
+Fehler in Webstatus/seriellem Monitor gemeldet; nach Kabelkontrolle im WLAN
+aus- und wieder einschalten. Ein Funkempfaenger plus E-Paper ist **kein
+Kollisionswarner oder Navigationsinstrument**. E-Paper hat keine Beleuchtung.
+Die Firmware ist ohne angeschlossenes reales Kit entwickelt; Verdrahtung,
+Panelrevision, Spannungsversorgung und Empfang unter Displaylast muessen am
+Geraet bestaetigt werden.
+
+## Firmwarebasis und Arduino-Installation
 
 FANET/OGN-Bodenstation fuer das **Seeed XIAO ESP32S3 + Wio-SX1262 Kit
 (862-930 MHz)**. Die Firmware ersetzt den bisherigen Projektstand und basiert
@@ -51,6 +161,9 @@ Dateisystem-Upload sind erforderlich.
    | ESPAsyncWebServer | 3.7.9 |
    | AsyncTCP | 3.4.5 |
    | ArduinoJson | 7.4.2 |
+   | GxEPD2 | 1.6.9 |
+   | Adafruit GFX Library | 1.12.4 |
+   | Adafruit BusIO | 1.17.4 |
 
    WiFi, SPI, Preferences, LittleFS, DNSServer und HTTPClient gehoeren bereits
    zum ESP32-Boardpaket. Bluetooth wird von dieser Bodenstation nicht verwendet.

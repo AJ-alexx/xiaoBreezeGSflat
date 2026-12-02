@@ -28,6 +28,7 @@
 #include "recovery.h"
 #include "power_management.h"
 #include "embedded_web.h"
+#include "display_gs.h"
 
 #define SPIFFS LittleFS
 
@@ -635,7 +636,6 @@ bool wifiGaveUp = false; // kept for ABI compat, no longer used in logic
 volatile bool otaUploadInProgress = false;
 volatile bool otaUploadRejected = false;
 
-static HardwareSerial debugUart0(0);
 
 static const size_t WEB_CONSOLE_HISTORY_SIZE = 20;
 struct WebConsoleEntry { time_t ts; String msg; };
@@ -1591,13 +1591,7 @@ static void handleSerialCommands() {
 static void initSerialOutputs() {
   Serial.begin(115200);
   Serial.setDebugOutput(true);
-  debugUart0.begin(115200);
-  debugUart0.setDebugOutput(true);
-
-  // Keep both outputs active so the same firmware image works on
-  // native USB CDC boards and CP2102 UART-USB adapter boards.
-  Serial.println("[serial] debug output on USB CDC + UART0");
-  debugUart0.println("[serial] debug output on USB CDC + UART0");
+  Serial.println("[serial] USB CDC only; GPIO43 is E-Paper BUSY.");
 }
 
 void setup() {
@@ -1614,7 +1608,8 @@ void setup() {
 
     Serial.println("Press User button for reset");
     delay(1000);
-    if(digitalRead(PIN_USERBTN) == LOW){
+    const bool resetSettings = digitalRead(PIN_USERBTN) == LOW;
+    if(resetSettings){
       digitalWrite(PIN_LED,LOW);
       save_preferences(); // write default settings
       Serial.println("Reset to default settings");
@@ -1656,6 +1651,7 @@ void setup() {
   config_gs_begin();
   ota_gs_begin();
   update_aprs_settings();
+  displayBegin(resetSettings);
 
   // Signal to the web installer that serial is ready and config can be sent
   Serial.println("GS_READY");
@@ -1694,6 +1690,7 @@ void loop() {
 
   handle_fanet();
   flarm_scheduler_tick();
+  displayTick();
   //handle_dummy();
   if(settings.sendAPRS && !otaUploadInProgress){
     aprs.run(wifiConnected);

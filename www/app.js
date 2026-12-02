@@ -697,6 +697,22 @@ function getVal(id) {
     return el.value;
 }
 
+function saveDisplay() {
+    const data = { cmd: "save_display", displayEnabled: getEl("displayEnabled").checked };
+    const encoder = new TextEncoder();
+    for (let i = 1; i <= 6; i++) {
+        const match = getEl(`displayFavorite${i}`).value.trim();
+        const label = getEl(`displayLabel${i}`).value.trim();
+        if (encoder.encode(match).length > 48 || encoder.encode(label).length > 32) {
+            showToast(`Favorit ${i}: Adresse/Name maximal 48 Bytes, Anzeigename 32 Bytes.`);
+            return;
+        }
+        data[`displayFavorite${i}`] = match;
+        data[`displayLabel${i}`] = label;
+    }
+    wsSend(data);
+}
+
 function saveWiFi() {
     const data = get_inputs_from_element('div_wifi')
     wsSend({ cmd: "save_wifi", ...data });

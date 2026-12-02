@@ -10,6 +10,7 @@
 #include "power_management.h"
 #include "aprs.h"
 #include "helper.h"
+#include "display_gs.h"
 
 #define HTTPTIMEOUT 1500
 
@@ -549,6 +550,7 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
 
     else if (strcmp(cmd, "get_settings") == 0) {
         JsonDocument resp;
+        displayReadSettings(resp);
         resp["deviceName"] = settings.deviceName;
         resp["lon"] = settings.longitude;
         resp["lat"] = settings.latitude;
@@ -569,6 +571,29 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
         resp["updateBranch"] = settings.updateBranch;
         String output;
         serializeJson(resp, output);
+        client->text(output);
+    }
+
+    else if (strcmp(cmd, "save_display") == 0) {
+        String error;
+        JsonDocument response;
+        if (displaySaveSettings(doc.as<JsonVariantConst>(), error)) {
+            response["msg"] = "Displayeinstellungen gespeichert.";
+            displayReadSettings(response);
+        } else {
+            Serial.println("E-Paper settings: " + error);
+            response["msg"] = error;
+        }
+        String output;
+        serializeJson(response, output);
+        client->text(output);
+    }
+
+    else if (strcmp(cmd, "get_display") == 0) {
+        JsonDocument response;
+        displayReadSettings(response);
+        String output;
+        serializeJson(response, output);
         client->text(output);
     }
 

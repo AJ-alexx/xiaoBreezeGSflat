@@ -149,6 +149,53 @@
   </div>
   </section>
 
+  <section class="settings-card settings-display">
+    <h2>E-Paper / Flugradar</h2>
+    <div id="div_display">
+      <label class="checkbox-label">
+        <input type="checkbox" id="displayEnabled" name="displayEnabled">
+        <span>7,5-Zoll-Display einschalten<small>Waveshare RPI-EINK75, Schwarz-Weiss, 800 x 480</small></span>
+      </label>
+      <p class="settings-hint" id="displayStatus" role="status">Displaystatus wird geladen.</p>
+      <p class="settings-hint">Sechs Favoriten, von oben nach unten priorisiert. Empfangene Favoriten bleiben oben in der Pilotenliste. Alle anderen Ziele bleiben sichtbar und wechseln bei Platzmangel automatisch seitenweise.</p>
+      <p class="settings-hint">Adresse: FANET:ABC123, FLARM:ABC123 oder sechs Hex-Zeichen ohne Protokoll. Alternativ den vollstaendigen empfangenen Namen eingeben. Ein optionaler Anzeigename erscheint auch im Radar.</p>
+      <div class="display-favorites">
+        <div class="display-favorite-row">
+          <label for="displayFavorite1">Favorit 1</label>
+          <input id="displayFavorite1" type="text" maxlength="48" placeholder="FANET:ABC123 oder Name" aria-label="Favorit 1 Adresse oder Name">
+          <input id="displayLabel1" type="text" maxlength="32" placeholder="Anzeigename (optional)" aria-label="Favorit 1 Anzeigename">
+        </div>
+        <div class="display-favorite-row">
+          <label for="displayFavorite2">Favorit 2</label>
+          <input id="displayFavorite2" type="text" maxlength="48" placeholder="FLARM:ABC123 oder Name" aria-label="Favorit 2 Adresse oder Name">
+          <input id="displayLabel2" type="text" maxlength="32" placeholder="Anzeigename (optional)" aria-label="Favorit 2 Anzeigename">
+        </div>
+        <div class="display-favorite-row">
+          <label for="displayFavorite3">Favorit 3</label>
+          <input id="displayFavorite3" type="text" maxlength="48" placeholder="Adresse oder Name" aria-label="Favorit 3 Adresse oder Name">
+          <input id="displayLabel3" type="text" maxlength="32" placeholder="Anzeigename (optional)" aria-label="Favorit 3 Anzeigename">
+        </div>
+        <div class="display-favorite-row">
+          <label for="displayFavorite4">Favorit 4</label>
+          <input id="displayFavorite4" type="text" maxlength="48" placeholder="Adresse oder Name" aria-label="Favorit 4 Adresse oder Name">
+          <input id="displayLabel4" type="text" maxlength="32" placeholder="Anzeigename (optional)" aria-label="Favorit 4 Anzeigename">
+        </div>
+        <div class="display-favorite-row">
+          <label for="displayFavorite5">Favorit 5</label>
+          <input id="displayFavorite5" type="text" maxlength="48" placeholder="Adresse oder Name" aria-label="Favorit 5 Adresse oder Name">
+          <input id="displayLabel5" type="text" maxlength="32" placeholder="Anzeigename (optional)" aria-label="Favorit 5 Anzeigename">
+        </div>
+        <div class="display-favorite-row">
+          <label for="displayFavorite6">Favorit 6</label>
+          <input id="displayFavorite6" type="text" maxlength="48" placeholder="Adresse oder Name" aria-label="Favorit 6 Adresse oder Name">
+          <input id="displayLabel6" type="text" maxlength="32" placeholder="Anzeigename (optional)" aria-label="Favorit 6 Anzeigename">
+        </div>
+      </div>
+      <p class="settings-hint">Display aktualisiert alle 10 Sekunden. Ohne frische Piloten wird Wetter gross angezeigt. Beim Ausschalten bleibt das letzte E-Paper-Bild erhalten. Kein Kollisionswarner.</p>
+      <button type="button" class="settings-primary" onclick="saveDisplay()">Display speichern</button>
+    </div>
+  </section>
+
   <div id="div_settings">
     <section class="settings-card settings-station">
     <h2>Station</h2>
