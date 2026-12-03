@@ -1543,6 +1543,6 @@ bool bd_radio_start() {
   // a delayed HTTP response can.
   // The LoRa OTA gateway (ota_gs, config_gs) runs inside this task: backend
   // queries, manifest JSON and the whole sensor transfer. 5 KB overflowed.
-  xTaskCreate(radio_task, "radio", 9216, nullptr, 6, &s_radio_task);
+  xTaskCreate(radio_task, "radio", 12288, nullptr, 6, &s_radio_task);
   return true;
 }
