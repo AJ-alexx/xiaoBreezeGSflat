@@ -15,8 +15,10 @@
 // ISRG Root X2. A failed HTTPS request skips the report; there is no fallback
 // to HTTP. All other requests of the station stay on HTTP.
 #include "bd_diag.h"
+#include "bd_board.h"
 
 #include <ArduinoJson.h>
+#include <HTTPClient.h>
 #include <math.h>
 #include <string.h>
 #include <sys/time.h>
@@ -31,6 +33,7 @@
 #include "bd_state.h"
 #include "bd_web.h"
 #include "esp_http_client.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_random.h"
@@ -47,6 +50,9 @@ static constexpr uint32_t kIntervalS = 600;
 static constexpr uint32_t kFirstReportMs = 60 * 1000;
 static constexpr uint32_t kRssiSampleMs = 60 * 1000;
 static constexpr int kTimeoutMs = 5000;
+static constexpr uint32_t kRetryMs = 60000;
+static constexpr uint32_t kTlsMinBlock = 18 * 1024;
+static constexpr uint32_t kTlsMinFree = 32 * 1024;
 static constexpr int kMaxStations = 64;
 static const char* kNvsNamespace = "gs_diag";
 // Packet history: one upload a minute, of packets that are final (a repeated
@@ -70,6 +76,9 @@ static StationHeard s_stations[kMaxStations];
 static int s_station_count = 0;
 static uint32_t s_weather_rx = 0, s_hwinfo_rx = 0, s_tracking_rx = 0;
 static uint32_t s_uploads_ok = 0, s_uploads_failed = 0, s_queue_dropped = 0;
+// Why uploads failed: no connection (name lookup, TCP, TLS), sending broke
+// off, no answer in time, or an answer that was not a 2xx.
+static uint32_t s_upload_no_connect = 0, s_upload_send = 0, s_upload_no_answer = 0, s_upload_status = 0;
 static uint32_t s_reconnects = 0;
 static bool s_connected_once = false;
 
@@ -157,9 +166,17 @@ void bd_diag_note_packet(uint8_t vid, uint16_t addr, uint8_t type, float rssi, f
   portEXIT_CRITICAL(&s_mux);
 }
 
-void bd_diag_note_upload(bool ok) {
+void bd_diag_note_upload(int code) {
   portENTER_CRITICAL(&s_mux);
-  (ok ? s_uploads_ok : s_uploads_failed)++;
+  if (code >= 200 && code < 300) {
+    s_uploads_ok++;
+  } else {
+    s_uploads_failed++;
+    if (code > 0) s_upload_status++;
+    else if (code == HTTPC_ERROR_READ_TIMEOUT) s_upload_no_answer++;
+    else if (code == HTTPC_ERROR_SEND_PAYLOAD_FAILED) s_upload_send++;
+    else s_upload_no_connect++;
+  }
   portEXIT_CRITICAL(&s_mux);
 }
 
@@ -259,10 +276,25 @@ static String build_report() {
 
   doc["fw"] = fw_version;
   doc["fw_build"] = build_date_iso();
-  doc["board"] = CONFIG_BDGS_BOARD_NAME;
+  doc["board"] = g_bd_board.name;
   doc["radio"] = radio_name();
   doc["uptime_s"] = (uint32_t)(millis() / 1000);
   doc["reset_reason"] = reset_reason_id();
+  {
+    BdNtpStats ntp;
+    bd_net_ntp_stats(&ntp);
+    if (ntp.measured) {
+      JsonObject n = doc["ntp"].to<JsonObject>();
+      n["correction_ms"] = ntp.lastCorrectionMs;
+      n["delay_ms"] = ntp.lastDelayMs;
+      n["delay_max_ms"] = ntp.maxDelayMs;
+      n["answers"] = ntp.lastAnswers;
+      n["rejected"] = ntp.rejected;
+      n["drift_ppm"] = ntp.lastDriftPpm;
+      n["max_ms"] = ntp.maxCorrectionMs;
+      n["interval_s"] = ntp.lastIntervalS;
+    }
+  }
   if (s_rolled_back[0]) doc["rolled_back"] = s_rolled_back;
   doc["interval_s"] = kIntervalS;
 
@@ -303,6 +335,8 @@ static String build_report() {
   portENTER_CRITICAL(&s_mux);
   const uint32_t weather = s_weather_rx, hwinfo = s_hwinfo_rx, tracking = s_tracking_rx;
   const uint32_t ok = s_uploads_ok, failed = s_uploads_failed, dropped = s_queue_dropped;
+  const uint32_t noConnect = s_upload_no_connect, sendFailed = s_upload_send;
+  const uint32_t noAnswer = s_upload_no_answer, badStatus = s_upload_status;
   const int count = s_station_count;
   StationHeard heard[kMaxStations];
   memcpy(heard, s_stations, sizeof(StationHeard) * count);
@@ -313,8 +347,16 @@ static String build_report() {
   counters["tracking_rx"] = tracking;
   counters["flarm_rx"] = flarm_decoded;
   counters["adsl_rx"] = adsl_decoded;
+  if (settings.receiveFlarm && settings.receiveAdsl) counters["fsk_unmatched"] = fsk_unmatched;
   counters["uploads_ok"] = ok;
   counters["uploads_failed"] = failed;
+  if (failed) {
+    JsonObject why = counters["upload_errors"].to<JsonObject>();
+    why["no_connect"] = noConnect;
+    why["send"] = sendFailed;
+    why["no_answer"] = noAnswer;
+    why["status"] = badStatus;
+  }
   counters["queue_dropped"] = dropped;
   for (int i = 0; i < count; i++) {
     JsonObject s = stations.add<JsonObject>();
@@ -331,10 +373,26 @@ static String build_report() {
   return out;
 }
 
+// Why the last request got no HTTP answer, for the web console.
+static char s_fail_reason[160] = "";
+
 // One POST, no retry. Returns the HTTP status, negative without an answer.
 static int post_json(const char* url, const String& body, char* response, size_t responseSize) {
   // The device key never goes out over plain HTTP.
   if (strncmp(url, "https://", 8) != 0) return -1;
+  // TLS needs its 16 kB receive buffer in one piece and the certificate chain
+  // on top: what was there before the attempt tells a memory failure apart.
+  const uint32_t heapFree = (uint32_t)esp_get_free_heap_size();
+  const uint32_t heapBlock = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  // A handshake took up to 24 kB (measured), the 16 kB receive buffer in one
+  // piece. Short of that it would fail, or abort the station on an allocation
+  // further down; better to try again a minute later.
+  if (heapBlock < kTlsMinBlock || heapFree < kTlsMinFree) {
+    snprintf(s_fail_reason, sizeof(s_fail_reason),
+             "skipped, not enough memory for TLS: %u kB free, %u kB in one piece",
+             (unsigned)(heapFree / 1024), (unsigned)(heapBlock / 1024));
+    return -1;
+  }
   esp_http_client_config_t cfg = {};
   cfg.url = url;
   cfg.method = HTTP_METHOD_POST;
@@ -350,14 +408,28 @@ static int post_json(const char* url, const String& body, char* response, size_t
   esp_http_client_set_header(client, "X-GS-Key", s_key);
 
   int status = -1;
-  if (esp_http_client_open(client, body.length()) == ESP_OK &&
-      esp_http_client_write(client, body.c_str(), body.length()) == (int)body.length() &&
-      esp_http_client_fetch_headers(client) >= 0) {
-    status = esp_http_client_get_status_code(client);
-    if (response && responseSize) {
-      const int n = esp_http_client_read(client, response, responseSize - 1);
-      response[n > 0 ? n : 0] = 0;
+  const char* step = "connect";
+  const esp_err_t openErr = esp_http_client_open(client, body.length());
+  if (openErr == ESP_OK) {
+    step = "send";
+    if (esp_http_client_write(client, body.c_str(), body.length()) == (int)body.length()) {
+      step = "answer";
+      if (esp_http_client_fetch_headers(client) >= 0) {
+        status = esp_http_client_get_status_code(client);
+        if (response && responseSize) {
+          const int n = esp_http_client_read(client, response, responseSize - 1);
+          response[n > 0 ? n : 0] = 0;
+        }
+      }
     }
+  }
+  if (status < 0) {
+    int tlsCode = 0, tlsFlags = 0;
+    const esp_err_t tlsErr = esp_http_client_get_and_clear_last_tls_error(client, &tlsCode, &tlsFlags);
+    snprintf(s_fail_reason, sizeof(s_fail_reason),
+             "%s failed: %s, TLS %s (0x%x, flags 0x%x), memory %u kB free, %u kB in one piece",
+             step, esp_err_to_name(openErr), esp_err_to_name(tlsErr), tlsCode, tlsFlags,
+             (unsigned)(heapFree / 1024), (unsigned)(heapBlock / 1024));
   }
   esp_http_client_cleanup(client);
   return status;
@@ -374,6 +446,18 @@ static void set_accepted(bool accepted) {
 }
 
 static void note_result(int code) {
+  // Into the web console when it starts failing, when the reason changes and
+  // when it works again - not for every retry.
+  static char s_reported[sizeof(s_fail_reason)] = "";
+  if (code < 0) {
+    if (strcmp(s_reported, s_fail_reason) != 0) {
+      webconsole_print(String("Breezedude diagnostics: no answer, ") + s_fail_reason);
+      strlcpy(s_reported, s_fail_reason, sizeof(s_reported));
+    }
+  } else if (s_reported[0]) {
+    webconsole_print(String("Breezedude diagnostics: report delivered again (HTTP ") + code + ")");
+    s_reported[0] = 0;
+  }
   s_last_code = code;
   s_last_ts = (uint32_t)time(nullptr);
   if (code == 401) {
@@ -462,6 +546,12 @@ static void send_report() {
   const int code = post_json(GS_DIAG_URL, body, answer, sizeof(answer));
   ESP_LOGI(TAG, "report -> %d", code);
   note_result(code == 200 ? 204 : code);
+  // Without an answer try again in a minute rather than in ten; the stations
+  // heard and the counters stay for that attempt.
+  if (code < 0) {
+    s_next_report_ms = millis() + kRetryMs;
+    return;
+  }
   if (code == 200) apply_remote_config(answer);
   portENTER_CRITICAL(&s_mux);
   s_station_count = 0;

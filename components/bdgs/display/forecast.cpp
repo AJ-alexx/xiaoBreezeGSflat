@@ -2,7 +2,9 @@
 #include "forecast_json.h"
 #include "display_gs.h"
 #include "bd_state.h"
+#include "bd_net.h"
 #include "bd_web.h"
+#include "ota_gs.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
@@ -107,7 +109,15 @@ void runForecast(void*) {
       xSemaphoreGive(mutex);
       flat::Forecast next;
       char error[112] = {};
-      const bool ok = download(lat, lon, next, error, sizeof(error));
+      bool ok = false;
+      const bool ran = bd_net_run([&]() {
+        if (ota_gs_busy()) {
+          snprintf(error, sizeof(error), "Wetterabruf wartet auf Sensor-Update");
+          return;
+        }
+        ok = download(lat, lon, next, error, sizeof(error));
+      });
+      if (!ran) snprintf(error, sizeof(error), "Wetterabruf: Netzwerk beschaeftigt");
       settings_lock();
       const bool sameLocation = lat == settings.latitude && lon == settings.longitude;
       settings_unlock();
@@ -130,7 +140,7 @@ void runForecast(void*) {
 
 void forecastBegin() {
   mutex = xSemaphoreCreateMutex();
-  if (!mutex || xTaskCreate(runForecast, "forecast", 12288, nullptr, 1, nullptr) != pdPASS) {
+  if (!mutex || xTaskCreate(runForecast, "forecast", 6144, nullptr, 1, nullptr) != pdPASS) {
     ESP_LOGE("forecast", "Insufficient RAM for forecast task");
     if (mutex) { vSemaphoreDelete(mutex); mutex = nullptr; }
   }

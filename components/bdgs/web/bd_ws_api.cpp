@@ -8,6 +8,7 @@
 #include "bd_diag.h"
 #include "bd_fwstore.h"
 #include "bd_fwupdate.h"
+#include "bd_board.h"
 #include "bd_net.h"
 #include "bd_ntfy.h"
 #include "bd_night.h"
@@ -21,6 +22,9 @@
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
+#if CONFIG_HEAP_TASK_TRACKING
+#include "esp_heap_task_info.h"
+#endif
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_ota_ops.h"
@@ -160,7 +164,11 @@ void fillTracking(JsonObject t, trackingData* td) {
              : (td->srcProto == TRACK_SRC_ADSL) ? "ADS-L"
                                                 : "FANET";
   t["notrack"] = td->noTrack;
-  if (td->state < 17) {
+  if (td->srcProto != TRACK_SRC_FANET && td->state == state_Other) {
+    // FLARM and ADS-L only know "on ground" and "airborne"; the FANET ground
+    // states (walking, vehicle, ...) do not exist there.
+    t["state"] = "On ground";
+  } else if (td->state < 17) {
     t["state"] = trck_state_names[td->state];
   } else {
     t["state"] = "-";
@@ -295,6 +303,22 @@ size_t bd_ws_status_json(char* out, size_t cap) {
   resp["type"] = "status";
   resp["time"] = (uint32_t)time(nullptr);
   resp["uptime"] = (uint32_t)(millis() / 1000);
+  {
+    BdNtpStats ntp;
+    bd_net_ntp_stats(&ntp);
+    if (ntp.syncs) {
+      JsonObject n = resp["ntp"].to<JsonObject>();
+      n["interval"] = ntp.intervalS;
+      n["last"] = ntp.lastSync;
+      if (ntp.measured) {
+        n["correctionMs"] = ntp.lastCorrectionMs;
+        n["driftPpm"] = ntp.lastDriftPpm;
+        n["maxMs"] = ntp.maxCorrectionMs;
+        n["delayMs"] = ntp.lastDelayMs;
+        n["rejected"] = ntp.rejected;
+      }
+    }
+  }
   resp["heap"] = ESP.getFreeHeap();
   resp["heapMin"] = (uint32_t)esp_get_minimum_free_heap_size();
   resp["heapBlock"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
@@ -371,6 +395,16 @@ size_t bd_ws_status_json(char* out, size_t cap) {
     adsl["frames"] = adsl_rx_frames;
     adsl["crcFail"] = adsl_crc_errors;
     adsl["decodeFail"] = adsl_decode_fail;
+  }
+  if (settings.receiveFlarm || settings.receiveAdsl) {
+    // Longest LoRa/FSK modem switch and latest window entry since boot.
+    radio["switchUsMax"] = flarm_switch_us_max;
+    radio["entryLateMsMax"] = flarm_entry_late_ms_max;
+  }
+  if (settings.receiveFlarm && settings.receiveAdsl) {
+    // Both share every window (radio/bd_radio.cpp, FSK_COMBINED_SYNC).
+    radio["fskCombined"] = true;
+    radio["fskUnmatched"] = fsk_unmatched;
   }
 
   if (settings.batteryPowered) {
@@ -525,6 +559,8 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
       resp["mac"] = macText;
     }
     resp["radio"] = radio_module_text();
+    resp["board"] = g_bd_board.name;
+    resp["batterySense"] = BD_PIN_ADC_BATTERY >= 0;
     uint32_t storeTotal = 0, storeFree = 0;
     bd_fwstore_space(&storeTotal, &storeFree);
     resp["fwstore"]["total"] = storeTotal;
@@ -536,6 +572,50 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
   else if (strcmp(cmd, "status") == 0) {
     bd_ws_request_status(fd);
   }
+
+#if CONFIG_HEAP_TASK_TRACKING
+  // Test builds only: heap per task, current and peak since boot, to find what
+  // drives the free heap towards zero ({"cmd":"heap"}).
+  // Test builds only: WiFi power save off (1) or back on (0), to measure the
+  // link in that state ({"cmd":"ps_test","off":1}).
+  else if (strcmp(cmd, "ps_test") == 0) {
+    static bool held = false;
+    const bool off = (doc["off"] | 0) != 0;
+    if (off != held) {
+      held = off;
+      bd_net_bulk_transfer(off);
+    }
+    JsonDocument resp;
+    resp["ps_test"] = held;
+    reply(fd, resp);
+  }
+  else if (strcmp(cmd, "heap") == 0) {
+    static task_stat_t tasks[24];
+    static heap_stat_t heaps[24 * 4];
+    heap_all_tasks_stat_t all = {};
+    all.task_count = 24;
+    all.stat_arr = tasks;
+    all.heap_count = 24 * 4;
+    all.heap_stat_start = heaps;
+    all.alloc_count = 0;
+    all.alloc_stat_start = nullptr;
+    JsonDocument resp;
+    if (heap_caps_get_all_task_stat(&all) == ESP_OK) {
+      JsonArray arr = resp["heap_tasks"].to<JsonArray>();
+      for (size_t i = 0; i < all.task_count; i++) {
+        JsonObject o = arr.add<JsonObject>();
+        o["name"] = tasks[i].name;
+        o["alive"] = tasks[i].is_alive;
+        o["cur"] = (uint32_t)tasks[i].overall_current_usage;
+        o["peak"] = (uint32_t)tasks[i].overall_peak_usage;
+      }
+    }
+    resp["free"] = (uint32_t)esp_get_free_heap_size();
+    resp["min"] = (uint32_t)esp_get_minimum_free_heap_size();
+    resp["block"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+    reply(fd, resp);
+  }
+#endif
 
   // All settings, WiFi included, in one message.
   else if (strcmp(cmd, "config") == 0) {

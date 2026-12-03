@@ -11,8 +11,8 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware basiert auf **BreezedudeGS V0.7.4**
-(`9e2ab9ba8a34e1f5aa7be83f7d4a61e6ceca29c0`). Dessen Weboberflaeche,
+Die native ESP-IDF-Firmware **0.7.5-flat.1** basiert auf **BreezedudeGS V0.7.5**
+(`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
 Wettervorhersage. **Die urspruenglichen Bodenstations-Firmwareupdates sind
@@ -22,6 +22,26 @@ gesperrt**, damit keine Heltec-Firmware das XIAO ueberschreibt.
 Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
+
+## Update auf 0.7.5
+
+Uebernommen sind die Speicher- und Task-Optimierungen, der neue NTP-Client,
+gemeinsamer FLARM-/ADS-L-Empfang nach EU-Zeitplan, Hoehen ueber Meeresspiegel,
+strengere FLARM-Zeitpruefung und die schnelleren Sensor-Updates ueber LoRa.
+Das Upstream-Release ist als **Beta** gekennzeichnet.
+
+Radar, Dreiminuten-Flugspuren, Protokoll-/Zielfilter, Favoriten mit
+Identitaetsverknuepfung, zwoelf SVG-Widgets, ICON-Vorhersage, ntfy,
+Passwortschutz und Konfigurationsexport bleiben erhalten. Die bestehenden
+NVS-Formate und die XIAO-Partitionstabelle sind unveraendert. Die feste
+Pinbelegung mit LED GPIO21, BOOT GPIO0 und Display-BUSY GPIO44 wird nicht
+durch die neue Upstream-Board-Erkennung ersetzt. Originale
+Bodenstations-Updates bleiben gesperrt; Sensor-Updates bleiben verfuegbar.
+
+**Achtung beim Installieren:** Das USB-Komplettimage enthaelt weiterhin leere
+Datenpartitionen und loescht die gespeicherten Einstellungen. Vor dem Flashen
+eine entsperrte Konfigurationssicherung exportieren und danach wiederherstellen.
+Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
@@ -244,13 +264,21 @@ node --check www/app.js
 
 Der Bildspeicher benoetigt 48.000 Bytes. Wenn verfuegbar wird octales PSRAM
 benutzt; der Rueckfall auf internen RAM wird protokolliert. Funk, Display und
-Wetterabruf und Widgetabruf besitzen getrennte Tasks. Die Widgets benoetigen
+Vorhersageplanung, Widget-Rendering und ntfy besitzen getrennte Tasks; alle
+ausgehenden HTTP-/HTTPS-Abrufe laufen nacheinander im gemeinsamen Netzwerk-Task.
+Ein laufendes Sensor-Update verschiebt neue Abrufe dieser Zusatzdienste.
+Die Widgets benoetigen
 zusaetzlich bis zu etwa 2,7 MB PSRAM fuer zwoelf Bildcaches. Beim ersten Build
 laedt CMake den festgelegten SVG-Renderer samt Untermodul aus GitHub.
+Der Build prueft ausserdem die Stackbudgets einschliesslich der Zusatz-Tasks.
+Die neue Heapbudget-Pruefung besitzt nur einen auf Heltec ohne PSRAM gemessenen
+Startverbrauch. Bei diesem XIAO mit PSRAM meldet sie deshalb ausdruecklich ein
+fehlendes kalibriertes Budget statt eine nicht zutreffende Speicherfreigabe.
+Interner Heap und Stackreserven muessen am Geraet unter Last gemessen werden.
 
 ## Herkunft und Lizenzen
 
-Basis: Breezedude/BreezedudeGS, Tag V0.7.4. Die urspruengliche Lizenz
+Basis: Breezedude/BreezedudeGS, Tag V0.7.5. Die urspruengliche Lizenz
 `LICENSE.txt` bleibt gueltig. Adafruit GFX 1.12.4 liegt unter BSD-Lizenz
 (`components/gfx/license.txt`); der Header ist an die vorhandene native
 Print-Kompatibilitaet angepasst, ohne BusIO-Abhaengigkeit. Der Waveshare-V2-Treiber stammt aus

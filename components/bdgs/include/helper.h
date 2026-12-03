@@ -49,10 +49,6 @@ extern PhysicalLayer* radio_phy;
 extern RadioModuleType lora_module;
 extern RadioMode radio_mode;
 
-extern SX1276 radio_sx1276;
-extern LLCC68 radio_llcc68;
-extern SX1262 radio_sx1262;
-
 bool init_lora_radio();
 void configure_lora_radio(bool fastMode);
 
@@ -74,6 +70,11 @@ extern uint32_t adsl_crc_errors;
 extern uint32_t adsl_decode_fail;
 extern uint32_t adsl_decoded;
 extern uint32_t flarm_switch_us_max;
+// FLARM and ADS-L in one window (both switched on): short sync words that
+// matched neither protocol, i.e. noise.
+extern uint32_t fsk_unmatched;
+// The radio is in such a combined window right now.
+bool fsk_combined_active();
 extern uint32_t flarm_entry_late_ms_max;
 
 inline uint16_t get_uuid() { return (uint16_t)(0xFFFF & ESP.getEfuseMac()); }

@@ -116,7 +116,7 @@
       <table class="data">
         <thead>
           <tr>
-            <th>Aircraft</th><th>Source</th><th>Type</th><th>State</th><th>Distance</th>
+            <th>Aircraft</th><th class="src-col">Source</th><th>Type</th><th>State</th><th>Distance</th>
             <th>Altitude</th><th>Speed</th><th>Climb</th><th>Heading</th><th>Signal</th><th>Last seen</th>
           </tr>
         </thead>
@@ -449,10 +449,10 @@
       <p class="hint">XIAO: no battery voltage divider is fitted. Battery measurement and battery-controlled sleep are unavailable.</p>
       <label class="check">
         <input type="checkbox" id="batteryPowered">
-        <span class="text">Battery powered<small>Measures the battery and shows its history on the dashboard</small></span>
+        <span class="text">Battery powered<small id="batteryHint">Measures the battery and shows its history on the dashboard</small></span>
       </label>
       <div class="indent" id="batteryFields">
-        <label class="check">
+        <label class="check" id="solarField">
           <input type="checkbox" id="solarPowered">
           <span class="text">Solar powered<small>Marks charging and full periods in the battery history</small></span>
         </label>

@@ -22,6 +22,9 @@
 #include "bd_power.h"
 #include "bd_state.h"
 #include "bd_web.h"
+#include "esp_debug_helpers.h"
+#include "esp_random.h"
+#include "esp_timer.h"
 #include "freertos/semphr.h"
 
 // ESP-IDF port: receivedFlag is no longer a plain bool. The DIO1 line doubles
@@ -96,9 +99,30 @@ static constexpr uint32_t OTA_GS_ACK_TIMEOUT_MS = 4000UL;
 // this long in total (see the handshake in ota_gs_try_update).
 static constexpr uint32_t OTA_GS_START_RETRY_MS = 1500UL;
 static constexpr uint32_t OTA_GS_START_TOTAL_MS = 12000UL;
-static constexpr uint16_t OTA_GS_POST_ACK_DELAY_MS = 35u;
+// Chunk timing. A sensor (protocol v4) answers a chunk 8 ms after it was
+// received (OTA_LORA_ACK_TURNAROUND_MS), and the ACK is about 10 ms on air:
+// 1315 ACKs on 2026-11-27 came 14-29 ms after the chunk had been sent. When
+// none comes, the sensor did not get the chunk or this station missed the ACK;
+// either way the chunk goes out again - a sensor that already has it answers a
+// repeat at once. Before, this station waited for the sensor's own resend of
+// its ACK, which comes after a second (OTA_LORA_PROACTIVE_ACK_INTERVAL_MS):
+// at 10 % lost chunks that was more than half of the transfer time.
+//
+// The first OTA_GS_CHUNK_FAST_ATTEMPTS sends of a chunk each wait this long,
+// twice the slowest ACK seen. A shorter wait would send a chunk on top of a
+// late ACK and lose both.
+static constexpr uint32_t OTA_GS_ACK_FAST_TIMEOUT_MS = 60UL;
+static constexpr uint8_t OTA_GS_CHUNK_FAST_ATTEMPTS = 4u;
+// After that the link is bad or the sensor is busy: wait long (its resends of
+// the ACK come at 1, 2 and 3 s), with a growing pause between the sends.
 static constexpr uint16_t OTA_GS_RETRY_BACKOFF_MS = 80u;
 static constexpr uint8_t OTA_GS_CHUNK_MAX_ATTEMPTS = 15u;
+// Pause after an ACK before the next chunk: the sensor has just sent its ACK
+// and needs a few milliseconds to listen again (RC standby, TCXO, SPI). 35 ms
+// cost 20 s per transfer; protocol v3 sensors (firmware 1.0.x) keep them, they
+// were not measured.
+static constexpr uint16_t OTA_GS_POST_ACK_DELAY_MS = 12u;
+static constexpr uint16_t OTA_GS_POST_ACK_DELAY_V3_MS = 35u;
 // FINISH: sent this often at most, each time waiting this long for the answer.
 static constexpr uint8_t OTA_GS_FINISH_SENDS = 3u;
 static constexpr uint32_t OTA_GS_FINISH_WAIT_MS = 5000UL;
@@ -465,6 +489,14 @@ static bool queryBackend(const OtaAnnouncement& ann, OtaManifest& manifest, Stri
 
   if(code != HTTP_CODE_OK) {
     ota_status(String("OTA: backend HTTP error ") + code);
+#if CONFIG_HEAP_TASK_TRACKING
+    // Test builds: when the check got no connection, where every task is.
+    // The whole network was seen to stand still from the moment a sensor
+    // announced itself.
+    if(code <= 0) {
+      esp_backtrace_print_all_tasks(32);
+    }
+#endif
     if(code > 0) {
       error = String("HTTP ") + code;
     }
@@ -550,6 +582,11 @@ static bool queryBackend(const OtaAnnouncement& ann, OtaManifest& manifest, Stri
 }
 
 static void applyRadioMode(bool fastMode) {
+  // Full CPU clock for the transfer: the sensor sends its ACK 8 ms after a
+  // chunk, and at the 40 MHz the clock drops to while WiFi sleeps, turning the
+  // receiver on took 6-10 ms instead of 2.3 ms - the ACK was missed and only
+  // its repeat a second later was caught, on about every 15th chunk.
+  bd_power_full_speed(fastMode);
   configure_lora_radio(fastMode);
 }
 
@@ -575,14 +612,20 @@ static void fillPrefix(ota_pkt_prefix_t& prefix, uint8_t op) {
   prefix.op = op;
 }
 
+// How long the last packet took until the receiver was on again after it, for
+// the verbose log: that gap decides whether the sensor's ACK is caught.
+static uint32_t s_last_rx_start_us = 0;
+
 static bool transmitPacket(const uint8_t* data, size_t len) {
   int state = radio_phy->transmit((uint8_t*)data, len);
   if(state != RADIOLIB_ERR_NONE) {
     ota_status(String("OTA: radio TX failed: ") + state);
     return false;
   }
+  const int64_t sentUs = esp_timer_get_time();
   receivedFlag = false;
   radio_phy->startReceive();
+  s_last_rx_start_us = (uint32_t)(esp_timer_get_time() - sentUs);
   return true;
 }
 
@@ -720,6 +763,14 @@ static void notifyNoUpdate(const OtaAnnouncement& ann) {
 // One writer at a time on the flash store: the preload in the net task or the
 // update in the radio task.
 static SemaphoreHandle_t s_store_mutex = nullptr;
+
+// The HTTP calls of an update run in the net task (bd_net_run): its stack is
+// the one sized for HTTP and TLS. How long the radio task waits for the net
+// task to take such a call. The sensor listens for an answer for 15 s, so
+// the update check gives up early; reports are not urgent, but the radio does
+// not receive while it waits.
+static constexpr uint32_t OTA_GS_NET_CHECK_WAIT_MS = 4000;
+static constexpr uint32_t OTA_GS_NET_REPORT_WAIT_MS = 8000;
 
 static bool storeTryLock(TickType_t wait) {
   if(!s_store_mutex) {
@@ -865,6 +916,7 @@ static bool streamFirmware(const OtaAnnouncement& ann, const OtaManifest& manife
   // with the chunk count; the last chunk may be a short one.
   uint32_t sent = std::min<uint32_t>((uint32_t)startSeq * manifest.chunkSize, manifest.imageSize);
   uint8_t lastProgress = 0;
+  uint32_t lastAckMs = 0;
 
   while(sent < manifest.imageSize) {
     const size_t want = min((size_t)manifest.chunkSize, (size_t)(manifest.imageSize - sent));
@@ -887,17 +939,30 @@ static bool streamFirmware(const OtaAnnouncement& ann, const OtaManifest& manife
     int8_t deviceSnr = 0;
     int8_t deviceRssi = 0;
     float snr = -20.0f; // fallback if no ACK SNR was observed for this chunk
+    // Where a chunk's time goes, for the verbose log: preparing it since the
+    // last ACK, sending it, waiting for the ACK.
+    const uint32_t prepMs = lastAckMs ? millis() - lastAckMs : 0;
+    uint32_t txMs = 0;
+    uint32_t ackMs = 0;
     for(uint8_t attempt = 0; attempt < OTA_GS_CHUNK_MAX_ATTEMPTS && !accepted; ++attempt) {
+      const bool fast = attempt < OTA_GS_CHUNK_FAST_ATTEMPTS;
       if(attempt > 0u) {
-        delay((uint32_t)OTA_GS_RETRY_BACKOFF_MS * attempt);
+        // A few milliseconds of jitter, so a repeat does not meet the same
+        // periodic interference again.
+        delay(fast ? (esp_random() % 8u) : (uint32_t)OTA_GS_RETRY_BACKOFF_MS * (attempt - OTA_GS_CHUNK_FAST_ATTEMPTS + 1u));
       }
 
+      const uint32_t txStartMs = millis();
       if(!transmitPacket((const uint8_t*)&pkt, sizeof(ota_pkt_prefix_t) + 4u + got)) {
         continue;
       }
+      const uint32_t txEndMs = millis();
+      txMs = txEndMs - txStartMs;
 
       OtaAckInfo ackInfo;
-      if(waitForAck(ann.nonce, ackInfo, OTA_GS_ACK_TIMEOUT_MS)) {
+      if(waitForAck(ann.nonce, ackInfo, fast ? OTA_GS_ACK_FAST_TIMEOUT_MS : OTA_GS_ACK_TIMEOUT_MS)) {
+        ackMs = millis() - txEndMs;
+        lastAckMs = millis() | 1u;
         snr = radio_phy->getSNR();
         if(ackInfo.status == OTA_STATE_RX && ackInfo.nextSeq >= (uint16_t)(seq + 1u)) {
           accepted = true;
@@ -906,7 +971,7 @@ static bool streamFirmware(const OtaAnnouncement& ann, const OtaManifest& manife
           proactiveAckResendCount = ackInfo.proactiveAckResendCount;
           deviceSnr = ackInfo.chunkSnr;
           deviceRssi = ackInfo.chunkRssi;
-          delay(OTA_GS_POST_ACK_DELAY_MS);
+          delay(s_active_proto >= 4u ? OTA_GS_POST_ACK_DELAY_MS : OTA_GS_POST_ACK_DELAY_V3_MS);
         } else if(ackInfo.status == OTA_ERR_SIZE) {
           ota_status(String("OTA: device rejected size at seq ") + seq);
           chunkRetries.push_back(OTA_GS_STAT_RETRY_ABORT);
@@ -918,7 +983,8 @@ static bool streamFirmware(const OtaAnnouncement& ann, const OtaManifest& manife
           ota_progress_chunk(seq, OTA_GS_STAT_RETRY_ABORT, snr, 0, 0, 0, 0);
           return false;
         } else {
-          ota_status_v(String("OTA: ack mismatch seq ") + seq + " status=0x" + String(ackInfo.status, HEX) + " next=" + ackInfo.nextSeq);
+          ota_status_v(String("OTA: ack mismatch seq ") + seq + " status=0x" + String(ackInfo.status, HEX) + " next=" + ackInfo.nextSeq +
+                       " after " + (millis() - txEndMs) + "ms resends=" + ackInfo.ackResendCount + " proactive=" + ackInfo.proactiveAckResendCount);
         }
       } else {
         ota_status_v(String("OTA: ack timeout seq ") + seq + " try=" + (attempt + 1u) + " t=" + String((millis() - transferStartMs) / 1000.0f, 2) + "s");
@@ -946,7 +1012,8 @@ static bool streamFirmware(const OtaAnnouncement& ann, const OtaManifest& manife
     ota_progress_chunk(seq, retries, snr, ackResendCount, deviceSnr, deviceRssi, proactiveAckResendCount);
     ota_status_v(String("OTA: chunk seq ") + seq + " ok, retries=" + retries + " snr=" + String(snr, 1) +
                   " ackResends=" + ackResendCount + " (proactive=" + proactiveAckResendCount + ")" +
-                  " deviceSnr=" + deviceSnr + "dB deviceRssi=" + deviceRssi + "dBm");
+                  " deviceSnr=" + deviceSnr + "dB deviceRssi=" + deviceRssi + "dBm" +
+                  " prep=" + prepMs + "ms tx=" + txMs + "ms rxOn=" + s_last_rx_start_us + "us ack=" + ackMs + "ms");
     sent += got;
     seq++;
 
@@ -1082,32 +1149,38 @@ static void postOtaStats(const OtaAnnouncement& ann, const OtaManifest& manifest
                      "&success=" + String(success ? 1 : 0) +
                      "&abortSeq=" + String(abortSeq);
 
-  WiFiClient plainClient;
-  WiFiClientSecure secureClient;
-  HTTPClient http;
-  http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
+  // In the net task: the radio task's stack is not sized for HTTP and TLS.
+  const bool ran = bd_net_run([&]() {
+    WiFiClient plainClient;
+    WiFiClientSecure secureClient;
+    HTTPClient http;
+    http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
 
-  bool began;
-  if(url.startsWith("https://")) {
-    secureClient.setInsecure();
-    secureClient.setTimeout(10000);
-    began = http.begin(secureClient, url);
-  } else {
-    plainClient.setTimeout(10000);
-    began = http.begin(plainClient, url);
-  }
-  if(!began) {
-    ota_status("OTA: stats upload begin failed");
-    return;
-  }
+    bool began;
+    if(url.startsWith("https://")) {
+      secureClient.setInsecure();
+      secureClient.setTimeout(10000);
+      began = http.begin(secureClient, url);
+    } else {
+      plainClient.setTimeout(10000);
+      began = http.begin(plainClient, url);
+    }
+    if(!began) {
+      ota_status("OTA: stats upload begin failed");
+      return;
+    }
 
-  http.addHeader("Content-Type", "application/octet-stream");
-  http.addHeader("ID", settings.deviceName);
-  const int code = http.POST(payload.data(), payload.size());
-  if(code != HTTP_CODE_OK && code != HTTP_CODE_CREATED && code != HTTP_CODE_NO_CONTENT) {
-    ota_status(String("OTA: stats upload HTTP error ") + code);
+    http.addHeader("Content-Type", "application/octet-stream");
+    http.addHeader("ID", settings.deviceName);
+    const int code = http.POST(payload.data(), payload.size());
+    if(code != HTTP_CODE_OK && code != HTTP_CODE_CREATED && code != HTTP_CODE_NO_CONTENT) {
+      ota_status(String("OTA: stats upload HTTP error ") + code);
+    }
+    http.end();
+  }, OTA_GS_NET_REPORT_WAIT_MS);
+  if(!ran) {
+    ota_status("OTA: stats upload skipped, network task busy");
   }
-  http.end();
 }
 
 static const char* preloadStateText(uint8_t state) {
@@ -1240,52 +1313,57 @@ static void reportOtaResult(const OtaAnnouncement& ann, const OtaManifest& manif
     return;
   }
 
-  JsonDocument doc;
-  doc["vendor"] = ann.vendor;
-  doc["address"] = ann.address;
-  doc["nonce"] = ann.nonce;
-  doc["version_bcd"] = ann.versionBcd;
-  doc["target_version_bcd"] = manifest.targetVersionBcd;
-  doc["ota_proto"] = ann.otaProto;
-  doc["stage"] = stage;
-  doc["result"] = strcmp(reason, "success") == 0 ? "ok" : "failed";
-  doc["reason"] = reason;
-  if(detail.length()) {
-    doc["detail"] = detail;
-  }
-  doc["ms_check"] = attempt.checkMs;
-  doc["ms_download"] = attempt.downloadMs;
-  doc["ms_since_announce"] = millis() - attempt.announceMs;
-  doc["chunks_sent"] = attempt.chunksSent;
-  doc["total_chunks"] = attempt.totalChunks;
-  doc["gs_fw"] = fw_version;
-  // Link and handshake details, for the update statistics: how well this
-  // station heard the announcement, how many START packets it took, and
-  // whether FLARM/ADS-L share the radio.
-  doc["ann_rssi"] = ann.rssi;
-  doc["ann_snr"] = roundf(ann.snr * 10.0f) / 10.0f;
-  doc["start_sends"] = attempt.startSends;
-  doc["start_ack_ms"] = attempt.startAckMs;
-  doc["fsk"] = flarm_enabled() || adsl_enabled();
-  String body;
-  serializeJson(doc, body);
-  Serial.println("OTA: result report " + body);
+  const bool ran = bd_net_run([&]() {
+    JsonDocument doc;
+    doc["vendor"] = ann.vendor;
+    doc["address"] = ann.address;
+    doc["nonce"] = ann.nonce;
+    doc["version_bcd"] = ann.versionBcd;
+    doc["target_version_bcd"] = manifest.targetVersionBcd;
+    doc["ota_proto"] = ann.otaProto;
+    doc["stage"] = stage;
+    doc["result"] = strcmp(reason, "success") == 0 ? "ok" : "failed";
+    doc["reason"] = reason;
+    if(detail.length()) {
+      doc["detail"] = detail;
+    }
+    doc["ms_check"] = attempt.checkMs;
+    doc["ms_download"] = attempt.downloadMs;
+    doc["ms_since_announce"] = millis() - attempt.announceMs;
+    doc["chunks_sent"] = attempt.chunksSent;
+    doc["total_chunks"] = attempt.totalChunks;
+    doc["gs_fw"] = fw_version;
+    // Link and handshake details, for the update statistics: how well this
+    // station heard the announcement, how many START packets it took, and
+    // whether FLARM/ADS-L share the radio.
+    doc["ann_rssi"] = ann.rssi;
+    doc["ann_snr"] = roundf(ann.snr * 10.0f) / 10.0f;
+    doc["start_sends"] = attempt.startSends;
+    doc["start_ack_ms"] = attempt.startAckMs;
+    doc["fsk"] = flarm_enabled() || adsl_enabled();
+    String body;
+    serializeJson(doc, body);
+    Serial.println("OTA: result report " + body);
 
-  WiFiClient client;
-  HTTPClient http;
-  http.setConnectTimeout(OTA_GS_RESULT_TIMEOUT_MS);
-  http.setTimeout(OTA_GS_RESULT_TIMEOUT_MS);
-  if(!http.begin(client, OTA_GS_RESULT_URL)) {
-    ota_status("OTA: result report begin failed");
-    return;
+    WiFiClient client;
+    HTTPClient http;
+    http.setConnectTimeout(OTA_GS_RESULT_TIMEOUT_MS);
+    http.setTimeout(OTA_GS_RESULT_TIMEOUT_MS);
+    if(!http.begin(client, OTA_GS_RESULT_URL)) {
+      ota_status("OTA: result report begin failed");
+      return;
+    }
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("ID", settings.deviceName);
+    const int code = http.POST(body);
+    if(code <= 0) {
+      ota_status(String("OTA: result report failed ") + code);
+    }
+    http.end();
+  }, OTA_GS_NET_REPORT_WAIT_MS);
+  if(!ran) {
+    ota_status("OTA: result report skipped, network task busy");
   }
-  http.addHeader("Content-Type", "application/json");
-  http.addHeader("ID", settings.deviceName);
-  const int code = http.POST(body);
-  if(code <= 0) {
-    ota_status(String("OTA: result report failed ") + code);
-  }
-  http.end();
 }
 
 void ota_gs_begin() {
@@ -1586,7 +1664,13 @@ void ota_gs_try_update(const hwInfoData& info) {
   ota_status(String("OTA: request from ") + deviceId + " with version " + formatVersionBcd(ann.versionBcd));
 
   String error;
-  bool ok = queryBackend(ann, manifest, error);
+  bool ok = false;
+  if(!bd_net_run([&]() { ok = queryBackend(ann, manifest, error); }, OTA_GS_NET_CHECK_WAIT_MS)) {
+    ota_status("OTA: network task busy, the update check follows with the next announcement");
+    recordOtaHistory(ann, 0, "net_busy");
+    s_busy = false;
+    return;
+  }
   attempt.checkMs = millis() - attempt.announceMs;
   if(!ok) {
     if(error.length()) {
@@ -1659,7 +1743,11 @@ void ota_gs_try_update(const hwInfoData& info) {
     return;
   }
   const uint32_t downloadStartMs = millis();
-  const bool downloaded = obtainFirmwareImage(manifest, firmwareImage, cached, error);
+  bool downloaded = false;
+  if(!bd_net_run([&]() { downloaded = obtainFirmwareImage(manifest, firmwareImage, cached, error); },
+                 OTA_GS_NET_CHECK_WAIT_MS)) {
+    error = "network task busy";
+  }
   storeUnlock();
   attempt.downloadMs = cached ? 0 : millis() - downloadStartMs;
   if(downloaded) {

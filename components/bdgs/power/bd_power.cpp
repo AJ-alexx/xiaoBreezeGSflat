@@ -38,6 +38,7 @@ static bool s_measurement_settled = false;
 static uint32_t s_last_sleep_check_ms = 0;
 
 static esp_pm_lock_handle_t s_no_sleep_lock = nullptr;
+static esp_pm_lock_handle_t s_full_speed_lock = nullptr;
 static int s_hold_count = 0;
 static bool s_boot_hold_active = false;
 
@@ -171,7 +172,7 @@ static float read_battery() {
 float getBatteryVoltage() { return s_filtered_voltage; }
 
 static void update_battery() {
-  if (!settings.batteryPowered) {
+  if (!settings.batteryPowered || BD_PIN_ADC_BATTERY < 0) {
     if (!isnan(s_filtered_voltage)) {
       s_filtered_voltage = NAN;
       s_measurement_settled = false;
@@ -247,6 +248,7 @@ static void enterDeepSleepForSeconds(uint64_t sleepSeconds, const String& reason
 
   esp_ota_mark_app_valid_cancel_rollback();
   esp_wifi_stop();
+  bd_board_hold_for_deep_sleep();
   esp_sleep_enable_timer_wakeup(sleepSeconds * 1000000ULL);
   esp_deep_sleep_start();
 }
@@ -310,6 +312,17 @@ void bd_power_hold_awake(bool hold) {
   }
 }
 
+void bd_power_full_speed(bool on) {
+  static bool held = false;
+  if (!s_full_speed_lock || on == held) return;
+  held = on;
+  if (on) {
+    esp_pm_lock_acquire(s_full_speed_lock);
+  } else {
+    esp_pm_lock_release(s_full_speed_lock);
+  }
+}
+
 String bd_power_state_text() {
 #if CONFIG_BDGS_LIGHT_SLEEP
   if (serial_usb_host_connected()) return "awake (USB console attached)";
@@ -340,6 +353,9 @@ void bd_power_init() {
     ESP_LOGI(TAG, "DFS %d-%d MHz with automatic light sleep", pm.min_freq_mhz, pm.max_freq_mhz);
   }
 
+  if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "bdgs_fast", &s_full_speed_lock) != ESP_OK) {
+    s_full_speed_lock = nullptr;
+  }
   if (esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "bdgs_hold", &s_no_sleep_lock) != ESP_OK) {
     s_no_sleep_lock = nullptr;
   }
@@ -363,8 +379,7 @@ void bd_power_init() {
 // boot phase (first update check done) and then hourly, so stack sizes can be
 // set from measurements instead of guesses.
 static void log_stack_headroom() {
-  static const char* const kTasks[] = {"radio", "net",    "httpd", "aprs",
-                                       "power", "serial", "dns",   "button"};
+  static const char* const kTasks[] = {"radio", "net", "httpd", "house", "tiT", "sys_evt", "wifi"};
   char line[160];
   int len = snprintf(line, sizeof(line), "stack headroom:");
   for (const char* name : kTasks) {
@@ -376,12 +391,19 @@ static void log_stack_headroom() {
   ESP_LOGI(TAG, "%s", line);
 }
 
-static void power_task(void*) {
-  const uint32_t boot_hold_ms = (uint32_t)CONFIG_BDGS_SLEEP_HOLD_AFTER_BOOT_S * 1000UL;
-  uint32_t last_stack_log_ms = 0;
-  bool confirmed = false;
+void bd_power_tick() {
+  static const uint32_t boot_hold_ms = (uint32_t)CONFIG_BDGS_SLEEP_HOLD_AFTER_BOOT_S * 1000UL;
+  static uint32_t last_stack_log_ms = 0;
+  static bool confirmed = false;
+  static uint32_t last_tick_ms = 0;
+  static bool ticked = false;
 
-  for (;;) {
+  // The housekeeping task wakes more often than this needs to run.
+  if (ticked && millis() - last_tick_ms < 5000UL) return;
+  ticked = true;
+  last_tick_ms = millis();
+
+  {
     if (s_boot_hold_active && millis() > boot_hold_ms) {
       s_boot_hold_active = false;
       bd_power_hold_awake(false);
@@ -436,8 +458,5 @@ static void power_task(void*) {
     }
 
     handle_battery_and_sleep();
-    vTaskDelay(pdMS_TO_TICKS(5000));
   }
 }
-
-void bd_power_start() { xTaskCreate(power_task, "power", 5120, nullptr, 2, nullptr); }

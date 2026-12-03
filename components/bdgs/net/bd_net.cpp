@@ -3,22 +3,28 @@
 
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
+#include <lwip/netdb.h>
 #include <lwip/sockets.h>
+#include <lwip/tcpip.h>
+#include <lwip/udp.h>
 
 #include "bd_console.h"
 #include "bd_fwupdate.h"
 #include "bd_power.h"
 #include "bd_state.h"
 #include "bd_web.h"
+#include "esp_debug_helpers.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
-#include "esp_netif_sntp.h"
+#include "esp_random.h"
+#include "esp_timer.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
 #include "ota_gs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 static const char* TAG = "net";
@@ -56,7 +62,6 @@ static bool s_ap_active = false;
 static volatile bool s_scan_busy = false;
 static volatile bool s_scan_requested = false;
 static uint32_t s_scan_started_ms = 0;
-static bool s_sntp_started = false;
 static uint32_t s_last_attempt_ms = 0;
 static int s_connect_errors = 0;
 static TaskHandle_t s_net_task = nullptr;
@@ -91,9 +96,24 @@ static wifi_ps_type_t idle_power_save() {
   return (s_weak_link && !settings.batteryPowered) ? WIFI_PS_MIN_MODEM : WIFI_PS_MAX_MODEM;
 }
 
+// The one place the power save mode is chosen.
+//
+// Transfers (bd_net_bulk_transfer) wake for every beacon instead of every
+// third: WIFI_PS_MIN_MODEM. They used to switch power save off, and that
+// sometimes left the station connected but cut off - nothing arrived, outgoing
+// connections timed out, and the access point dropped it after a while for
+// not acknowledging (reason 34). Seen on 2026-11-27 with ESP-IDF 5.5.6 on a
+// weak link, about once in fifteen switches, lasting until power save came
+// back on or up to two minutes. In a power save mode the station fetches what
+// the access point holds for it at every beacon, so the two cannot disagree
+// about who is listening.
+static void apply_power_save() {
+  esp_wifi_set_ps(s_bulk_transfers > 0 ? WIFI_PS_MIN_MODEM : idle_power_save());
+}
+
 // Settings the driver forgets on esp_wifi_stop().
 static void apply_driver_tuning() {
-  esp_wifi_set_ps(s_bulk_transfers > 0 ? WIFI_PS_NONE : idle_power_save());
+  apply_power_save();
   esp_wifi_set_inactive_time(WIFI_IF_STA, WIFI_BEACON_TIMEOUT_S);
   // Connect scans: stay longer on each channel than the default 120 ms, a weak
   // AP is otherwise missed in most passes and the attempt ends as "no AP found".
@@ -183,11 +203,20 @@ static bool forward_queue_pop(ForwardQueueItem* out) {
   return found;
 }
 
+static void run_handed_over_call();
+static bool handed_over_call_waiting();
+
 static void process_forward_queue() {
   if (!bd_net_sta_connected()) return;
 
   ForwardQueueItem item;
-  while (forward_queue_pop(&item)) {
+  for (;;) {
+    // A sensor sends its packets in a burst, and the last of them can be the
+    // update announcement it then waits 15 s for an answer to: the check for
+    // it must not queue up behind the uploads of the packets before it. The
+    // uploads continue once the sensor update is over.
+    run_handed_over_call();
+    if (ota_gs_busy() || !forward_queue_pop(&item)) break;
     HTTPClient http;
     http.setTimeout(HTTPTIMEOUT);
     http.begin(item.url);
@@ -197,13 +226,21 @@ static void process_forward_queue() {
     int code = http.POST(item.payload);
     if (code <= 0) {
       ESP_LOGW(TAG, "forward POST failed: %d", code);
+#if CONFIG_HEAP_TASK_TRACKING
+      // Test builds: where every task is while the network stands still.
+      static uint32_t lastDumpMs = 0;
+      if (lastDumpMs == 0 || millis() - lastDumpMs > 60000) {
+        lastDumpMs = millis() | 1;
+        esp_backtrace_print_all_tasks(32);
+      }
+#endif
     } else {
       ESP_LOGD(TAG, "forward POST -> %d", code);
     }
     // Into the web console as well, but only when the state changes - a dead
     // uplink would otherwise repeat the line for every packet.
     const bool ok = code >= 200 && code < 300;
-    bd_diag_note_upload(ok);
+    bd_diag_note_upload(code);
     const bool wasOk = s_last_forward_code >= 200 && s_last_forward_code < 300;
     if (!ok && (wasOk || s_last_forward_code == 0)) {
       webconsole_print(code <= 0 ? String("Breezedude upload failed: no response (") + code + ")"
@@ -303,19 +340,232 @@ void bd_net_request_ap_restart() {
   if (s_net_task) xTaskNotifyGive(s_net_task);
 }
 
-// --- SNTP -------------------------------------------------------------------
-static void start_sntp() {
-  if (s_sntp_started) return;
-  esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG(ntpServer);
-  config.start = true;
-  config.server_from_dhcp = false;
-  // One resync per hour is plenty: the FLARM window scheduler needs tens of
-  // milliseconds of accuracy, not microseconds.
-  config.sync_cb = nullptr;
-  if (esp_netif_sntp_init(&config) == ESP_OK) {
-    s_sntp_started = true;
-    ESP_LOGI(TAG, "SNTP started against %s", ntpServer);
+// --- NTP --------------------------------------------------------------------
+// The FLARM/ADS-L windows need the UTC second to some tens of milliseconds.
+// NTP over WiFi gets that, but between syncs the clock runs on its own - in
+// light sleep on the internal RC oscillator (no 32 kHz crystal on these
+// boards), which can be off by tens to hundreds of ppm. Once an hour that
+// could add up to more than the 60 ms guard of the windows, so it syncs every
+// five minutes and records how far each sync had to move the clock.
+//
+// A client of our own instead of lwIP's, which takes the server's time without
+// the way back: with WiFi modem sleep the access point holds an answer until
+// the station next wakes. Switching power save off for the request did not
+// help reliably - lwIP waits 0 to 5 s at random before it sends one, so every
+// fifth went out after power save was back on and set the clock up to 1.2 s
+// wrong - and switching it off has cut the station off the network before.
+//
+// So: several requests in a row, each with the time it took, and the answer
+// with the shortest way counts. Half of its delay is the largest error it can
+// have. In modem sleep an answer arrives when the station wakes for a beacon
+// (every 100 or 200 ms, by the access point's DTIM period); pause plus delay of
+// one request is that rhythm, so the next one is timed to go out shortly before
+// the station wakes again.
+#define NTP_INTERVAL_MS (5UL * 60UL * 1000UL)
+#define NTP_RETRY_MS 30000UL          // no usable answer
+#define NTP_REQUESTS 8                // at most, in one go
+#define NTP_ANSWER_TIMEOUT_MS 400
+#define NTP_GOOD_DELAY_US 30000       // good enough to stop asking
+#define NTP_MAX_DELAY_US 200000       // worse than this does not move the clock
+// ... unless the clock has run on its own for so long that it is likely to be
+// further off than the answer: an answer is wrong by half its delay at most,
+// the clock by at most about 100 ppm of the time since it was set (an upper
+// guess: the 300 ppm measured until 0.7.5 were the timer's, see
+// ntp_set_clock()).
+#define NTP_DRIFT_PPM 100
+#define NTP_ADDRESS_MAX_AGE_MS (60UL * 60UL * 1000UL)
+#define NTP_EPOCH_OFFSET 2208988800UL  // 1900 to 1970
+
+static bool s_ntp_wanted = false;  // an address was obtained
+static bool s_ntp_set = false;     // the clock was set since boot
+static uint32_t s_ntp_next_ms = 0;
+
+static int64_t s_ntp_prev_us = 0;       // UTC at the previous sync, us
+static int64_t s_ntp_prev_mono_us = 0;  // esp_timer_get_time() then
+static BdNtpStats s_ntp = {};
+static portMUX_TYPE s_ntp_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static int64_t ntp_to_us(const uint8_t* p) {
+  const uint32_t sec = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+  const uint32_t frac = ((uint32_t)p[4] << 24) | ((uint32_t)p[5] << 16) | ((uint32_t)p[6] << 8) | p[7];
+  // The 32 bit seconds start over in 2036; anything before 2020 is after that.
+  int64_t unixSec = (int64_t)sec - NTP_EPOCH_OFFSET;
+  if (unixSec < 1577836800LL) unixSec += 4294967296LL;
+  return unixSec * 1000000LL + (int64_t)(((uint64_t)frac * 1000000ULL) >> 32);
+}
+
+// One request. On success *offsetUs is UTC minus esp_timer_get_time() and
+// *delayUs the time spent on the network, both ways.
+static bool ntp_ask(int sock, const struct sockaddr_in* server, int64_t* offsetUs, int64_t* delayUs) {
+  uint8_t packet[48] = {};
+  packet[0] = 0x23;  // version 4, client
+  // The server returns this field; a random value ties the answer to the request.
+  uint32_t token[2] = {esp_random(), esp_random()};
+  memcpy(&packet[40], token, sizeof(token));
+
+  const int64_t sent = esp_timer_get_time();
+  if (sendto(sock, packet, sizeof(packet), 0, (const struct sockaddr*)server, sizeof(*server)) != (int)sizeof(packet)) {
+    return false;
   }
+  for (;;) {
+    uint8_t answer[68];
+    const int n = recv(sock, answer, sizeof(answer), 0);
+    const int64_t received = esp_timer_get_time();
+    if (n < 0) return false;
+    if (n >= 48 && memcmp(&answer[24], token, sizeof(token)) == 0) {
+      const uint8_t leap = answer[0] >> 6, mode = answer[0] & 7, stratum = answer[1];
+      if (mode != 4 || leap == 3 || stratum == 0 || stratum > 15) return false;
+      const int64_t serverIn = ntp_to_us(&answer[32]);
+      const int64_t serverOut = ntp_to_us(&answer[40]);
+      *delayUs = (received - sent) - (serverOut - serverIn);
+      if (*delayUs < 0) *delayUs = 0;
+      *offsetUs = (serverIn + serverOut) / 2 - (sent + received) / 2;
+      return true;
+    }
+    // A late answer to the request before.
+    if (received - sent > NTP_ANSWER_TIMEOUT_MS * 1000LL) return false;
+  }
+}
+
+static void ntp_set_clock(int64_t offsetUs, int64_t delayUs, int answers) {
+  // What the clock showed just before is read, not derived from the timer:
+  // esp_timer_get_time() is not the clock. In light sleep both are advanced
+  // from the RTC oscillator, but the clock is recomputed from the RTC counter
+  // after every sleep and the timer is not, so they drift apart - the timer by
+  // about 300 ppm (Prutting1, 2026-12), which until 0.7.5 was reported as the
+  // clock's drift. offsetUs is against the timer, so the new time is too.
+  struct timeval tv = {};
+  gettimeofday(&tv, nullptr);
+  const int64_t mono = esp_timer_get_time();
+  const int64_t shown = (int64_t)tv.tv_sec * 1000000LL + tv.tv_usec;
+  const int64_t utc = mono + offsetUs;
+  tv.tv_sec = (time_t)(utc / 1000000LL);
+  tv.tv_usec = (suseconds_t)(utc % 1000000LL);
+  settimeofday(&tv, nullptr);
+
+  portENTER_CRITICAL(&s_ntp_mux);
+  if (s_ntp_prev_us) {
+    const int64_t elapsed = mono - s_ntp_prev_mono_us;
+    const int64_t correction = utc - shown;
+    s_ntp.lastCorrectionMs = (int32_t)(correction / 1000);
+    s_ntp.lastIntervalS = (uint32_t)(elapsed / 1000000);
+    s_ntp.lastDriftPpm = elapsed > 0 ? (int32_t)(correction * 1000000LL / elapsed) : 0;
+    const int32_t absMs = s_ntp.lastCorrectionMs < 0 ? -s_ntp.lastCorrectionMs : s_ntp.lastCorrectionMs;
+    if (absMs > s_ntp.maxCorrectionMs) s_ntp.maxCorrectionMs = absMs;
+    s_ntp.measured++;
+  }
+  s_ntp_prev_us = utc;
+  s_ntp_prev_mono_us = mono;
+  s_ntp.syncs++;
+  s_ntp.lastSync = (uint32_t)tv.tv_sec;
+  s_ntp.lastDelayMs = (uint32_t)(delayUs / 1000);
+  if (s_ntp.lastDelayMs > s_ntp.maxDelayMs) s_ntp.maxDelayMs = s_ntp.lastDelayMs;
+  s_ntp.lastAnswers = (uint32_t)answers;
+  portEXIT_CRITICAL(&s_ntp_mux);
+  if (!s_ntp_set) ESP_LOGI(TAG, "clock set by %s, delay %u ms", ntpServer, (unsigned)(delayUs / 1000));
+  s_ntp_set = true;
+}
+
+// Net task. Blocks for a second or two; gives up when another task hands over
+// a call (a sensor waits for the answer to its update announcement).
+static bool ntp_sync() {
+  // The name lookup can take seconds, so the address is kept for an hour or
+  // until it does not answer.
+  static struct sockaddr_in server = {};
+  static uint32_t serverSinceMs = 0;
+  if (!server.sin_port || millis() - serverSinceMs >= NTP_ADDRESS_MAX_AGE_MS) {
+    struct addrinfo hints = {};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    struct addrinfo* found = nullptr;
+    if (getaddrinfo(ntpServer, "123", &hints, &found) != 0 || !found) return false;
+    server = *(const struct sockaddr_in*)found->ai_addr;
+    freeaddrinfo(found);
+    serverSinceMs = millis();
+  }
+
+  const int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  if (sock < 0) return false;
+  struct timeval timeout = {};
+  timeout.tv_usec = NTP_ANSWER_TIMEOUT_MS * 1000;
+  setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+  // Only answers from the server asked.
+  connect(sock, (const struct sockaddr*)&server, sizeof(server));
+
+  bd_net_bulk_transfer(true);
+  int64_t bestOffset = 0, bestDelay = INT64_MAX;
+  int answers = 0, missed = 0;
+  int64_t pauseUs = 20000;
+  int64_t aimUs = 70000;  // how long before the next wake-up to ask
+  bool interrupted = false;
+  for (int i = 0; i < NTP_REQUESTS && missed < 3; i++) {
+    if (handed_over_call_waiting() || ota_gs_busy()) {
+      interrupted = true;
+      break;
+    }
+    int64_t offset, delayUs;
+    if (ntp_ask(sock, &server, &offset, &delayUs)) {
+      ESP_LOGD(TAG, "ntp answer after %u us, pause before %u us", (unsigned)delayUs, (unsigned)pauseUs);
+      answers++;
+      missed = 0;
+      if (delayUs < bestDelay) {
+        bestDelay = delayUs;
+        bestOffset = offset;
+      }
+      if (bestDelay <= NTP_GOOD_DELAY_US) break;
+      pauseUs += delayUs - aimUs;
+      while (pauseUs < 5000) pauseUs += 102400;
+      if (pauseUs > 1000000) pauseUs = 20000;
+      if (aimUs > 30000) aimUs -= 10000;
+      vTaskDelay(pdMS_TO_TICKS((uint32_t)(pauseUs / 1000)));
+    } else {
+      missed++;
+    }
+  }
+  bd_net_bulk_transfer(false);
+  close(sock);
+
+  if (!answers && !interrupted) server.sin_port = 0;  // look the name up again
+
+  // A wrong time is worse than an old one, except when there is none yet or
+  // the old one has drifted further than the answer can be wrong.
+  int64_t maxDelay = NTP_MAX_DELAY_US;
+  if (s_ntp_set) {
+    const int64_t driftUs = (esp_timer_get_time() - s_ntp_prev_mono_us) / 1000000LL * NTP_DRIFT_PPM;
+    if (2 * driftUs > maxDelay) maxDelay = 2 * driftUs;
+  }
+  if (!answers || (s_ntp_set && bestDelay > maxDelay)) {
+    if (!interrupted) {
+      portENTER_CRITICAL(&s_ntp_mux);
+      s_ntp.rejected++;
+      portEXIT_CRITICAL(&s_ntp_mux);
+    }
+    return false;
+  }
+  ntp_set_clock(bestOffset, bestDelay, answers);
+  return true;
+}
+
+// Net task, while connected.
+static void ntp_tick() {
+  if (!s_ntp_wanted || ota_gs_busy()) return;
+  if ((int32_t)(millis() - s_ntp_next_ms) < 0) return;
+  const bool ok = ntp_sync();
+  s_ntp_next_ms = millis() + (ok ? NTP_INTERVAL_MS : NTP_RETRY_MS);
+}
+
+void bd_net_ntp_stats(BdNtpStats* out) {
+  if (!out) return;
+  portENTER_CRITICAL(&s_ntp_mux);
+  *out = s_ntp;
+  portEXIT_CRITICAL(&s_ntp_mux);
+  out->intervalS = NTP_INTERVAL_MS / 1000;
+}
+
+static void start_ntp() {
+  if (s_ntp_wanted) return;
+  s_ntp_next_ms = millis();
+  s_ntp_wanted = true;
 }
 
 // --- scan -------------------------------------------------------------------
@@ -474,7 +724,7 @@ static void on_wifi_event(void*, esp_event_base_t base, int32_t id, void* data) 
     serializeJson(doc, out);
     bd_ws_broadcast(out);
 
-    start_sntp();
+    start_ntp();
     configureTimeZoneFromLocation();
     force_update_check = true;
     if (s_net_task) xTaskNotifyGive(s_net_task);
@@ -520,69 +770,65 @@ static void set_mode(wifi_mode_t mode) {
 
 // --- captive portal DNS -----------------------------------------------------
 // Answers every A query with the AP address so phones pop the config page.
-static void dns_task(void*) {
-  int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-  if (sock < 0) {
-    ESP_LOGE(TAG, "DNS socket failed");
-    vTaskDelete(nullptr);
-    return;
-  }
-
-  struct sockaddr_in bind_addr = {};
-  bind_addr.sin_family = AF_INET;
-  bind_addr.sin_addr.s_addr = htonl(INADDR_ANY);
-  bind_addr.sin_port = htons(53);
-  if (bind(sock, (struct sockaddr*)&bind_addr, sizeof(bind_addr)) < 0) {
-    ESP_LOGE(TAG, "DNS bind failed: %d", errno);
-    close(sock);
-    vTaskDelete(nullptr);
-    return;
-  }
-
-  uint8_t packet[256];
-  for (;;) {
-    struct sockaddr_in from = {};
-    socklen_t from_len = sizeof(from);
-    int len = recvfrom(sock, packet, sizeof(packet), 0, (struct sockaddr*)&from, &from_len);
-    if (len < 12 + 5) continue;          // header + shortest possible question
-    if (!s_ap_active) continue;          // no AP, no captive portal
-    if ((packet[2] & 0x80) != 0) continue;  // responses are not ours to answer
-
+// Runs as a receive callback in the lwIP thread: a task of its own would be a
+// stack held for a handful of packets right after the AP opens.
+static void dns_recv(void*, struct udp_pcb* pcb, struct pbuf* p, const ip_addr_t* addr, u16_t port) {
+  const size_t len = p->tot_len;
+  uint8_t head[12];
+  // header + shortest possible question; responses are not ours to answer
+  if (s_ap_active && len >= 12 + 5 && len <= 240 && pbuf_copy_partial(p, head, sizeof(head), 0) == sizeof(head) &&
+      (head[2] & 0x80) == 0) {
     // Walk the single question to find where it ends.
     size_t pos = 12;
-    while (pos < (size_t)len && packet[pos] != 0) {
-      pos += packet[pos] + 1;
-      if (pos > (size_t)len) break;
+    while (pos < len) {
+      const uint8_t label = pbuf_get_at(p, (u16_t)pos);
+      if (label == 0) break;
+      pos += label + 1u;
     }
     pos += 5;  // null label + qtype + qclass
-    if (pos > (size_t)len || pos + 16 > sizeof(packet)) continue;
 
     esp_netif_ip_info_t ip = {};
     if (s_ap_netif) esp_netif_get_ip_info(s_ap_netif, &ip);
-    if (ip.ip.addr == 0) continue;
+    struct pbuf* reply = (pos <= len && ip.ip.addr != 0) ? pbuf_alloc(PBUF_TRANSPORT, (u16_t)(pos + 16), PBUF_RAM) : nullptr;
+    if (reply) {
+      uint8_t* packet = (uint8_t*)reply->payload;
+      pbuf_copy_partial(p, packet, (u16_t)pos, 0);
+      packet[2] = 0x81;  // response, recursion desired
+      packet[3] = 0x80;  // recursion available, no error
+      packet[6] = 0x00;
+      packet[7] = 0x01;  // one answer
+      packet[8] = packet[9] = packet[10] = packet[11] = 0;
 
-    packet[2] = 0x81;  // response, recursion desired
-    packet[3] = 0x80;  // recursion available, no error
-    packet[6] = 0x00;
-    packet[7] = 0x01;  // one answer
-    packet[8] = packet[9] = packet[10] = packet[11] = 0;
+      uint8_t* answer = &packet[pos];
+      answer[0] = 0xC0;  // pointer to the question's name
+      answer[1] = 0x0C;
+      answer[2] = 0x00;
+      answer[3] = 0x01;  // type A
+      answer[4] = 0x00;
+      answer[5] = 0x01;  // class IN
+      answer[6] = answer[7] = 0x00;
+      answer[8] = 0x00;
+      answer[9] = 0x3C;  // TTL 60 s
+      answer[10] = 0x00;
+      answer[11] = 0x04;  // 4 byte address
+      memcpy(&answer[12], &ip.ip.addr, 4);
 
-    uint8_t* answer = &packet[pos];
-    answer[0] = 0xC0;  // pointer to the question's name
-    answer[1] = 0x0C;
-    answer[2] = 0x00;
-    answer[3] = 0x01;  // type A
-    answer[4] = 0x00;
-    answer[5] = 0x01;  // class IN
-    answer[6] = answer[7] = 0x00;
-    answer[8] = 0x00;
-    answer[9] = 0x3C;  // TTL 60 s
-    answer[10] = 0x00;
-    answer[11] = 0x04;  // 4 byte address
-    memcpy(&answer[12], &ip.ip.addr, 4);
-
-    sendto(sock, packet, pos + 16, 0, (struct sockaddr*)&from, from_len);
+      udp_sendto(pcb, reply, addr, port);
+      pbuf_free(reply);
+    }
   }
+  pbuf_free(p);
+}
+
+// lwIP thread.
+static void dns_start(void*) {
+  struct udp_pcb* pcb = udp_new_ip_type(IPADDR_TYPE_V4);
+  if (!pcb || udp_bind(pcb, IP4_ADDR_ANY, 53) != ERR_OK) {
+    ESP_LOGE(TAG, "DNS responder could not be set up");
+    if (pcb) udp_remove(pcb);
+    return;
+  }
+  udp_recv(pcb, dns_recv, nullptr);
 }
 
 // --- blocking connect for serial provisioning -------------------------------
@@ -683,11 +929,22 @@ void bd_net_reevaluate() {
 }
 
 void bd_net_bulk_transfer(bool active) {
+  static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+  // Called from the net, radio and web server tasks.
+  bool changed = false;
+  portENTER_CRITICAL(&mux);
   if (active) {
-    if (s_bulk_transfers++ == 0) esp_wifi_set_ps(WIFI_PS_NONE);
-  } else if (s_bulk_transfers > 0 && --s_bulk_transfers == 0) {
-    esp_wifi_set_ps(idle_power_save());
+    changed = s_bulk_transfers++ == 0;
+  } else if (s_bulk_transfers > 0) {
+    changed = --s_bulk_transfers == 0;
   }
+  portEXIT_CRITICAL(&mux);
+  if (!changed) return;
+  // No light sleep during a transfer either: the wake-up latency adds to
+  // every exchange.
+  if (active) bd_power_hold_awake(true);
+  apply_power_save();
+  if (!active) bd_power_hold_awake(false);
 }
 
 // Stop and start the driver: clears whatever state a failed association left
@@ -747,7 +1004,7 @@ static void track_link_quality() {
   const bool weak = s_weak_link ? rssi < WIFI_GOOD_RSSI : rssi <= WIFI_WEAK_RSSI;
   if (weak == s_weak_link) return;
   s_weak_link = weak;
-  if (s_bulk_transfers == 0) esp_wifi_set_ps(idle_power_save());
+  apply_power_save();
   ESP_LOGI(TAG, "WiFi link %s (%d dBm)", weak ? "weak" : "good", rssi);
 }
 
@@ -823,9 +1080,78 @@ static void net_tick() {
     if (!wifiConnected) wifiConnected = true;
     s_offline_since_ms = 0;
     track_link_quality();
-    update_internet_status();
-    bd_fwupdate_check(false);
+    ntp_tick();
+    // Both are HTTP requests of seconds; a running sensor update needs the
+    // net task for its own calls and gets it first.
+    if (!ota_gs_busy()) {
+      update_internet_status();
+      bd_fwupdate_check(false);
+    }
   }
+}
+
+// --- calls handed over by other tasks ---------------------------------------
+enum : uint8_t { CALL_IDLE, CALL_QUEUED, CALL_RUNNING };
+static portMUX_TYPE s_call_mux = portMUX_INITIALIZER_UNLOCKED;
+static void (*s_call_fn)(void*) = nullptr;
+static void* s_call_arg = nullptr;
+static uint8_t s_call_state = CALL_IDLE;
+static SemaphoreHandle_t s_call_done = nullptr;     // binary: the call returned
+static SemaphoreHandle_t s_call_callers = nullptr;  // one caller at a time
+
+bool bd_net_call(void (*fn)(void*), void* arg, uint32_t startTimeoutMs) {
+  if (!s_net_task || !s_call_done || !s_call_callers) return false;
+  if (xTaskGetCurrentTaskHandle() == s_net_task) {
+    fn(arg);
+    return true;
+  }
+  xSemaphoreTake(s_call_callers, portMAX_DELAY);
+  // These calls are waited for with the radio not receiving: wake for every
+  // beacon while one is queued or running, the idle setting costs up to a
+  // second per exchange. It also speeds up an upload the net task may be in
+  // the middle of.
+  bd_net_bulk_transfer(true);
+  portENTER_CRITICAL(&s_call_mux);
+  s_call_fn = fn;
+  s_call_arg = arg;
+  s_call_state = CALL_QUEUED;
+  portEXIT_CRITICAL(&s_call_mux);
+  xTaskNotifyGive(s_net_task);
+
+  bool ran = true;
+  if (xSemaphoreTake(s_call_done, pdMS_TO_TICKS(startTimeoutMs)) != pdTRUE) {
+    // Not answered in time: take it back unless it is running by now.
+    portENTER_CRITICAL(&s_call_mux);
+    const bool withdrawn = s_call_state == CALL_QUEUED;
+    if (withdrawn) s_call_state = CALL_IDLE;
+    portEXIT_CRITICAL(&s_call_mux);
+    if (withdrawn) {
+      ran = false;
+    } else {
+      xSemaphoreTake(s_call_done, portMAX_DELAY);
+    }
+  }
+  bd_net_bulk_transfer(false);
+  xSemaphoreGive(s_call_callers);
+  return ran;
+}
+
+static bool handed_over_call_waiting() { return s_call_state == CALL_QUEUED; }
+
+// Net task, between its own jobs.
+static void run_handed_over_call() {
+  portENTER_CRITICAL(&s_call_mux);
+  const bool queued = s_call_state == CALL_QUEUED;
+  void (*fn)(void*) = s_call_fn;
+  void* arg = s_call_arg;
+  if (queued) s_call_state = CALL_RUNNING;
+  portEXIT_CRITICAL(&s_call_mux);
+  if (!queued) return;
+  fn(arg);
+  portENTER_CRITICAL(&s_call_mux);
+  s_call_state = CALL_IDLE;
+  portEXIT_CRITICAL(&s_call_mux);
+  xSemaphoreGive(s_call_done);
 }
 
 static void net_task(void*) {
@@ -833,14 +1159,52 @@ static void net_task(void*) {
   // so a failing AP cannot delay the UI coming up.
   vTaskDelay(pdMS_TO_TICKS(500));
 
+  uint32_t lastTickMs = 0;
+  bool tickNow = true;
   for (;;) {
-    net_tick();
-    process_forward_queue();
-    bd_diag_tick();
-    ota_gs_preload_tick();
-    // Work arrives as a notification. The ceiling only paces the reconnect
-    // logic, so it is short while disconnected and relaxed once online.
-    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(bd_net_sta_connected() ? 5000 : 1000));
+    run_handed_over_call();
+
+    // The ceiling only paces the reconnect logic, so it is short while
+    // disconnected and relaxed once online.
+    const uint32_t ceilingMs = bd_net_sta_connected() ? 5000 : 1000;
+    if (tickNow || millis() - lastTickMs >= ceilingMs) {
+      lastTickMs = millis();
+      net_tick();
+      run_handed_over_call();
+      process_forward_queue();
+      run_handed_over_call();
+      // A report (TLS, seconds) would hold up the next call of a running
+      // sensor update; it is due again at the next tick.
+      if (!ota_gs_busy()) bd_diag_tick();
+      run_handed_over_call();
+      ota_gs_preload_tick();
+      run_handed_over_call();
+    }
+
+    // While someone has the web UI open, wake for every beacon and stay out of
+    // light sleep, like during a transfer: with the idle setting an answer can
+    // take over a second and live data arrives in bursts.
+    static bool uiOpen = false;
+    const bool uiNow = bd_ws_out_stats().clients > 0;
+    if (uiNow != uiOpen) {
+      uiOpen = uiNow;
+      bd_net_bulk_transfer(uiNow);
+    }
+
+    // The OGN uplink: connect, log in, read what the server sends, status
+    // beacon. Twice a second while it is on.
+    uint32_t waitMs = ceilingMs;
+    if (settings.sendAPRS && !otaUploadInProgress) {
+      aprs_lock();
+      aprs.run(bd_net_sta_connected());
+      aprs_unlock();
+      waitMs = 500;
+    }
+
+    // Work arrives as a notification.
+    const uint32_t sinceTickMs = millis() - lastTickMs;
+    const uint32_t untilTickMs = sinceTickMs < ceilingMs ? ceilingMs - sinceTickMs : 0;
+    tickNow = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(waitMs < untilTickMs ? waitMs : untilTickMs)) > 0;
   }
 }
 
@@ -882,8 +1246,11 @@ void bd_net_start() {
   // sleeps, so the web UI and the APRS connection survive light sleep.
   apply_driver_tuning();
 
+  s_call_done = xSemaphoreCreateBinary();
+  s_call_callers = xSemaphoreCreateMutex();
   // Runs the HTTP client paths: forward queue, internet check, update check,
-  // manifest JSON, web UI download and the firmware OTA itself.
-  xTaskCreate(net_task, "net", 8192, nullptr, 4, &s_net_task);
-  xTaskCreate(dns_task, "dns", 3072, nullptr, 3, nullptr);
+  // manifest JSON, web UI download, the firmware OTA itself and the calls
+  // other tasks hand over (bd_net_call).
+  xTaskCreate(net_task, "net", 9216, nullptr, 4, &s_net_task);
+  tcpip_callback(dns_start, nullptr);
 }

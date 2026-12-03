@@ -4,6 +4,8 @@
 #include <string.h>
 #include <time.h>
 #include "bd_state.h"
+#include "bd_net.h"
+#include "ota_gs.h"
 #include "widget_svg.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
@@ -123,7 +125,15 @@ void runWidgets(void*) {
         snprintf(error, sizeof(error), "Zu wenig freier PSRAM fuer SVG");
       else {
         std::string svg;
-        ok = download(requested, svg, error, sizeof(error)) &&
+        const bool ran = bd_net_run([&]() {
+          if (ota_gs_busy()) {
+            snprintf(error, sizeof(error), "Widget wartet auf Sensor-Update");
+            return;
+          }
+          ok = download(requested, svg, error, sizeof(error));
+        });
+        if (!ran) snprintf(error, sizeof(error), "Widget: Netzwerk beschaeftigt");
+        ok = ok &&
             flat::prepareWidgetSvg(svg, error, sizeof(error)) &&
             flat::renderWidgetSvg(svg, pixels, flat::WIDGET_WIDTH, flat::WIDGET_HEIGHT,
                                   error, sizeof(error), requested.style < 2);
@@ -152,7 +162,7 @@ void runWidgets(void*) {
 
 void widgetsBegin() {
   mutex = xSemaphoreCreateMutex();
-  if (!mutex || xTaskCreate(runWidgets, "widgets", 16384, nullptr, 1, nullptr) != pdPASS) {
+  if (!mutex || xTaskCreate(runWidgets, "widgets", 24576, nullptr, 1, nullptr) != pdPASS) {
     startupError = "Kein Speicher fuer Widgetdienst";
     ESP_LOGE("widgets", "%s", startupError);
   }

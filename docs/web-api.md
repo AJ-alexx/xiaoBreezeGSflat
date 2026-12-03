@@ -7,7 +7,8 @@ which protocol it speaks; a page with another one reloads itself.
 
 - **State goes into the snapshot, changes go over the websocket.** A list that
   can grow does not belong into a websocket frame.
-- **No frame over 3 KB.** Bigger ones are dropped and counted (`ws.oversize`).
+- **No frame over 8 KiB.** The XIAO display/widget configuration needs more
+  than upstream's 3 KiB. Bigger frames are dropped and counted (`ws.oversize`).
 - **No big allocations in the web path.** A failed `String` allocation aborts the
   station. Stream through `BdJsonOut`, entry by entry.
 
@@ -117,7 +118,7 @@ it.
 
 ## How frames travel
 
-`web/bd_ws_out.cpp` keeps two fixed rings, 4 KB for replies and 16 KB for live
+`web/bd_ws_out.cpp` keeps two fixed rings, 16 KiB for replies and 16 KiB for live
 data, with one read position per client. When a ring is full the oldest frame
 goes, and a client that had not received it gets `{"resync":true}`.
 

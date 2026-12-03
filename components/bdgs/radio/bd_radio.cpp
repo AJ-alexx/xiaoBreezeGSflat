@@ -11,6 +11,8 @@
 
 #include <sys/time.h>
 
+#include <new>
+
 #include "Arduino.h"
 #include "adsl.h"
 #include "bd_board.h"
@@ -28,6 +30,7 @@
 #include "esp_timer.h"
 #include "fanet_sched.h"
 #include "flarm.h"
+#include "geoid.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -43,7 +46,7 @@ static const char* TAG = "radio";
 // which since RadioLib 8 defaults to 1.6 V for every SX126x - the LLCC68 boards
 // run on a plain crystal and need it off. A wrong value leaves the oscillator
 // dead and the next command fails with RADIOLIB_ERR_SPI_CMD_FAILED.
-#define RADIO_SX1262_TCXO RadioLibTCXOVoltage_t::Voltage1V8
+#define RADIO_SX1262_TCXO (g_bd_board.tcxo1V8 ? RadioLibTCXOVoltage_t::Voltage1V8 : RadioLibTCXOVoltage_t::Voltage1V6)
 #define RADIO_LLCC68_TCXO RadioLibTCXOVoltage_t::VoltageNone
 
 // FANET: 868.2 MHz, LoRa SF7, 250 kHz, CR 4/5, 12 symbols preamble.
@@ -67,20 +70,38 @@ static const char* TAG = "radio";
 #endif
 
 // --- hardware ---------------------------------------------------------------
-static EspHal s_hal(BD_PIN_LORA_SCK, BD_PIN_LORA_MISO, BD_PIN_LORA_MOSI, SPI2_HOST,
-                    SPI_MASTER_FREQ_8M);
+// Created once the board is known, in memory reserved at link time. A board has
+// one transceiver, so the drivers tried one after the other share their memory:
+// only the pointer of the last one created is valid.
+template <typename T>
+struct Storage {
+  alignas(T) uint8_t bytes[sizeof(T)];
+};
+static Storage<EspHal> s_hal_mem;
+static Storage<Module> s_module_mem;
+static union {
+  Storage<SX1276> sx1276;
+  Storage<LLCC68> llcc68;
+  Storage<SX1262> sx1262;
+} s_driver_mem;
 
-// Kept by name: bd_radio_packet_rssi() talks to the SX126x through them.
-static Module* s_mod_sx1276 =
-    new Module(&s_hal, BD_PIN_LORA_CS, BD_PIN_LORA_DIO1, BD_PIN_LORA_RESET, RADIOLIB_NC);
-static Module* s_mod_llcc68 =
-    new Module(&s_hal, BD_PIN_LORA_CS, BD_PIN_LORA_DIO1, BD_PIN_LORA_RESET, BD_PIN_LORA_BUSY);
-static Module* s_mod_sx1262 =
-    new Module(&s_hal, BD_PIN_LORA_CS, BD_PIN_LORA_DIO1, BD_PIN_LORA_RESET, BD_PIN_LORA_BUSY);
+static EspHal* s_hal = nullptr;
+// Kept by name: bd_radio_packet_rssi() talks to the SX126x through it.
+static Module* s_module = nullptr;
 
-SX1276 radio_sx1276(s_mod_sx1276);
-LLCC68 radio_llcc68(s_mod_llcc68);
-SX1262 radio_sx1262(s_mod_sx1262);
+static SX1276* radio_sx1276 = nullptr;
+static LLCC68* radio_llcc68 = nullptr;
+static SX1262* radio_sx1262 = nullptr;
+
+static Module* create_module(bool busyLine) {
+  if (!s_hal) {
+    s_hal = new (s_hal_mem.bytes)
+        EspHal(BD_PIN_LORA_SCK, BD_PIN_LORA_MISO, BD_PIN_LORA_MOSI, SPI2_HOST, SPI_MASTER_FREQ_8M);
+  }
+  s_module = new (s_module_mem.bytes) Module(s_hal, BD_PIN_LORA_CS, BD_PIN_LORA_DIO1, BD_PIN_LORA_RESET,
+                                             busyLine ? (uint32_t)BD_PIN_LORA_BUSY : RADIOLIB_NC);
+  return s_module;
+}
 
 RadioModuleType lora_module = RADIO_MODULE_NONE;
 PhysicalLayer* radio_phy = nullptr;
@@ -140,8 +161,8 @@ RadioIrqFlag& RadioIrqFlag::operator=(bool value) {
 // and reset must not move, or the radio stops delivering packets. The pins are
 // excluded individually, which is the mechanism IDF documents for exactly this.
 static void radio_pins_keep_state_in_sleep() {
-  const int pins[] = {BD_PIN_LORA_CS,  BD_PIN_LORA_RESET, BD_PIN_LORA_BUSY,
-                      BD_PIN_LORA_SCK, BD_PIN_LORA_MISO,  BD_PIN_LORA_MOSI, 38};
+  const int pins[] = {BD_PIN_LORA_CS,   BD_PIN_LORA_RESET, BD_PIN_LORA_BUSY, BD_PIN_LORA_SCK,
+                      BD_PIN_LORA_MISO, BD_PIN_LORA_MOSI,  BD_PIN_LORA_RXEN};
   for (int pin : pins) {
     if (pin >= 0) gpio_sleep_sel_dis((gpio_num_t)pin);
   }
@@ -220,25 +241,53 @@ static ConfigFSK_t fsk_config(uint32_t freqHz, bool sx127x) {
   return c;
 }
 
-static void set_tcxo_defaults() {
-  radio_sx1262.tcxoVoltage = RADIO_SX1262_TCXO;
-  radio_llcc68.tcxoVoltage = RADIO_LLCC68_TCXO;
+// Transmit settings of the SX126x, after every begin(). RadioLib's begin() sets
+// the power amplifier's current limit to 60 mA and setOutputPower() keeps it,
+// while +22 dBm takes about 118 mA: the limit capped the power. 140 mA is what
+// the chip itself chooses for its high-power amplifier.
+static void apply_sx126x_tx_settings() {
+  radio_phy->setOutputPower(22);
+  static_cast<SX126x*>(radio_phy)->setCurrentLimit(140.0f);
+  static_cast<SX126x*>(radio_phy)->setRegulatorDCDC();
 }
 
 bool init_lora_radio() {
-  set_tcxo_defaults();
-  radio_sx1262.setRfSwitchPins(38, RADIOLIB_NC);
+  if (!g_bd_board.sx1262Only) {
+    radio_sx1276 = new (s_driver_mem.sx1276.bytes) SX1276(create_module(false));
+    if (radio_sx1276->begin(fanet_lora_config()) == RADIOLIB_ERR_NONE) {
+      radio_phy = (PhysicalLayer*)radio_sx1276;
+      lora_module = RADIO_MODULE_SX1276;
+      ESP_LOGI(TAG, "radio: LoRa SX1276");
+      return true;
+    }
+    radio_sx1276 = nullptr;
 
-  if (radio_sx1262.begin(fanet_lora_config()) == RADIOLIB_ERR_NONE) {
-    radio_sx1262.setDio2AsRfSwitch(true);
-    radio_phy = (PhysicalLayer*)&radio_sx1262;
+    radio_llcc68 = new (s_driver_mem.llcc68.bytes) LLCC68(create_module(true));
+    radio_llcc68->tcxoVoltage = RADIO_LLCC68_TCXO;
+    if (radio_llcc68->begin(fanet_lora_config()) == RADIOLIB_ERR_NONE) {
+      radio_phy = (PhysicalLayer*)radio_llcc68;
+      lora_module = RADIO_MODULE_LLCC68;
+      apply_sx126x_tx_settings();
+      ESP_LOGI(TAG, "radio: LoRa LLCC68");
+      return true;
+    }
+    radio_llcc68 = nullptr;
+  }
+
+  radio_sx1262 = new (s_driver_mem.sx1262.bytes) SX1262(create_module(true));
+  radio_sx1262->tcxoVoltage = RADIO_SX1262_TCXO;
+  // The half of the antenna switch that is not DIO2; begin() keeps the setting.
+  if (BD_PIN_LORA_RXEN >= 0) radio_sx1262->setRfSwitchPins(BD_PIN_LORA_RXEN, RADIOLIB_NC);
+  if (radio_sx1262->begin(fanet_lora_config()) == RADIOLIB_ERR_NONE) {
+    radio_sx1262->setDio2AsRfSwitch(true);
+    radio_phy = (PhysicalLayer*)radio_sx1262;
     lora_module = RADIO_MODULE_SX1262;
-    radio_phy->setOutputPower(22);
-    static_cast<SX126x*>(radio_phy)->setRegulatorDCDC();
+    apply_sx126x_tx_settings();
     ESP_LOGI(TAG, "radio: LoRa SX1262");
     return true;
   }
 
+  radio_sx1262 = nullptr;
   radio_phy = nullptr;
   lora_module = RADIO_MODULE_NONE;
   return false;
@@ -252,27 +301,36 @@ void configure_lora_radio(bool fastMode) {
   radio_phy->standby();
   radio_phy->setFrequency(FANET_FREQ_HZ);
 
+  // During a sensor update the oscillator keeps running between sending and
+  // receiving. From RC standby the chip first starts the TCXO again (5 ms)
+  // when it is told to receive, and the sensor's ACK - 6 symbols of preamble,
+  // 1.5 ms at 500 kHz - has begun by then: the station only caught the
+  // sensor's repeat of it a second later, on every chunk. Normal reception
+  // keeps RC standby, it is what lets the chip idle at microamps.
+  if (lora_module == RADIO_MODULE_SX1262) radio_sx1262->setStandbyXOSC(fastMode);
+  if (lora_module == RADIO_MODULE_LLCC68) radio_llcc68->setStandbyXOSC(fastMode);
+
   switch (lora_module) {
     case RADIO_MODULE_SX1276:
-      radio_sx1276.setBandwidth(fastMode ? RADIOLIB_UNIT_KILO(OTA_GS_FAST_BW_KHZ) : FANET_BW_HZ);
-      radio_sx1276.setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7);
-      radio_sx1276.setCodingRate(fastMode ? OTA_GS_FAST_CR : 5);
-      radio_sx1276.setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD);
-      radio_sx1276.setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12);
+      radio_sx1276->setBandwidth(fastMode ? RADIOLIB_UNIT_KILO(OTA_GS_FAST_BW_KHZ) : FANET_BW_HZ);
+      radio_sx1276->setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7);
+      radio_sx1276->setCodingRate(fastMode ? OTA_GS_FAST_CR : 5);
+      radio_sx1276->setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD);
+      radio_sx1276->setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12);
       break;
     case RADIO_MODULE_LLCC68:
-      radio_llcc68.setBandwidth(fastMode ? RADIOLIB_UNIT_KILO(OTA_GS_FAST_BW_KHZ) : FANET_BW_HZ);
-      radio_llcc68.setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7);
-      radio_llcc68.setCodingRate(fastMode ? OTA_GS_FAST_CR : 5);
-      radio_llcc68.setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD);
-      radio_llcc68.setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12);
+      radio_llcc68->setBandwidth(fastMode ? RADIOLIB_UNIT_KILO(OTA_GS_FAST_BW_KHZ) : FANET_BW_HZ);
+      radio_llcc68->setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7);
+      radio_llcc68->setCodingRate(fastMode ? OTA_GS_FAST_CR : 5);
+      radio_llcc68->setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD);
+      radio_llcc68->setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12);
       break;
     case RADIO_MODULE_SX1262:
-      radio_sx1262.setBandwidth(fastMode ? RADIOLIB_UNIT_KILO(OTA_GS_FAST_BW_KHZ) : FANET_BW_HZ);
-      radio_sx1262.setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7);
-      radio_sx1262.setCodingRate(fastMode ? OTA_GS_FAST_CR : 5);
-      radio_sx1262.setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD);
-      radio_sx1262.setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12);
+      radio_sx1262->setBandwidth(fastMode ? RADIOLIB_UNIT_KILO(OTA_GS_FAST_BW_KHZ) : FANET_BW_HZ);
+      radio_sx1262->setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7);
+      radio_sx1262->setCodingRate(fastMode ? OTA_GS_FAST_CR : 5);
+      radio_sx1262->setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD);
+      radio_sx1262->setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12);
       break;
     default:
       break;
@@ -297,9 +355,19 @@ void configure_lora_radio(bool fastMode) {
 // lib/FANETLORA/radio/fmac.h). A stationary station with NTP can therefore aim
 // straight at those windows instead of sweeping blindly.
 //
-// ADS-L has no such structure - it uses CSMA with a random backoff (spec D.4),
-// so a sender may transmit at any time. Its capture rate is simply proportional
-// to dwell time, which means the ADS-L window can be placed anywhere.
+// ADS-L senders that follow the OGN tracker (pjalocha esp32-ogn-tracker,
+// freqplan.h: channel = slot XOR ogn) use the same two slots on the opposite
+// channels: 868.4 MHz in the first, 868.2 MHz in the second. In any slot FLARM
+// and ADS-L are therefore on different frequencies, and one receiver can only
+// hear one of them:
+//
+//                 slot 0 (400..800)   slot 1 (850..1200)
+//      FLARM         868.2 (LOW)         868.4 (HIGH)
+//      ADS-L         868.4 (HIGH)        868.2 (LOW)
+//
+// With both protocols on, a window stays on one channel (alternating per
+// window) and listens for both (FSK_COMBINED_SYNC): FLARM in one slot, ADS-L in
+// the other, and an ADS-L sender that ignores the slots all window long.
 //
 // The guard band is wider than GXAirCom's 30 ms because NTP jitters more than a
 // GPS PPS pulse. Light sleep adds its own wake latency (~1 ms at 160 MHz), well
@@ -309,10 +377,9 @@ void configure_lora_radio(bool fastMode) {
 #define FLARM_HIGH_BEGIN_MS (850 - FLARM_GUARD_MS)
 #define FLARM_WINDOW_END_MS (1200 + FLARM_GUARD_MS)
 
-// ADS-L dwell, split evenly over both channels. Sized to match the FLARM
-// excursion so either protocol costs the same share of FANET time.
-#define ADSL_CHANNEL_MS 460
-#define ADSL_WINDOW_END_MS (2 * ADSL_CHANNEL_MS)
+// Where a window ends, as time into the following second: the first slot of a
+// window starts after it.
+#define FSK_SLOT_SECOND_BEGIN_MS (FLARM_WINDOW_END_MS - 1000)
 
 // Seconds between the start of one window and the next. Rotating rather than
 // fixed so we never keep hitting (or keep missing) the same transmit slot of a
@@ -330,8 +397,6 @@ static uint32_t fsk_anchor_ms = 0;   // millis() of the UTC second the window be
 static time_t fsk_anchor_sec = 0;    // that same second, in UTC
 static time_t fsk_next_cycle = 0;    // earliest UTC second for the next window
 static uint32_t fsk_blind_switch_ms = 0;
-// Which protocol the next window serves; only meaningful when both are enabled.
-static bool fsk_next_is_adsl = false;
 
 uint32_t flarm_rx_frames = 0;
 uint32_t flarm_crc_errors = 0;
@@ -384,31 +449,66 @@ static bool mode_is_adsl(RadioMode m) {
   return m == RADIO_MODE_ADSL_LOW || m == RADIO_MODE_ADSL_HIGH;
 }
 
-// Applies the sync word and frame length of one of the two GFSK protocols. They
-// share the entire modem configuration - 100 kbps, +-50 kHz, BT 0.5, Manchester,
-// same channels - and differ only in these two settings.
+// FLARM and ADS-L together: their 48 bit sync words (Manchester on air) differ,
+// but both contain the 16 bits 0x96A5 - FLARM at bits 2-17, ADS-L at bits
+// 26-41. With that as the sync word one receive window catches both, and the
+// rest of each sync word, still in the received bits, tells them apart:
+//   FLARM: 30 more sync bits (010101 66 65 96), then 52 bytes
+//   ADS-L:  6 more sync bits (101010),         then 48 bytes
+// 56 bytes cover the longer of the two. The short sync word also fires on noise
+// now and then, about 4.5 ms each; fsk_unmatched counts those.
+static const uint8_t FSK_COMBINED_SYNC[2] = {0x96, 0xA5};
+static constexpr uint8_t FSK_COMBINED_LEN = 56;
+static constexpr uint32_t FSK_COMBINED_FLARM_TAIL = 0x15666596;  // 30 bits
+static constexpr uint8_t FSK_COMBINED_ADSL_TAIL = 0x2A;          // 6 bits
+uint32_t fsk_unmatched = 0;
+
+enum FskProto : uint8_t { FSK_PROTO_NONE, FSK_PROTO_FLARM, FSK_PROTO_ADSL, FSK_PROTO_COMBINED };
+static FskProto s_fsk_proto = FSK_PROTO_NONE;
+
+// Both protocols wanted: every FSK window listens for both. Not in the debug
+// modes, which follow one protocol on purpose.
+static bool fsk_combined() {
+  return flarm_enabled() && adsl_enabled() && !flarm_verbose_ws && !adsl_verbose_ws;
+}
+
+bool fsk_combined_active() { return radio_mode != RADIO_MODE_FANET && s_fsk_proto == FSK_PROTO_COMBINED; }
+
+static FskProto fsk_proto_for(RadioMode mode) {
+  if (fsk_combined()) return FSK_PROTO_COMBINED;
+  return mode_is_adsl(mode) ? FSK_PROTO_ADSL : FSK_PROTO_FLARM;
+}
+
+// Applies the sync word and frame length for the GFSK protocol(s) of a window.
+// FLARM and ADS-L share the entire modem configuration - 100 kbps, +-50 kHz,
+// BT 0.5, Manchester, same channels - and differ only in these two settings.
 static void radio_apply_fsk_protocol(RadioMode mode) {
-  const bool adsl = mode_is_adsl(mode);
+  const FskProto proto = fsk_proto_for(mode);
   static const uint8_t flarmSync[6] = {0xA5, 0xA9, 0x55, 0x66, 0x65, 0x96};
 
   // Sync word must be set before the packet length: RadioLib derives the
   // preamble detector length from the sync word and preamble length together.
-  if (adsl) {
+  if (proto == FSK_PROTO_COMBINED) {
+    radio_phy->setSyncWord((uint8_t*)FSK_COMBINED_SYNC, sizeof(FSK_COMBINED_SYNC));
+  } else if (proto == FSK_PROTO_ADSL) {
     radio_phy->setSyncWord((uint8_t*)ADSL_SYNCWORD, ADSL_SYNCWORD_LEN);
   } else {
     radio_phy->setSyncWord((uint8_t*)flarmSync, sizeof(flarmSync));
   }
+  s_fsk_proto = proto;
 
-  const uint8_t rawLen = adsl ? ADSL_RAW_LEN : FLARM_RAW_LEN;
+  const uint8_t rawLen = proto == FSK_PROTO_COMBINED ? FSK_COMBINED_LEN
+                       : proto == FSK_PROTO_ADSL     ? ADSL_RAW_LEN
+                                                     : FLARM_RAW_LEN;
   switch (lora_module) {
     case RADIO_MODULE_SX1276:
-      radio_sx1276.fixedPacketLengthMode(rawLen);
+      radio_sx1276->fixedPacketLengthMode(rawLen);
       break;
     case RADIO_MODULE_LLCC68:
-      radio_llcc68.fixedPacketLengthMode(rawLen);
+      radio_llcc68->fixedPacketLengthMode(rawLen);
       break;
     case RADIO_MODULE_SX1262:
-      radio_sx1262.fixedPacketLengthMode(rawLen);
+      radio_sx1262->fixedPacketLengthMode(rawLen);
       break;
     default:
       break;
@@ -425,7 +525,7 @@ static bool radio_apply_mode(RadioMode mode) {
   // new sync word - far cheaper than a full modem reconfiguration.
   if (mode != RADIO_MODE_FANET && radio_mode != RADIO_MODE_FANET) {
     radio_phy->standby();
-    if (mode_is_adsl(mode) != mode_is_adsl(radio_mode)) {
+    if (fsk_proto_for(mode) != s_fsk_proto) {
       radio_apply_fsk_protocol(mode);
     }
     if (radio_phy->setFrequency(freq) != RADIOLIB_ERR_NONE) return false;
@@ -441,13 +541,13 @@ static bool radio_apply_mode(RadioMode mode) {
     int16_t st = RADIOLIB_ERR_UNKNOWN;
     switch (lora_module) {
       case RADIO_MODULE_SX1276:
-        st = radio_sx1276.begin(fanet_lora_config());
+        st = radio_sx1276->begin(fanet_lora_config());
         break;
       case RADIO_MODULE_LLCC68:
-        st = radio_llcc68.begin(fanet_lora_config());
+        st = radio_llcc68->begin(fanet_lora_config());
         break;
       case RADIO_MODULE_SX1262:
-        st = radio_sx1262.begin(fanet_lora_config());
+        st = radio_sx1262->begin(fanet_lora_config());
         break;
       default:
         return false;
@@ -458,8 +558,7 @@ static bool radio_apply_mode(RadioMode mode) {
     }
     irq_pin_restore();
     if (lora_module != RADIO_MODULE_SX1276) {
-      radio_phy->setOutputPower(22);
-      static_cast<SX126x*>(radio_phy)->setRegulatorDCDC();
+      apply_sx126x_tx_settings();
     }
     configure_lora_radio(false);  // resets radio_mode and restarts RX
     return true;
@@ -473,13 +572,13 @@ static bool radio_apply_mode(RadioMode mode) {
 
   switch (lora_module) {
     case RADIO_MODULE_SX1276:
-      state = radio_sx1276.beginFSK(fsk_config(freq, true));
+      state = radio_sx1276->beginFSK(fsk_config(freq, true));
       break;
     case RADIO_MODULE_LLCC68:
-      state = radio_llcc68.beginFSK(fsk_config(freq, false));
+      state = radio_llcc68->beginFSK(fsk_config(freq, false));
       break;
     case RADIO_MODULE_SX1262:
-      state = radio_sx1262.beginFSK(fsk_config(freq, false));
+      state = radio_sx1262->beginFSK(fsk_config(freq, false));
       break;
     default:
       return false;
@@ -501,15 +600,15 @@ static bool radio_apply_mode(RadioMode mode) {
   // through the Manchester encoding.
   switch (lora_module) {
     case RADIO_MODULE_SX1276:
-      radio_sx1276.setCRC(false);
+      radio_sx1276->setCRC(false);
       break;
     case RADIO_MODULE_LLCC68:
-      radio_llcc68.setCRC(0);
-      radio_llcc68.setWhitening(false);
+      radio_llcc68->setCRC(0);
+      radio_llcc68->setWhitening(false);
       break;
     case RADIO_MODULE_SX1262:
-      radio_sx1262.setCRC(0);
-      radio_sx1262.setWhitening(false);
+      radio_sx1262->setCRC(0);
+      radio_sx1262->setWhitening(false);
       break;
     default:
       break;
@@ -535,6 +634,19 @@ static void radio_set_mode(RadioMode mode) {
   if (dt > flarm_switch_us_max) flarm_switch_us_max = dt;
 }
 
+// The channel of the second slot of the current window; equal to the first in
+// a combined window, which stays on one channel.
+static RadioMode s_window_second = RADIO_MODE_FLARM_HIGH;
+// Channel of the next combined window; they alternate.
+static bool s_combined_high = false;
+
+// Mode for slot 0 or 1 of a window (see the slot plan above).
+static RadioMode slot_mode(bool adslOnly, bool combined, int slot, bool combinedHigh) {
+  if (combined) return combinedHigh ? RADIO_MODE_FLARM_HIGH : RADIO_MODE_FLARM_LOW;
+  if (adslOnly) return slot == 0 ? RADIO_MODE_ADSL_HIGH : RADIO_MODE_ADSL_LOW;
+  return slot == 0 ? RADIO_MODE_FLARM_LOW : RADIO_MODE_FLARM_HIGH;
+}
+
 void flarm_scheduler_tick() {
   const bool wantFlarm = flarm_enabled();
   const bool wantAdsl = adsl_enabled();
@@ -548,7 +660,7 @@ void flarm_scheduler_tick() {
 
   // Debug mode: stay on FSK permanently and just alternate the two channels, so
   // a transmitter under development is heard regardless of whether it respects
-  // the FLARM time slots. This gives up FANET reception while it is active.
+  // the time slots. This gives up FANET reception while it is active.
   if (flarm_verbose_ws || adsl_verbose_ws) {
     const bool debugAdsl = adsl_verbose_ws && wantAdsl;
     const RadioMode lowMode = debugAdsl ? RADIO_MODE_ADSL_LOW : RADIO_MODE_FLARM_LOW;
@@ -564,66 +676,48 @@ void flarm_scheduler_tick() {
     return;
   }
 
+  const bool combined = wantFlarm && wantAdsl;
+  const bool adslOnly = wantAdsl && !wantFlarm;
+
   const uint8_t* periods = fsk_periods();
   struct timeval tv;
   gettimeofday(&tv, nullptr);
   const bool timeValid = tv.tv_sec > 1600000000;  // clock has seen NTP
   const uint32_t msInSec = timeValid ? (uint32_t)(tv.tv_usec / 1000) : 0;
 
-  // With FANET switched off there is no budget to divide: the radio stays on FSK
-  // permanently and only the channels (and, if both are on, the protocols) take
-  // turns. No LoRa modem switches happen at all in this mode.
-  if (!fanet_enabled()) {
-    bool pickAdsl = wantAdsl;
-    if (wantFlarm && wantAdsl) {
-      uint32_t block = timeValid ? (uint32_t)(tv.tv_sec / 2) : (millis() / 2000);
-      pickAdsl = (block & 1) != 0;
-    }
+  // Without a clock there is no slot to aim at: sweep the channels blindly.
+  const RadioMode blindLow = adslOnly ? RADIO_MODE_ADSL_LOW : RADIO_MODE_FLARM_LOW;
+  const RadioMode blindHigh = adslOnly ? RADIO_MODE_ADSL_HIGH : RADIO_MODE_FLARM_HIGH;
 
-    if (pickAdsl) {
-      if (millis() - fsk_blind_switch_ms >= ADSL_CHANNEL_MS || !mode_is_adsl(radio_mode)) {
-        radio_set_mode(radio_mode == RADIO_MODE_ADSL_LOW ? RADIO_MODE_ADSL_HIGH
-                                                         : RADIO_MODE_ADSL_LOW);
-        fsk_blind_switch_ms = millis();
-      }
-    } else if (timeValid) {
-      const bool high =
-          (msInSec >= FLARM_HIGH_BEGIN_MS) || (msInSec < (FLARM_WINDOW_END_MS - 1000));
-      radio_set_mode(high ? RADIO_MODE_FLARM_HIGH : RADIO_MODE_FLARM_LOW);
-    } else {
-      if (millis() - fsk_blind_switch_ms >= FSK_BLIND_WINDOW_MS || !mode_is_flarm(radio_mode)) {
-        radio_set_mode(radio_mode == RADIO_MODE_FLARM_LOW ? RADIO_MODE_FLARM_HIGH
-                                                          : RADIO_MODE_FLARM_LOW);
-        fsk_blind_switch_ms = millis();
-      }
+  // With FANET switched off there is no budget to divide: the radio stays on FSK
+  // permanently and follows the slot plan second by second. No LoRa modem
+  // switches happen at all in this mode.
+  if (!fanet_enabled()) {
+    if (timeValid) {
+      // A "slot second" runs from FSK_SLOT_SECOND_BEGIN_MS to the same point of
+      // the next second and holds both slots.
+      const bool slot0 = msInSec >= FSK_SLOT_SECOND_BEGIN_MS && msInSec < FLARM_HIGH_BEGIN_MS;
+      const time_t slotSecond = tv.tv_sec - (msInSec < FSK_SLOT_SECOND_BEGIN_MS ? 1 : 0);
+      radio_set_mode(slot_mode(adslOnly, combined, slot0 ? 0 : 1, (slotSecond & 1) != 0));
+    } else if (millis() - fsk_blind_switch_ms >= FSK_BLIND_WINDOW_MS ||
+               (radio_mode != blindLow && radio_mode != blindHigh)) {
+      radio_set_mode(radio_mode == blindLow ? blindHigh : blindLow);
+      fsk_blind_switch_ms = millis();
     }
     return;
   }
 
-  // Pick the protocol for the upcoming window. With both enabled they alternate,
-  // so the combined time away from FANET stays within the duty profile.
-  const bool useAdsl = wantAdsl && (!wantFlarm || fsk_next_is_adsl);
-
-  // Without a valid clock there is no second boundary to aim at. ADS-L does not
-  // need one anyway; FLARM then degrades to a blind sweep.
   if (!timeValid) {
     uint32_t now = millis();
     uint32_t elapsed = now - fsk_blind_switch_ms;
     uint8_t profile = settings.flarmDutyProfile <= 2 ? settings.flarmDutyProfile : 0;
-    const RadioMode lowMode = useAdsl ? RADIO_MODE_ADSL_LOW : RADIO_MODE_FLARM_LOW;
-    const RadioMode highMode = useAdsl ? RADIO_MODE_ADSL_HIGH : RADIO_MODE_FLARM_HIGH;
     if (radio_mode == RADIO_MODE_FANET) {
       if (elapsed >= FSK_BLIND_LORA_MS[profile]) {
-        radio_set_mode(lowMode);
+        radio_set_mode(blindLow);
         fsk_blind_switch_ms = now;
       }
     } else if (elapsed >= FSK_BLIND_WINDOW_MS) {
-      if (radio_mode == lowMode) {
-        radio_set_mode(highMode);
-      } else {
-        radio_set_mode(RADIO_MODE_FANET);
-        fsk_next_is_adsl = !fsk_next_is_adsl;
-      }
+      radio_set_mode(radio_mode == blindLow ? blindHigh : RADIO_MODE_FANET);
       fsk_blind_switch_ms = now;
     }
     return;
@@ -631,57 +725,35 @@ void flarm_scheduler_tick() {
 
   const uint32_t now = millis();
 
-  switch (radio_mode) {
-    case RADIO_MODE_FANET: {
-      if (tv.tv_sec < fsk_next_cycle) return;
-      if (useAdsl) {
-        // No transmit slots to hit, so start as soon as the cycle is due.
-        fsk_anchor_ms = now;
-        fsk_anchor_sec = tv.tv_sec;
-        radio_set_mode(RADIO_MODE_ADSL_LOW);
-        break;
-      }
-      // Only start at the head of the low window. Entering late would catch a
-      // fragment of it, and simply waiting for the next second costs nothing
-      // once the cycle is already due.
-      if (msInSec < FLARM_LOW_BEGIN_MS || msInSec >= FLARM_HIGH_BEGIN_MS) return;
-      fsk_anchor_ms = now - msInSec;
-      fsk_anchor_sec = tv.tv_sec;
-      {
-        uint32_t late = msInSec - FLARM_LOW_BEGIN_MS;
-        if (late > flarm_entry_late_ms_max) flarm_entry_late_ms_max = late;
-      }
-      radio_set_mode(RADIO_MODE_FLARM_LOW);
-      break;
+  if (radio_mode == RADIO_MODE_FANET) {
+    if (tv.tv_sec < fsk_next_cycle) return;
+    // Only start at the head of the first slot. Entering late would catch a
+    // fragment of it, and simply waiting for the next second costs nothing
+    // once the cycle is already due.
+    if (msInSec < FLARM_LOW_BEGIN_MS || msInSec >= FLARM_HIGH_BEGIN_MS) return;
+    fsk_anchor_ms = now - msInSec;
+    fsk_anchor_sec = tv.tv_sec;
+    {
+      uint32_t late = msInSec - FLARM_LOW_BEGIN_MS;
+      if (late > flarm_entry_late_ms_max) flarm_entry_late_ms_max = late;
     }
+    s_window_second = slot_mode(adslOnly, combined, 1, s_combined_high);
+    radio_set_mode(slot_mode(adslOnly, combined, 0, s_combined_high));
+    return;
+  }
 
-    case RADIO_MODE_FLARM_LOW:
-      if (now - fsk_anchor_ms >= FLARM_HIGH_BEGIN_MS) {
-        radio_set_mode(RADIO_MODE_FLARM_HIGH);
-      }
-      break;
-
-    case RADIO_MODE_ADSL_LOW:
-      if (now - fsk_anchor_ms >= ADSL_CHANNEL_MS) {
-        radio_set_mode(RADIO_MODE_ADSL_HIGH);
-      }
-      break;
-
-    case RADIO_MODE_FLARM_HIGH:
-    case RADIO_MODE_ADSL_HIGH: {
-      const uint32_t windowEnd =
-          mode_is_adsl(radio_mode) ? ADSL_WINDOW_END_MS : FLARM_WINDOW_END_MS;
-      if (now - fsk_anchor_ms >= windowEnd) {
-        radio_set_mode(RADIO_MODE_FANET);
-        // Measured from the window's own second, not from now: a FLARM window
-        // ends 260 ms into the following second, so using tv.tv_sec here would
-        // silently stretch every period by one second.
-        fsk_next_cycle = fsk_anchor_sec + periods[fsk_period_idx];
-        fsk_period_idx = (fsk_period_idx + 1) % 3;
-        fsk_next_is_adsl = !fsk_next_is_adsl;
-      }
-      break;
-    }
+  // Inside a window.
+  const uint32_t t = now - fsk_anchor_ms;
+  if (t >= FLARM_WINDOW_END_MS) {
+    radio_set_mode(RADIO_MODE_FANET);
+    // Measured from the window's own second, not from now: a window ends 260 ms
+    // into the following second, so using tv.tv_sec here would silently
+    // stretch every period by one second.
+    fsk_next_cycle = fsk_anchor_sec + periods[fsk_period_idx];
+    fsk_period_idx = (fsk_period_idx + 1) % 3;
+    s_combined_high = !s_combined_high;
+  } else if (t >= FLARM_HIGH_BEGIN_MS && radio_mode != s_window_second) {
+    radio_set_mode(s_window_second);
   }
 }
 
@@ -710,20 +782,16 @@ uint32_t flarm_scheduler_next_delay_ms() {
   };
 
   if (!fanet_enabled()) {
-    if (mode_is_adsl(radio_mode)) return remaining(fsk_blind_switch_ms + ADSL_CHANNEL_MS, now);
     if (timeValid) {
-      // Channel follows the FLARM slot boundaries each second. The tick keeps
-      // the high channel until FLARM_WINDOW_END_MS has passed into the next
-      // second, so that overrun is the first boundary to aim at.
+      // The channel changes at the slot boundaries of every second.
       const uint32_t msInSec = (uint32_t)(tv.tv_usec / 1000);
-      const uint32_t highOverrun = FLARM_WINDOW_END_MS - 1000;
       uint32_t nextBoundary;
-      if (msInSec < highOverrun) {
-        nextBoundary = highOverrun - msInSec;  // high -> low
+      if (msInSec < FSK_SLOT_SECOND_BEGIN_MS) {
+        nextBoundary = FSK_SLOT_SECOND_BEGIN_MS - msInSec;
       } else if (msInSec < FLARM_HIGH_BEGIN_MS) {
-        nextBoundary = FLARM_HIGH_BEGIN_MS - msInSec;  // low -> high
+        nextBoundary = FLARM_HIGH_BEGIN_MS - msInSec;
       } else {
-        nextBoundary = 1000 - msInSec + highOverrun;  // high, across the second
+        nextBoundary = 1000 - msInSec + FSK_SLOT_SECOND_BEGIN_MS;
       }
       return nextBoundary > 0 ? nextBoundary : 1;
     }
@@ -737,31 +805,25 @@ uint32_t flarm_scheduler_next_delay_ms() {
     return remaining(fsk_blind_switch_ms + window, now);
   }
 
-  switch (radio_mode) {
-    case RADIO_MODE_FANET: {
-      const uint32_t msInSec = (uint32_t)(tv.tv_usec / 1000);
-      int64_t secondsToGo = (int64_t)fsk_next_cycle - (int64_t)tv.tv_sec;
-      if (secondsToGo > 0) {
-        // Aim at the start of the low window in the cycle's second.
-        int64_t ms = secondsToGo * 1000 + (int64_t)FLARM_LOW_BEGIN_MS - (int64_t)msInSec;
-        if (ms < 1) ms = 1;
-        return (uint32_t)(ms > 1000 ? 1000 : ms);  // re-check at least every second
-      }
-      // Cycle is due: wait for the window to open, or retry next second.
-      if (msInSec < FLARM_LOW_BEGIN_MS) return FLARM_LOW_BEGIN_MS - msInSec;
-      if (msInSec >= FLARM_HIGH_BEGIN_MS) return (1000 - msInSec) + FLARM_LOW_BEGIN_MS;
-      return 1;
+  if (radio_mode == RADIO_MODE_FANET) {
+    const uint32_t msInSec = (uint32_t)(tv.tv_usec / 1000);
+    int64_t secondsToGo = (int64_t)fsk_next_cycle - (int64_t)tv.tv_sec;
+    if (secondsToGo > 0) {
+      // Aim at the start of the first slot in the cycle's second.
+      int64_t ms = secondsToGo * 1000 + (int64_t)FLARM_LOW_BEGIN_MS - (int64_t)msInSec;
+      if (ms < 1) ms = 1;
+      return (uint32_t)(ms > 1000 ? 1000 : ms);  // re-check at least every second
     }
-    case RADIO_MODE_FLARM_LOW:
-      return remaining(fsk_anchor_ms + FLARM_HIGH_BEGIN_MS, now);
-    case RADIO_MODE_ADSL_LOW:
-      return remaining(fsk_anchor_ms + ADSL_CHANNEL_MS, now);
-    case RADIO_MODE_FLARM_HIGH:
-      return remaining(fsk_anchor_ms + FLARM_WINDOW_END_MS, now);
-    case RADIO_MODE_ADSL_HIGH:
-      return remaining(fsk_anchor_ms + ADSL_WINDOW_END_MS, now);
+    // Cycle is due: wait for the window to open, or retry next second.
+    if (msInSec < FLARM_LOW_BEGIN_MS) return FLARM_LOW_BEGIN_MS - msInSec;
+    if (msInSec >= FLARM_HIGH_BEGIN_MS) return (1000 - msInSec) + FLARM_LOW_BEGIN_MS;
+    return 1;
   }
-  return 10;
+
+  if (now - fsk_anchor_ms < FLARM_HIGH_BEGIN_MS && radio_mode != s_window_second) {
+    return remaining(fsk_anchor_ms + FLARM_HIGH_BEGIN_MS, now);
+  }
+  return remaining(fsk_anchor_ms + FLARM_WINDOW_END_MS, now);
 }
 
 // ── FLARM / ADS-L frame debugging ───────────────────────────────────────────
@@ -795,6 +857,9 @@ static void flarm_verbose_dump(const uint8_t* raw, const uint8_t* payload, int r
   flarm_debug_print(hdr);
 }
 
+static void flarm_process_raw(const uint8_t* raw);
+static void adsl_process_raw(const uint8_t* raw);
+
 void handle_flarm() {
   if (radio_phy == nullptr || !receivedFlag) {
     return;
@@ -807,6 +872,51 @@ void handle_flarm() {
   if (state != RADIOLIB_ERR_NONE) {
     return;
   }
+  flarm_process_raw(raw);
+}
+
+// `len` bytes starting `bitOffset` bits into `in`, MSB first as the radio
+// delivers them; `in` must hold one byte more than that.
+static void fsk_shift_bits(const uint8_t* in, uint32_t bitOffset, uint8_t* out, size_t len) {
+  const uint32_t byteOff = bitOffset / 8;
+  const uint8_t shift = bitOffset % 8;
+  for (size_t i = 0; i < len; i++) {
+    const uint8_t a = in[byteOff + i];
+    const uint8_t b = in[byteOff + i + 1];
+    out[i] = shift ? (uint8_t)((a << shift) | (b >> (8 - shift))) : a;
+  }
+}
+
+// FLARM and ADS-L in one window, see FSK_COMBINED_SYNC.
+static void handle_fsk_combined() {
+  if (radio_phy == nullptr || !receivedFlag) {
+    return;
+  }
+  receivedFlag = false;
+
+  uint8_t buf[FSK_COMBINED_LEN];
+  int state = radio_phy->readData(buf, FSK_COMBINED_LEN);
+  radio_phy->startReceive();
+  if (state != RADIOLIB_ERR_NONE) {
+    return;
+  }
+
+  const uint32_t head = ((uint32_t)buf[0] << 24) | ((uint32_t)buf[1] << 16) |
+                        ((uint32_t)buf[2] << 8) | buf[3];
+  if ((head >> 2) == FSK_COMBINED_FLARM_TAIL) {
+    uint8_t raw[FLARM_RAW_LEN];
+    fsk_shift_bits(buf, 30, raw, sizeof(raw));
+    flarm_process_raw(raw);
+  } else if ((buf[0] >> 2) == FSK_COMBINED_ADSL_TAIL) {
+    uint8_t raw[ADSL_RAW_LEN];
+    fsk_shift_bits(buf, 6, raw, sizeof(raw));
+    adsl_process_raw(raw);
+  } else {
+    fsk_unmatched++;
+  }
+}
+
+static void flarm_process_raw(const uint8_t* raw) {
   flarm_rx_frames++;
 
   uint8_t payload[FLARM_PAYLOAD_LEN];
@@ -825,15 +935,26 @@ void handle_flarm() {
     return;
   }
 
+  // A frame carries the second its slots belong to and goes out 0.4 to 1.2 s
+  // after that second began, so ours must not move on before 1.2 s either.
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  const time_t slotSecond = tv.tv_sec - (tv.tv_usec < 300000 ? 1 : 0);
+
   FlarmTarget target;
-  if (!flarm_decode_payload(payload, settings.latitude, settings.longitude, time(nullptr),
-                            &target)) {
+  if (!flarm_decode_payload(payload, settings.latitude, settings.longitude, slotSecond, &target)) {
     flarm_decode_fail++;
     bd_stats_fsk_error();
     if (flarm_verbose_ws) {
       flarm_debug_print(String("FLARM decode failed: ") +
                         (flarm_debug_note[0] ? flarm_debug_note
                                              : "no matching timestamp in +/-2 s"));
+      int32_t offsetS = 0;
+      if (flarm_find_clock_offset(payload, settings.latitude, settings.longitude, slotSecond,
+                                  &offsetS)) {
+        flarm_debug_print(String("FLARM: would decode with the sender's clock ") +
+                          (offsetS >= 0 ? "+" : "") + offsetS + " s off ours");
+      }
     }
     return;
   }
@@ -860,7 +981,7 @@ void handle_flarm() {
   td.timestamp = time(nullptr);
   td.lat = target.lat;
   td.lon = target.lon;
-  td.alt = target.altitude;
+  td.alt = target.altitude - geoid_separation(target.lat, target.lon);  // above sea level
   td.hdop = 0;
   td.aircraftType = flarm_to_fanet_acft(target.aircraftType);
   td.adressType = flarm_origin_prefix(target.addrType);
@@ -923,6 +1044,10 @@ void handle_adsl() {
   if (state != RADIOLIB_ERR_NONE) {
     return;
   }
+  adsl_process_raw(raw);
+}
+
+static void adsl_process_raw(const uint8_t* raw) {
   adsl_rx_frames++;
 
   uint8_t frame[ADSL_FRAME_LEN];
@@ -964,7 +1089,7 @@ void handle_adsl() {
   td.timestamp = time(nullptr);
   td.lat = target.lat;
   td.lon = target.lon;
-  td.alt = target.altitude;
+  td.alt = target.altitude - geoid_separation(target.lat, target.lon);  // above sea level
   td.hdop = 0;
   td.aircraftType = adsl_to_fanet_acft(target.aircraftCat);
   td.adressType = adsl_origin_prefix(target.addrTable);
@@ -1029,6 +1154,8 @@ uint32_t flarm_scheduler_next_delay_ms() { return UINT32_MAX; }
 uint32_t flarm_rx_frames = 0, flarm_crc_errors = 0, flarm_decode_fail = 0, flarm_decoded = 0;
 uint32_t adsl_rx_frames = 0, adsl_crc_errors = 0, adsl_decode_fail = 0, adsl_decoded = 0;
 uint32_t flarm_switch_us_max = 0, flarm_entry_late_ms_max = 0;
+uint32_t fsk_unmatched = 0;
+bool fsk_combined_active() { return false; }
 bool flarm_verbose_ws = false;
 bool adsl_verbose_ws = false;
 
@@ -1062,8 +1189,7 @@ static bool ground_aprs_due(uint8_t vid, uint16_t addr) {
 // gates updates below -115 dBm, and stations on both versions run side by side,
 // so it stays the value it was. The SX127x reports the despread signal anyway.
 static float bd_radio_packet_rssi() {
-  Module* mod = lora_module == RADIO_MODULE_SX1262 ? s_mod_sx1262
-              : lora_module == RADIO_MODULE_LLCC68 ? s_mod_llcc68 : nullptr;
+  Module* mod = (lora_module == RADIO_MODULE_SX1262 || lora_module == RADIO_MODULE_LLCC68) ? s_module : nullptr;
   if (mod) {
     uint8_t status[3] = {0, 0, 0};  // RssiPkt, SnrPkt, SignalRssiPkt
     if (mod->SPIreadStream(RADIOLIB_SX126X_CMD_GET_PACKET_STATUS, status, 3) == RADIOLIB_ERR_NONE) {
@@ -1080,7 +1206,9 @@ void handle_fanet() {
 
 #if CONFIG_BDGS_ENABLE_FSK_RX
   if (radio_mode != RADIO_MODE_FANET) {
-    if (mode_is_adsl(radio_mode))
+    if (s_fsk_proto == FSK_PROTO_COMBINED)
+      handle_fsk_combined();
+    else if (mode_is_adsl(radio_mode))
       handle_adsl();
     else
       handle_flarm();
@@ -1301,13 +1429,13 @@ static void sample_noise_floor() {
   float rssi = NAN;
   switch (lora_module) {
     case RADIO_MODULE_SX1276:
-      rssi = radio_sx1276.getRSSI(false, true);
+      rssi = radio_sx1276->getRSSI(false, true);
       break;
     case RADIO_MODULE_LLCC68:
-      rssi = radio_llcc68.getRSSI(false);
+      rssi = radio_llcc68->getRSSI(false);
       break;
     case RADIO_MODULE_SX1262:
-      rssi = radio_sx1262.getRSSI(false);
+      rssi = radio_sx1262->getRSSI(false);
       break;
     default:
       return;
@@ -1415,6 +1543,6 @@ bool bd_radio_start() {
   // a delayed HTTP response can.
   // The LoRa OTA gateway (ota_gs, config_gs) runs inside this task: backend
   // queries, manifest JSON and the whole sensor transfer. 5 KB overflowed.
-  xTaskCreate(radio_task, "radio", 8192, nullptr, 6, &s_radio_task);
+  xTaskCreate(radio_task, "radio", 9216, nullptr, 6, &s_radio_task);
   return true;
 }

@@ -8,6 +8,8 @@
 #include <string.h>
 #include <time.h>
 #include "bd_state.h"
+#include "bd_net.h"
+#include "ota_gs.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -225,7 +227,7 @@ bool poll(const Config& settings, uint32_t generation, time_t baseline,
   return ok;
 }
 
-void run(void*) {
+void runNtfy(void*) {
   uint32_t generation = 0;
   std::string cursor, recent[32];
   unsigned index = 0;
@@ -246,7 +248,15 @@ void run(void*) {
         cursor.clear();
         for (auto& id : recent) id.clear();
       }
-      const bool ok = poll(settings, generation, baseline, cursor, recent, index);
+      bool ok = false;
+      const bool ran = bd_net_run([&]() {
+        if (ota_gs_busy()) {
+          status("ntfy wartet auf Sensor-Update");
+          return;
+        }
+        ok = poll(settings, generation, baseline, cursor, recent, index);
+      });
+      if (!ran) status("ntfy: Netzwerk beschaeftigt");
       for (int i = 0; i < (ok ? 5 : 15) && current(generation); ++i)
         vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
@@ -278,7 +288,7 @@ void ntfyBegin(bool resetSettings) {
     else ESP_LOGE("ntfy", "Invalid stored configuration; ntfy remains disabled");
   }
   storage.end();
-  if (xTaskCreate(run, "ntfy", 12288, nullptr, 1, nullptr) != pdPASS) {
+  if (xTaskCreate(runNtfy, "ntfy", 8192, nullptr, 1, nullptr) != pdPASS) {
     status("ntfy-Task konnte nicht gestartet werden");
     ESP_LOGE("ntfy", "Cannot start task");
   } else ready = true;

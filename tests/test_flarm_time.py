@@ -61,7 +61,7 @@ const uint8_t endFrame[52] = {
   0x6A,0xA9,0x95,0x69,0x6A,0x95,0x59,0x55,0xA6,0xA6,0x96,0x55,0x96,
   0x6A,0x9A,0x66,0x59,0x59,0x9A,0x59,0x69,0x56,0x99,0x99,0x96,0x99
 };
-// Same position/time as startFrame, address BD0032: two plausible keys.
+// Same position/time as startFrame, address BD0032: an old false-positive key.
 const uint8_t ambiguousFrame[52] = {
   0xA5,0xA6,0xAA,0xAA,0x65,0x59,0xA5,0xA6,0xAA,0xAA,0xAA,0xAA,0xAA,
   0xAA,0xA5,0xA5,0x55,0x9A,0xAA,0x69,0xAA,0x56,0x9A,0x95,0xAA,0x69,
@@ -104,24 +104,43 @@ void stale() {
   FlarmTarget target{};
   check(!flarm_decode_payload(payload, 47.88129f, 12.20f, 1700000004, &target),
         "stale packet accepted just because it shares the same 16-second key");
-  check(std::string(flarm_debug_note).find("timestamp low bits") != std::string::npos,
+  check(std::string(flarm_debug_note).find("not decrypted with this time") != std::string::npos,
         "missing timestamp rejection diagnostic");
 }
-void ambiguous() {
+void falseKey() {
   uint8_t payload[26];
   unpack(ambiguousFrame, payload);
   FlarmTarget target{};
-  check(!flarm_decode_payload(payload, 47.88129f, 12.20f, 1699999998, &target),
-        "ambiguous keys must not publish a guessed position");
-  check(std::string(flarm_debug_note).find("ambiguous timestamps") != std::string::npos,
-        "missing ambiguity diagnostic");
+  check(flarm_decode_payload(payload, 47.88129f, 12.20f, 1699999998, &target),
+        "valid packet rejected along with its false-positive key");
+  check(target.addr == 0xBD0032 && std::fabs(target.lat - 47.89129) < 0.00003 &&
+        std::fabs(target.lon - 12.19416) < 0.00003 && target.altitude == 1234,
+        "wrong position selected from neighboring keys");
+}
+void lastByte() {
+  uint32_t words[7] = {};
+  auto* payload = reinterpret_cast<uint8_t*>(words);
+  unpack(startFrame, payload);
+  FlarmTarget target{};
+  check(decode_v7(payload, 47.88129f, 12.20f, 1700000000, &target),
+        "reference frame could not be decrypted");
+  reinterpret_cast<flarm_v7_packet_t*>(payload)->_unk10 = 1;
+  uint32_t key[4] = {words[0], words[1], 1700000000 >> 4, FLARM_KEY4};
+  make_v7_key(key);
+  for (int i = 0; i < 4; ++i) words[i+2] ^= key[i];
+  btea(words+2, 4, FLARM_KEY5);
+  check(!flarm_decode_payload(payload, 47.88129f, 12.20f, 1700000000, &target),
+        "matching timestamp with nonzero last byte must not pass");
+  check(std::string(flarm_debug_note).find("last byte=01") != std::string::npos,
+        "missing last-byte rejection diagnostic");
 }
 int main(int argc, char** argv) {
   check(argc == 2, "missing test mode");
   const std::string mode = argv[1];
   if (mode == "boundaries") boundaries();
   else if (mode == "stale") stale();
-  else if (mode == "ambiguous") ambiguous();
+  else if (mode == "false-key") falseKey();
+  else if (mode == "last-byte") lastByte();
   else check(false, "unknown test mode");
 }
 ''')
@@ -146,5 +165,8 @@ int main(int argc, char** argv) {
     def test_v7_rejects_stale_timestamp_with_same_key(self):
         self.run_case("stale")
 
-    def test_v7_rejects_ambiguous_keys(self):
-        self.run_case("ambiguous")
+    def test_v7_discards_false_key_without_losing_valid_packet(self):
+        self.run_case("false-key")
+
+    def test_v7_rejects_invalid_last_byte_despite_matching_timestamp(self):
+        self.run_case("last-byte")

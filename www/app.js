@@ -417,7 +417,7 @@ function renderKpis() {
   }
 
   const battery = s && Number.isFinite(s.battery) ? s.battery : null;
-  $('kpiBatteryCard').hidden = !(state.config && state.config.batteryPowered);
+  $('kpiBatteryCard').hidden = !(hasBatterySense() && state.config && state.config.batteryPowered);
   if (battery !== null) {
     $('kpiBattery').innerHTML = `${battery.toFixed(2)}<span class="unit">V</span>`;
     const trend = batteryTrend();
@@ -432,6 +432,35 @@ function onInfo(info) {
   renderChannelOptions();
   renderDeviceInfo();
   renderFirmware();
+  applyBoard();
+}
+
+// Some boards cannot measure their battery. Running on one is still a choice
+// there: the night schedule and the WiFi power saving depend on it.
+function hasBatterySense() {
+  return !state.info || state.info.batterySense !== false;
+}
+
+function applyBoard() {
+  const sense = hasBatterySense();
+  setText('batteryHint', sense
+    ? 'Measures the battery and shows its history on the dashboard'
+    : 'This board cannot measure the battery: no history and no protection against deep discharge');
+  $('solarField').hidden = !sense;
+  $('kpiBatteryCard').hidden = !(sense && state.config && state.config.batteryPowered);
+  renderBattery();
+}
+
+// How far each NTP sync had to move the clock: the drift since the sync before.
+// The FLARM/ADS-L windows allow about 60 ms.
+function ntpText(n) {
+  if (!n) return 'not synchronised';
+  const every = `synced every ${Math.round(n.interval / 60)} min`;
+  if (n.correctionMs === undefined) return every;
+  const sign = n.correctionMs > 0 ? '+' : '';
+  return `${every}, last correction ${sign}${n.correctionMs} ms (${n.driftPpm} ppm), largest ${n.maxMs} ms`
+    + (n.delayMs === undefined ? '' : `, accurate to ${Math.ceil(n.delayMs / 2)} ms`)
+    + (n.rejected ? `, ${n.rejected} attempts discarded` : '');
 }
 
 function renderDeviceInfo() {
@@ -443,6 +472,7 @@ function renderDeviceInfo() {
     ['Firmware', `${i.version} (${i.compileTime})`],
     ['ESP-IDF', i.idf],
     ['Bootloader', i.bootloader],
+    ['Board', i.board || '-'],
     ['Chip', `${String(i.chip).toUpperCase()} v${Math.floor(i.chipRev / 100)}.${i.chipRev % 100}, ${i.cores} cores`],
     ['Flash', i.flashSize ? `${i.flashSize / 1048576} MB` : '-'],
     ['Sensor images', i.fwstore && i.fwstore.total ? `${Math.round(i.fwstore.free / 1024)} of ${Math.round(i.fwstore.total / 1024)} kB free` : '-'],
@@ -452,6 +482,7 @@ function renderDeviceInfo() {
     ['MAC', i.mac],
     ['IP', wifi.ip || '-'],
     ['Uptime', s.uptime !== undefined ? durationText(s.uptime) : '-'],
+    ['Clock (NTP)', ntpText(s.ntp)],
     ['Free memory', s.heap ? `${Math.round(s.heap / 1024)} kB (lowest ${Math.round(s.heapMin / 1024)} kB)` : '-'],
     ['Largest free block', s.heapBlock ? `${Math.round(s.heapBlock / 1024)} kB` : '-'],
     ['Live data lost', s.ws ? `${s.ws.dropped} messages, ${s.ws.resyncs} resyncs` : '-'],
@@ -925,7 +956,7 @@ function batteryTrend() {
 function renderBattery() {
   const c = state.config;
   const b = state.stats && state.stats.bat;
-  const show = !!(c && c.batteryPowered);
+  const show = !!(c && c.batteryPowered) && hasBatterySense();
   $('batteryCard').hidden = !show;
   if (!show) return;
   if (!b) {
@@ -1399,16 +1430,45 @@ function stationDetailHtml(r) {
 }
 
 // ------------------------------------------------------------ live traffic --
+// A sender heard on several protocols (a beacon sending FANET, FLARM and ADS-L
+// under one address) shows every protocol that arrived in this time.
+const TRACK_SOURCE_WINDOW_MS = 3000;
+const TRACK_SOURCES = ['FANET', 'FLARM', 'ADS-L'];
+const FANET_STATE_KEEP_MS = 60000;
+
 function onTracking(t) {
   const id = fanetId(t.vid, t.fanet_id);
   const motion = (v) => (v === '-' || v === undefined ? null : v);
+  const src = t.src || 'FANET';
+  // Live packets carry whole seconds; take the arrival instead, so the 3 s
+  // window is not cut short. Snapshot entries keep their own time.
+  const packetMs = t.tLastMsg > 1e9 ? t.tLastMsg * 1000 : Date.now();
+  const heardMs = Math.abs(Date.now() - packetMs) < 2000 ? Date.now() : packetMs;
+  const prev = state.tracking.get(id);
+  const seen = Object.assign({}, prev && prev.seen);
+  seen[src] = Math.max(seen[src] || 0, heardMs);
+  // FLARM and ADS-L only say "on ground". A FANET ground state of the same
+  // sender (walking, landed well, ...) says more, so it stays for a minute.
+  let trackState = t.state && t.state !== '-' ? t.state : '';
+  let fanetState = prev ? prev.fanetState : '';
+  let fanetStateAt = prev ? prev.fanetStateAt : 0;
+  if (src === 'FANET' && trackState) {
+    fanetState = trackState;
+    fanetStateAt = heardMs;
+  } else if (trackState === 'On ground' && fanetState && fanetState !== 'Flying' &&
+             heardMs - fanetStateAt <= FANET_STATE_KEEP_MS) {
+    trackState = fanetState;
+  }
   state.tracking.set(id, {
     id,
     name: t.name || '',
-    src: t.src || 'FANET',
+    src,
+    seen,
     noTrack: !!t.notrack,
     acft: t.acft && t.acft !== '-' ? t.acft : '',
-    state: t.state && t.state !== '-' ? t.state : '',
+    state: trackState,
+    fanetState,
+    fanetStateAt,
     flying: motion(t.spd) !== null,
     lat: t.lat,
     lon: t.lon,
@@ -1421,6 +1481,13 @@ function onTracking(t) {
     lastSeen: t.tLastMsg > 1e9 ? t.tLastMsg * 1000 : Date.now(),
   });
   renderTracking();
+}
+
+function sourcePills(t) {
+  const now = Date.now();
+  const recent = TRACK_SOURCES.filter((p) => t.seen && now - (t.seen[p] || 0) <= TRACK_SOURCE_WINDOW_MS);
+  const shown = recent.length ? recent : [t.src];
+  return `<span class="src-pills">${shown.map((p) => `<span class="tag src-${p}">${p}</span>`).join('')}</span>`;
 }
 
 let trackingRenderPending = false;
@@ -1443,7 +1510,7 @@ function renderTracking() {
       return `<tr class="row" style="cursor:default">
         <td><div class="name-cell"><div><div class="name">${esc(t.name || t.id)}</div>
           <div class="id">${t.id}</div></div></div></td>
-        <td data-label="Source"><span class="tag src-${t.src}">${t.src}</span>${t.noTrack ? ' <span class="tag" title="Not forwarded to OGN">no-track</span>' : ''}</td>
+        <td data-label="Source" class="src-col">${sourcePills(t)}${t.noTrack ? ' <span class="tag" title="Not forwarded to OGN">no-track</span>' : ''}</td>
         <td data-label="Type">${esc(t.acft || '-')}</td>
         <td data-label="State" class="hide-sm">${esc(t.state || '-')}</td>
         <td data-label="Distance">${map}</td>
@@ -2989,9 +3056,16 @@ function onOtaProgress(p) {
       .forEach((id) => $(id).classList.remove('ok', 'bad'));
   } else if (p.phase === 'chunk') {
     if (!otaLive.active) {
+      // Opened or reconnected while a transfer is running: the packets before
+      // stay empty in the chart.
+      clearTimeout(otaLive.hideTimer);
       otaLive.active = true;
+      otaLive.chunks = [];
       $('otaLive').hidden = false;
+      $('otaLiveIdle').textContent = 'Transfer running';
+      $('otaLiveStatus').textContent = 'Transferring…';
     }
+    if (p.total) otaLive.total = Number(p.total);
     const seq = Number(p.seq) || 0;
     const c = {
       retries: Number(p.retries) || 0,

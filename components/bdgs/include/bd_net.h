@@ -1,4 +1,5 @@
-// WiFi, SNTP, captive portal DNS and the outbound HTTP forward queue.
+// WiFi, SNTP, captive portal DNS, the outbound HTTP forward queue and the
+// OGN uplink.
 //
 // Replaces run_wifi() from the Arduino build: the state machine is driven by
 // esp_wifi events plus a one-second tick, instead of being polled from loop().
@@ -6,9 +7,25 @@
 
 #include <Arduino.h>
 
+#include <type_traits>
+
 #include "types.h"
 
 void bd_net_start();
+
+// Runs fn(arg) in the net task and waits for it. HTTP and TLS need a deep
+// stack, and the net task is the one sized for it: other tasks hand such calls
+// over instead of each carrying that stack. False when the net task did not
+// get to it within startTimeoutMs (it is in a transfer of its own); fn was not
+// called then. Once started, the caller waits until fn has returned, so fn may
+// use the caller's variables.
+bool bd_net_call(void (*fn)(void*), void* arg, uint32_t startTimeoutMs);
+
+template <typename F>
+bool bd_net_run(F&& f, uint32_t startTimeoutMs = 4000) {
+  typedef typename std::remove_reference<F>::type Fn;
+  return bd_net_call([](void* p) { (*static_cast<Fn*>(p))(); }, (void*)&f, startTimeoutMs);
+}
 
 bool bd_net_sta_connected();
 String bd_net_sta_ip();
@@ -26,6 +43,24 @@ struct BdWifiStats {
 };
 void bd_net_wifi_stats(BdWifiStats* out);
 
+// Clock corrections by NTP (every 5 min). A correction is how far a sync had
+// to move the clock, i.e. how much it drifted since the sync before.
+struct BdNtpStats {
+  uint32_t syncs;             // since boot
+  uint32_t measured;          // syncs with a previous one to compare against
+  uint32_t lastSync;          // Unix time
+  int32_t lastCorrectionMs;   // positive: the clock was behind
+  uint32_t lastIntervalS;     // time since the sync before
+  int32_t lastDriftPpm;
+  int32_t maxCorrectionMs;    // largest absolute correction since boot
+  uint32_t intervalS;         // configured sync interval
+  uint32_t lastDelayMs;       // network time of the answer used; its error is at most half
+  uint32_t maxDelayMs;
+  uint32_t lastAnswers;       // answers the best one was picked from
+  uint32_t rejected;          // attempts without an answer good enough
+};
+void bd_net_ntp_stats(BdNtpStats* out);
+
 void bd_net_request_sta_reconnect();
 void bd_net_request_ap_restart();
 
@@ -35,9 +70,12 @@ void bd_net_ap_activate(const char* reason);
 // Re-runs the AP/STA policy, e.g. after the WiFi settings changed.
 void bd_net_reevaluate();
 
-// Turns WiFi power save off for the duration of a large transfer (firmware or
-// web UI download, upload). With modem sleep the AP buffers every frame until
-// the station's next wake-up, which cut OTA throughput to ~12 KB/s.
+// Relaxes WiFi power save for the duration of a transfer (firmware or web UI
+// download, upload, a call handed to the net task): the station then wakes
+// for every beacon instead of every third, and light sleep is held off. With
+// the idle setting the AP buffers every frame until the station's next
+// wake-up, which cut OTA throughput to ~12 KB/s. Not switched off entirely,
+// see apply_power_save() in bd_net.cpp.
 // Reference counted; every true needs a matching false.
 void bd_net_bulk_transfer(bool active);
 
