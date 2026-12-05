@@ -91,7 +91,7 @@ bool flat_epaper_present(uint8_t* pixels, bool full) {
     if (!failed) EPD_7IN5_V2_Display(pixels);
   } else {
     EPD_7IN5_V2_Init_Part();
-    for (size_t i = 0; i < 48000; ++i) pixels[i] = ~pixels[i];
+    // Partial mode expects 1 = white, unlike the full driver's inverted new RAM.
     if (!failed) EPD_7IN5_V2_Display_Part(pixels, 0, 0, 800, 480);
   }
   return !failed;

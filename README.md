@@ -11,7 +11,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.4** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Firmware **0.7.5-flat.5** basiert auf **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
@@ -163,7 +163,10 @@ Unter **Settings / Display** kann das Display abgeschaltet werden
 Displaytitel gilt fuer Radar und Widgetseiten; leer bedeutet Stationsname.
 Die Vorhersageseite traegt immer die Ueberschrift **Wetterbericht**.
 **Display-Hintergrund** waehlt fest Weiss oder Schwarz mit kontrastierender
-Schrift fuer alle E-Paper-Seiten. Das Blinken beim Vollrefresh bleibt normal.
+Schrift fuer alle E-Paper-Seiten. Ab **0.7.5-flat.5** bleibt die gewaehlte
+Farbe auch beim Wechsel zwischen Voll- und Teilrefresh erhalten; eine
+zusaetzliche Invertierung beim Teilrefresh ist entfernt. Das kurze Blinken
+waehrend des Vollrefresh bleibt normal und ist kein Ansichtswechsel.
 **Wetterbericht-Ansicht** waehlt ein Symbol pro Tag mit Winddaten, drei Symbole
 fuer morgens/mittags/abends oder beide Ansichten im Wechsel. Beide zeigen
 Windrichtung, Grundwind und Boeen um 08:00, 12:00 und 18:00 Ortszeit.
