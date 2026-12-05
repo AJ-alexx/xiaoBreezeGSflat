@@ -45,6 +45,13 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
+Das fertig gebaute [USB-Komplettimage](firmware/usb/xiao-flat-all-in-one.bin)
+mit RAM-Korrektur liegt auch direkt im Repository unter `firmware/usb/`.
+Im GitHub-Dateifenster **Download raw file** verwenden; die passende
+[SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
+mit ESP-IDF 5.5.6 aus Quellstand `5aa59f63f0263dada05330694d93fcc08ae1d894`
+gebaut und ist noch nicht am Board getestet.
+
 Die GitHub Action **XIAO ESP-IDF firmware** erzeugt das ZIP-Artefakt
 **xiao-flat-USB-firmware**. Daraus nur die Datei
 **`xiao-flat-all-in-one.bin`** als Komplettimage verwenden:
