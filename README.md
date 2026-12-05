@@ -46,14 +46,18 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 ## USB flashen
 
 Das fertig gebaute [USB-Komplettimage](firmware/usb/xiao-flat-all-in-one.bin)
-mit RAM-, TLS-/Light-Sleep-Korrektur und neuer Winddarstellung liegt auch direkt im Repository
+mit RAM-, TLS-/Light-Sleep-Korrektur, waehlbarem Hintergrund und drei
+Wetteransichten liegt auch direkt im Repository
 unter `firmware/usb/`.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
 mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.4** aus Quellcommit
-`fb51e0c3012d15331675e9af4d0879c2e2a8d592` gebaut und ist noch nicht
+`cffb94893bc53cfbbd2961053e7c6688ecb9b3ff` gebaut und ist noch nicht
 am Board getestet. TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
+Stack-Budgets, Partitionsgroessen, Komplettimage und Pruefsumme wurden
+geprueft. Fuer diesen PSRAM-Build fehlt weiterhin eine kalibrierte Messung
+des internen Heaps am XIAO; das ist kein Nachweis fuer RAM-Sicherheit am Geraet.
 
 Die GitHub Action **XIAO ESP-IDF firmware** erzeugt das ZIP-Artefakt
 **xiao-flat-USB-firmware**. Daraus nur die Datei
