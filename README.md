@@ -11,7 +11,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.6** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Firmware **0.7.5-flat.7** basiert auf **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
@@ -167,8 +167,20 @@ Displaytitel gilt fuer Radar und Widgetseiten; leer bedeutet Stationsname.
 Die Wetterseiten haben feste Ueberschriften: **Wetterbericht**,
 **Thermikschätzung**, **Sichtbedingungen** und **Wolkenverteilung**.
 Umlaute, scharfes S und Gradzeichen werden als echte Glyphen dargestellt.
-**Display-Hintergrund** waehlt fest Weiss oder Schwarz mit kontrastierender
-Schrift fuer alle E-Paper-Seiten. Ab **0.7.5-flat.5** bleibt die gewaehlte
+**Display-Hintergrund** waehlt **Weiss**, **Schwarz** oder **Im Wechsel** mit
+kontrastierender Schrift fuer alle E-Paper-Seiten. Weiss und Schwarz bleiben
+fest; Im Wechsel startet weiss und merkt Seitenwechsel fuer den naechsten
+regulaeren Vollrefresh vor. Der automatische Vollrefresh erfolgt fruehestens
+nach 180 Sekunden, nicht bei jeder Datenaktualisierung oder jedem Seitenwechsel.
+Dazwischen verwendet die unterstuetzte V2-Revision Teilrefreshs; der Panel-Treiber
+schaltet nach jedem Refresh die Hochspannung ab, ohne den RAM per Tiefschlaf zu
+loeschen. Eine unveraenderte Nachricht wird spaetestens nach 24 Stunden erneuert.
+Manuelles Aendern des Hintergrundmodus und Neustart koennen sofort einen Vollrefresh
+ausloesen. Dies folgt den [Waveshare-Hinweisen](https://www.waveshare.com/wiki/7.5inch_e-Paper_HAT_Manual)
+zu Teilrefresh, regelmaessigem Vollrefresh und abgeschalteter Panel-Spannung.
+Eine Lebensdauer- oder Hardwaregarantie ist damit nicht verbunden.
+Vorhandene feste Einstellungen
+bleiben beim Laden erhalten. Ab **0.7.5-flat.5** bleibt die gewaehlte
 Farbe auch beim Wechsel zwischen Voll- und Teilrefresh erhalten; eine
 zusaetzliche Invertierung beim Teilrefresh ist entfernt. Das kurze Blinken
 waehrend des Vollrefresh bleibt normal und ist kein Ansichtswechsel.

@@ -53,5 +53,6 @@ bool validTimezone(const char* zone);
 bool widgetStationId(const char* text, uint32_t& station);
 bool widgetUrl(const WidgetConfig& config, char* output, size_t capacity);
 WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs);
+int forecastPageDay(const WidgetSettings& config, const WidgetPage& page, uint32_t elapsedMs);
 
 }  // namespace flat

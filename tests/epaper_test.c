@@ -11,18 +11,30 @@ static UBYTE command;
 static UBYTE old_image[48000], new_image[48000];
 static size_t old_size, new_size;
 static unsigned refreshes;
+static unsigned poweroffs, poweroff_waits;
+static bool fail_poweroff;
 
 void DEV_Digital_Write(int pin, int value) {
     if (pin == EPD_DC_PIN) data_mode = value;
 }
 
 void DEV_Delay_ms(uint32_t ms) { (void)ms; }
-bool DEV_WaitReady(void) { return true; }
+bool DEV_WaitReady(void) {
+    if (command == 0x02) {
+        ++poweroff_waits;
+        if (fail_poweroff) {
+            failed = true;
+            return false;
+        }
+    }
+    return true;
+}
 
 void DEV_SPI_WriteByte(UBYTE value) {
     if (!data_mode) {
         command = value;
         if (command == 0x12) ++refreshes;
+        if (command == 0x02) ++poweroffs;
     }
 }
 
@@ -49,9 +61,10 @@ int main(void) {
         for (unsigned frame = 0; frame < 25; ++frame) {
             const bool full = frame % 12 == 0;
             memcpy(pixels, expected, sizeof(pixels));
-            old_size = new_size = refreshes = 0;
+            old_size = new_size = refreshes = poweroffs = poweroff_waits = 0;
             assert(flat_epaper_present(pixels, full));
             assert(refreshes == 1 && new_size == sizeof(expected));
+            assert(poweroffs == 1 && poweroff_waits == 1 && command == 0x02);
             if (full) {
                 assert(old_size == sizeof(expected));
                 assert(!memcmp(old_image, expected, sizeof(expected)));
@@ -65,4 +78,7 @@ int main(void) {
             }
         }
     }
+    old_size = new_size = 0;
+    fail_poweroff = true;
+    assert(!flat_epaper_present(pixels, false));
 }

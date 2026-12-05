@@ -15,15 +15,6 @@ permissions:
   contents: read
 
 jobs:
-  guidance:
-    if: ${{ inputs.widget_probe }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: curl --fail --show-error --location --max-time 45 --max-filesize 2097152 'https://www.waveshare.com/wiki/7.5inch_e-Paper_HAT' -o epaper-guidance.html
-      - uses: actions/upload-artifact@v4
-        with:
-          name: epaper-guidance
-          path: epaper-guidance.html
   firmware:
     if: ${{ !inputs.widget_probe }}
     runs-on: ubuntu-latest

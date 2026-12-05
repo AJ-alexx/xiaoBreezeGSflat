@@ -12,20 +12,73 @@
 
 using Pixels = std::array<uint8_t, 48000>;
 
-static Pixels image(const flat::Snapshot& snapshot) {
+static Pixels image(const flat::Snapshot& snapshot, flat::DisplayBackgroundState* state = nullptr) {
   Pixels pixels;
-  present(pixels.data(), snapshot);
+  present(pixels.data(), snapshot, state);
   return pixels;
 }
 
 static void checkBackground(flat::Snapshot snapshot) {
-  snapshot.config.darkBackground = false;
+  snapshot.config.background = flat::DisplayBackground::White;
   const Pixels light = image(snapshot);
-  snapshot.config.darkBackground = true;
+  snapshot.config.background = flat::DisplayBackground::Black;
   const Pixels dark = image(snapshot);
   for (size_t i = 0; i < light.size(); ++i)
     assert(light[i] == static_cast<uint8_t>(~dark[i]));
   assert(image(snapshot) == dark);
+}
+
+static void checkPageBackground() {
+  flat::Snapshot snapshot;
+  snapshot.config.background = flat::DisplayBackground::Alternating;
+  flat::DisplayBackgroundState state;
+  const uint32_t times[] = {0, 10000, 20000, 30000, 40000, 60000, 90000, 120000,
+                           179999, 180000, 190000, 359999, 360000};
+  const bool dark[] = {false, false, false, false, false, false, false, false,
+                       false, true, true, true, false};
+  for (size_t i = 0; i < sizeof(times)/sizeof(times[0]); ++i) {
+    snapshot.elapsedMs = times[i];
+    flat::Snapshot white = snapshot;
+    white.config.background = flat::DisplayBackground::White;
+    const Pixels light = image(white);
+    const Pixels actual = image(snapshot, &state);
+    for (size_t pixel = 0; pixel < actual.size(); ++pixel)
+      assert(actual[pixel] == (dark[i] ? static_cast<uint8_t>(~light[pixel]) : light[pixel]));
+  }
+  snapshot.notice.visible = true;
+  snapshot.notice.revision = 1;
+  snapshot.elapsedMs = 370000;
+  const auto notification = flat::displayPageKey(snapshot, flat::Layout());
+  assert(!state.choose(snapshot.config.background, notification, snapshot.elapsedMs));
+  state.presented(snapshot.config.background, notification, false, false, snapshot.elapsedMs);
+  snapshot.elapsedMs += 10000;
+  assert(!state.choose(snapshot.config.background, notification, snapshot.elapsedMs));
+  snapshot.elapsedMs = 540000;
+  assert(state.choose(snapshot.config.background, notification, snapshot.elapsedMs));
+  assert(!state.dark && state.pendingPageChange);
+  state.presented(snapshot.config.background, notification, true, true, snapshot.elapsedMs);
+  snapshot.notice.revision = 2;
+  assert(state.choose(snapshot.config.background, flat::displayPageKey(snapshot, flat::Layout()),
+                      snapshot.elapsedMs));
+  assert(!state.choose(flat::DisplayBackground::White, notification, snapshot.elapsedMs));
+  assert(state.choose(flat::DisplayBackground::Black, notification, snapshot.elapsedMs));
+  state.presented(flat::DisplayBackground::Black, notification, true, true, snapshot.elapsedMs);
+  assert(!state.choose(flat::DisplayBackground::Alternating, notification, snapshot.elapsedMs));
+  state.presented(flat::DisplayBackground::White, notification, false, true, 0);
+  assert(!state.staticRefreshDue(180000));
+  assert(!state.staticRefreshDue(86399999));
+  assert(state.staticRefreshDue(86400000));
+  state.presented(flat::DisplayBackground::White, notification, false, true, UINT32_MAX-1000);
+  assert(!state.fullRefreshDue(178998));
+  assert(state.fullRefreshDue(178999));
+  flat::Snapshot radar;
+  radar.targetCount = 1;
+  flat::Layout layout;
+  const auto first = flat::displayPageKey(radar, layout);
+  radar.sequence = 1;
+  assert(first == flat::displayPageKey(radar, layout));
+  layout.page = 1;
+  assert(first != flat::displayPageKey(radar, layout));
 }
 
 static void writeExamples(flat::Snapshot snapshot, const std::string& directory) {
@@ -51,6 +104,7 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
 }
 
 int main(int argc, char** argv) {
+  checkPageBackground();
   char encoded[32];
   flat::panelText(encoded, sizeof(encoded), "\xc3\x84\xc3\x96\xc3\x9c\xc3\xa4\xc3\xb6\xc3\xbc\xc3\x9f\xc2\xb0",
                   flat::PanelEncoding::Latin1);
@@ -73,7 +127,8 @@ int main(int argc, char** argv) {
   legacy.widgets.grid = true;
   legacy.widgets.forecast = false;
   auto config = loadConfig(&legacy, sizeof(legacy));
-  assert(config.version == 4 && config.enabled && !config.darkBackground);
+  assert(config.version == 5 && config.enabled &&
+         config.background == flat::DisplayBackground::White);
   assert(config.widgets.forecastView == flat::ForecastView::Periods);
   assert(!strcmp(config.title, legacy.title));
   assert(!memcmp(config.favorites, legacy.favorites, sizeof(config.favorites)));
@@ -82,10 +137,20 @@ int main(int argc, char** argv) {
   assert(!memcmp(config.widgets.slots, legacy.widgets.slots, sizeof(config.widgets.slots)));
   assert(config.widgets.intervalSeconds == 60 && config.widgets.radarSlot == 12);
   assert(config.widgets.grid && !config.widgets.forecast);
-  config.darkBackground = true;
+  for (auto mode : {flat::DisplayBackground::White, flat::DisplayBackground::Black}) {
+    config.version = 4;
+    config.background = mode;
+    const auto migrated = loadConfig(&config, sizeof(config));
+    assert(migrated.version == 5 && migrated.background == mode);
+    assert(migrated.widgets.slots[11].station == 47800);
+    assert(!strcmp(migrated.favorites[0].label, "Pilot"));
+  }
+  config.version = 5;
+  config.background = flat::DisplayBackground::Alternating;
   config.widgets.forecastView = flat::ForecastView::Alternating;
   const auto restored = loadConfig(&config, sizeof(config));
-  assert(restored.darkBackground && restored.widgets.forecastView == flat::ForecastView::Alternating);
+  assert(restored.background == flat::DisplayBackground::Alternating &&
+         restored.widgets.forecastView == flat::ForecastView::Alternating);
   assert(restored.widgets.slots[11].station == 47800);
   LegacyDisplayConfigV2 v2 = {};
   v2.version = 2;

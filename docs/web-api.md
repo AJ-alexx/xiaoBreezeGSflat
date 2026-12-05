@@ -133,7 +133,7 @@ stops reading, and fails if anything goes missing or the station restarts.
 
 The original protocol and authentication remain unchanged. `config` additionally
 returns `displayEnabled`, `displayTitle`, `displayFanet`, `displayFlarm`, `displayAdsl`,
-`displayBackground` (`"white"` or `"black"`) and `forecastView` (integer 0-2),
+`displayBackground` (`"white"`, `"black"` or `"alternating"`) and `forecastView` (integer 0-2),
 `displayParagliders`, `displayAircraft`, `displayPedestrians`, `displayOtherTargets`,
 `displayFavoritesOnly`, `displayRadarWeather`, `displayFavorite1` through `displayFavorite6` and
 `displayLabel1` through `displayLabel6`. `status` additionally returns
@@ -168,7 +168,7 @@ The protected save/config/export protocol adds:
 | `widgetInterval` | Integer 10-120 seconds, in steps of 10 |
 | `widgetGrid` | Boolean: four widgets per page instead of one |
 | `widgetForecast` | Boolean: include weather forecast, daily thermal estimate, model visibility and layered-cloud pages in idle rotation |
-| `displayBackground` | String: `white` (default) or `black`; applies to all e-paper pages, including ntfy |
+| `displayBackground` | String: `white` (default), `black` or `alternating`; applies to all e-paper pages, including ntfy. Alternating starts white and defers page-triggered color changes until the next regular full refresh (at least 180 seconds apart). Intermediate updates use partial refresh. Manual fixed-color changes can force an immediate full refresh. |
 | `forecastView` | Integer 0 (one daily symbol with wind), 1 (both views in rotation), 2 (morning/midday/evening symbols, default) |
 | `widgetId1` ... `widgetId12` | String: empty, positive 32-bit numeric ID, or ID prefixed with `w` |
 | `widgetStyle1` ... `widgetStyle12` | Integer 0 (timeline), 1 (timeline and rose), 2 (current wind only), 3 (rose without timeline) |

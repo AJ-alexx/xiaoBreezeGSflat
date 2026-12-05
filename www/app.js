@@ -1653,7 +1653,7 @@ function displayPayload(source) {
     data[field] = typeof value === 'string' ? value.trim() : value;
   });
   const encoder = new TextEncoder();
-  if (!['black', 'white'].includes(data.displayBackground) || ![0, 1, 2].includes(data.forecastView)) {
+  if (!['black', 'white', 'alternating'].includes(data.displayBackground) || ![0, 1, 2].includes(data.forecastView)) {
     throw new Error('Display-Hintergrund oder Wetteransicht ungueltig.');
   }
   if (encoder.encode(data.displayTitle || '').length > 32) {

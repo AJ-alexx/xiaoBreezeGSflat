@@ -14,6 +14,8 @@ constexpr int FAVORITES = 6;
 constexpr uint32_t TARGET_TTL_MS = 180000;
 constexpr uint32_t WEATHER_TTL_MS = 900000;
 constexpr uint32_t REFRESH_MS = 10000;
+constexpr uint32_t FULL_REFRESH_MS = 180000;
+constexpr uint32_t STATIC_REFRESH_MS = 86400000;
 constexpr uint32_t TRAIL_TTL_MS = 180000;
 constexpr int TRAIL_POINTS = 20;
 
@@ -27,8 +29,25 @@ struct Favorite {
   char label[33] = {};
 };
 
+enum class DisplayBackground : uint8_t { White = 0, Black = 1, Alternating = 2 };
+static_assert(sizeof(DisplayBackground) == sizeof(bool) &&
+              alignof(DisplayBackground) == alignof(bool),
+              "Keep the v4 background field's NVS layout.");
+
+struct DisplayBackgroundState {
+  DisplayBackground mode = DisplayBackground::White;
+  uint64_t page = 0;
+  uint32_t fullRefreshAt = 0;
+  bool dark = false, shown = false, pendingPageChange = false;
+  bool fullRefreshDue(uint32_t now) const;
+  bool staticRefreshDue(uint32_t now) const;
+  bool choose(DisplayBackground nextMode, uint64_t nextPage, uint32_t now) const;
+  void presented(DisplayBackground nextMode, uint64_t nextPage, bool nextDark,
+                 bool full, uint32_t now);
+};
+
 struct DisplayConfig {
-  uint32_t version = 4;
+  uint32_t version = 5;
   bool enabled = true;
   Favorite favorites[FAVORITES];
   char title[33] = {};
@@ -37,7 +56,7 @@ struct DisplayConfig {
   bool favoritesOnly = false;
   bool radarWeather = true;
   WidgetSettings widgets;
-  bool darkBackground = false;
+  DisplayBackground background = DisplayBackground::White;
 };
 
 struct Target {
@@ -151,5 +170,6 @@ const char* targetName(const Snapshot& snapshot, int index);
 float distanceKm(double lat1, double lon1, double lat2, double lon2);
 float niceRange(float km);
 Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRange = 0);
+uint64_t displayPageKey(const Snapshot& snapshot, const Layout& layout);
 
 }  // namespace flat

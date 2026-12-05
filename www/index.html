@@ -490,8 +490,8 @@
       <p class="hint" id="forecastStatus">Warte auf Wetterdaten</p>
       <div class="form-grid">
         <div class="field"><label for="displayBackground">Display-Hintergrund</label>
-          <select id="displayBackground"><option value="white">Weiss</option><option value="black">Schwarz</option></select>
-          <small>Feste Hintergrundfarbe fuer alle Seiten. Kurzes Blinken beim E-Paper-Vollrefresh bleibt normal.</small></div>
+          <select id="displayBackground"><option value="white">Weiss</option><option value="black">Schwarz</option><option value="alternating">Im Wechsel</option></select>
+          <small>Weiss oder Schwarz bleibt fest. Im Wechsel wird ein Seitenwechsel fuer den naechsten regulaeren Vollrefresh vorgemerkt (fruehestens alle 3 Minuten). Dazwischen Teilrefresh; kurzes Blinken beim Vollrefresh ist normal.</small></div>
         <div class="field"><label for="forecastView">Wetterbericht-Ansicht</label>
           <select id="forecastView">
             <option value="0">Ein Bild pro Tag mit Windrichtung und Windstaerke</option>

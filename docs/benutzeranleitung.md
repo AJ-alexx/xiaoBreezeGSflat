@@ -231,9 +231,15 @@ zeitgesteuertes Ausschalten, stehen in dieser Ausgabe nicht zur Verfuegung.
 
 Oeffne **Settings / Display**.
 
-**Display-Hintergrund** legt Schwarz oder Weiss fuer alle E-Paper-Seiten fest,
-auch fuer Nachrichten und Widgets. Die Schrift nutzt die Gegenfarbe.
-Der Hintergrund wechselt nicht automatisch; das kurze Schwarz-Weiss-Blinken
+**Display-Hintergrund** bietet **Weiss**, **Schwarz** und **Im Wechsel** fuer
+alle E-Paper-Seiten, auch Nachrichten und Widgets. Die Schrift nutzt die Gegenfarbe.
+Weiss und Schwarz bleiben fest. Im Wechsel startet weiss und merkt einen
+Seitenwechsel fuer den naechsten regulaeren Vollrefresh vor, fruehestens nach
+**3 Minuten**. Nicht jeder Seitenwechsel erzwingt also einen Vollrefresh.
+Dazwischen erfolgen Teilrefreshs; nach jedem Refresh wird die Panel-Hochspannung
+abgeschaltet. Unveraenderte Nachrichten werden spaetestens nach 24 Stunden
+erneuert. Eine manuelle Hintergrundwahl oder ein Neustart kann sofort einen
+Vollrefresh ausloesen. Das kurze Schwarz-Weiss-Blinken
 beim Vollrefresh ist weiterhin normal.
 
 **Display aktiv** schaltet die laufende Bildschirmaktualisierung ein oder aus.

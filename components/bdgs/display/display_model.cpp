@@ -7,6 +7,53 @@
 #include <string.h>
 
 namespace flat {
+bool DisplayBackgroundState::fullRefreshDue(uint32_t now) const {
+  return !shown || now-fullRefreshAt >= FULL_REFRESH_MS;
+}
+
+bool DisplayBackgroundState::staticRefreshDue(uint32_t now) const {
+  return !shown || now-fullRefreshAt >= STATIC_REFRESH_MS ||
+      (pendingPageChange && fullRefreshDue(now));
+}
+
+bool DisplayBackgroundState::choose(DisplayBackground nextMode, uint64_t nextPage,
+                                    uint32_t now) const {
+  if (nextMode != DisplayBackground::Alternating)
+    return nextMode == DisplayBackground::Black;
+  if (!shown || mode != nextMode) return false;
+  const bool changedPage = pendingPageChange || page != nextPage;
+  return changedPage && fullRefreshDue(now) ? !dark : dark;
+}
+
+void DisplayBackgroundState::presented(DisplayBackground nextMode, uint64_t nextPage,
+                                       bool nextDark, bool full, uint32_t now) {
+  pendingPageChange = !full && shown && mode == nextMode &&
+      nextMode == DisplayBackground::Alternating && (pendingPageChange || page != nextPage);
+  if (full) fullRefreshAt = now;
+  mode = nextMode;
+  page = nextPage;
+  dark = nextDark;
+  shown = true;
+}
+
+uint64_t displayPageKey(const Snapshot& snapshot, const Layout& layout) {
+  if (snapshot.notice.visible) return (uint64_t(1) << 63) | snapshot.notice.revision;
+  const WidgetPage page = widgetPage(snapshot.config.widgets, snapshot.targetCount,
+                                    snapshot.elapsedMs);
+  uint64_t key = uint64_t(page.kind) << 56;
+  if (page.kind == DisplayPageKind::Radar) return key | unsigned(layout.page);
+  key |= uint64_t(page.index) << 32;
+  if (page.kind == DisplayPageKind::Widgets) {
+    for (int i = 0; i < page.count; ++i) key |= uint64_t(page.slots[i]+1) << (i*4);
+  } else if (page.kind == DisplayPageKind::Forecast) {
+    key |= uint64_t(page.forecastView);
+  } else if (page.kind == DisplayPageKind::Thermal ||
+             page.kind == DisplayPageKind::Visibility || page.kind == DisplayPageKind::Clouds) {
+    key |= unsigned(forecastPageDay(snapshot.config.widgets, page, snapshot.elapsedMs));
+  }
+  return key;
+}
+
 bool isPedestrian(const Target& target) {
   if (target.airborne) return false;
   return ((target.protocol == 0 || (target.sourceMask & 1)) && target.groundState == 1) ||

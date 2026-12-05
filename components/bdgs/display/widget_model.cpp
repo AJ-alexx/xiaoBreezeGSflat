@@ -53,6 +53,11 @@ bool widgetUrl(const WidgetConfig& config, char* output, size_t capacity) {
   return length > 0 && static_cast<size_t>(length) < capacity;
 }
 
+int forecastPageDay(const WidgetSettings& config, const WidgetPage& page, uint32_t elapsedMs) {
+  const uint32_t cycle = std::max(10u, unsigned(config.intervalSeconds))*1000*unsigned(page.pages);
+  return (elapsedMs/cycle)%3;
+}
+
 WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs) {
   WidgetPage page;
   if (targetCount) { page.kind = DisplayPageKind::Radar; return page; }

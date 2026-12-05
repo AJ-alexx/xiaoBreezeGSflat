@@ -691,9 +691,7 @@ static void extraForecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot, co
     return;
   }
   forecastStamp(g, snapshot.forecast);
-  const uint32_t cycle = std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds))*
-      1000*unsigned(page.pages);
-  const int index = (snapshot.elapsedMs/cycle)%3;
+  const int index = forecastPageDay(snapshot.config.widgets, page, snapshot.elapsedMs);
   const ForecastDay& day = snapshot.forecast.days[index];
   char label[96];
   snprintf(label, sizeof(label), "%.2s.%.2s.%.4s | Tag %d/3 | Ortszeit",

@@ -32,6 +32,8 @@ inline void delay(uint32_t) {}
             canvas = source[source.index("class PanelCanvas"):source.index("static flat::DisplayConfig")]
             render = source[source.index("const bool locked = widgetsLock(frame);"):
                             source.index("faulted = !flat_epaper_present")]
+            background = source[source.index("const uint64_t currentPage ="):
+                                source.index("if (initialized) {", source.index("const uint64_t currentPage ="))]
             (directory / "panel_render.inc").write_text(legacy + """
 #define ESP_LOGI(...) ((void)0)
 static flat::DisplayConfig loadConfig(const void* bytes, size_t size) {
@@ -51,10 +53,18 @@ static flat::DisplayConfig loadConfig(const void* bytes, size_t size) {
 """ + canvas + """
 static bool widgetsLock(const flat::Snapshot&) { return false; }
 static void widgetsUnlock() {}
-static void present(uint8_t* pixels, const flat::Snapshot& frame) {
+static void present(uint8_t* pixels, const flat::Snapshot& frame,
+                    flat::DisplayBackgroundState* state = nullptr) {
   PanelCanvas panel(pixels);
   const flat::Layout layout = flat::makeLayout(frame, frame.sequence);
-""" + render + "\n}\n")
+  flat::DisplayBackgroundState temporary;
+  auto& background = state ? *state : temporary;
+  const uint32_t now = frame.elapsedMs;
+""" + background + render + """
+  background.presented(frame.config.background, currentPage, nextDarkBackground,
+                       fullRefresh, frame.elapsedMs);
+}
+""")
             executable = directory / "display_render"
             subprocess.run([
                 "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",

@@ -99,6 +99,9 @@ static void EPD_7IN5_V2_TurnOnDisplay(void)
     EPD_SendCommand(0x12);			//DISPLAY REFRESH
     DEV_Delay_ms(100);	        //!!!The delay here is necessary, 200uS at least!!!
     EPD_WaitUntilIdle();
+    // Disable the panel drive voltage while keeping RAM for the next partial refresh.
+    EPD_SendCommand(0x02);
+    EPD_WaitUntilIdle();
 }
 
 /******************************************************************************

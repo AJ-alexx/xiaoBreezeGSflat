@@ -92,11 +92,10 @@ static void setPanelState(PanelState state) {
 
 static void runPanel(void*) {
   static flat::Snapshot frame;
-  bool initialized = false, faulted = false, wasEnabled = false;
+  bool initialized = false, faulted = false;
   bool noticeShown = false;
-  bool darkBackground = false;
+  flat::DisplayBackgroundState background;
   uint32_t noticeRevision = 0;
-  unsigned int refreshCount = 0;
   float range = 0;
   uint8_t* pixels = static_cast<uint8_t*>(
       heap_caps_malloc(48000, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -125,16 +124,16 @@ static void runPanel(void*) {
       }
       initialized = false;
       faulted = false;
-      wasEnabled = false;
       noticeShown = false;
+      background = flat::DisplayBackgroundState();
       setPanelState(PanelState::Off);
       continue;
     }
-    if (!wasEnabled) refreshCount = 0;
-    wasEnabled = true;
     if (faulted) continue;
+    const uint32_t now = millis();
     if (noticeShown && frame.notice.visible && noticeRevision == frame.notice.revision &&
-        darkBackground == frame.config.darkBackground) continue;
+        background.mode == frame.config.background &&
+        !background.staticRefreshDue(now)) continue;
     setPanelState(PanelState::Updating);
     esp_pm_lock_acquire(awake);
     if (!initialized) {
@@ -142,23 +141,26 @@ static void runPanel(void*) {
     }
     const flat::Layout layout = flat::makeLayout(frame, frame.sequence, range);
     range = layout.rangeKm;
-    const bool fullRefresh = refreshCount % 12 == 0 ||
-        darkBackground != frame.config.darkBackground;
+    const uint64_t currentPage = flat::displayPageKey(frame, layout);
+    const bool nextDarkBackground = background.choose(frame.config.background, currentPage,
+                                                       now);
+    const bool fullRefresh = background.fullRefreshDue(now) ||
+        background.dark != nextDarkBackground;
     if (initialized) {
       const bool locked = widgetsLock(frame);
       flat::renderDisplay(panel, frame, layout);
       if (locked) widgetsUnlock();
-      if (frame.config.darkBackground)
+      if (nextDarkBackground)
         for (size_t i = 0; i < 48000; ++i) pixels[i] = ~pixels[i];
       faulted = !flat_epaper_present(pixels, fullRefresh);
     } else faulted = true;
     esp_pm_lock_release(awake);
-    ++refreshCount;
     if (faulted) {
       ESP_LOGE("epaper", "Display failed. Check wiring; toggle display off/on to retry.");
       setPanelState(PanelState::Error);
     } else {
-      darkBackground = frame.config.darkBackground;
+      background.presented(frame.config.background, currentPage, nextDarkBackground,
+                           fullRefresh, millis());
       noticeShown = frame.notice.visible;
       noticeRevision = frame.notice.revision;
       setPanelState(PanelState::Ready);
@@ -185,8 +187,14 @@ void displayBegin(bool resetSettings) {
     const size_t size = storage.getBytesLength("config");
     bool loaded = false;
     if (size == sizeof(panelConfig)) {
-      loaded = storage.getBytes("config", &panelConfig, sizeof(panelConfig)) == sizeof(panelConfig) &&
-          panelConfig.version == 4;
+      loaded = storage.getBytes("config", &panelConfig, sizeof(panelConfig)) == sizeof(panelConfig);
+      if (loaded && panelConfig.version == 4 &&
+          uint8_t(panelConfig.background) <= uint8_t(flat::DisplayBackground::Black)) {
+        panelConfig.version = 5;
+        ESP_LOGI("epaper", "Loaded display v4; keeping the fixed background");
+      }
+      loaded = loaded && panelConfig.version == 5 &&
+          uint8_t(panelConfig.background) <= uint8_t(flat::DisplayBackground::Alternating);
     } else if (size == sizeof(LegacyDisplayConfigV3)) {
       LegacyDisplayConfigV3 legacy;
       if (storage.getBytes("config", &legacy, sizeof(legacy)) == sizeof(legacy) &&
@@ -273,7 +281,9 @@ bool displayWidgetSettings(flat::WidgetSettings& config, bool& enabled) {
 void displayReadSettings(JsonDocument& response) {
   if (panelConfigMutex && xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
     response["displayEnabled"] = panelConfig.enabled;
-    response["displayBackground"] = panelConfig.darkBackground ? "black" : "white";
+    response["displayBackground"] = panelConfig.background == flat::DisplayBackground::Black ?
+        "black" : panelConfig.background == flat::DisplayBackground::Alternating ?
+        "alternating" : "white";
     response["forecastView"] = static_cast<int>(panelConfig.widgets.forecastView);
     response["displayTitle"] = panelConfig.title;
     response["displayFanet"] = bool(panelConfig.protocols & 1);
@@ -349,8 +359,9 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
   next.enabled = request["displayEnabled"].as<bool>();
   if (!request["displayBackground"].is<const char*>() ||
       (strcmp(request["displayBackground"].as<const char*>(), "black") &&
-       strcmp(request["displayBackground"].as<const char*>(), "white"))) {
-    error = "Display-Hintergrund muss black oder white sein.";
+       strcmp(request["displayBackground"].as<const char*>(), "white") &&
+       strcmp(request["displayBackground"].as<const char*>(), "alternating"))) {
+    error = "Display-Hintergrund muss white, black oder alternating sein.";
     return false;
   }
   if (!request["forecastView"].is<int>() || request["forecastView"].as<int>() < 0 ||
@@ -358,7 +369,10 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
     error = "Wetteransicht: 0 = Tagesansicht, 1 = beide, 2 = morgens/mittags/abends.";
     return false;
   }
-  next.darkBackground = !strcmp(request["displayBackground"].as<const char*>(), "black");
+  const char* background = request["displayBackground"].as<const char*>();
+  next.background = !strcmp(background, "black") ? flat::DisplayBackground::Black :
+      !strcmp(background, "alternating") ? flat::DisplayBackground::Alternating :
+      flat::DisplayBackground::White;
   next.widgets.forecastView = static_cast<flat::ForecastView>(request["forecastView"].as<int>());
   if (!request["displayTitle"].is<const char*>()) {
     error = "Displaytitel fehlt oder ist ungueltig.";
