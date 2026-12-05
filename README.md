@@ -74,6 +74,18 @@ WLAN-Zugang, Stationsname, Hoehe sowie exakte Laengen-/Breitenkoordinaten
 eintragen. Danach AP- und Zugriffs-Passwoerter aendern.
 BOOT beim Start setzt die Stations- und Displayeinstellungen zurueck.
 
+**WLAN sichtbar, Browser meldet "Verbindung verweigert":** Im seriellen
+USB-Monitor mit 115200 Baud nach RESET die Startausgabe pruefen.
+`httpd_start failed: ESP_ERR_HTTPD_TASK` zusammen mit
+`SPI transfer failed: ESP_ERR_NO_MEM` weist auf fehlenden internen RAM hin,
+auch wenn mehrere MiB PSRAM frei sind. Die XIAO-Konfiguration legt normale
+Heap-Allokationen bevorzugt in PSRAM ab und reserviert 64 KiB internen RAM
+fuer Task-Stacks und DMA. Nach einem Firmware-Build mit diesen Einstellungen
+das neue Komplettimage flashen; dabei werden gespeicherte Einstellungen
+geloescht. Ein erfolgreicher Webserver-Start meldet `web server up`.
+Die Displaymeldung zu WLAN, Uhrzeit und Stationskoordinaten verhindert
+den Zugriff auf das WLAN-Menue nicht.
+
 ## Anschliessen
 
 Nur **3,3 V**, gemeinsame Masse und kurze Leitungen verwenden.

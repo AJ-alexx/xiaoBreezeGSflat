@@ -15,6 +15,7 @@
 #include "bd_state.h"
 #include "bd_storage.h"
 #include "bd_web.h"
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -619,7 +620,10 @@ bool bd_web_start() {
 
   esp_err_t err = httpd_start(&s_server, &config);
   if (err != ESP_OK) {
-    ESP_LOGE(TAG, "httpd_start failed: %s", esp_err_to_name(err));
+    ESP_LOGE(TAG, "httpd_start failed: %s; internal RAM free %u, largest block %u",
+             esp_err_to_name(err),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     return false;
   }
 
