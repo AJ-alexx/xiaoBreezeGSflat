@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       widget_probe:
-        description: Inspect the public Breezedude widget SVG without rebuilding firmware
+        description: Inspect public widget and weather-source documentation without rebuilding firmware
         type: boolean
         default: false
 
@@ -85,6 +85,25 @@ jobs:
           curl --fail --show-error --location --max-time 30 --max-filesize 524288 \
             "https://api.open-meteo.com/v1/forecast?latitude=49.77&longitude=11.57&hourly=${fields}&models=icon_d2,icon_eu&forecast_days=3&timezone=auto&wind_speed_unit=kmh" \
             -o weather-sources/point-forecast.json
+      - name: Inspect published flight-weather documentation and API demo
+        if: ${{ inputs.widget_probe }}
+        run: |
+          mkdir -p provider-documentation
+          curl --fail --show-error --location --max-time 30 --max-filesize 2097152 \
+            "https://my.meteoblue.com/packages/openapi.json" \
+            -o provider-documentation/meteoblue-openapi.json
+          curl --fail --show-error --location --max-time 30 --max-filesize 2097152 \
+            "https://xctherm.com/data/GTC.pdf" \
+            -o provider-documentation/xctherm-terms.pdf
+          curl --fail --show-error --location --max-time 30 --max-filesize 2097152 \
+            "https://my.meteoblue.com/packages/basic-1h_basic-day?lat=47.558&lon=7.573&asl=279&tz=Europe%2FZurich&name=Basel&format=json&history_days=1&apikey=DEMOKEY" \
+            -o provider-documentation/meteoblue-published-basel-demo.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && inputs.widget_probe }}
+        with:
+          name: flight-provider-documentation
+          path: provider-documentation/*
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: ${{ always() && inputs.widget_probe }}
         with:
