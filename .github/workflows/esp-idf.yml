@@ -74,23 +74,21 @@ jobs:
               "https://breezedude.de/widget/47800.svg?theme=light&style=${style}&lang=de&unit=kmh&t=120" \
               -o "widget-samples/${style}.svg"
           done
-      - name: Inspect public DWD flight weather sources
+      - name: Inspect open point-forecast fields
         if: ${{ inputs.widget_probe }}
         run: |
           mkdir -p weather-sources
+          fields="temperature_2m,dew_point_2m,visibility,sensible_heat_flux,surface_pressure,is_day,wind_speed_850hPa,wind_direction_850hPa"
+          for level in 1000 975 950 925 900 850 800 750 700 650 600 550; do
+            fields="${fields},temperature_${level}hPa,geopotential_height_${level}hPa"
+          done
           curl --fail --show-error --location --max-time 30 --max-filesize 524288 \
-            "https://www.dwd.de/DE/fachnutzer/luftfahrt/teaser/gebietsvorhersagen_segelflug/node_57" \
-            -o weather-sources/thermal-57.html
-          curl --fail --show-error --location --max-time 30 --max-filesize 524288 \
-            "https://www.dwd.de/DE/fachnutzer/luftfahrt/teaser/luftsportberichte/fbeu40_edzm_node.html" \
-            -o weather-sources/flight-south.html
-          curl --fail --show-error --location --max-time 30 --max-filesize 2097152 \
-            "https://maps.dwd.de/geoserver/wfs?service=WFS&version=2.0.0&request=GetCapabilities" \
-            -o weather-sources/dwd-wfs.xml
+            "https://api.open-meteo.com/v1/forecast?latitude=49.77&longitude=11.57&hourly=${fields}&models=icon_d2,icon_eu&forecast_days=3&timezone=auto&wind_speed_unit=kmh" \
+            -o weather-sources/point-forecast.json
       - uses: actions/upload-artifact@v4
         if: ${{ always() && inputs.widget_probe }}
         with:
-          name: dwd-weather-source-samples
+          name: open-point-forecast-samples
           path: weather-sources/*
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
