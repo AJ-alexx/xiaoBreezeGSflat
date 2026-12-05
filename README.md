@@ -11,7 +11,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.1** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Firmware **0.7.5-flat.2** basiert auf **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
@@ -46,11 +46,12 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 ## USB flashen
 
 Das fertig gebaute [USB-Komplettimage](firmware/usb/xiao-flat-all-in-one.bin)
-mit RAM-Korrektur liegt auch direkt im Repository unter `firmware/usb/`.
+mit RAM-Korrektur und neuer Winddarstellung liegt auch direkt im Repository
+unter `firmware/usb/`.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 aus Quellstand `5aa59f63f0263dada05330694d93fcc08ae1d894`
-gebaut und ist noch nicht am Board getestet.
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.2** gebaut und ist noch nicht
+am Board getestet.
 
 Die GitHub Action **XIAO ESP-IDF firmware** erzeugt das ZIP-Artefakt
 **xiao-flat-USB-firmware**. Daraus nur die Datei
@@ -229,6 +230,12 @@ ICON-D2-Datensatz bevorzugt, fehlende Stunden kommen aus **ICON-EU**.
 Jeder Tag zeigt eindeutig `ICON-D2`, `ICON-EU` oder `ICON-D2 + ICON-EU`.
 Die drei lokalen Kalendertage zeigen Minimum/Maximum der Temperatur,
 Niederschlagssumme, Wind-/Boeen-Maxima und ein gezeichnetes Wettersymbol.
+Pro Tag stehen darunter drei Windzeilen fuer morgens (08:00), mittags (12:00)
+und abends (18:00) in Ortszeit: Herkunftsrichtung als Himmelsrichtung und
+Gradzahl, ein Pfeil in Stroemungsrichtung und **Grundwind/Boeen** in km/h
+(zum Beispiel `3/10`), jeweils **10 m ueber Grund**.
+Fehlende Windrichtungen werden nicht als Nordwind dargestellt; wenn noetig
+stammen Richtung und Geschwindigkeit gemeinsam aus ICON-EU.
 Unvollstaendige Tagesabdeckung, fehlende Daten, Abruffehler und veraltete
 Vorhersagen werden nicht durch erfundene Nullwerte ersetzt.
 

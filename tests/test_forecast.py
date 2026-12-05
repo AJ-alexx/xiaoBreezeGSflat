@@ -36,8 +36,8 @@ class ForecastTest(unittest.TestCase):
                  for i in range(72)]
         cls.fixture = {"utc_offset_seconds": 0, "hourly": {"time": times}, "hourly_units": {}}
         fields = ["temperature_2m", "precipitation", "weather_code",
-                  "wind_speed_10m", "wind_gusts_10m"]
-        units = ["\u00b0C", "mm", "wmo code", "km/h", "km/h"]
+                  "wind_speed_10m", "wind_gusts_10m", "wind_direction_10m"]
+        units = ["\u00b0C", "mm", "wmo code", "km/h", "km/h", "\u00b0"]
         for model in ["d2", "eu"]:
             for field, unit in zip(fields, units):
                 key = f"{field}_icon_{model}"
@@ -47,7 +47,8 @@ class ForecastTest(unittest.TestCase):
                     value = {"temperature_2m": (5 if model == "d2" else 20) + hour // 24,
                              "precipitation": 1 if model == "d2" else 2,
                              "weather_code": 2, "wind_speed_10m": 10,
-                             "wind_gusts_10m": 20}[field]
+                             "wind_gusts_10m": 20,
+                             "wind_direction_10m": (hour % 24) * 15 if model == "d2" else 270}[field]
                     values.append(None if model == "d2" and hour >= 48 else value)
                 cls.fixture["hourly"][key] = values
 
@@ -71,8 +72,26 @@ class ForecastTest(unittest.TestCase):
             data["hourly"][f"temperature_2m_icon_{model}"][0] = None
         self.check_fixture(data, "partial")
 
+    def test_wind_direction_uses_local_hours_and_same_model_speed(self):
+        data = copy.deepcopy(self.fixture)
+        data["utc_offset_seconds"] = 3600
+        data["hourly"]["wind_direction_10m_icon_d2"][8] = 360
+        data["hourly"]["wind_direction_10m_icon_d2"][12] = None
+        data["hourly"]["wind_speed_10m_icon_eu"][12] = 35
+        data["hourly"]["wind_gusts_10m_icon_eu"][12] = 50
+        data["hourly"]["wind_direction_10m_icon_d2"][18] = 359
+        self.check_fixture(data, "wind")
+
+    def test_missing_or_invalid_directions_do_not_invent_north_or_drop_weather(self):
+        for invalid in [None, -1, 361]:
+            with self.subTest(direction=invalid):
+                data = copy.deepcopy(self.fixture)
+                for model in ["d2", "eu"]:
+                    data["hourly"][f"wind_direction_10m_icon_{model}"][8] = invalid
+                self.check_fixture(data, "missing_wind")
+
     def test_rejects_bad_units_truncated_arrays_and_missing_models(self):
-        for change in ["units", "truncated", "missing", "empty"]:
+        for change in ["units", "truncated", "missing", "empty", "direction_units"]:
             with self.subTest(change=change):
                 data = copy.deepcopy(self.fixture)
                 if change == "units":
@@ -81,6 +100,8 @@ class ForecastTest(unittest.TestCase):
                     data["hourly"]["wind_gusts_10m_icon_eu"].pop()
                 elif change == "missing":
                     del data["hourly"]["precipitation_icon_eu"]
+                elif change == "direction_units":
+                    data["hourly_units"]["wind_direction_10m_icon_d2"] = "rad"
                 else:
                     for model in ["d2", "eu"]:
                         data["hourly"][f"temperature_2m_icon_{model}"] = [None] * 72

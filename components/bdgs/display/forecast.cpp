@@ -29,7 +29,7 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
   char url[512];
   snprintf(url, sizeof(url),
       "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f"
-      "&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m"
+      "&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m"
       "&models=icon_d2,icon_eu&forecast_days=3&timezone=auto"
       "&wind_speed_unit=kmh&temperature_unit=celsius&precipitation_unit=mm", lat, lon);
   esp_http_client_config_t config = {};

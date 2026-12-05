@@ -35,9 +35,25 @@ int main(int argc, char** argv) {
   assert(!std::string(result.days[2].date).compare("2023-11-16"));
   assert(result.days[2].d2Hours == 0 && result.days[2].euHours == 24);
   assert(result.days[2].rain == 48 && result.days[2].low == 22);
-  if (mode == "mixed") {
+  for (const auto& wind : result.days[2].winds)
+    assert(wind.valid && wind.direction == 270 && wind.speed == 10 && wind.gust == 20);
+  if (mode == "wind") {
+    assert(result.days[0].winds[0].direction == 0);
+    assert(result.days[0].winds[1].direction == 270 && result.days[0].winds[1].speed == 35);
+    assert(result.days[0].winds[1].gust == 50);
+    assert(result.days[0].winds[2].direction == 359);
+    assert(std::string(flat::forecastWindDirection(result.days[0].winds[2].direction)) == "N");
+  } else if (mode == "missing_wind") {
+    assert(!result.days[0].winds[0].valid);
+    assert(result.days[0].winds[1].valid && result.days[0].winds[2].valid);
+  } else {
+    assert(result.days[0].winds[0].valid && result.days[0].winds[0].direction == 120);
+    assert(result.days[0].winds[2].valid && result.days[0].winds[2].direction == 270);
+  }
+  if (mode == "mixed" || mode == "wind") {
     assert(result.days[0].d2Hours == 23 && result.days[0].euHours == 1);
-    assert(result.days[0].code == 95 && result.days[0].rain == 25);
+    assert(result.days[0].rain == 25);
+    if (mode == "mixed") assert(result.days[0].code == 95);
     assert(std::string(flat::forecastModel(result.days[0])) == "ICON-D2 + ICON-EU");
   } else if (mode == "partial") {
     assert(result.days[0].d2Hours == 23 && result.days[0].euHours == 0);
@@ -53,6 +69,7 @@ int main(int argc, char** argv) {
   assert(std::string(result.days[2].date) == "2023-11-17");
   assert(result.days[2].code == -1 && !result.days[2].euHours);
   assert(result.stale);
+  assert(!result.days[2].winds[0].valid);
   assert(!flat::showForecast(1, 0, 3));
   assert(!flat::showForecast(1, 1, 3));
   assert(flat::showForecast(0, 0, 0));

@@ -445,6 +445,9 @@ Die Seite enthaelt je Tag:
 - niedrigste und hoechste Temperatur
 - Niederschlagssumme
 - hoechsten Wind und staerkste Boee
+- darunter von oben nach unten Wind um 08:00, 12:00 und 18:00 Ortszeit:
+  Richtung, **aus der** der Wind kommt, in 10 m ueber Grund und
+  **Grundwind/Boeen** in km/h (`3/10` bedeutet 3 km/h Wind und 10 km/h Boeen)
 - Angabe der zugrunde liegenden Vorhersage und Datenabdeckung
 
 **ICON-D2** und **ICON-EU** bezeichnen unterschiedliche Wettervorhersagen.
@@ -452,6 +455,11 @@ Da ICON-D2 nur bis 48 Stunden reicht, koennen spaetere Stunden aus ICON-EU
 stammen. Bei gemischter Abdeckung steht **ICON-D2 + ICON-EU** dabei.
 Hinweise auf fehlende Stunden, Abruffehler oder veraltete Daten beachten;
 fehlende Werte sind keine Nullwerte.
+Die Windrichtung steht als Himmelsrichtung und Gradzahl dabei
+(0 Grad = Nord, 90 Grad = Ost). Fehlende Zeitwerte werden ausdruecklich
+gemeldet; bei Windstille wird keine Richtung behauptet.
+Der Pfeil neben den Werten zeigt die Stroemungsrichtung, also **wohin**
+der Wind weht.
 
 Die Vorhersage benoetigt Internet, aktuelle Uhrzeit und den eingerichteten
 Stationsstandort. Normalerweise wird sie stuendlich erneuert, nach Fehlern

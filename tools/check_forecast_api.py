@@ -12,7 +12,7 @@ from test_forecast import build_parser
 
 URL = (
     "https://api.open-meteo.com/v1/forecast?latitude=48.14&longitude=11.58"
-    "&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m"
+    "&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m"
     "&models=icon_d2,icon_eu&forecast_days=3&timezone=auto"
     "&wind_speed_unit=kmh&temperature_unit=celsius&precipitation_unit=mm"
 )

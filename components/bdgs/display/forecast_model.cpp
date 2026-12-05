@@ -24,9 +24,11 @@ static int severity(int code) {
   if (code >= 45) return 4;
   return code;
 }
-void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHour& eu) {
+void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHour& eu,
+                     int localHour) {
   ++day.expectedHours;
-  const ForecastHour& hour = d2.valid ? d2 : eu;
+  const ForecastHour& hour =
+      d2.valid && (d2.hasDirection || !(eu.valid && eu.hasDirection)) ? d2 : eu;
   if (!hour.valid) return;
   if (!day.d2Hours && !day.euHours) day.low = day.high = hour.temperature;
   day.low = std::min(day.low, hour.temperature);
@@ -35,8 +37,21 @@ void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHou
   day.wind = std::max(day.wind, hour.wind);
   day.gust = std::max(day.gust, hour.gust);
   if (day.code < 0 || severity(hour.code) > severity(day.code)) day.code = hour.code;
-  if (d2.valid) ++day.d2Hours;
+  if (&hour == &d2) ++day.d2Hours;
   else ++day.euHours;
+  const ForecastHour& wind = hour;
+  for (int i = 0; i < 3; ++i) {
+    if (localHour == FORECAST_WIND_HOURS[i] && wind.valid && wind.hasDirection) {
+      day.winds[i].speed = wind.wind;
+      day.winds[i].gust = wind.gust;
+      day.winds[i].direction = wind.direction;
+      day.winds[i].valid = true;
+    }
+  }
+}
+const char* forecastWindDirection(float direction) {
+  static const char* const compass[] = {"N", "NO", "O", "SO", "S", "SW", "W", "NW"};
+  return compass[static_cast<int>((direction + 22.5f) / 45) % 8];
 }
 const char* forecastModel(const ForecastDay& day) {
   if (day.d2Hours && day.euHours) return "ICON-D2 + ICON-EU";

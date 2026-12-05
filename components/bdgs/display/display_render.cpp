@@ -446,22 +446,51 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
     snprintf(line, sizeof(line), "%.2s.%.2s.", day.date+8, day.date+5);
     titleText(g, x+16, 124, line, 18);
     fitText(g, x+16, 139, forecastModel(day), 218);
-    forecastIcon(g, x+120, 214, day.code);
-    fitText(g, x+16, 288, weatherText(day.code), 218, 2);
+    forecastIcon(g, x+120, 195, day.code);
+    fitText(g, x+16, 242, weatherText(day.code), 218);
     const int hours = day.d2Hours+day.euHours;
     if (hours) {
       snprintf(line, sizeof(line), "%.0f / %.0f C", day.low, day.high);
-      titleText(g, x+16, 336, line, 18);
+      titleText(g, x+16, 276, line, 18);
       snprintf(line, sizeof(line), "Regen %.1f mm", day.rain);
-      smallText(g, x+16, 352, line, 2);
-      snprintf(line, sizeof(line), "Wind %.0f / Boe %.0f km/h", day.wind, day.gust);
-      smallText(g, x+16, 380, line);
+      smallText(g, x+16, 286, line);
+      snprintf(line, sizeof(line), "Wind 10m: Max %.0f / Boe %.0f km/h", day.wind, day.gust);
+      fitText(g, x+16, 300, line, 218);
+      static const char* const labels[] = {"08:00 morgens", "12:00 mittags", "18:00 abends"};
+      for (int slot = 0; slot < 3; ++slot) {
+        const ForecastWind& wind = day.winds[slot];
+        const int y = 314+slot*33;
+        g.drawFastHLine(x+16, y-3, 216, BLACK);
+        smallText(g, x+16, y, labels[slot]);
+        if (wind.valid && wind.speed > 0) {
+          // Meteorological direction is where wind comes from; the arrow shows flow.
+          const double angle = (wind.direction+180) * 3.14159265358979323846 / 180;
+          const int dx = static_cast<int>(lround(8*sin(angle)));
+          const int dy = static_cast<int>(lround(-8*cos(angle)));
+          const int cx = x+27, cy = y+21;
+          g.drawLine(cx-dx, cy-dy, cx+dx, cy+dy, BLACK);
+          g.drawLine(cx+dx, cy+dy, cx+dx/3-dy/2, cy+dy/3+dx/2, BLACK);
+          g.drawLine(cx+dx, cy+dy, cx+dx/3+dy/2, cy+dy/3-dx/2, BLACK);
+        }
+        if (wind.valid) {
+          if (wind.speed > 0)
+            snprintf(line, sizeof(line), "aus %s %d Grad", forecastWindDirection(wind.direction),
+                     static_cast<int>(lroundf(wind.direction)) % 360);
+          else snprintf(line, sizeof(line), "windstill");
+          fitText(g, x+126, y, line, 106);
+          snprintf(line, sizeof(line), "%.0f/%.0f", wind.speed, wind.gust);
+          smallText(g, x+48, y+12, line, 2);
+          smallText(g, x+150, y+19, "km/h");
+        } else {
+          smallText(g, x+48, y+16, "Winddaten fehlen");
+        }
+      }
       snprintf(line, sizeof(line), "%d/%d Stunden%s", hours, day.expectedHours,
                hours < day.expectedHours ? " - unvollstaendig" : "");
-      fitText(g, x+16, 404, line, 218);
+      fitText(g, x+16, 414, line, 218);
     } else fitText(g, x+16, 336, "Noch keine Modelldaten", 218);
   }
-  smallText(g, 16, 445, "Min/Max | Regenmenge | Wind/Boeen-Maximum | Symbole: Tageswetter");
+  smallText(g, 16, 445, "10m-Wind/Boeen km/h | 08/12/18 Uhr Ortszeit | Pfeil: Stroemungsrichtung");
 }
 
 static void noticePage(Adafruit_GFX& g, const Notice& notice) {

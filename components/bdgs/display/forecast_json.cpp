@@ -6,8 +6,10 @@
 
 namespace flat {
 static const char* const fields[] = {
-    "temperature_2m", "precipitation", "weather_code", "wind_speed_10m", "wind_gusts_10m"};
-static const char* const units[] = {"\xc2\xb0" "C", "mm", "wmo code", "km/h", "km/h"};
+    "temperature_2m", "precipitation", "weather_code", "wind_speed_10m", "wind_gusts_10m",
+    "wind_direction_10m"};
+static const char* const units[] = {
+    "\xc2\xb0" "C", "mm", "wmo code", "km/h", "km/h", "\xc2\xb0"};
 
 bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
                    char* error, size_t errorSize) {
@@ -23,9 +25,9 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
   JsonArrayConst times = doc["hourly"]["time"].as<JsonArrayConst>();
   const size_t count = times.size();
   if (count < 48 || count > 75) return fail("Unerwarteter Vorhersagezeitraum");
-  JsonArrayConst values[2][5];
+  JsonArrayConst values[2][6];
   for (int model = 0; model < 2; ++model) {
-    for (int field = 0; field < 5; ++field) {
+    for (int field = 0; field < 6; ++field) {
       char key[64];
       snprintf(key, sizeof(key), "%s_icon_%s", fields[field], model ? "eu" : "d2");
       const char* unit = doc["hourly_units"][key] | "";
@@ -45,6 +47,10 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
     if (strlen(stamp) != 16 || stamp[4] != '-' || stamp[7] != '-' ||
         stamp[10] != 'T' || stamp[13] != ':' ||
         (hour && strcmp(stamp, previous) < 0)) return fail("Ungueltige Zeitachse");
+    if (stamp[11] < '0' || stamp[11] > '2' || stamp[12] < '0' || stamp[12] > '9' ||
+        strcmp(stamp + 13, ":00")) return fail("Ungueltige Stundenangabe");
+    const int localHour = (stamp[11] - '0') * 10 + stamp[12] - '0';
+    if (localHour > 23) return fail("Ungueltige Stundenangabe");
     snprintf(previous, sizeof(previous), "%s", stamp);
     if (dayIndex < 0 || strncmp(stamp, next.days[dayIndex].date, 10)) {
       if (++dayIndex >= 3) return fail("Mehr als drei Kalendertage");
@@ -73,10 +79,18 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
       models[model].code = code;
       models[model].wind = numbers[3];
       models[model].gust = numbers[4];
+      JsonVariantConst direction = values[model][5][hour];
+      if (direction.is<float>()) {
+        const float degrees = direction.as<float>();
+        if (isfinite(degrees) && degrees >= 0 && degrees <= 360) {
+          models[model].direction = degrees == 360 ? 0 : degrees;
+          models[model].hasDirection = true;
+        }
+      }
       models[model].valid = true;
     }
     if (models[0].valid || models[1].valid) ++validHours;
-    addForecastHour(next.days[dayIndex], models[0], models[1]);
+    addForecastHour(next.days[dayIndex], models[0], models[1], localHour);
   }
   if (dayIndex != 2 || !validHours) return fail("Keine nutzbare Dreitagesvorhersage");
   next.available = true;
