@@ -11,7 +11,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.2** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Firmware **0.7.5-flat.3** basiert auf **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
@@ -50,7 +50,7 @@ mit RAM-Korrektur und neuer Winddarstellung liegt auch direkt im Repository
 unter `firmware/usb/`.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.2** gebaut und ist noch nicht
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.3** gebaut und ist noch nicht
 am Board getestet.
 
 Die GitHub Action **XIAO ESP-IDF firmware** erzeugt das ZIP-Artefakt
@@ -216,6 +216,9 @@ Bei ausgeschaltetem Display erfolgen keine neuen Abrufe.
 Die SVGs sind auf 256 KiB und begrenzte Elementanzahl/Verschachtelung beschraenkt.
 Es werden ausschliesslich die fest eingestellten Breezedude-URLs abgerufen;
 fremde eingebettete Bilder, Skripte und externe SVG-Ressourcen sind nicht erlaubt.
+Der Widgetabruf folgt bis zu drei HTTPS-Weiterleitungen (301/302/303/307/308).
+Zertifikatspruefung, SVG-Groessenlimit und das gemeinsame 30-Sekunden-Zeitlimit
+bleiben aktiv; Weiterleitungen auf unverschluesseltes HTTP werden abgelehnt.
 Die urspruenglichen Displayfavoriten und Filter aus NVS-Version 1/2 bleiben
 beim Laden erhalten; die Widgets starten dabei unkonfiguriert.
 

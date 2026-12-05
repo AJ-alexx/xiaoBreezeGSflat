@@ -382,6 +382,10 @@ Eintrag; haeufigeres Umschalten bringt keine schnelleren Messwerte.
 Bei Fehlern bleibt ein vorhandenes Bild mit Hinweis stehen. Nach mehr als
 15 Minuten ohne erfolgreichen Abruf erscheint **VERALTET**. Mehr aktivierte
 Widgets bedeuten mehr Internet-Datenverbrauch.
+HTTP 301 bedeutet eine Weiterleitung des Widgetdienstes. Die Firmware folgt
+bis zu drei HTTPS-Weiterleitungen; Zertifikatspruefung und Groessenlimit
+bleiben aktiv. Weiterleitungsschleifen und unverschluesselte Ziele werden
+als Fehler angezeigt.
 
 ### Ein bestimmtes Widget im Radar
 

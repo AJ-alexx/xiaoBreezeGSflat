@@ -50,10 +50,35 @@ bool download(const flat::WidgetConfig& config, std::string& svg, char* error, s
   if (!client) { snprintf(error, size, "Kein Speicher fuer HTTPS"); return false; }
   bool ok = false;
   const int64_t started = esp_timer_get_time();
-  const esp_err_t status = esp_http_client_open(client, 0);
+  esp_err_t status = ESP_OK;
+  int http = 0;
+  int64_t length = -1;
+  for (int redirects = 0; ; ++redirects) {
+    if (esp_timer_get_time()-started >= 30000000) {
+      status = ESP_ERR_TIMEOUT;
+      break;
+    }
+    status = esp_http_client_open(client, 0);
+    if (status != ESP_OK) break;
+    length = esp_http_client_fetch_headers(client);
+    if (length < 0) {
+      status = ESP_FAIL;
+      break;
+    }
+    http = esp_http_client_get_status_code(client);
+    if (http != 301 && http != 302 && http != 303 && http != 307 && http != 308) break;
+    if (redirects >= 3) {
+      status = ESP_ERR_HTTP_MAX_REDIRECT;
+      break;
+    }
+    // The streaming API does not follow redirects; IDF rejects HTTPS downgrades here.
+    status = esp_http_client_set_redirection(client);
+    if (status != ESP_OK) break;
+    esp_http_client_close(client);
+    status = esp_http_client_clear_response_buffer(client);
+    if (status != ESP_OK) break;
+  }
   if (status == ESP_OK) {
-    const int64_t length = esp_http_client_fetch_headers(client);
-    const int http = esp_http_client_get_status_code(client);
     if (http == 200 && length <= static_cast<int64_t>(MAX_BODY)) {
       svg.reserve(length > 0 ? static_cast<size_t>(length) : 32768);
       char buffer[1024];
