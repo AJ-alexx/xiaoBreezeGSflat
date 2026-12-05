@@ -11,7 +11,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.3** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Firmware **0.7.5-flat.4** basiert auf **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
@@ -52,6 +52,9 @@ Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
 mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.3** gebaut und ist noch nicht
 am Board getestet.
+**Die TLS-/Light-Sleep-Korrektur des Quellstands 0.7.5-flat.4 ist in diesem
+0.7.5-flat.3-Image noch nicht enthalten.** Dafuer ein neues Image aus dem
+korrigierten Quellstand bauen.
 
 Die GitHub Action **XIAO ESP-IDF firmware** erzeugt das ZIP-Artefakt
 **xiao-flat-USB-firmware**. Daraus nur die Datei
@@ -305,6 +308,32 @@ Die neue Heapbudget-Pruefung besitzt nur einen auf Heltec ohne PSRAM gemessenen
 Startverbrauch. Bei diesem XIAO mit PSRAM meldet sie deshalb ausdruecklich ein
 fehlendes kalibriertes Budget statt eine nicht zutreffende Speicherfreigabe.
 Interner Heap und Stackreserven muessen am Geraet unter Last gemessen werden.
+
+### TLS-Speicherfehler auf dem XIAO
+
+TLS verwendet explizit **PSRAM** (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`).
+Der ESP-IDF-Standard verwendet dagegen ausschliesslich internes RAM: Dadurch
+kann `Dynamic Impl: alloc(16749 bytes) failed` trotz mehrerer MB freiem PSRAM
+auftreten. Die Diagnose-Abrufe pruefen deshalb freien PSRAM und dessen groessten
+zusammenhaengenden Block, nicht den freien Gesamtheap. Zertifikatspruefung
+und die normale TLS-Empfangsgroesse bleiben unveraendert.
+
+`CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP=n` vermeidet die zusaetzliche
+DMA-faehige Retention-Allokation, die beim Start mit
+`Failed to enable CPU power down during light sleep` scheitern kann.
+DFS und automatisches Light Sleep bleiben aktiviert; lediglich das
+zusaetzliche Abschalten der CPU-Stromdomaene entfaellt.
+Eine bestehende `sdkconfig` uebernimmt geaenderte Defaults nicht automatisch.
+Der Build bricht bei den alten Einstellungen frueh ab. Mit
+`idf.py -DSDKCONFIG=sdkconfig.xiao-psram build` eine neue Konfiguration aus
+den korrigierten Defaults erstellen; die bisherige `sdkconfig` bleibt erhalten.
+
+Nach dem Flashen mindestens zwei Widget-Wiederholungen (mehr als zehn Minuten)
+mit aktivem ntfy und Web-UI beobachten: keine TLS-Allokationsfehler,
+Widget erfolgreich geladen und Funkempfang weiterhin aktiv.
+Ein HTTP **401** der Breezedude-Diagnose ist dagegen eine separate
+serverseitige Ablehnung des Geraeteschluessels; mehr RAM behebt sie nicht.
+Die wiederkehrenden Zertifikatsmeldungen passen zu den kurzen ntfy-Polls.
 
 ## Herkunft und Lizenzen
 

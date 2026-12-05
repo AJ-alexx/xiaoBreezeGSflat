@@ -380,16 +380,15 @@ static char s_fail_reason[160] = "";
 static int post_json(const char* url, const String& body, char* response, size_t responseSize) {
   // The device key never goes out over plain HTTP.
   if (strncmp(url, "https://", 8) != 0) return -1;
-  // TLS needs its 16 kB receive buffer in one piece and the certificate chain
-  // on top: what was there before the attempt tells a memory failure apart.
-  const uint32_t heapFree = (uint32_t)esp_get_free_heap_size();
-  const uint32_t heapBlock = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  // Match the PSRAM-only TLS allocator, not the combined internal/external heap.
+  const uint32_t heapFree = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  const uint32_t heapBlock = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   // A handshake took up to 24 kB (measured), the 16 kB receive buffer in one
   // piece. Short of that it would fail, or abort the station on an allocation
   // further down; better to try again a minute later.
   if (heapBlock < kTlsMinBlock || heapFree < kTlsMinFree) {
     snprintf(s_fail_reason, sizeof(s_fail_reason),
-             "skipped, not enough memory for TLS: %u kB free, %u kB in one piece",
+             "skipped, not enough PSRAM for TLS: %u kB free, %u kB in one piece",
              (unsigned)(heapFree / 1024), (unsigned)(heapBlock / 1024));
     return -1;
   }
@@ -427,7 +426,7 @@ static int post_json(const char* url, const String& body, char* response, size_t
     int tlsCode = 0, tlsFlags = 0;
     const esp_err_t tlsErr = esp_http_client_get_and_clear_last_tls_error(client, &tlsCode, &tlsFlags);
     snprintf(s_fail_reason, sizeof(s_fail_reason),
-             "%s failed: %s, TLS %s (0x%x, flags 0x%x), memory %u kB free, %u kB in one piece",
+             "%s failed: %s, TLS %s (0x%x, flags 0x%x), PSRAM %u kB free, %u kB in one piece",
              step, esp_err_to_name(openErr), esp_err_to_name(tlsErr), tlsCode, tlsFlags,
              (unsigned)(heapFree / 1024), (unsigned)(heapBlock / 1024));
   }

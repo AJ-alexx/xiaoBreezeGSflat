@@ -17,6 +17,18 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 idf_build_set_property(COMPILE_OPTIONS "-fcallgraph-info=su" APPEND)
 project(breezedude_gs)
 
+if(NOT CONFIG_SPIRAM OR NOT CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC)
+    message(FATAL_ERROR
+        "XIAO HTTPS requires PSRAM and CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y. "
+        "Create a fresh configuration with idf.py -DSDKCONFIG=sdkconfig.xiao-psram build.")
+endif()
+if(CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP)
+    message(FATAL_ERROR
+        "CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP must be disabled for this XIAO. "
+        "Create a fresh configuration with idf.py -DSDKCONFIG=sdkconfig.xiao-psram build. "
+        "Normal automatic light sleep remains enabled.")
+endif()
+
 # ---------------------------------------------------------------------------
 # Static web assets -> LittleFS image for the "www" partition
 # ---------------------------------------------------------------------------
