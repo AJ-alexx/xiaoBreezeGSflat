@@ -231,6 +231,11 @@ zeitgesteuertes Ausschalten, stehen in dieser Ausgabe nicht zur Verfuegung.
 
 Oeffne **Settings / Display**.
 
+**Display-Hintergrund** legt Schwarz oder Weiss fuer alle E-Paper-Seiten fest,
+auch fuer Nachrichten und Widgets. Die Schrift nutzt die Gegenfarbe.
+Der Hintergrund wechselt nicht automatisch; das kurze Schwarz-Weiss-Blinken
+beim Vollrefresh ist weiterhin normal.
+
 **Display aktiv** schaltet die laufende Bildschirmaktualisierung ein oder aus.
 Nach dem Ausschalten kann das letzte Bild stehen bleiben. Das ist keine
 aktuelle Anzeige mehr.
@@ -429,7 +434,8 @@ Im Alltag kannst du dafuer vier unterschiedliche Stationen waehlen.*
 
 Es stehen **bis zu vier Widgets auf einer Kachelseite**. Zwoelf ausgewaehlte
 Eintraege ergeben drei Kachelseiten oder zwoelf Einzelseiten; mit
-eingeschaltetem Wetterbericht kommt eine weitere Seite dazu.
+eingeschaltetem Wetterbericht kommt eine weitere Seite dazu, bei beiden
+Wetteransichten im Wechsel kommen zwei Seiten dazu.
 
 Sind keine Widgetseiten und kein Wetterbericht ausgewaehlt, erscheint
 **Keine Widgetseiten aktiviert**. Sobald wieder ein passendes Pilotenziel
@@ -443,6 +449,14 @@ angezeigt wird, kehrt die Anzeige automatisch zum Radar zurueck.
 
 Der **Wetterbericht** zeigt drei Tage fuer den gespeicherten
 **Stationsstandort**, nicht fuer die ausgewaehlte Widget-Wetterstation.
+Unter **Settings / Display / Wetterbericht-Ansicht** waehlst du ein
+zusammengefasstes Wettersymbol pro Tag, drei Symbole fuer morgens/mittags/abends
+oder beide Ansichten im Wechsel. Beide Ansichten enthalten Windrichtung,
+Grundwind und Boeen fuer 08:00, 12:00 und 18:00 Ortszeit. Bei **Beide Ansichten**
+kommen zwei Wetterseiten in den Seitenwechsel; die eingestellte Wechselzeit
+gilt auch hier. Passende Piloten behalten wie bisher Vorrang mit dem Radar.
+Standard bleibt die Ansicht mit drei Symbolen.
+
 Die Seite enthaelt je Tag:
 
 - Datum
@@ -450,7 +464,7 @@ Die Seite enthaelt je Tag:
 - Niederschlagssumme
 - hoechsten Wind und staerkste Boee
 - darunter drei getrennte Abschnitte um 08:00, 12:00 und 18:00 Ortszeit:
-  jeweils ein eigenes Wettersymbol und Wettertext fuer morgens, mittags und abends;
+  in der Dreisymbolansicht jeweils ein eigenes Wettersymbol und Wettertext;
   Richtung, **aus der** der Wind kommt, in 10 m ueber Grund und
   **Grundwind/Boeen** in km/h (`3/10` bedeutet 3 km/h Wind und 10 km/h Boeen)
 - Angabe der zugrunde liegenden Vorhersage und Datenabdeckung
@@ -465,8 +479,10 @@ Die Windrichtung steht als Himmelsrichtung und Gradzahl dabei
 gemeldet; bei Windstille wird keine Richtung behauptet.
 Der Pfeil neben den Werten zeigt die Stroemungsrichtung, also **wohin**
 der Wind weht.
-Die drei Wettersymbole zeigen die Vorhersage fuer die jeweilige Uhrzeit,
-nicht dreimal das zusammengefasste Tageswetter.
+In der Dreisymbolansicht zeigen die Wettersymbole die Vorhersage fuer die
+jeweilige Uhrzeit, nicht dreimal das zusammengefasste Tageswetter.
+In der Tagesansicht steht stattdessen ein zusammengefasstes Wettersymbol
+mit Wettertext ueber den drei Windzeilen.
 
 Die Vorhersage benoetigt Internet, aktuelle Uhrzeit und den eingerichteten
 Stationsstandort. Normalerweise wird sie stuendlich erneuert, nach Fehlern

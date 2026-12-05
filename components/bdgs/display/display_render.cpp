@@ -433,7 +433,7 @@ static void forecastIcon(Adafruit_GFX& g, int x, int y, int code, int divisor = 
   }
 }
 
-static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
+static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot, ForecastView view) {
   const Forecast& forecast = snapshot.forecast;
   if (!forecast.available) {
     titleText(g, 26, 115, "Wettervorhersage", 24);
@@ -470,19 +470,29 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
       snprintf(line, sizeof(line), "Wind 10m: Max %.0f / Boe %.0f km/h", day.wind, day.gust);
       fitText(g, x+16, 195, line, 218);
       static const char* const labels[] = {"08:00 morgens", "12:00 mittags", "18:00 abends"};
+      const bool daily = view == ForecastView::Daily;
+      if (daily) {
+        forecastIcon(g, x+124, 243, day.code, 2);
+        fitText(g, x+16, 281, weatherText(day.code), 218, 2);
+      }
       for (int slot = 0; slot < 3; ++slot) {
         const ForecastWind& wind = day.winds[slot];
-        const int y = 208+slot*68;
+        const int y = daily ? 306+slot*34 : 208+slot*68;
         g.drawFastHLine(x+16, y-3, 216, BLACK);
-        smallText(g, x+16, y, labels[slot]);
-        forecastIcon(g, x+42, y+30, day.weatherCodes[slot], 3);
-        fitText(g, x+77, y+18, weatherText(day.weatherCodes[slot]), 158, 2);
+        if (daily) {
+          snprintf(line, sizeof(line), "%02d:00", FORECAST_PERIOD_HOURS[slot]);
+          smallText(g, x+16, y, line);
+        } else {
+          smallText(g, x+16, y, labels[slot]);
+          forecastIcon(g, x+42, y+30, day.weatherCodes[slot], 3);
+          fitText(g, x+77, y+18, weatherText(day.weatherCodes[slot]), 158, 2);
+        }
         if (wind.valid && wind.speed > 0) {
           // Meteorological direction is where wind comes from; the arrow shows flow.
           const double angle = (wind.direction+180) * 3.14159265358979323846 / 180;
           const int dx = static_cast<int>(lround(8*sin(angle)));
           const int dy = static_cast<int>(lround(-8*cos(angle)));
-          const int cx = x+27, cy = y+56;
+          const int cx = x+27, cy = y+(daily ? 20 : 56);
           g.drawLine(cx-dx, cy-dy, cx+dx, cy+dy, BLACK);
           g.drawLine(cx+dx, cy+dy, cx+dx/3-dy/2, cy+dy/3+dx/2, BLACK);
           g.drawLine(cx+dx, cy+dy, cx+dx/3+dy/2, cy+dy/3-dx/2, BLACK);
@@ -492,12 +502,12 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
             snprintf(line, sizeof(line), "aus %s %d Grad", forecastWindDirection(wind.direction),
                      static_cast<int>(lroundf(wind.direction)) % 360);
           else snprintf(line, sizeof(line), "windstill");
-          fitText(g, x+77, y+38, line, 158);
-          snprintf(line, sizeof(line), "%.0f/%.0f", wind.speed, wind.gust);
-          smallText(g, x+48, y+48, line, 2);
-          smallText(g, x+150, y+55, "km/h");
+          fitText(g, x+77, y+(daily ? 16 : 38), line, 158);
+          snprintf(line, sizeof(line), daily ? "%.0f/%.0f km/h" : "%.0f/%.0f", wind.speed, wind.gust);
+          smallText(g, x+(daily ? 77 : 48), y+(daily ? 0 : 48), line, daily ? 1 : 2);
+          if (!daily) smallText(g, x+150, y+55, "km/h");
         } else {
-          smallText(g, x+77, y+48, "Winddaten fehlen");
+          smallText(g, x+77, y+(daily ? 16 : 48), "Winddaten fehlen");
         }
       }
       snprintf(line, sizeof(line), "%d/%d Stunden%s", hours, day.expectedHours,
@@ -632,7 +642,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
         snapshot.config.widgets.slots[slot-1].station)
       widgetTile(g, snapshot, slot-1, 479, 300, 304, 163);
   } else if (forecast) {
-    forecastDashboard(g, snapshot);
+    forecastDashboard(g, snapshot, page.forecastView);
   } else if (page.kind == DisplayPageKind::Widgets) {
     widgetDashboard(g, snapshot, page);
   } else {

@@ -28,7 +28,7 @@ struct Favorite {
 };
 
 struct DisplayConfig {
-  uint32_t version = 3;
+  uint32_t version = 4;
   bool enabled = true;
   Favorite favorites[FAVORITES];
   char title[33] = {};
@@ -37,6 +37,7 @@ struct DisplayConfig {
   bool favoritesOnly = false;
   bool radarWeather = true;
   WidgetSettings widgets;
+  bool darkBackground = false;
 };
 
 struct Target {

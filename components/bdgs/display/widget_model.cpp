@@ -61,14 +61,21 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
     if (config.slots[i].station && config.slots[i].page) eligible[count++] = i;
   const int size = config.grid ? WIDGET_PAGE_SIZE : 1;
   const int widgetPages = (count+size-1)/size;
-  page.pages = std::max(1, widgetPages + (config.forecast ? 1 : 0));
+  const int forecastPages = !config.forecast ? 0 :
+      config.forecastView == ForecastView::Alternating ? 2 : 1;
+  page.pages = std::max(1, widgetPages + forecastPages);
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
   if (page.index < widgetPages) {
     page.kind = DisplayPageKind::Widgets;
     for (int i = page.index*size; i < std::min(count, (page.index+1)*size); ++i)
       page.slots[page.count++] = eligible[i];
-  } else if (config.forecast) page.kind = DisplayPageKind::Forecast;
+  } else if (config.forecast) {
+    page.kind = DisplayPageKind::Forecast;
+    page.forecastView = config.forecastView == ForecastView::Alternating ?
+        (page.index == widgetPages ? ForecastView::Daily : ForecastView::Periods) :
+        config.forecastView;
+  }
   return page;
 }
 

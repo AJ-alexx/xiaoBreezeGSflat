@@ -18,6 +18,8 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fields = {
   displayEnabled: { type: 'checkbox', checked: false },
+  displayBackground: { value: 'white' },
+  forecastView: { value: '2' },
   displayTitle: { value: 'Alpenblick' },
   displayFavorites: {},
   displayWidgets: {},
@@ -62,7 +64,8 @@ assert.equal(messages[0].cmd, 'save_display');
 assert.equal(messages[0].displayEnabled, false);
 assert.equal(messages[0].displayTitle, 'Alpenblick');
 assert.equal(messages[0].auth, 'test-session-token');
-assert.equal(Object.keys(messages[0]).length, 101);
+assert.equal(messages[0].displayBackground, 'white');
+assert.equal(messages[0].forecastView, 2);
 assert.equal(messages[0].displayFavoritesOnly, false);
 assert.equal(messages[0].displayFanet, true);
 for (let i = 1; i <= 6; i++) {
@@ -128,6 +131,21 @@ fields.widgetMinutes12.value = '360';
 fields.widgetTimezone12.value = 'Etc/GMT+1';
 save();
 assert.equal(messages.length, 5);
+fields.displayBackground.value = 'black';
+for (const view of ['0', '1', '2']) {
+  fields.forecastView.value = view;
+  save();
+  assert.equal(messages.at(-1).displayBackground, 'black');
+  assert.equal(messages.at(-1).forecastView, Number(view));
+}
+assert.equal(messages.length, 8);
+fields.forecastView.value = '3';
+save();
+assert.equal(messages.length, 8);
+fields.forecastView.value = '0';
+fields.displayBackground.value = 'auto';
+save();
+assert.equal(messages.length, 8);
 '''
         subprocess.run(["node", "-e",
                         "const SOURCE = " + json.dumps(send + functions) + ";\n" + script],

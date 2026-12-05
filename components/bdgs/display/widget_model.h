@@ -21,12 +21,15 @@ struct WidgetConfig {
   char timezone[41] = "Europe/Berlin";
 };
 
+enum class ForecastView : uint8_t { Daily = 0, Alternating = 1, Periods = 2 };
+
 struct WidgetSettings {
   WidgetConfig slots[MAX_WIDGETS];
   uint16_t intervalSeconds = 30;
   uint8_t radarSlot = 0;
   bool grid = false;
   bool forecast = true;
+  ForecastView forecastView = ForecastView::Periods;
 };
 
 struct WidgetImage {
@@ -39,6 +42,7 @@ struct WidgetImage {
 enum class DisplayPageKind { Radar, Widgets, Forecast, Empty };
 struct WidgetPage {
   DisplayPageKind kind = DisplayPageKind::Empty;
+  ForecastView forecastView = ForecastView::Periods;
   int slots[WIDGET_PAGE_SIZE] = {};
   int count = 0;
   int index = 0, pages = 1;

@@ -43,6 +43,20 @@ struct LegacyDisplayConfigV2 {
   uint8_t protocols, targetTypes;
   bool favoritesOnly, radarWeather;
 };
+struct LegacyDisplayConfigV3 {
+  uint32_t version;
+  bool enabled;
+  flat::Favorite favorites[flat::FAVORITES];
+  char title[33];
+  uint8_t protocols, targetTypes;
+  bool favoritesOnly, radarWeather;
+  struct {
+    flat::WidgetConfig slots[flat::MAX_WIDGETS];
+    uint16_t intervalSeconds;
+    uint8_t radarSlot;
+    bool grid, forecast;
+  } widgets;
+};
 
 class PanelCanvas : public Adafruit_GFX {
  public:
@@ -77,6 +91,7 @@ static void runPanel(void*) {
   static flat::Snapshot frame;
   bool initialized = false, faulted = false, wasEnabled = false;
   bool noticeShown = false;
+  bool darkBackground = false;
   uint32_t noticeRevision = 0;
   unsigned int refreshCount = 0;
   float range = 0;
@@ -115,7 +130,8 @@ static void runPanel(void*) {
     if (!wasEnabled) refreshCount = 0;
     wasEnabled = true;
     if (faulted) continue;
-    if (noticeShown && frame.notice.visible && noticeRevision == frame.notice.revision) continue;
+    if (noticeShown && frame.notice.visible && noticeRevision == frame.notice.revision &&
+        darkBackground == frame.config.darkBackground) continue;
     setPanelState(PanelState::Updating);
     esp_pm_lock_acquire(awake);
     if (!initialized) {
@@ -123,11 +139,14 @@ static void runPanel(void*) {
     }
     const flat::Layout layout = flat::makeLayout(frame, frame.sequence, range);
     range = layout.rangeKm;
-    const bool fullRefresh = refreshCount % 12 == 0;
+    const bool fullRefresh = refreshCount % 12 == 0 ||
+        darkBackground != frame.config.darkBackground;
     if (initialized) {
       const bool locked = widgetsLock(frame);
       flat::renderDisplay(panel, frame, layout);
       if (locked) widgetsUnlock();
+      if (frame.config.darkBackground)
+        for (size_t i = 0; i < 48000; ++i) pixels[i] = ~pixels[i];
       faulted = !flat_epaper_present(pixels, fullRefresh);
     } else faulted = true;
     esp_pm_lock_release(awake);
@@ -136,6 +155,7 @@ static void runPanel(void*) {
       ESP_LOGE("epaper", "Display failed. Check wiring; toggle display off/on to retry.");
       setPanelState(PanelState::Error);
     } else {
+      darkBackground = frame.config.darkBackground;
       noticeShown = frame.notice.visible;
       noticeRevision = frame.notice.revision;
       setPanelState(PanelState::Ready);
@@ -163,7 +183,27 @@ void displayBegin(bool resetSettings) {
     bool loaded = false;
     if (size == sizeof(panelConfig)) {
       loaded = storage.getBytes("config", &panelConfig, sizeof(panelConfig)) == sizeof(panelConfig) &&
-          panelConfig.version == 3;
+          panelConfig.version == 4;
+    } else if (size == sizeof(LegacyDisplayConfigV3)) {
+      LegacyDisplayConfigV3 legacy;
+      if (storage.getBytes("config", &legacy, sizeof(legacy)) == sizeof(legacy) &&
+          legacy.version == 3) {
+        panelConfig.enabled = legacy.enabled;
+        std::copy(legacy.favorites, legacy.favorites+flat::FAVORITES, panelConfig.favorites);
+        memcpy(panelConfig.title, legacy.title, sizeof(legacy.title));
+        panelConfig.protocols = legacy.protocols;
+        panelConfig.targetTypes = legacy.targetTypes;
+        panelConfig.favoritesOnly = legacy.favoritesOnly;
+        panelConfig.radarWeather = legacy.radarWeather;
+        std::copy(legacy.widgets.slots, legacy.widgets.slots+flat::MAX_WIDGETS,
+                  panelConfig.widgets.slots);
+        panelConfig.widgets.intervalSeconds = legacy.widgets.intervalSeconds;
+        panelConfig.widgets.radarSlot = legacy.widgets.radarSlot;
+        panelConfig.widgets.grid = legacy.widgets.grid;
+        panelConfig.widgets.forecast = legacy.widgets.forecast;
+        ESP_LOGI("epaper", "Loaded display v3; keeping white background and three weather symbols");
+        loaded = true;
+      }
     } else if (size == sizeof(LegacyDisplayConfigV2)) {
       LegacyDisplayConfigV2 legacy;
       if (storage.getBytes("config", &legacy, sizeof(legacy)) == sizeof(legacy) &&
@@ -230,6 +270,8 @@ bool displayWidgetSettings(flat::WidgetSettings& config, bool& enabled) {
 void displayReadSettings(JsonDocument& response) {
   if (panelConfigMutex && xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
     response["displayEnabled"] = panelConfig.enabled;
+    response["displayBackground"] = panelConfig.darkBackground ? "black" : "white";
+    response["forecastView"] = static_cast<int>(panelConfig.widgets.forecastView);
     response["displayTitle"] = panelConfig.title;
     response["displayFanet"] = bool(panelConfig.protocols & 1);
     response["displayFlarm"] = bool(panelConfig.protocols & 2);
@@ -292,6 +334,19 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
   }
   flat::DisplayConfig next;
   next.enabled = request["displayEnabled"].as<bool>();
+  if (!request["displayBackground"].is<const char*>() ||
+      (strcmp(request["displayBackground"].as<const char*>(), "black") &&
+       strcmp(request["displayBackground"].as<const char*>(), "white"))) {
+    error = "Display-Hintergrund muss black oder white sein.";
+    return false;
+  }
+  if (!request["forecastView"].is<int>() || request["forecastView"].as<int>() < 0 ||
+      request["forecastView"].as<int>() > 2) {
+    error = "Wetteransicht: 0 = Tagesansicht, 1 = beide, 2 = morgens/mittags/abends.";
+    return false;
+  }
+  next.darkBackground = !strcmp(request["displayBackground"].as<const char*>(), "black");
+  next.widgets.forecastView = static_cast<flat::ForecastView>(request["forecastView"].as<int>());
   if (!request["displayTitle"].is<const char*>()) {
     error = "Displaytitel fehlt oder ist ungueltig.";
     return false;

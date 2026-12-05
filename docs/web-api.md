@@ -133,12 +133,13 @@ stops reading, and fails if anything goes missing or the station restarts.
 
 The original protocol and authentication remain unchanged. `config` additionally
 returns `displayEnabled`, `displayTitle`, `displayFanet`, `displayFlarm`, `displayAdsl`,
+`displayBackground` (`"white"` or `"black"`) and `forecastView` (integer 0-2),
 `displayParagliders`, `displayAircraft`, `displayPedestrians`, `displayOtherTargets`,
 `displayFavoritesOnly`, `displayRadarWeather`, `displayFavorite1` through `displayFavorite6` and
 `displayLabel1` through `displayLabel6`. `status` additionally returns
 `displayStatus` and `forecastStatus`; status updates never overwrite form inputs.
 
-`save_display` is a protected command and requires all 99 display/widget fields,
+`save_display` is a protected command and requires all 101 display/widget fields,
 with the same `auth` session token as other writes. Favorites allow 48 UTF-8 bytes,
 labels and title 32 bytes. All switches must be JSON booleans. A successful response has `type: "display_config"` and contains
 the persisted display settings; failures have `error` and do not change NVS.
@@ -156,8 +157,10 @@ source labels are combined. No location/name heuristics are used for identity.
 
 ### Internet weather widgets
 
-Display NVS version 3 preserves version 1/2 favorites and filters and initially
-leaves all twelve widget IDs empty. The protected save/config/export protocol adds:
+Display NVS version 4 preserves version 1/2 favorites and filters and version 3
+widget settings. Migrated configurations default to white background and three
+weather symbols per day. Importing older web backups uses the same defaults.
+The protected save/config/export protocol adds:
 
 | Field | Type / values |
 |---|---|
@@ -165,6 +168,8 @@ leaves all twelve widget IDs empty. The protected save/config/export protocol ad
 | `widgetInterval` | Integer 10-120 seconds, in steps of 10 |
 | `widgetGrid` | Boolean: four widgets per page instead of one |
 | `widgetForecast` | Boolean: include the forecast in idle page rotation |
+| `displayBackground` | String: `white` (default) or `black`; applies to all e-paper pages, including ntfy |
+| `forecastView` | Integer 0 (one daily symbol with wind), 1 (both views in rotation), 2 (morning/midday/evening symbols, default) |
 | `widgetId1` ... `widgetId12` | String: empty, positive 32-bit numeric ID, or ID prefixed with `w` |
 | `widgetStyle1` ... `widgetStyle12` | Integer 0 (timeline), 1 (timeline and rose), 2 (current wind only), 3 (rose without timeline) |
 | `widgetMinutes1` ... `widgetMinutes12` | Integer 30-360, in steps of 30 |

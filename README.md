@@ -158,6 +158,12 @@ Unter **Settings / Display** kann das Display abgeschaltet werden
 (das letzte E-Paper-Bild bleibt physikalisch sichtbar). Der manuell eingebbare
 Displaytitel gilt fuer Radar und Widgetseiten; leer bedeutet Stationsname.
 Die Vorhersageseite traegt immer die Ueberschrift **Wetterbericht**.
+**Display-Hintergrund** waehlt fest Weiss oder Schwarz mit kontrastierender
+Schrift fuer alle E-Paper-Seiten. Das Blinken beim Vollrefresh bleibt normal.
+**Wetterbericht-Ansicht** waehlt ein Symbol pro Tag mit Winddaten, drei Symbole
+fuer morgens/mittags/abends oder beide Ansichten im Wechsel. Beide zeigen
+Windrichtung, Grundwind und Boeen um 08:00, 12:00 und 18:00 Ortszeit.
+Der Wechsel nutzt die konfigurierte Seitenwechselzeit; Radar hat weiter Vorrang.
 
 FANET, FLARM und ADS-L sind einzeln oder beliebig kombiniert waehlbar.
 Bei Mehrprotokoll-Piloten werden nur die ausgewaehlten Funkquellen zur Anzeige
@@ -223,6 +229,9 @@ Zertifikatspruefung, SVG-Groessenlimit und das gemeinsame 30-Sekunden-Zeitlimit
 bleiben aktiv; Weiterleitungen auf unverschluesseltes HTTP werden abgelehnt.
 Die urspruenglichen Displayfavoriten und Filter aus NVS-Version 1/2 bleiben
 beim Laden erhalten; die Widgets starten dabei unkonfiguriert.
+NVS-Version 4 erhaelt auch die Widgeteinstellungen aus Version 3.
+Bestehende Einstellungen und aeltere Web-Sicherungen verwenden als Standard
+weiterhin Weiss und drei Wettersymbole pro Tag.
 
 ## Dreitagesvorhersage
 

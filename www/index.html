@@ -488,6 +488,18 @@
       </label>
       <p class="hint" id="displayStatus">Display startet</p>
       <p class="hint" id="forecastStatus">Warte auf Wetterdaten</p>
+      <div class="form-grid">
+        <div class="field"><label for="displayBackground">Display-Hintergrund</label>
+          <select id="displayBackground"><option value="white">Weiss</option><option value="black">Schwarz</option></select>
+          <small>Feste Hintergrundfarbe fuer alle Seiten. Kurzes Blinken beim E-Paper-Vollrefresh bleibt normal.</small></div>
+        <div class="field"><label for="forecastView">Wetterbericht-Ansicht</label>
+          <select id="forecastView">
+            <option value="0">Ein Bild pro Tag mit Windrichtung und Windstaerke</option>
+            <option value="1">Beide Ansichten im Wechsel</option>
+            <option value="2" selected>Drei Bilder pro Tag: morgens / mittags / abends</option>
+          </select>
+          <small>Beide Ansichten zeigen Windrichtung, Grundwind und Boeen. Der Wechsel nutzt die eingestellte Seitenwechselzeit.</small></div>
+      </div>
       <div class="field">
         <label for="displayTitle">Displaytitel fuer Radar und Widgetseiten</label>
         <input type="text" id="displayTitle" maxlength="32" placeholder="Leer = Stationsname" autocomplete="off">
