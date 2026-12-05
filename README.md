@@ -53,8 +53,8 @@ Wolkenverteilung liegt auch direkt im Repository
 unter `firmware/usb/`.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.6** aus Quellcommit
-`e404d2ccc27ea7732c7c7b7de6a0b6c939698d21` gebaut und ist noch nicht
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.7** aus Quellcommit
+`96c6665edd74568e19ba4952d6f448ffcf4b4fd5` gebaut und ist noch nicht
 am Board getestet. TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Stack-Budgets, Partitionsgroessen, Komplettimage und Pruefsumme wurden
