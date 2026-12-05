@@ -441,11 +441,12 @@ Der **Wetterbericht** zeigt drei Tage fuer den gespeicherten
 **Stationsstandort**, nicht fuer die ausgewaehlte Widget-Wetterstation.
 Die Seite enthaelt je Tag:
 
-- Datum und Wettersymbol
+- Datum
 - niedrigste und hoechste Temperatur
 - Niederschlagssumme
 - hoechsten Wind und staerkste Boee
-- darunter von oben nach unten Wind um 08:00, 12:00 und 18:00 Ortszeit:
+- darunter drei getrennte Abschnitte um 08:00, 12:00 und 18:00 Ortszeit:
+  jeweils ein eigenes Wettersymbol und Wettertext fuer morgens, mittags und abends;
   Richtung, **aus der** der Wind kommt, in 10 m ueber Grund und
   **Grundwind/Boeen** in km/h (`3/10` bedeutet 3 km/h Wind und 10 km/h Boeen)
 - Angabe der zugrunde liegenden Vorhersage und Datenabdeckung
@@ -460,6 +461,8 @@ Die Windrichtung steht als Himmelsrichtung und Gradzahl dabei
 gemeldet; bei Windstille wird keine Richtung behauptet.
 Der Pfeil neben den Werten zeigt die Stroemungsrichtung, also **wohin**
 der Wind weht.
+Die drei Wettersymbole zeigen die Vorhersage fuer die jeweilige Uhrzeit,
+nicht dreimal das zusammengefasste Tageswetter.
 
 Die Vorhersage benoetigt Internet, aktuelle Uhrzeit und den eingerichteten
 Stationsstandort. Normalerweise wird sie stuendlich erneuert, nach Fehlern

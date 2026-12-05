@@ -41,11 +41,14 @@ void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHou
   else ++day.euHours;
   const ForecastHour& wind = hour;
   for (int i = 0; i < 3; ++i) {
-    if (localHour == FORECAST_WIND_HOURS[i] && wind.valid && wind.hasDirection) {
-      day.winds[i].speed = wind.wind;
-      day.winds[i].gust = wind.gust;
-      day.winds[i].direction = wind.direction;
-      day.winds[i].valid = true;
+    if (localHour == FORECAST_PERIOD_HOURS[i]) {
+      day.weatherCodes[i] = hour.code;
+      if (wind.hasDirection) {
+        day.winds[i].speed = wind.wind;
+        day.winds[i].gust = wind.gust;
+        day.winds[i].direction = wind.direction;
+        day.winds[i].valid = true;
+      }
     }
   }
 }

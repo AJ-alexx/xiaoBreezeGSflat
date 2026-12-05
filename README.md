@@ -229,10 +229,11 @@ HTTPS prueft das Serverzertifikat ueber das ESP-IDF-Zertifikatsbuendel.
 ICON-D2-Datensatz bevorzugt, fehlende Stunden kommen aus **ICON-EU**.
 Jeder Tag zeigt eindeutig `ICON-D2`, `ICON-EU` oder `ICON-D2 + ICON-EU`.
 Die drei lokalen Kalendertage zeigen Minimum/Maximum der Temperatur,
-Niederschlagssumme, Wind-/Boeen-Maxima und ein gezeichnetes Wettersymbol.
-Pro Tag stehen darunter drei Windzeilen fuer morgens (08:00), mittags (12:00)
-und abends (18:00) in Ortszeit: Herkunftsrichtung als Himmelsrichtung und
-Gradzahl, ein Pfeil in Stroemungsrichtung und **Grundwind/Boeen** in km/h
+Niederschlagssumme und Wind-/Boeen-Maxima. Darunter stehen pro Tag drei
+getrennte Abschnitte fuer morgens (08:00), mittags (12:00) und abends (18:00)
+in Ortszeit, jeweils mit **eigenem Wettersymbol und Wettertext**
+(zum Beispiel Nebel / Sonnig / Bedeckt). Dazu kommen Herkunftsrichtung als
+Himmelsrichtung und Gradzahl, ein Pfeil in Stroemungsrichtung und **Grundwind/Boeen** in km/h
 (zum Beispiel `3/10`), jeweils **10 m ueber Grund**.
 Fehlende Windrichtungen werden nicht als Nordwind dargestellt; wenn noetig
 stammen Richtung und Geschwindigkeit gemeinsam aus ICON-EU.

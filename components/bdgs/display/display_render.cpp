@@ -374,47 +374,62 @@ static void weatherDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
   smallText(g, 680, 450, pageLabel);
 }
 
-static void forecastIcon(Adafruit_GFX& g, int x, int y, int code) {
+static void forecastIcon(Adafruit_GFX& g, int x, int y, int code, int divisor = 1) {
+  const auto p = [divisor](int value) { return static_cast<int>(lround(double(value)/divisor)); };
+  const auto line = [&](int x1, int y1, int x2, int y2) {
+    g.drawLine(x+p(x1), y+p(y1), x+p(x2), y+p(y2), BLACK);
+  };
+  const auto circle = [&](int dx, int dy, int radius) {
+    g.drawCircle(x+p(dx), y+p(dy), p(radius), BLACK);
+  };
+  const auto fillCircle = [&](int dx, int dy, int radius, uint16_t color) {
+    g.fillCircle(x+p(dx), y+p(dy), p(radius), color);
+  };
+  const auto fillRoundRect = [&](int dx, int dy, int w, int h, int radius, uint16_t color) {
+    g.fillRoundRect(x+p(dx), y+p(dy), p(w), p(h), p(radius), color);
+  };
   if (code < 0) {
-    titleText(g, x-12, y+15, "?", 24);
+    if (divisor == 1) titleText(g, x-12, y+15, "?", 24);
+    else smallText(g, x-5, y-6, "?", 2);
     return;
   }
   if (code <= 2) {
-    g.drawCircle(x-18, y-15, 23, BLACK);
-    g.drawCircle(x-18, y-15, 22, BLACK);
+    circle(-18, -15, 23);
+    circle(-18, -15, 22);
     for (int i = 0; i < 8; ++i) {
       const double angle = i * 3.14159265358979323846 / 4;
-      g.drawLine(x-18+int(30*cos(angle)), y-15+int(30*sin(angle)),
-                 x-18+int(39*cos(angle)), y-15+int(39*sin(angle)), BLACK);
+      line(-18+int(30*cos(angle)), -15+int(30*sin(angle)),
+           -18+int(39*cos(angle)), -15+int(39*sin(angle)));
     }
     if (code == 0) return;
   }
-  g.fillCircle(x-23, y+3, 21, BLACK);
-  g.fillCircle(x+2, y-13, 30, BLACK);
-  g.fillCircle(x+31, y+5, 23, BLACK);
-  g.fillRoundRect(x-40, y, 91, 29, 13, BLACK);
-  g.fillCircle(x-23, y+3, 18, WHITE);
-  g.fillCircle(x+2, y-13, 27, WHITE);
-  g.fillCircle(x+31, y+5, 20, WHITE);
-  g.fillRoundRect(x-37, y, 85, 26, 10, WHITE);
+  fillCircle(-23, 3, 21, BLACK);
+  fillCircle(2, -13, 30, BLACK);
+  fillCircle(31, 5, 23, BLACK);
+  fillRoundRect(-40, 0, 91, 29, 13, BLACK);
+  fillCircle(-23, 3, 18, WHITE);
+  fillCircle(2, -13, 27, WHITE);
+  fillCircle(31, 5, 20, WHITE);
+  fillRoundRect(-37, 0, 85, 26, 10, WHITE);
   if (code == 45 || code == 48) {
-    for (int row = 0; row < 3; ++row) g.drawFastHLine(x-45, y+36+row*8, 92, BLACK);
+    for (int row = 0; row < 3; ++row)
+      g.drawFastHLine(x+p(-45), y+p(36+row*8), p(92), BLACK);
   } else if (code >= 51 && code < 95) {
     const bool snow = (code >= 71 && code <= 77) || code == 85 || code == 86;
     for (int i = -1; i <= 1; ++i) {
-      const int xx = x+i*28;
+      const int xx = i*28;
       if (snow) {
-        g.drawLine(xx-5, y+39, xx+5, y+49, BLACK);
-        g.drawLine(xx+5, y+39, xx-5, y+49, BLACK);
-        g.drawFastVLine(xx, y+37, 15, BLACK);
+        line(xx-5, 39, xx+5, 49);
+        line(xx+5, 39, xx-5, 49);
+        g.drawFastVLine(x+p(xx), y+p(37), p(15), BLACK);
       } else {
-        g.drawLine(xx+4, y+36, xx-3, y+51, BLACK);
-        g.drawLine(xx+5, y+36, xx-2, y+51, BLACK);
+        line(xx+4, 36, xx-3, 51);
+        line(xx+5, 36, xx-2, 51);
       }
     }
   } else if (code >= 95) {
-    g.fillTriangle(x+4, y+30, x-13, y+52, x+5, y+48, BLACK);
-    g.fillTriangle(x+5, y+46, x-5, y+70, x+18, y+43, BLACK);
+    g.fillTriangle(x+p(4), y+p(30), x+p(-13), y+p(52), x+p(5), y+p(48), BLACK);
+    g.fillTriangle(x+p(5), y+p(46), x+p(-5), y+p(70), x+p(18), y+p(43), BLACK);
   }
 }
 
@@ -446,28 +461,28 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
     snprintf(line, sizeof(line), "%.2s.%.2s.", day.date+8, day.date+5);
     titleText(g, x+16, 124, line, 18);
     fitText(g, x+16, 139, forecastModel(day), 218);
-    forecastIcon(g, x+120, 195, day.code);
-    fitText(g, x+16, 242, weatherText(day.code), 218);
     const int hours = day.d2Hours+day.euHours;
     if (hours) {
       snprintf(line, sizeof(line), "%.0f / %.0f C", day.low, day.high);
-      titleText(g, x+16, 276, line, 18);
+      titleText(g, x+16, 174, line, 18);
       snprintf(line, sizeof(line), "Regen %.1f mm", day.rain);
-      smallText(g, x+16, 286, line);
+      smallText(g, x+16, 183, line);
       snprintf(line, sizeof(line), "Wind 10m: Max %.0f / Boe %.0f km/h", day.wind, day.gust);
-      fitText(g, x+16, 300, line, 218);
+      fitText(g, x+16, 195, line, 218);
       static const char* const labels[] = {"08:00 morgens", "12:00 mittags", "18:00 abends"};
       for (int slot = 0; slot < 3; ++slot) {
         const ForecastWind& wind = day.winds[slot];
-        const int y = 314+slot*33;
+        const int y = 208+slot*68;
         g.drawFastHLine(x+16, y-3, 216, BLACK);
         smallText(g, x+16, y, labels[slot]);
+        forecastIcon(g, x+42, y+30, day.weatherCodes[slot], 3);
+        fitText(g, x+77, y+18, weatherText(day.weatherCodes[slot]), 158, 2);
         if (wind.valid && wind.speed > 0) {
           // Meteorological direction is where wind comes from; the arrow shows flow.
           const double angle = (wind.direction+180) * 3.14159265358979323846 / 180;
           const int dx = static_cast<int>(lround(8*sin(angle)));
           const int dy = static_cast<int>(lround(-8*cos(angle)));
-          const int cx = x+27, cy = y+21;
+          const int cx = x+27, cy = y+56;
           g.drawLine(cx-dx, cy-dy, cx+dx, cy+dy, BLACK);
           g.drawLine(cx+dx, cy+dy, cx+dx/3-dy/2, cy+dy/3+dx/2, BLACK);
           g.drawLine(cx+dx, cy+dy, cx+dx/3+dy/2, cy+dy/3-dx/2, BLACK);
@@ -477,12 +492,12 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
             snprintf(line, sizeof(line), "aus %s %d Grad", forecastWindDirection(wind.direction),
                      static_cast<int>(lroundf(wind.direction)) % 360);
           else snprintf(line, sizeof(line), "windstill");
-          fitText(g, x+126, y, line, 106);
+          fitText(g, x+77, y+38, line, 158);
           snprintf(line, sizeof(line), "%.0f/%.0f", wind.speed, wind.gust);
-          smallText(g, x+48, y+12, line, 2);
-          smallText(g, x+150, y+19, "km/h");
+          smallText(g, x+48, y+48, line, 2);
+          smallText(g, x+150, y+55, "km/h");
         } else {
-          smallText(g, x+48, y+16, "Winddaten fehlen");
+          smallText(g, x+77, y+48, "Winddaten fehlen");
         }
       }
       snprintf(line, sizeof(line), "%d/%d Stunden%s", hours, day.expectedHours,

@@ -90,6 +90,18 @@ class ForecastTest(unittest.TestCase):
                     data["hourly"][f"wind_direction_10m_icon_{model}"][8] = invalid
                 self.check_fixture(data, "missing_wind")
 
+    def test_distinct_weather_at_morning_midday_and_evening(self):
+        data = copy.deepcopy(self.fixture)
+        for hour, code in [(8, 45), (12, 0), (18, 3)]:
+            data["hourly"]["weather_code_icon_d2"][hour] = code
+        self.check_fixture(data, "periods")
+
+    def test_missing_period_does_not_copy_daily_weather_into_the_slot(self):
+        data = copy.deepcopy(self.fixture)
+        for model in ["d2", "eu"]:
+            data["hourly"][f"temperature_2m_icon_{model}"][12] = None
+        self.check_fixture(data, "missing_period")
+
     def test_rejects_bad_units_truncated_arrays_and_missing_models(self):
         for change in ["units", "truncated", "missing", "empty", "direction_units"]:
             with self.subTest(change=change):

@@ -13,13 +13,14 @@ struct ForecastWind {
   float speed = 0, gust = 0, direction = 0;
   bool valid = false;
 };
-constexpr int FORECAST_WIND_HOURS[] = {8, 12, 18};
+constexpr int FORECAST_PERIOD_HOURS[] = {8, 12, 18};
 struct ForecastDay {
   char date[11] = {};
   float low = 0, high = 0, rain = 0, wind = 0, gust = 0;
   int code = -1;
   uint8_t d2Hours = 0, euHours = 0, expectedHours = 0;
   ForecastWind winds[3];
+  int weatherCodes[3] = {-1, -1, -1};
 };
 struct Forecast {
   ForecastDay days[3];
