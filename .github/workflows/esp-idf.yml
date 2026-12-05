@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       widget_probe:
-        description: Inspect public widget and weather-source documentation without rebuilding firmware
+        description: Inspect the public Breezedude widget SVG without rebuilding firmware
         type: boolean
         default: false
 
@@ -63,8 +63,14 @@ jobs:
           path: host-deps/LunaSVG
       - run: python -m unittest discover -s tests
       - run: node --check www/app.js
-      - name: Verify the live DWD multi-model API contract
-        run: python tools/check_forecast_api.py
+      - name: Verify the production point-model API contract
+        run: python tools/check_forecast_api.py --save weather-sources/point-forecast.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: forecast-api-sample
+          path: weather-sources/point-forecast.json
+          if-no-files-found: warn
       - name: Fetch public Breezedude widget samples
         if: ${{ inputs.widget_probe }}
         run: |
@@ -74,39 +80,6 @@ jobs:
               "https://breezedude.de/widget/47800.svg?theme=light&style=${style}&lang=de&unit=kmh&t=120" \
               -o "widget-samples/${style}.svg"
           done
-      - name: Inspect open point-forecast fields
-        if: ${{ inputs.widget_probe }}
-        run: |
-          mkdir -p weather-sources
-          fields="temperature_2m,dew_point_2m,visibility,sensible_heat_flux,surface_pressure,is_day,wind_speed_850hPa,wind_direction_850hPa"
-          for level in 1000 975 950 925 900 850 800 750 700 650 600 550; do
-            fields="${fields},temperature_${level}hPa,geopotential_height_${level}hPa"
-          done
-          curl --fail --show-error --location --max-time 30 --max-filesize 524288 \
-            "https://api.open-meteo.com/v1/forecast?latitude=49.77&longitude=11.57&hourly=${fields}&models=icon_d2,icon_eu&forecast_days=3&timezone=auto&wind_speed_unit=kmh" \
-            -o weather-sources/point-forecast.json
-      - name: Inspect published flight-weather documentation
-        if: ${{ inputs.widget_probe }}
-        run: |
-          mkdir -p provider-documentation
-          curl --fail --show-error --location --max-time 30 --max-filesize 2097152 \
-            "https://my.meteoblue.com/packages/openapi.json" \
-            -o provider-documentation/meteoblue-openapi.json
-          curl --fail --show-error --location --max-time 30 --max-filesize 2097152 \
-            "https://xctherm.com/data/GTC.pdf" \
-            -o provider-documentation/xctherm-terms.pdf
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() && inputs.widget_probe }}
-        with:
-          name: flight-provider-documentation
-          path: provider-documentation/*
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() && inputs.widget_probe }}
-        with:
-          name: open-point-forecast-samples
-          path: weather-sources/*
-          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: ${{ inputs.widget_probe }}
         with:

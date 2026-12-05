@@ -31,6 +31,7 @@ idf_component_register(
         "display/display_gs.cpp"
         "display/display_model.cpp"
         "display/display_render.cpp"
+        "display/panel_text.cpp"
         "display/forecast.cpp"
         "display/forecast_model.cpp"
         "display/forecast_json.cpp"

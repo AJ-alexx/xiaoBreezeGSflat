@@ -503,7 +503,7 @@
       <div class="field">
         <label for="displayTitle">Displaytitel fuer Radar und Widgetseiten</label>
         <input type="text" id="displayTitle" maxlength="32" placeholder="Leer = Stationsname" autocomplete="off">
-        <small>Frei waehlbar, maximal 32 UTF-8-Bytes. Die Vorhersageseite heisst immer Wetterbericht.</small>
+        <small>Frei waehlbar, maximal 32 UTF-8-Bytes. Wetter-, Thermik-, Sicht- und Wolkenseiten haben feste Ueberschriften.</small>
       </div>
       <div class="form-grid">
         <div>
@@ -524,7 +524,8 @@
       <p class="hint">Alle Filter sind frei kombinierbar und aendern nur Radar und Displayliste,
         nicht den Funkempfang oder die Weiterleitung. Ohne passende Ziele folgen Internet-Widgets / Wetterbericht.</p>
       <p class="hint">Die Dreitagesvorhersage verwendet die gespeicherten Stationskoordinaten.
-        ICON-D2 reicht bis 48 Stunden; weitere Stunden stammen klar gekennzeichnet aus ICON-EU.</p>
+        Wetter, Tages-Thermikschätzung und Bewölkung stammen aus ICON-D2 / ICON-EU.
+        Die Modellsichtweite verwendet bei Bedarf GFS. Keine GAFOR- oder Flugwetterberatung.</p>
       <details class="widget-settings">
         <summary><strong>Wetterstation widgets</strong></summary>
         <p class="hint">Bis zu zwoelf Original-Widgets von breezedude.de. Stations-ID z.B. 47800 oder w47800.
@@ -538,9 +539,11 @@
             <input id="widgetInterval" type="number" min="10" max="120" step="10" value="30"></div>
         </div>
         <label class="check"><input type="checkbox" id="widgetGrid"><span class="text">Kachelansicht: bis zu vier Widgets je Seite statt einzeln nacheinander</span></label>
-        <label class="check"><input type="checkbox" id="widgetForecast"><span class="text">Wetterbericht im Seitenwechsel anzeigen</span></label>
+        <label class="check"><input type="checkbox" id="widgetForecast"><span class="text">Wetterbericht, Thermik, Sichtbedingungen und Wolken im Seitenwechsel anzeigen</span></label>
         <p class="hint">Solange passende Piloten empfangen werden, bleibt das Radar sichtbar.
-          Ohne Piloten wechseln die ausgewaehlten Widgetseiten und optional der Wetterbericht.
+          Ohne Piloten wechseln die ausgewaehlten Widgetseiten und optional die vier Wetteransichten.
+          Die Thermikhöhe ist ein geschätztes Tagesmaximum. Die Wolkenraster zeigen den Bedeckungsgrad,
+          nicht größere Schichtdicke; fehlende Werte bleiben als fehlend sichtbar.
           Internet und NTP-Uhrzeit erforderlich; Abruf hoechstens einmal pro Minute je Widget.
           Farben werden fuer Schwarz-Weiss gerastert. Keine Mausfunktionen auf dem E-Paper.</p>
         <div id="displayWidgets"></div>

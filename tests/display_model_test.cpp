@@ -18,6 +18,9 @@ int main() {
       assert(page.kind == DisplayPageKind::Widgets && page.count == 1 && page.slots[0] == i);
     }
     assert(widgetPage(settings, 0, 360000).kind == DisplayPageKind::Forecast);
+    assert(widgetPage(settings, 0, 390000).kind == DisplayPageKind::Thermal);
+    assert(widgetPage(settings, 0, 420000).kind == DisplayPageKind::Visibility);
+    assert(widgetPage(settings, 0, 450000).kind == DisplayPageKind::Clouds);
     assert(widgetPage(settings, 1, 360000).kind == DisplayPageKind::Radar);
     settings.grid = true;
     for (int i = 0; i < 3; ++i) {
@@ -30,18 +33,21 @@ int main() {
     settings.forecast = true;
     settings.forecastView = ForecastView::Daily;
     assert(widgetPage(settings, 0, 0).forecastView == ForecastView::Daily);
-    assert(widgetPage(settings, 0, 30000).forecastView == ForecastView::Daily);
+    assert(widgetPage(settings, 0, 30000).kind == DisplayPageKind::Thermal);
     settings.forecastView = ForecastView::Alternating;
     assert(widgetPage(settings, 0, 29999).forecastView == ForecastView::Daily);
     assert(widgetPage(settings, 0, 30000).forecastView == ForecastView::Periods);
-    assert(widgetPage(settings, 0, 60000).forecastView == ForecastView::Daily);
+    assert(widgetPage(settings, 0, 60000).kind == DisplayPageKind::Thermal);
+    assert(widgetPage(settings, 0, 90000).kind == DisplayPageKind::Visibility);
+    assert(widgetPage(settings, 0, 120000).kind == DisplayPageKind::Clouds);
+    assert(widgetPage(settings, 0, 150000).forecastView == ForecastView::Daily);
     settings.slots[0].page = true;
     const auto daily = widgetPage(settings, 0, 30000);
     const auto periods = widgetPage(settings, 0, 60000);
     assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Widgets);
     assert(daily.kind == DisplayPageKind::Forecast && daily.forecastView == ForecastView::Daily);
     assert(periods.kind == DisplayPageKind::Forecast && periods.forecastView == ForecastView::Periods);
-    assert(daily.pages == 3 && periods.pages == 3);
+    assert(daily.pages == 6 && periods.pages == 6);
     assert(widgetPage(settings, 1, 60000).kind == DisplayPageKind::Radar);
     settings.forecast = false;
     assert(widgetPage(settings, 0, 60000).kind == DisplayPageKind::Widgets);

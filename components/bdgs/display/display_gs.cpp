@@ -11,6 +11,7 @@
 #include <math.h>
 #include <string.h>
 #include <time.h>
+#include <type_traits>
 #include "bd_state.h"
 #include "bd_web.h"
 #include "bd_ntfy.h"
@@ -29,6 +30,8 @@ extern "C" {
 
 static_assert(MAX_DEVICES <= flat::MAX_TARGETS && MAX_DEVICES <= flat::MAX_WEATHER,
               "Increase display snapshot capacities when increasing MAX_DEVICES.");
+static_assert(std::is_trivially_copyable<flat::Snapshot>::value,
+              "Display snapshots are copied through a FreeRTOS queue.");
 
 struct LegacyDisplayConfig {
   uint32_t version;
@@ -318,9 +321,19 @@ void displayReadStatus(JsonDocument& response) {
   settings_unlock();
   flat::Forecast forecast;
   forecastRead(forecast, latitude, longitude);
-  response["forecastStatus"] = forecast.fetching ? "ICON-Wetterdaten werden geladen" :
-      forecast.error[0] ? forecast.error : forecast.stale ? "Vorhersage veraltet (>3 Stunden)" :
-      "ICON-D2 / ICON-EU: Dreitagesvorhersage verfuegbar";
+  int thermalDays = 0, visibilityPeriods = 0, cloudPeriods = 0;
+  for (const auto& day : forecast.days) {
+    thermalDays += day.thermalHours != 0;
+    for (const auto& sight : day.sight) visibilityPeriods += sight.hasVisibility;
+    for (const auto& clouds : day.clouds)
+      cloudPeriods += clouds.valid[0] && clouds.valid[1] && clouds.valid[2];
+  }
+  char forecastStatus[160];
+  snprintf(forecastStatus, sizeof(forecastStatus),
+           "Modelldaten: Thermik %d/3 Tage | Sicht %d/9 | Wolken %d/18 Zeitpunkte",
+           thermalDays, visibilityPeriods, cloudPeriods);
+  response["forecastStatus"] = forecast.fetching ? "Wetter-, Thermik- und Wolkenmodelle werden geladen" :
+      forecast.error[0] ? forecast.error : forecast.stale ? "Vorhersage veraltet (>3 Stunden)" : forecastStatus;
 }
 
 bool displaySaveSettings(JsonVariantConst request, String& error) {

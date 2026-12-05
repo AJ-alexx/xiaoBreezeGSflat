@@ -23,20 +23,20 @@ namespace {
 SemaphoreHandle_t mutex;
 flat::Forecast cache;
 double cacheLat = 1000, cacheLon = 1000;
-constexpr size_t MAX_BODY = 65536;
+constexpr size_t MAX_BODY = flat::FORECAST_BODY_LIMIT;
 
 bool download(double lat, double lon, flat::Forecast& result, char* error, size_t errorSize) {
-  char url[512];
-  snprintf(url, sizeof(url),
-      "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f"
-      "&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m"
-      "&models=icon_d2,icon_eu&forecast_days=3&timezone=auto"
-      "&wind_speed_unit=kmh&temperature_unit=celsius&precipitation_unit=mm", lat, lon);
+  char url[flat::FORECAST_URL_CAPACITY];
+  if (!flat::forecastUrl(lat, lon, url, sizeof(url))) {
+    snprintf(error, errorSize, "Wetter: Stationskoordinaten oder Anfrage ungueltig");
+    return false;
+  }
   esp_http_client_config_t config = {};
   config.url = url;
   config.crt_bundle_attach = esp_crt_bundle_attach;
   config.timeout_ms = 12000;
-  config.buffer_size = config.buffer_size_tx = 1024;
+  config.buffer_size = 1024;
+  config.buffer_size_tx = flat::FORECAST_URL_CAPACITY+512;
   config.disable_auto_redirect = true;
   esp_http_client_handle_t client = esp_http_client_init(&config);
   if (!client) {
@@ -62,7 +62,7 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
         count = esp_http_client_read(client, body + used, MAX_BODY - used);
         if (count > 0) used += count;
       } while (count > 0 && used < MAX_BODY && esp_timer_get_time()-started < 30000000);
-      if (count >= 0 && used < MAX_BODY && esp_timer_get_time()-started < 30000000 &&
+      if (count >= 0 && used <= MAX_BODY && esp_timer_get_time()-started < 30000000 &&
           esp_http_client_is_complete_data_received(client)) {
         body[used] = '\0';
         ok = flat::parseForecast(body, used, time(nullptr), result, error, errorSize);
@@ -129,7 +129,7 @@ void runForecast(void*) {
       }
       xSemaphoreGive(mutex);
       interval = ok ? 3600000 : 300000;
-      if (ok) ESP_LOGI("forecast", "Updated ICON-D2/ICON-EU forecast at %.6f, %.6f", lat, lon);
+      if (ok) ESP_LOGI("forecast", "Updated ICON weather/thermal/clouds and model visibility at %.6f, %.6f", lat, lon);
       else ESP_LOGE("forecast", "%s", error);
     }
     wasOnline = online && enabled;

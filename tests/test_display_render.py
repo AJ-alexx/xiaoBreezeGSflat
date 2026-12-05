@@ -1,4 +1,5 @@
 import subprocess
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -63,6 +64,7 @@ static void present(uint8_t* pixels, const flat::Snapshot& frame) {
                 "-I", str(ROOT / "components/compat/include"),
                 str(ROOT / "tests/display_render_test.cpp"),
                 str(DISPLAY / "display_render.cpp"),
+                str(DISPLAY / "panel_text.cpp"),
                 str(DISPLAY / "display_model.cpp"),
                 str(DISPLAY / "forecast_model.cpp"),
                 str(DISPLAY / "widget_model.cpp"),
@@ -73,6 +75,10 @@ static void present(uint8_t* pixels, const flat::Snapshot& frame) {
                 "-o", str(executable),
             ], check=True)
             subprocess.run([str(executable)], check=True)
+            if os.environ.get("DISPLAY_EXAMPLE_DIR"):
+                output = Path(os.environ["DISPLAY_EXAMPLE_DIR"])
+                output.mkdir(parents=True, exist_ok=True)
+                subprocess.run([str(executable), str(output)], check=True)
 
 
 if __name__ == "__main__":

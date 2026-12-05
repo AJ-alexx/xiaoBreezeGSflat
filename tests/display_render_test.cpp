@@ -3,6 +3,10 @@
 #include <array>
 #include <cassert>
 #include <cstring>
+#include <fstream>
+#include <string>
+#include <ctime>
+#include "panel_text.h"
 
 #include "panel_render.inc"
 
@@ -24,7 +28,35 @@ static void checkBackground(flat::Snapshot snapshot) {
   assert(image(snapshot) == dark);
 }
 
-int main() {
+static void writeExamples(flat::Snapshot snapshot, const std::string& directory) {
+  strcpy(snapshot.station, "BEISPIEL");
+  strcpy(snapshot.updated, "BEISPIEL");
+  std::tm stamp = {};
+  stamp.tm_year = 126;
+  stamp.tm_mon = 11;
+  stamp.tm_mday = 5;
+  stamp.tm_hour = 6;
+  snapshot.forecast.fetchedAt = timegm(&stamp);
+  const char* names[] = {"bedienung-wetterbericht-tag", "bedienung-wetterbericht",
+                        "bedienung-thermik", "bedienung-sichtbedingungen", "bedienung-wolken"};
+  for (int i = 0; i < 5; ++i) {
+    snapshot.config.widgets.forecastView = i ? flat::ForecastView::Periods : flat::ForecastView::Daily;
+    snapshot.elapsedMs = i < 2 ? 0 : (i-1)*30000;
+    const Pixels pixels = image(snapshot);
+    std::ofstream output(directory+"/"+names[i]+".pbm", std::ios::binary);
+    output << "P4\n800 480\n";
+    for (uint8_t byte : pixels) output.put(static_cast<char>(~byte));
+    assert(output.good());
+  }
+}
+
+int main(int argc, char** argv) {
+  char encoded[32];
+  flat::panelText(encoded, sizeof(encoded), "\xc3\x84\xc3\x96\xc3\x9c\xc3\xa4\xc3\xb6\xc3\xbc\xc3\x9f\xc2\xb0",
+                  flat::PanelEncoding::Latin1);
+  assert(!memcmp(encoded, "\xc4\xd6\xdc\xe4\xf6\xfc\xdf\xb0", 9));
+  flat::panelText(encoded, sizeof(encoded), "\xc3", flat::PanelEncoding::Fixed);
+  assert(!strcmp(encoded, "?"));
   LegacyDisplayConfigV3 legacy = {};
   legacy.version = 3;
   legacy.enabled = true;
@@ -69,17 +101,45 @@ int main() {
   for (auto& day : snapshot.forecast.days) {
     strcpy(day.date, "2026-12-05");
     day.d2Hours = day.expectedHours = 24;
-    day.low = 2;
-    day.high = 10;
-    day.code = 0;
+    day.low = 12;
+    day.high = 25;
+    day.wind = 12;
+    day.gust = 25;
+    day.code = 3;
+    day.thermalHours = day.daylightHours = 10;
+    day.thermalHeight = 1800;
+    day.thermalVelocity = 1.6f;
+    day.thermalHour = 14;
+    day.thermalSource = flat::ForecastSource::IconD2;
+    day.thermalTemperature = 25;
+    day.thermalDewPoint = 14;
+    day.hasThermalDewPoint = true;
+    day.thermalWind = {12, 25, 110, true};
+    day.upperWind = {20, 0, 270, true};
     for (int i = 0; i < 3; ++i) {
-      day.weatherCodes[i] = 0;
+      day.weatherCodes[i] = i == 1 ? 2 : 3;
       day.winds[i].valid = true;
       day.winds[i].speed = 10;
       day.winds[i].gust = 20;
       day.winds[i].direction = 90;
+      day.sight[i].valid = day.sight[i].hasVisibility = day.sight[i].hasDewPoint = true;
+      day.sight[i].visibility = i == 0 ? 12000 : i == 1 ? 7000 : 1500;
+      day.sight[i].source = i == 0 ? flat::ForecastSource::IconEU : flat::ForecastSource::GFS;
+      day.sight[i].temperature = 25;
+      day.sight[i].dewPoint = 14;
+    }
+    const uint8_t cloudValues[3][6] = {{75, 100, 50, 25, 0, 0},
+                                     {0, 0, 50, 75, 50, 0},
+                                     {0, 25, 25, 50, 100, 75}};
+    for (int i = 0; i < 6; ++i) {
+      day.clouds[i].source = flat::ForecastSource::IconD2;
+      for (int layer = 0; layer < 3; ++layer) {
+        day.clouds[i].valid[layer] = true;
+        day.clouds[i].cover[layer] = cloudValues[layer][i];
+      }
     }
   }
+  if (argc == 2) writeExamples(snapshot, argv[1]);
   for (auto view : {flat::ForecastView::Daily, flat::ForecastView::Periods}) {
     snapshot.config.widgets.forecastView = view;
     const Pixels original = image(snapshot);
@@ -97,11 +157,65 @@ int main() {
     assert(image(changed) != image(snapshot));
     checkBackground(snapshot);
   }
+  snapshot.config.widgets.forecastView = flat::ForecastView::Periods;
+  for (int i = 1; i <= 3; ++i) {
+    snapshot.elapsedMs = i*30000;
+    const Pixels original = image(snapshot);
+    flat::Snapshot changed = snapshot;
+    if (i == 1) {
+      changed.forecast.days[0].thermalHeight = 0;
+      const Pixels zero = image(changed);
+      assert(zero != original);
+      changed.forecast.days[0].thermalHours = 0;
+      assert(image(changed) != zero);
+    } else if (i == 2) {
+      changed.forecast.days[0].sight[1].visibility = 0;
+      const Pixels zero = image(changed);
+      assert(zero != original);
+      changed.forecast.days[0].sight[1].hasVisibility = false;
+      assert(image(changed) != zero);
+    } else {
+      changed.forecast.days[0].clouds[0].cover[2] = 100;
+      assert(image(changed) != original);
+      changed.forecast.days[0].clouds[0].cover[2] = 0;
+      changed.forecast.days[0].clouds[0].valid[2] = false;
+      assert(image(changed) != original);
+      changed.forecast.days[0].clouds[0].valid[2] = true;
+      for (int percent : {0, 25, 50, 75, 100}) {
+        changed.forecast.days[0].clouds[0].cover[2] = percent;
+        const Pixels shaded = image(changed);
+        int blackPixels = 0;
+        for (int y = 205; y < 221; ++y)
+          for (int x = 176; x < 192; ++x)
+            blackPixels += !(shaded[y*100+x/8] & (0x80 >> (x%8)));
+        assert(blackPixels == percent*256/100);
+      }
+    }
+    checkBackground(snapshot);
+  }
+  snapshot.elapsedMs = 0;
   snapshot.forecast.available = false;
   checkBackground(snapshot);
   snapshot.notice.visible = true;
   strcpy(snapshot.notice.text, "Nachricht");
   checkBackground(snapshot);
+  strcpy(snapshot.notice.text, "\xc3\x84\xc3\x96\xc3\x9c\xc3\xa4\xc3\xb6\xc3\xbc\xc3\x9f\xc2\xb0");
+  const Pixels accented = image(snapshot);
+  strcpy(snapshot.notice.text, "????????");
+  assert(image(snapshot) != accented);
+  const char* glyphs[] = {"\xc3\x84", "\xc3\x96", "\xc3\x9c", "\xc3\xa4",
+                          "\xc3\xb6", "\xc3\xbc", "\xc3\x9f", "\xc2\xb0"};
+  const uint8_t cp437[] = {142, 153, 154, 132, 148, 129, 225, 248};
+  snapshot.notice.text[0] = '\0';
+  const Pixels emptyNotice = image(snapshot);
+  for (int i = 0; i < 8; ++i) {
+    Pixels expected = emptyNotice;
+    PanelCanvas canvas(expected.data());
+    canvas.cp437(true);
+    canvas.drawChar(382, 226, cp437[i], 0x0000, 0xFFFF, 6);
+    strcpy(snapshot.notice.text, glyphs[i]);
+    assert(image(snapshot) == expected);
+  }
   snapshot.notice.visible = false;
   snapshot.config.widgets.slots[0].station = 47800;
   std::array<uint8_t, flat::WIDGET_WIDTH*flat::WIDGET_HEIGHT> widget;

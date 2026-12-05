@@ -1,8 +1,9 @@
 #include "display_render.h"
 
-#include <Fonts/FreeSansBold12pt7b.h>
-#include <Fonts/FreeSansBold18pt7b.h>
-#include <Fonts/FreeSansBold24pt7b.h>
+#include <Fonts/FlatSansBold12pt.h>
+#include <Fonts/FlatSansBold18pt.h>
+#include <Fonts/FlatSansBold24pt.h>
+#include "panel_text.h"
 #include <algorithm>
 #include <math.h>
 #include <stdio.h>
@@ -12,36 +13,48 @@
 namespace flat {
 
 static constexpr uint16_t BLACK = 0x0000, WHITE = 0xFFFF;
+static const uint8_t BAYER[4][4] = {
+    {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
 
-static void smallText(Adafruit_GFX& g, int x, int y, const char* text,
+static void encodedSmallText(Adafruit_GFX& g, int x, int y, const char* text,
                       int scale = 1, uint16_t color = BLACK) {
   g.setFont(nullptr);
+  g.cp437(true);
   g.setTextSize(scale);
   g.setTextColor(color);
   g.setCursor(x, y);
   g.print(text);
 }
 
+static void smallText(Adafruit_GFX& g, int x, int y, const char* text,
+                      int scale = 1, uint16_t color = BLACK) {
+  char encoded[256];
+  panelText(encoded, sizeof(encoded), text, PanelEncoding::Fixed);
+  encodedSmallText(g, x, y, encoded, scale, color);
+}
+
 static void titleText(Adafruit_GFX& g, int x, int baseline, const char* text,
                       int size = 12, uint16_t color = BLACK) {
-  g.setFont(size == 24 ? &FreeSansBold24pt7b :
-            size == 18 ? &FreeSansBold18pt7b : &FreeSansBold12pt7b);
+  char encoded[256];
+  panelText(encoded, sizeof(encoded), text, PanelEncoding::Latin1);
+  g.setFont(size == 24 ? &FlatSansBold24pt :
+            size == 18 ? &FlatSansBold18pt : &FlatSansBold12pt);
   g.setTextSize(1);
   g.setTextColor(color);
   g.setCursor(x, baseline);
-  g.print(text);
+  g.print(encoded);
 }
 
 static void fitText(Adafruit_GFX& g, int x, int y, const char* raw, int width, int scale = 1) {
-  char text[65];
-  asciiText(text, sizeof(text), raw);
+  char text[129];
+  panelText(text, sizeof(text), raw, PanelEncoding::Fixed);
   const int limit = std::min(static_cast<int>(sizeof(text)-1), width / (6 * scale));
   if (limit < 1) return;
   if (static_cast<int>(strlen(text)) > limit) {
     text[limit] = '\0';
     if (limit >= 3) memcpy(text + limit - 3, "...", 3);
   }
-  smallText(g, x, y, text, scale);
+  encodedSmallText(g, x, y, text, scale);
 }
 
 static void ageText(char* out, size_t size, uint32_t ageMs) {
@@ -433,17 +446,7 @@ static void forecastIcon(Adafruit_GFX& g, int x, int y, int code, int divisor = 
   }
 }
 
-static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot, ForecastView view) {
-  const Forecast& forecast = snapshot.forecast;
-  if (!forecast.available) {
-    titleText(g, 26, 115, "Wettervorhersage", 24);
-    forecastIcon(g, 108, 225, -1);
-    fitText(g, 200, 190, forecast.fetching ? "ICON-Wetterdaten werden geladen ..." :
-        forecast.error, 565, 2);
-    fitText(g, 200, 236, "Stationsposition, WLAN und Internet erforderlich", 565);
-    fitText(g, 200, 262, "ICON-D2 bis 48h, danach ausdruecklich ICON-EU", 565);
-    return;
-  }
+static void forecastStamp(Adafruit_GFX& g, const Forecast& forecast) {
   char line[128];
   if (forecast.error[0]) snprintf(line, sizeof(line), "Abruf fehlgeschlagen: %.90s", forecast.error);
   else if (forecast.stale) snprintf(line, sizeof(line), "ACHTUNG: gespeicherte Vorhersage ist aelter als 3 Stunden");
@@ -454,6 +457,21 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot, Forecas
     strftime(line, sizeof(line), "3 Tage am Stationsstandort | Abruf %d.%m. %H:%M Ortszeit", &stamp);
   }
   fitText(g, 16, 68, line, 770);
+}
+
+static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot, ForecastView view) {
+  const Forecast& forecast = snapshot.forecast;
+  if (!forecast.available) {
+    titleText(g, 26, 115, "Wettervorhersage", 24);
+    forecastIcon(g, 108, 225, -1);
+    fitText(g, 200, 190, forecast.fetching ? "Modelldaten werden geladen ..." :
+        forecast.error, 565, 2);
+    fitText(g, 200, 236, "Stationsposition, WLAN und Internet erforderlich", 565);
+    fitText(g, 200, 262, "Wetter / Thermik: ICON; Sichtweite auch GFS", 565);
+    return;
+  }
+  char line[128];
+  forecastStamp(g, forecast);
   for (int i = 0; i < 3; ++i) {
     const ForecastDay& day = forecast.days[i];
     const int x = 14+i*263;
@@ -463,11 +481,11 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot, Forecas
     fitText(g, x+16, 139, forecastModel(day), 218);
     const int hours = day.d2Hours+day.euHours;
     if (hours) {
-      snprintf(line, sizeof(line), "%.0f / %.0f C", day.low, day.high);
+      snprintf(line, sizeof(line), "%.0f / %.0f \xc2\xb0" "C", day.low, day.high);
       titleText(g, x+16, 174, line, 18);
       snprintf(line, sizeof(line), "Regen %.1f mm", day.rain);
       smallText(g, x+16, 183, line);
-      snprintf(line, sizeof(line), "Wind 10m: Max %.0f / Boe %.0f km/h", day.wind, day.gust);
+      snprintf(line, sizeof(line), "Wind 10m: Max %.0f / B\xc3\xb6" "e %.0f km/h", day.wind, day.gust);
       fitText(g, x+16, 195, line, 218);
       static const char* const labels[] = {"08:00 morgens", "12:00 mittags", "18:00 abends"};
       const bool daily = view == ForecastView::Daily;
@@ -515,35 +533,193 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot, Forecas
       fitText(g, x+16, 414, line, 218);
     } else fitText(g, x+16, 336, "Noch keine Modelldaten", 218);
   }
-  smallText(g, 16, 445, "10m-Wind/Boeen km/h | 08/12/18 Uhr Ortszeit | Pfeil: Stroemungsrichtung");
+  smallText(g, 16, 445, "10m-Wind/B\xc3\xb6" "en km/h | 08/12/18 Uhr Ortszeit | Pfeil: Str\xc3\xb6mungsrichtung");
+}
+
+static void forecastCard(Adafruit_GFX& g, int x, int y, const char* label,
+                         const char* value, const char* detail, const char* more = "") {
+  g.drawRoundRect(x, y, 242, 130, 9, BLACK);
+  titleText(g, x+14, y+29, label);
+  titleText(g, x+14, y+73, value, 18);
+  fitText(g, x+14, y+84, detail, 214, 2);
+  fitText(g, x+14, y+112, more, 214);
+}
+
+static void thermalDashboard(Adafruit_GFX& g, const ForecastDay& day) {
+  char value[48], detail[48], more[64];
+  if (day.thermalHours) snprintf(value, sizeof(value), "%.0f m", day.thermalHeight);
+  else snprintf(value, sizeof(value), "-- m");
+  snprintf(more, sizeof(more), "%s | %u/%u Tagstunden", forecastSource(day.thermalSource),
+           unsigned(day.thermalHours), unsigned(day.daylightHours));
+  forecastCard(g, 16, 116, "Thermikh\xc3\xb6he (max)", value, "\xc3\xbc" "ber Grund", more);
+  if (day.thermalHours) snprintf(value, sizeof(value), "%.1f m/s", day.thermalVelocity);
+  else snprintf(value, sizeof(value), "-- m/s");
+  forecastCard(g, 278, 116, "Thermikskala w*", value, "keine Steigrate", "Konvektive Geschwindigkeit");
+  if (day.thermalHour >= 0) snprintf(value, sizeof(value), "%02d Uhr", day.thermalHour);
+  else snprintf(value, sizeof(value), "--");
+  forecastCard(g, 540, 116, "Modellstunde", value, day.thermalHours ? "bei Tagesmaximum" : "Daten fehlen",
+               day.inversion ? "Inversion im Modellprofil" : "Trockenes Luftpaket");
+  g.drawRoundRect(16, 260, 766, 40, 7, BLACK);
+  fitText(g, 30, 273, "Tages-Sch\xc3\xa4tzung - keine garantierte nutzbare Flugh\xc3\xb6he", 738, 2);
+  ForecastWind wind = day.thermalHours ? day.thermalWind : day.winds[1];
+  if (wind.valid) {
+    snprintf(value, sizeof(value), "%.0f / %.0f", wind.speed, wind.gust);
+    if (wind.speed > 0) {
+      snprintf(detail, sizeof(detail), "km/h aus %s", forecastWindDirection(wind.direction));
+      snprintf(more, sizeof(more), "%.0f\xc2\xb0 | Wind / B\xc3\xb6" "en", wind.direction);
+    } else {
+      snprintf(detail, sizeof(detail), "km/h | windstill");
+      snprintf(more, sizeof(more), "Wind / B\xc3\xb6" "en");
+    }
+  } else {
+    snprintf(value, sizeof(value), "-- / --");
+    snprintf(detail, sizeof(detail), "Winddaten fehlen");
+    more[0] = '\0';
+  }
+  forecastCard(g, 16, 310, "10m-Wind / B\xc3\xb6" "en", value, detail, more);
+  if (day.upperWind.valid) {
+    snprintf(value, sizeof(value), "%.0f km/h", day.upperWind.speed);
+    if (day.upperWind.speed > 0) {
+      snprintf(detail, sizeof(detail), "aus %s", forecastWindDirection(day.upperWind.direction));
+      snprintf(more, sizeof(more), "%.0f\xc2\xb0 | Druckniveau 850 hPa", day.upperWind.direction);
+    } else {
+      snprintf(detail, sizeof(detail), "windstill");
+      snprintf(more, sizeof(more), "Druckniveau 850 hPa");
+    }
+  } else {
+    snprintf(value, sizeof(value), "-- km/h");
+    snprintf(detail, sizeof(detail), "Winddaten fehlen");
+    more[0] = '\0';
+  }
+  forecastCard(g, 278, 310, "Wind in 850 hPa", value, detail, more);
+  const bool hasTemperature = day.thermalHours || day.sight[1].valid;
+  const float temperature = day.thermalHours ? day.thermalTemperature : day.sight[1].temperature;
+  const bool hasDewPoint = day.thermalHours ? day.hasThermalDewPoint : day.sight[1].hasDewPoint;
+  const float dewPoint = day.thermalHours ? day.thermalDewPoint : day.sight[1].dewPoint;
+  if (hasTemperature) snprintf(value, sizeof(value), "%.0f \xc2\xb0" "C", temperature);
+  else snprintf(value, sizeof(value), "-- \xc2\xb0" "C");
+  if (hasDewPoint) snprintf(detail, sizeof(detail), "Tau %.0f \xc2\xb0" "C", dewPoint);
+  else snprintf(detail, sizeof(detail), "Taupunkt fehlt");
+  forecastCard(g, 540, 310, "Temperatur", value, detail,
+               day.thermalHours ? "Bei der Modellstunde" : "Um 12 Uhr Ortszeit");
+}
+
+static void visibilityDashboard(Adafruit_GFX& g, const ForecastDay& day) {
+  char value[48];
+  for (int i = 0; i < 3; ++i) {
+    const int x = 16+i*262;
+    const ForecastSight& sight = day.sight[i];
+    g.drawRoundRect(x, 116, 242, 150, 9, BLACK);
+    snprintf(value, sizeof(value), "%02d Uhr Ortszeit", FORECAST_PERIOD_HOURS[i]);
+    titleText(g, x+14, 146, value);
+    if (!sight.hasVisibility) snprintf(value, sizeof(value), "--");
+    else if (sight.visibility < 1000) snprintf(value, sizeof(value), "%.0f m", sight.visibility);
+    else snprintf(value, sizeof(value), sight.visibility < 10000 ? "%.1f km" : "%.0f km",
+                  sight.visibility/1000);
+    titleText(g, x+14, 193, value, 24);
+    titleText(g, x+14, 226, sight.hasVisibility ? visibilityText(sight.visibility) : "Daten fehlen");
+    fitText(g, x+14, 246, forecastSource(sight.source), 214);
+  }
+  const bool available = day.d2Hours+day.euHours > 0;
+  const char* labels[] = {"Wind / B\xc3\xb6" "en (max)", "Wetterhinweis", "Temperatur", "Sichtweite"};
+  for (int i = 0; i < 4; ++i) {
+    const int x = i%2 ? 410 : 16, y = i/2 ? 373 : 282;
+    g.drawRoundRect(x, y, 372, 80, 9, BLACK);
+    titleText(g, x+14, y+28, labels[i]);
+    if (i == 0) {
+      if (available) snprintf(value, sizeof(value), "%.0f / %.0f km/h", day.wind, day.gust);
+      else snprintf(value, sizeof(value), "-- / -- km/h");
+    } else if (i == 1) snprintf(value, sizeof(value), "%s", weatherText(day.code));
+    else if (i == 2) {
+      if (available) snprintf(value, sizeof(value), "%.0f / %.0f \xc2\xb0" "C", day.low, day.high);
+      else snprintf(value, sizeof(value), "-- / -- \xc2\xb0" "C");
+    } else snprintf(value, sizeof(value), "Modellwert, kein GAFOR");
+    titleText(g, x+14, y+63, value, i == 3 ? 12 : 18);
+  }
+}
+
+static void cloudShade(Adafruit_GFX& g, int x, int y, int width, int height,
+                       bool valid, uint8_t cover) {
+  for (int row = 0; row < height; ++row)
+    for (int column = 0; column < width; ++column)
+      if (valid ? BAYER[row%4][column%4]*100 < int(cover)*16 : (row+column)%12 == 0)
+        g.drawPixel(x+column, y+row, BLACK);
+}
+
+static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
+  char line[128];
+  g.drawRoundRect(16, 116, 766, 44, 7, BLACK);
+  if (day.thermalHours)
+    snprintf(line, sizeof(line), "Tages-Thermikh\xc3\xb6he: %.0f m \xc3\xbc" "ber Grund (Sch\xc3\xa4tzung)",
+             day.thermalHeight);
+  else snprintf(line, sizeof(line), "Tages-Thermikh\xc3\xb6he: Daten fehlen");
+  titleText(g, 30, 146, line);
+  const char* layers[] = {"hoch", "mittel", "tief"};
+  for (int column = 0; column < 6; ++column) {
+    const int x = 174+column*100;
+    snprintf(line, sizeof(line), "%02d Uhr", FORECAST_CLOUD_HOURS[column]);
+    smallText(g, x+13, 177, line, 2);
+    const ForecastCloud& clouds = day.clouds[column];
+    for (int row = 0; row < 3; ++row) {
+      const int y = 203+row*60, layer = 2-row;
+      cloudShade(g, x, y, 99, 55, clouds.valid[layer], clouds.cover[layer]);
+      g.drawRect(x, y, 100, 56, BLACK);
+      g.fillRoundRect(x+19, y+15, 61, 26, 4, WHITE);
+      g.drawRoundRect(x+19, y+15, 61, 26, 4, BLACK);
+      if (clouds.valid[layer]) snprintf(line, sizeof(line), "%u%%", unsigned(clouds.cover[layer]));
+      else snprintf(line, sizeof(line), "?");
+      smallText(g, x+25, y+20, line, 2);
+    }
+    if (clouds.valid[0] || clouds.valid[1] || clouds.valid[2])
+      smallText(g, x+28, 389, clouds.source == ForecastSource::IconD2 ? "D2" : "EU");
+  }
+  for (int row = 0; row < 3; ++row) titleText(g, 18, 236+row*60, layers[row]);
+  titleText(g, 16, 422, "Bedeckung");
+  for (int i = 0; i < 5; ++i) {
+    const int x = 174+i*120;
+    cloudShade(g, x, 405, 37, 20, true, i*25);
+    g.drawRect(x, 405, 38, 21, BLACK);
+    snprintf(line, sizeof(line), "%d%%", i*25);
+    smallText(g, x+44, 408, line, 2);
+  }
+  smallText(g, 16, 443, "Raster = Bedeckung, nicht Wolkendicke | Keine genaue Wolkenuntergrenze");
+}
+
+static void extraForecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage& page) {
+  if (!snapshot.forecast.available) {
+    forecastDashboard(g, snapshot, ForecastView::Periods);
+    return;
+  }
+  forecastStamp(g, snapshot.forecast);
+  const uint32_t cycle = std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds))*
+      1000*unsigned(page.pages);
+  const int index = (snapshot.elapsedMs/cycle)%3;
+  const ForecastDay& day = snapshot.forecast.days[index];
+  char label[96];
+  snprintf(label, sizeof(label), "%.2s.%.2s.%.4s | Tag %d/3 | Ortszeit",
+           day.date+8, day.date+5, day.date, index+1);
+  titleText(g, 16, 103, label);
+  if (page.kind == DisplayPageKind::Thermal) thermalDashboard(g, day);
+  else if (page.kind == DisplayPageKind::Visibility) visibilityDashboard(g, day);
+  else cloudDashboard(g, day);
 }
 
 static void noticePage(Adafruit_GFX& g, const Notice& notice) {
   titleText(g, 24, 42, "Nachricht", 18);
   g.drawFastHLine(16, 60, 768, BLACK);
-  std::string converted;
-  const char* begin = notice.text;
-  for (;;) {
-    const char* end = strchr(begin, '\n');
-    const std::string raw(begin, end ? static_cast<size_t>(end-begin) : strlen(begin));
-    char text[NTFY_TEXT_BYTES+1];
-    asciiText(text, sizeof(text), raw.c_str());
-    converted += text;
-    if (!end) break;
-    converted += '\n';
-    begin = end+1;
-  }
+  char converted[NTFY_TEXT_BYTES+1];
+  panelText(converted, sizeof(converted), notice.text, PanelEncoding::Fixed);
   std::vector<std::string> lines;
   int scale = 6;
   for (; scale > 1; --scale) {
-    lines = noticeLines(converted.c_str(), 720/(6*scale));
+    lines = noticeLines(converted, 720/(6*scale));
     if (lines.size()*static_cast<unsigned>(8*scale+4) <= 344) break;
   }
-  if (scale == 1) lines = noticeLines(converted.c_str(), 120);
+  if (scale == 1) lines = noticeLines(converted, 120);
   const int height = 8*scale+(scale == 1 ? 2 : 4);
   int y = 80+(344-static_cast<int>(lines.size())*height)/2;
   for (const auto& line : lines) {
-    smallText(g, (800-static_cast<int>(line.size())*6*scale)/2, y, line.c_str(), scale);
+    encodedSmallText(g, (800-static_cast<int>(line.size())*6*scale)/2, y, line.c_str(), scale);
     y += height;
   }
   g.drawFastHLine(16, 451, 768, BLACK);
@@ -568,9 +744,6 @@ static void widgetTile(Adafruit_GFX& g, const Snapshot& snapshot, int slot,
   const int h = std::min(height-12, width*WIDGET_HEIGHT/WIDGET_WIDTH);
   const int w = h*WIDGET_WIDTH/WIDGET_HEIGHT;
   const int left = x+(width-w)/2;
-  static const uint8_t bayer[4][4] = {
-    {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}
-  };
   for (int yy = 0; yy < h; ++yy) {
     for (int xx = 0; xx < w; ++xx) {
       unsigned gray = 0;
@@ -583,7 +756,7 @@ static void widgetTile(Adafruit_GFX& g, const Snapshot& snapshot, int slot,
           lettering = lettering || (pixel & 1);
           gray += pixel & 254;
         }
-      if (lettering || gray/4 < bayer[yy%4][xx%4]*16+8)
+      if (lettering || gray/4 < BAYER[yy%4][xx%4]*16+8)
         g.drawPixel(left+xx, y+yy, BLACK);
     }
     g.drawRoundRect(left, y, w, h, 8, BLACK);
@@ -609,6 +782,8 @@ static void widgetDashboard(Adafruit_GFX& g, const Snapshot& snapshot, const Wid
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
   const WidgetPage page = widgetPage(snapshot.config.widgets, snapshot.targetCount, snapshot.elapsedMs);
   const bool forecast = page.kind == DisplayPageKind::Forecast;
+  const bool extra = page.kind == DisplayPageKind::Thermal ||
+      page.kind == DisplayPageKind::Visibility || page.kind == DisplayPageKind::Clouds;
   g.setTextWrap(false);
   g.fillScreen(WHITE);
   if (snapshot.notice.visible) {
@@ -616,23 +791,29 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
     return;
   }
   g.fillRect(0, 0, 800, 54, BLACK);
+  const char* rawHeading = forecast ? "Wetterbericht" :
+      page.kind == DisplayPageKind::Thermal ? "Thermiksch\xc3\xa4tzung" :
+      page.kind == DisplayPageKind::Visibility ? "Sichtbedingungen" :
+      page.kind == DisplayPageKind::Clouds ? "Wolkenverteilung" :
+      snapshot.config.title[0] ? snapshot.config.title : snapshot.station;
   char heading[65];
-  asciiText(heading, sizeof(heading), forecast ? "Wetterbericht" :
-      snapshot.config.title[0] ? snapshot.config.title : snapshot.station);
-  g.setFont(&FreeSansBold12pt7b);
+  panelText(heading, sizeof(heading), rawHeading, PanelEncoding::Latin1);
+  g.setFont(&FlatSansBold12pt);
   g.setTextSize(1);
   int16_t left, top;
   uint16_t width, height;
   g.getTextBounds(heading, 0, 0, &left, &top, &width, &height);
-  if (width <= 480) titleText(g, 16, 34, heading, 12, WHITE);
-  else smallText(g, 16, 18, heading, 2, WHITE);
+  if (width <= 480) titleText(g, 16, 34, rawHeading, 12, WHITE);
+  else smallText(g, 16, 18, rawHeading, 2, WHITE);
   char line[80];
+  char station[16];
+  panelText(station, sizeof(station), snapshot.station, PanelEncoding::Fixed);
   if (snapshot.targetCount)
-    snprintf(line, sizeof(line), "%.15s  |  %d Ziele", snapshot.station, snapshot.targetCount);
-  else snprintf(line, sizeof(line), "%.15s  |  Seite %d/%d", snapshot.station,
+    snprintf(line, sizeof(line), "%s  |  %d Ziele", station, snapshot.targetCount);
+  else snprintf(line, sizeof(line), "%s  |  Seite %d/%d", station,
                 page.index+1, page.pages);
-  smallText(g, 526, 13, line, 1, WHITE);
-  snprintf(line, sizeof(line), "Stand %s  |  NORD OBEN", snapshot.updated);
+  encodedSmallText(g, 526, 13, line, 1, WHITE);
+  snprintf(line, sizeof(line), "Stand %s  |  %s", snapshot.updated, forecast || extra ? "Ortszeit" : "NORD OBEN");
   smallText(g, 526, 33, line, 1, WHITE);
   if (snapshot.targetCount) {
     radar(g, snapshot, layout);
@@ -643,6 +824,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
       widgetTile(g, snapshot, slot-1, 479, 300, 304, 163);
   } else if (forecast) {
     forecastDashboard(g, snapshot, page.forecastView);
+  } else if (extra) {
+    extraForecastDashboard(g, snapshot, page);
   } else if (page.kind == DisplayPageKind::Widgets) {
     widgetDashboard(g, snapshot, page);
   } else {
@@ -650,8 +833,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
     smallText(g, 35, 270, "WLAN: Display / Wetterstation widgets konfigurieren.");
   }
   g.drawFastHLine(0, 464, 800, BLACK);
-  smallText(g, 14, 470, forecast ?
-      "DWD / Open-Meteo (CC BY 4.0) | ICON-D2 / ICON-EU | Keine Flugwetterberatung" :
+  smallText(g, 14, 470, forecast || extra ?
+      "DWD / NOAA / Open-Meteo (CC BY 4.0) | Modelldaten, keine Flugwetterberatung" :
       "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");
 }
 

@@ -167,7 +167,7 @@ The protected save/config/export protocol adds:
 | `widgetRadar` | Integer 0 (none) or 1-12, referring to a configured slot |
 | `widgetInterval` | Integer 10-120 seconds, in steps of 10 |
 | `widgetGrid` | Boolean: four widgets per page instead of one |
-| `widgetForecast` | Boolean: include the forecast in idle page rotation |
+| `widgetForecast` | Boolean: include weather forecast, daily thermal estimate, model visibility and layered-cloud pages in idle rotation |
 | `displayBackground` | String: `white` (default) or `black`; applies to all e-paper pages, including ntfy |
 | `forecastView` | Integer 0 (one daily symbol with wind), 1 (both views in rotation), 2 (morning/midday/evening symbols, default) |
 | `widgetId1` ... `widgetId12` | String: empty, positive 32-bit numeric ID, or ID prefixed with `w` |
@@ -176,6 +176,12 @@ The protected save/config/export protocol adds:
 | `widgetUnit1` ... `widgetUnit12` | Integer 0 (km/h), 1 (kt), 2 (m/s) |
 | `widgetTimezone1` ... `widgetTimezone12` | IANA name, at most 40 ASCII bytes, default `Europe/Berlin` |
 | `widgetPage1` ... `widgetPage12` | Boolean: include this slot in idle page rotation |
+
+The thermal estimate is a daily maximum, not an hourly soaring-height product.
+The three extra pages advance to the next forecast day after each complete
+rotation. No additional persistent fields or NVS migration are required.
+`forecastStatus` reports available thermal days (of 3), visibility periods
+(of 9), and complete cloud periods (of 18), as well as fetch/stale errors.
 
 Configuration responses normalize IDs to digits. Each slot is independent, including
 different views of one station. Widget pages rotate only when no filtered pilots

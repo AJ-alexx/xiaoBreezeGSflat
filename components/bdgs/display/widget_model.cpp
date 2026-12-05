@@ -63,7 +63,7 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   const int widgetPages = (count+size-1)/size;
   const int forecastPages = !config.forecast ? 0 :
       config.forecastView == ForecastView::Alternating ? 2 : 1;
-  page.pages = std::max(1, widgetPages + forecastPages);
+  page.pages = std::max(1, widgetPages + forecastPages + (config.forecast ? 3 : 0));
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
   if (page.index < widgetPages) {
@@ -71,10 +71,16 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
     for (int i = page.index*size; i < std::min(count, (page.index+1)*size); ++i)
       page.slots[page.count++] = eligible[i];
   } else if (config.forecast) {
-    page.kind = DisplayPageKind::Forecast;
-    page.forecastView = config.forecastView == ForecastView::Alternating ?
-        (page.index == widgetPages ? ForecastView::Daily : ForecastView::Periods) :
-        config.forecastView;
+    const int index = page.index-widgetPages;
+    if (index < forecastPages) {
+      page.kind = DisplayPageKind::Forecast;
+      page.forecastView = config.forecastView == ForecastView::Alternating ?
+          (index == 0 ? ForecastView::Daily : ForecastView::Periods) : config.forecastView;
+    } else {
+      const DisplayPageKind extras[] = {
+          DisplayPageKind::Thermal, DisplayPageKind::Visibility, DisplayPageKind::Clouds};
+      page.kind = extras[index-forecastPages];
+    }
   }
   return page;
 }

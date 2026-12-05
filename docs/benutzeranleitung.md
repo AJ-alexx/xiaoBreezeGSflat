@@ -415,7 +415,7 @@ Sind keine mehr vorhanden, gelten die Einstellungen im Untermenue
 
 | Gewuenschte Anzeige | So einstellen |
 |---|---|
-| Nur Wettervorhersage | Bei allen Widgets die eigene Widgetseite abwaehlen; **Wetterbericht im Seitenwechsel anzeigen** einschalten |
+| Nur Wetterseiten | Bei allen Widgets die eigene Widgetseite abwaehlen; **Wetterbericht, Thermik, Sichtbedingungen und Wolken im Seitenwechsel anzeigen** einschalten |
 | Nur ein Widget | Nur diesen Eintrag fuer die Widgetseiten auswaehlen; Wetterbericht ausschalten |
 | Mehrere Widgets einzeln nacheinander | Gewuenschte Eintraege fuer Widgetseiten auswaehlen; **Kachelansicht** und Wetterbericht ausschalten |
 | Widgets einzeln und Wetterbericht im Wechsel | Gewuenschte Eintraege auswaehlen; Kachelansicht ausschalten; Wetterbericht einschalten |
@@ -423,8 +423,10 @@ Sind keine mehr vorhanden, gelten die Einstellungen im Untermenue
 
 **Seitenwechsel ohne angezeigte Piloten (Sekunden)** bestimmt die
 Anzeigedauer einer Seite: 10-120 Sekunden in 10er-Schritten.
-Die Widgets erscheinen in der Reihenfolge ihrer Eintraege, danach folgt
-gegebenenfalls der Wetterbericht. Bei nur einer Seite bleibt diese stehen.
+Die Widgets erscheinen in der Reihenfolge ihrer Eintraege, danach folgen
+gegebenenfalls Wetterbericht, Thermik, Sichtbedingungen und Wolkenverteilung.
+Alle Wetterseiten werden gemeinsam ein- und ausgeschaltet. Bei nur einer
+aktivierten Widgetseite ohne Wetterseiten bleibt diese stehen.
 
 ![Beispiel: vier Widgets gemeinsam auf einer Seite](images/bedienung-widgetkacheln.png)
 
@@ -434,8 +436,8 @@ Im Alltag kannst du dafuer vier unterschiedliche Stationen waehlen.*
 
 Es stehen **bis zu vier Widgets auf einer Kachelseite**. Zwoelf ausgewaehlte
 Eintraege ergeben drei Kachelseiten oder zwoelf Einzelseiten; mit
-eingeschaltetem Wetterbericht kommt eine weitere Seite dazu, bei beiden
-Wetteransichten im Wechsel kommen zwei Seiten dazu.
+eingeschalteten Wetterseiten kommen vier weitere Seiten dazu, bei beiden
+Wetterbericht-Ansichten im Wechsel insgesamt fuenf.
 
 Sind keine Widgetseiten und kein Wetterbericht ausgewaehlt, erscheint
 **Keine Widgetseiten aktiviert**. Sobald wieder ein passendes Pilotenziel
@@ -453,7 +455,8 @@ Unter **Settings / Display / Wetterbericht-Ansicht** waehlst du ein
 zusammengefasstes Wettersymbol pro Tag, drei Symbole fuer morgens/mittags/abends
 oder beide Ansichten im Wechsel. Beide Ansichten enthalten Windrichtung,
 Grundwind und Boeen fuer 08:00, 12:00 und 18:00 Ortszeit. Bei **Beide Ansichten**
-kommen zwei Wetterseiten in den Seitenwechsel; die eingestellte Wechselzeit
+kommen zwei Wetterbericht-Seiten in den Seitenwechsel; die drei Zusatzseiten
+bleiben ebenfalls aktiviert. Die eingestellte Wechselzeit
 gilt auch hier. Passende Piloten behalten wie bisher Vorrang mit dem Radar.
 Standard bleibt die Ansicht mit drei Symbolen.
 
@@ -488,6 +491,78 @@ Die Vorhersage benoetigt Internet, aktuelle Uhrzeit und den eingerichteten
 Stationsstandort. Normalerweise wird sie stuendlich erneuert, nach Fehlern
 fruehestens nach fuenf Minuten erneut versucht. Nach drei Stunden ohne
 erfolgreiche Aktualisierung gilt sie als veraltet.
+
+## Tages-Thermikschätzung lesen
+
+![Beispiel: echte Firmwareansicht der Tages-Thermikschätzung](images/bedienung-thermik.png)
+
+*Vom Firmware-Renderer erzeugte Beispielansicht mit erfundenen Werten;
+keine aktuelle oder offizielle DWD-Flugwetterprognose.*
+
+**Thermikschätzung** zeigt die maximale trockene Mischhöhe eines Tages als
+Schätzung **über Grund**. Der Wert bleibt ein Tagesmaximum, keine stündliche
+Thermik-Verlaufskurve. Grundlage sind offene ICON-Temperaturprofile und
+Wärmefluss am gespeicherten Stationsstandort. Die **Modellstunde** benennt
+die Stunde des ausgewählten Maximums. Grundwind/Böen sowie Temperatur/Taupunkt
+gehören zu dieser Stunde; Wind in 850 hPa bezieht sich auf ein Druckniveau,
+nicht auf eine feste Höhe von 1500 m.
+
+**Thermikskala w*** ist eine modellbasierte konvektive Geschwindigkeit,
+**keine Piloten-Steigrate**. Ihr Tagesmaximum muss nicht zur selben Stunde
+wie die maximale Mischhöhe auftreten.
+Die Anzeige `10/10 Tagstunden` bedeutet zehn gültige von zehn erwarteten
+Tagstunden. Bei unvollständiger Abdeckung kann die tatsächliche Modellspitze
+fehlen. `--` oder **Daten fehlen** bedeuten unbekannt, nicht keine Thermik.
+Ein echter Modellwert von 0 m ist davon unterscheidbar.
+
+Feuchte, Wind, Gelände und grobe Modellhöhen begrenzen die Schätzung.
+Die Höhe ist **keine garantiert nutzbare Flughöhe**. Diese Seite ersetzt
+kein Flugwetterbriefing und erkennt nicht alle gefährlichen Bedingungen.
+
+## Sichtbedingungen lesen
+
+![Beispiel: echte Firmwareansicht der Modellsichtweite](images/bedienung-sichtbedingungen.png)
+
+*Beispielwerte, keine Live-Vorhersage.*
+
+**Sichtbedingungen** zeigt Sichtweiten für 08:00, 12:00 und 18:00 Ortszeit.
+Die Modellquelle steht unter jedem Wert: ICON-D2, ICON-EU oder als Ersatz
+GFS. Die Einordnung bedeutet **Sehr gut** ab 10 km, **Gut** ab 5 km,
+**Eingeschränkt** ab 2 km, **Gering** ab 1 km, darunter **Sehr gering**.
+Dies sind eigene Sichtweitenbeschreibungen, **keine GAFOR-Codes oder
+GAFOR-Flugbedingungen**. Eine Wolkenuntergrenze wird dabei nicht bewertet.
+Fehlende Sichtwerte bleiben sichtbar; sie werden nicht durch 0 m ersetzt.
+
+Wind/Böen-Maximum, Temperaturbereich und der zusammengefasste Wetterhinweis
+ergänzen den Tag. Ein fehlender Gefahrenhinweis bedeutet nicht, dass
+Vereisung, Turbulenz oder andere Fluggefahren ausgeschlossen sind.
+
+## Wolkenverteilung lesen
+
+![Beispiel: echte Firmwareansicht der Wolkenverteilung](images/bedienung-wolken.png)
+
+*Beispielwerte zur Darstellung, nicht aktuelle Bewölkung.*
+
+Das Diagramm zeigt **hohe, mittlere und tiefe Bewölkung** im Tagesverlauf
+für 06:00, 09:00, 12:00, 15:00, 18:00 und 21:00 Ortszeit.
+**Dunkler = mehr Bedeckung**; 0 % ist weiß, 100 % schwarz.
+Bei schwarzem Hintergrund sind die Farben umgekehrt; die Prozent-Legende gilt
+weiterhin unverändert.
+Die Graustufen werden auf dem Schwarzweißdisplay durch Punktmuster erzeugt.
+**?** mit Schraffur bedeutet fehlende Daten, nicht wolkenlos.
+`D2`/`EU` unter den Spalten benennt das jeweilige ICON-Modell.
+
+Die Schichten sind keine punktgenauen Höhenbereiche. Das Raster behauptet
+weder optische Wolkendichte noch physische Schichtdicke; eine genaue
+Wolkenuntergrenze wird nicht erfunden. Oben bleibt das zugehörige
+geschätzte **Tagesmaximum der Thermikhöhe über Grund** erhalten.
+
+Thermik-, Sicht- und Wolkenseite zeigen in einem vollständigen Seitenzyklus
+denselben Kalendertag; im nächsten Zyklus folgt der nächste der drei Tage.
+Datum und **Tag 1/3**, **2/3**, **3/3** stehen dabei. Passende Piloten und
+ntfy-Nachrichten behalten ihren bisherigen Vorrang.
+Alle Werte stammen aus offenen Modelldaten, nicht aus DWD-Flugwetterberichten,
+XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
 
 ## Weitere WLAN-Funktionen
 
