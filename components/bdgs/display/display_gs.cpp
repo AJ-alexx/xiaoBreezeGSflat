@@ -17,6 +17,7 @@
 #include "bd_ntfy.h"
 #include "forecast.h"
 #include "widgets.h"
+#include "ogn.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pm.h"
@@ -59,6 +60,16 @@ struct LegacyDisplayConfigV3 {
     uint8_t radarSlot;
     bool grid, forecast;
   } widgets;
+};
+struct LegacyDisplayConfigV5 {
+  uint32_t version;
+  bool enabled;
+  flat::Favorite favorites[flat::FAVORITES];
+  char title[33];
+  uint8_t protocols, targetTypes;
+  bool favoritesOnly, radarWeather;
+  flat::WidgetSettings widgets;
+  flat::DisplayBackground background;
 };
 
 class PanelCanvas : public Adafruit_GFX {
@@ -188,13 +199,26 @@ void displayBegin(bool resetSettings) {
     bool loaded = false;
     if (size == sizeof(panelConfig)) {
       loaded = storage.getBytes("config", &panelConfig, sizeof(panelConfig)) == sizeof(panelConfig);
-      if (loaded && panelConfig.version == 4 &&
-          uint8_t(panelConfig.background) <= uint8_t(flat::DisplayBackground::Black)) {
-        panelConfig.version = 5;
-        ESP_LOGI("epaper", "Loaded display v4; keeping the fixed background");
-      }
-      loaded = loaded && panelConfig.version == 5 &&
+      loaded = loaded && panelConfig.version == 6 &&
           uint8_t(panelConfig.background) <= uint8_t(flat::DisplayBackground::Alternating);
+    } else if (size == sizeof(LegacyDisplayConfigV5)) {
+      LegacyDisplayConfigV5 legacy;
+      if (storage.getBytes("config", &legacy, sizeof(legacy)) == sizeof(legacy) &&
+          (legacy.version == 4 || legacy.version == 5) &&
+          uint8_t(legacy.background) <= uint8_t(legacy.version == 4 ?
+              flat::DisplayBackground::Black : flat::DisplayBackground::Alternating)) {
+        panelConfig.enabled = legacy.enabled;
+        std::copy(legacy.favorites, legacy.favorites+flat::FAVORITES, panelConfig.favorites);
+        memcpy(panelConfig.title, legacy.title, sizeof(legacy.title));
+        panelConfig.protocols = legacy.protocols;
+        panelConfig.targetTypes = legacy.targetTypes;
+        panelConfig.favoritesOnly = legacy.favoritesOnly;
+        panelConfig.radarWeather = legacy.radarWeather;
+        panelConfig.widgets = legacy.widgets;
+        panelConfig.background = legacy.background;
+        ESP_LOGI("epaper", "Loaded display v4/v5; OGN favorites start disabled");
+        loaded = true;
+      }
     } else if (size == sizeof(LegacyDisplayConfigV3)) {
       LegacyDisplayConfigV3 legacy;
       if (storage.getBytes("config", &legacy, sizeof(legacy)) == sizeof(legacy) &&
@@ -248,8 +272,16 @@ void displayBegin(bool resetSettings) {
       favorite.label[sizeof(favorite.label)-1] = '\0';
     }
     panelConfig.title[sizeof(panelConfig.title)-1] = '\0';
+    for (auto& favorite : panelConfig.ogn) {
+      favorite.callsign[sizeof(favorite.callsign)-1] = '\0';
+      if (favorite.callsign[0] && !flat::validOgnCallsign(favorite.callsign)) {
+        ESP_LOGW("epaper", "Invalid saved OGN identity; disabling this favorite's OGN fallback");
+        favorite = flat::OgnFavorite();
+      }
+    }
   }
   storage.end();
+  ognConfigure(panelConfig.ogn, panelConfig.enabled);
   forecastBegin();
   widgetsBegin();
   panelQueue = xQueueCreate(1, sizeof(flat::Snapshot));
@@ -311,6 +343,8 @@ void displayReadSettings(JsonDocument& response) {
     for (int i = 0; i < flat::FAVORITES; ++i) {
       response[String("displayFavorite") + (i+1)] = panelConfig.favorites[i].match;
       response[String("displayLabel") + (i+1)] = panelConfig.favorites[i].label;
+      response[String("displayOgn") + (i+1)] = panelConfig.ogn[i].enabled;
+      response[String("displayOgnId") + (i+1)] = panelConfig.ogn[i].callsign;
     }
     xSemaphoreGive(panelConfigMutex);
   }
@@ -326,6 +360,9 @@ void displayReadStatus(JsonDocument& response) {
       state == PanelState::Ready ? "Aktiv - Waveshare 7.5 V2" :
       state == PanelState::Error ? "Fehler - seriellen Monitor und Verkabelung pruefen" : "Startet";
   response["displayStatus"] = status;
+  char ognStatus[96];
+  ognRead(nullptr, ognStatus, sizeof(ognStatus));
+  response["ognStatus"] = ognStatus;
   settings_lock();
   const double latitude = settings.latitude, longitude = settings.longitude;
   settings_unlock();
@@ -474,6 +511,24 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
       return false;
     }
     memcpy(next.favorites[i].label, label.c_str(), label.length()+1);
+    const String ognKey = String("displayOgn")+(i+1);
+    const String ognIdKey = String("displayOgnId")+(i+1);
+    if (!request[ognKey].isNull() || !request[ognIdKey].isNull()) {
+      if (!request[ognKey].is<bool>() || !request[ognIdKey].is<const char*>()) {
+        error = "OGN: Schalter und eindeutiges OGN-Rufzeichen fuer jeden Favoriten uebertragen.";
+        return false;
+      }
+      String callsign = request[ognIdKey].as<String>();
+      callsign.trim();
+      callsign.toUpperCase();
+      next.ogn[i].enabled = request[ognKey].as<bool>();
+      if ((!callsign.isEmpty() && !flat::validOgnCallsign(callsign.c_str())) ||
+          (next.ogn[i].enabled && (callsign.isEmpty() || match.isEmpty()))) {
+        error = "OGN: Favorit und exaktes Rufzeichen angeben, z.B. FNTABC123 oder FLRABC123.";
+        return false;
+      }
+      memcpy(next.ogn[i].callsign, callsign.c_str(), callsign.length()+1);
+    }
   }
   if (xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) != pdTRUE) {
     error = "Display beschaeftigt. Bitte erneut speichern.";
@@ -486,6 +541,7 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
   if (opened) storage.end();
   if (saved) {
     panelConfig = next;
+    ognConfigure(next.ogn, next.enabled);
     ++panelConfigRevision;
   }
   xSemaphoreGive(panelConfigMutex);
@@ -544,6 +600,7 @@ void displayTick() {
     if (flat::targetFresh(t.received, t.receivedMs, now) &&
         flat::validPosition(t.lat, t.lon)) {
       flat::Target& target = snapshot.targets[snapshot.targetCount++];
+      target = flat::Target();
       snprintf(target.id, sizeof(target.id), "%02X%04X", t.vid, t.fanet_id);
       flat::asciiText(target.name, sizeof(target.name), t.name.c_str());
       target.protocol = t.srcProto;
@@ -560,6 +617,8 @@ void displayTick() {
     }
   }
   store_unlock();
+  ognRead(snapshot.ogn);
+  flat::collectOgnFavorites(snapshot);
   flat::mergeDisplayTargets(snapshot);
   flat::filterDisplayTargets(snapshot);
   for (int i = 0; i < snapshot.targetCount; ++i)

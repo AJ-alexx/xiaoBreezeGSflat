@@ -298,6 +298,44 @@ automatisch gemeinsam angezeigt; gleiche Namen allein reichen dafuer nicht.
 muessen empfangen werden und zu den ausgewaehlten Funkquellen und Zielarten
 passen. Ohne passende Favoriten bleibt die Pilotenanzeige leer.
 
+### OGN-Favoriten ohne eigenen Funkempfang
+
+Aktiviere beim betreffenden Favoriten **OGN anzeigen, wenn dieser Favorit nicht
+selbst empfangen wird** und trage dessen **exaktes OGN-Rufzeichen** ein:
+`FNTABC123`, `FLRABC123`, `ICAABC123` oder `OGNABC123`. Die sechs Zeichen nach
+dem Praefix sind die Hex-Adresse des Geraets. Ein Name allein ist nicht
+eindeutig. Speichere mit **Display speichern**. WLAN und gueltige NTP-Uhrzeit
+sind erforderlich; der OGN-Uplink muss dafuer nicht aktiviert sein.
+
+Eine separate **OGN FAVORITEN**-Liste zeigt nur solche Favoriten, deren frische
+Position im OGN empfangen wurde und die nicht bereits lokal empfangen werden.
+Sie erscheinen nicht als eigene Funkziele im Radar. Der Vorrang eigener
+Funkdaten wird vor den Displayfiltern geprueft.
+
+Neben dem Namen stehen ein Online-Symbol, die **letzte gemeldete Hoehe in
+Metern ueber dem Meer (MSL)** und das Alter der Meldung. Das ist keine Hoehe
+ueber Grund. Fehlende Hoehendaten bleiben `--`; keine Hoehe wird berechnet.
+Ein expliziter FANET-Bodenstatus bzw. eine Boden-/Static-Meldung erscheint
+mit Bodensymbol. Ohne eindeutigen Status steht **Online | Flugstatus unbekannt**:
+Stillstand beweist nicht, dass jemand gelandet ist.
+
+**Drei Minuten ab Messzeit ohne neue Position** ueberbruecken kurze
+Empfangsluecken. Danach wird der Favorit entfernt, auch bei WLAN-Ausfall.
+Favoriten ohne frischen Funk- oder OGN-Empfang erscheinen nicht als leere
+oder Offline-Zeilen. Verspaetete Meldungen und geschuetzte OGN-Identitaeten
+(No-Tracking/Stealth) werden nicht angezeigt.
+
+Bei lokalen Piloten steht die OGN-Liste rechts unten mit bis zu drei Zeilen
+je Teilseite. Ein dort konfiguriertes Wetter-Widget wechselt mit diesen
+Teilseiten im eingestellten Seitenintervall. Ohne lokale Piloten erscheint
+OGN als eigene Seite im normalen Seitenwechsel. Ohne sichtbare OGN-Favoriten
+entfaellt diese Seite vollstaendig. **OGN verbunden** im Einstellbereich
+bezeichnet nur die Empfangsverbindung, nicht die Sichtbarkeit jedes Favoriten.
+
+Quelle: [offizielle OGN-Protokollbeschreibung](https://github.com/glidernet/ogn-aprs-protocol/blob/main/Publishing_to_OGN.md).
+Die Verbindung ist ein ungepruefter, unverschluesselter APRS-Empfang;
+die Daten sind keine sicherheitskritische Flug- oder Kollisionsinformation.
+
 ## Das Radar verstehen
 
 ![Beispiel: Radar mit Pilotenliste und ausgewaehltem Wetter-Widget](images/bedienung-radar.png)

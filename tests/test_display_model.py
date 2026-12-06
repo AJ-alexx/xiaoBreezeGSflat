@@ -17,6 +17,7 @@ class DisplayModelTest(unittest.TestCase):
                  str(ROOT / "components/bdgs/display/display_model.cpp"),
                  str(ROOT / "components/bdgs/display/forecast_model.cpp"),
                  str(ROOT / "components/bdgs/display/widget_model.cpp"),
+                 str(ROOT / "components/bdgs/display/ogn_model.cpp"),
                  "-o", str(executable)],
                 check=True,
             )

@@ -63,6 +63,8 @@ jobs:
           path: host-deps/LunaSVG
       - run: python -m unittest discover -s tests
       - run: node --check www/app.js
+      - name: Verify the production read-only OGN login
+        run: python tools/check_ogn_api.py
       - name: Verify the production point-model API contract
         run: python tools/check_forecast_api.py --save weather-sources/point-forecast.json
       - uses: actions/upload-artifact@v4

@@ -136,14 +136,34 @@ returns `displayEnabled`, `displayTitle`, `displayFanet`, `displayFlarm`, `displ
 `displayBackground` (`"white"`, `"black"` or `"alternating"`) and `forecastView` (integer 0-2),
 `displayParagliders`, `displayAircraft`, `displayPedestrians`, `displayOtherTargets`,
 `displayFavoritesOnly`, `displayRadarWeather`, `displayFavorite1` through `displayFavorite6` and
-`displayLabel1` through `displayLabel6`. `status` additionally returns
-`displayStatus` and `forecastStatus`; status updates never overwrite form inputs.
+`displayLabel1` through `displayLabel6`, `displayOgn1` through `displayOgn6`
+(boolean, default false) and `displayOgnId1` through `displayOgnId6` (exact
+uppercase callsign matching `(FNT|FLR|ICA|OGN)[0-9A-F]{6}`, or empty when disabled).
+`status` additionally returns `displayStatus`, `forecastStatus` and `ognStatus`;
+status updates never overwrite form inputs.
 
-`save_display` is a protected command and requires all 101 display/widget fields,
+`save_display` is a protected command and requires all 101 existing display/widget fields
+plus the twelve OGN fields for the current web client,
 with the same `auth` session token as other writes. Favorites allow 48 UTF-8 bytes,
 labels and title 32 bytes. All switches must be JSON booleans. A successful response has `type: "display_config"` and contains
 the persisted display settings; failures have `error` and do not change NVS.
 Display settings are included in configuration export/import.
+An enabled OGN entry requires both a favorite match and its exact callsign.
+For older API clients, omitting both OGN fields for an index defaults it to
+disabled; supplying only one or invalid types/identities fails the entire save.
+Old web backups default missing OGN fields to disabled/empty.
+
+OGN uses a separate read-only filtered APRS connection, independently of uplink.
+Only positions less than 180 seconds old by their UTC measurement timestamp
+are visible. Local reception suppresses remote fallback before display filters.
+Missing altitude stays missing; `/A=` feet above the geoid are converted to
+metres MSL. No speed/climb-based airborne inference is made. Explicit FANET
+ground status/static-object reports can show ground; otherwise status is unknown.
+No-tracking/stealth clears cached positions; expired/offline favorites have no
+placeholder row or page. OGN never writes into local radio stores or uplink.
+Radar's lower-right OGN groups of three and any configured widget share the
+selected page interval; without local targets OGN is an extra idle page only
+when fresh fallback entries exist.
 
 Source switches apply before cross-protocol identity merging; type and favorites-only
 filters apply afterward. All switches can be combined, including selecting no sources
@@ -157,8 +177,9 @@ source labels are combined. No location/name heuristics are used for identity.
 
 ### Internet weather widgets
 
-Display NVS version 4 preserves version 1/2 favorites and filters and version 3
-widget settings. Migrated configurations default to white background and three
+Display NVS version 6 preserves version 1/2 favorites and filters, version 3
+widget settings, and version 4/5 background/page preferences. OGN starts
+disabled on migration. Versions 1-3 default to white background and three
 weather symbols per day. Importing older web backups uses the same defaults.
 The protected save/config/export protocol adds:
 

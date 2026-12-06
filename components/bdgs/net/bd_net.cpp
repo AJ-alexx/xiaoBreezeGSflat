@@ -1,5 +1,6 @@
 #include "bd_diag.h"
 #include "bd_net.h"
+#include "ogn.h"
 
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
@@ -1200,6 +1201,8 @@ static void net_task(void*) {
       aprs_unlock();
       waitMs = 500;
     }
+
+    if (ognTick(bd_net_sta_connected() && !otaUploadInProgress)) waitMs = 500;
 
     // Work arrives as a notification.
     const uint32_t sinceTickMs = millis() - lastTickMs;

@@ -53,7 +53,7 @@ bool widgetUrl(const WidgetConfig& config, char* output, size_t capacity) {
   return length > 0 && static_cast<size_t>(length) < capacity;
 }
 
-WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs) {
+WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs, int ognCount) {
   WidgetPage page;
   if (targetCount) { page.kind = DisplayPageKind::Radar; return page; }
   int eligible[MAX_WIDGETS], count = 0;
@@ -63,13 +63,16 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   const int widgetPages = (count+size-1)/size;
   const int forecastPages = !config.forecast ? 0 :
       config.forecastView == ForecastView::Alternating ? 2 : 1;
-  page.pages = std::max(1, widgetPages + forecastPages + (config.forecast ? 1 : 0));
+  const int weatherPages = forecastPages + (config.forecast ? 1 : 0);
+  page.pages = std::max(1, widgetPages + weatherPages + (ognCount ? 1 : 0));
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
   if (page.index < widgetPages) {
     page.kind = DisplayPageKind::Widgets;
     for (int i = page.index*size; i < std::min(count, (page.index+1)*size); ++i)
       page.slots[page.count++] = eligible[i];
+  } else if (page.index >= widgetPages+weatherPages && ognCount) {
+    page.kind = DisplayPageKind::Ogn;
   } else if (config.forecast) {
     const int index = page.index-widgetPages;
     if (index < forecastPages) {

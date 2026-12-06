@@ -673,8 +673,51 @@ static void widgetDashboard(Adafruit_GFX& g, const Snapshot& snapshot, const Wid
                70+(i/columns)*(height+12), width, height);
 }
 
+static void ognList(Adafruit_GFX& g, const Snapshot& snapshot, bool compact) {
+  const int x = compact ? 479 : 14, top = compact ? 300 : 72;
+  const int width = compact ? 304 : 772;
+  smallText(g, x, top, "OGN FAVORITEN | nur Internetempfang", 1);
+  const int first = compact ? int(radarAuxPage(snapshot))*3 : 0;
+  const int end = std::min(snapshot.ognCount, first+(compact ? 3 : FAVORITES));
+  for (int row = first; row < end; ++row) {
+    const int index = snapshot.ognOrder[row], y = top+22+(row-first)*(compact ? 46 : 56);
+    const auto& position = snapshot.ogn[index];
+    const auto& favorite = snapshot.config.favorites[index];
+    g.drawFastHLine(x, y-5, width, BLACK);
+    if (position.state == OgnFlightState::Ground) {
+      g.drawRect(x+2, y+2, 10, 8, BLACK);
+      g.drawFastHLine(x, y+13, 15, BLACK);
+    } else {
+      g.drawCircle(x+7, y+7, 6, BLACK);
+      if (position.state == OgnFlightState::Flying) g.drawLine(x+2, y+7, x+12, y+7, BLACK);
+      else smallText(g, x+5, y+3, "?", 1);
+    }
+    fitText(g, x+22, y, favorite.label[0] ? favorite.label : favorite.match,
+            compact ? 160 : 340, 2);
+    char altitude[32], age[20], line[96];
+    if (position.hasAltitude) snprintf(altitude, sizeof(altitude), "%.0f m", position.altitude);
+    else snprintf(altitude, sizeof(altitude), "Hoehe --");
+    const uint32_t ageMs = uint32_t(std::max(int64_t(0), snapshot.now-position.timestamp))*1000;
+    ageText(age, sizeof(age), ageMs);
+    if (compact) {
+      smallText(g, x+190, y+2, altitude, 1);
+      snprintf(line, sizeof(line), "%s | %s alt", snapshot.config.ogn[index].callsign, age);
+      smallText(g, x+22, y+18, line, 1);
+    } else {
+      snprintf(line, sizeof(line), "%s | %s | %s alt",
+               snapshot.config.ogn[index].callsign, altitude, age);
+      smallText(g, x+370, y+3, line, 1);
+    }
+    const char* flight = position.state == OgnFlightState::Ground ? "Online | Boden gemeldet" :
+        position.state == OgnFlightState::Flying ? "Online | Flug gemeldet" :
+        "Online | Flugstatus unbekannt";
+    smallText(g, x+22, y+(compact ? 30 : 24), flight, 1);
+  }
+}
+
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
-  const WidgetPage page = widgetPage(snapshot.config.widgets, snapshot.targetCount, snapshot.elapsedMs);
+  const WidgetPage page = widgetPage(snapshot.config.widgets, snapshot.targetCount,
+                                    snapshot.elapsedMs, snapshot.ognCount);
   const bool forecast = page.kind == DisplayPageKind::Forecast;
   const bool extra = page.kind == DisplayPageKind::Clouds;
   g.setTextWrap(false);
@@ -686,6 +729,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   g.fillRect(0, 0, 800, 54, BLACK);
   const char* rawHeading = forecast ? "Wetterbericht" :
       page.kind == DisplayPageKind::Clouds ? "Wolkenverteilung" :
+      page.kind == DisplayPageKind::Ogn ? "OGN Favoriten" :
       snapshot.config.title[0] ? snapshot.config.title : snapshot.station;
   char heading[65];
   panelText(heading, sizeof(heading), rawHeading, PanelEncoding::Latin1);
@@ -710,7 +754,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
     radar(g, snapshot, layout);
     pilotList(g, snapshot, layout);
     const unsigned slot = snapshot.config.widgets.radarSlot;
-    if (snapshot.config.radarWeather && slot && slot <= MAX_WIDGETS &&
+    if (radarAuxIsOgn(snapshot)) ognList(g, snapshot, true);
+    else if (snapshot.config.radarWeather && slot && slot <= MAX_WIDGETS &&
         snapshot.config.widgets.slots[slot-1].station)
       widgetTile(g, snapshot, slot-1, 479, 300, 304, 163);
   } else if (forecast) {
@@ -719,12 +764,17 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
     extraForecastDashboard(g, snapshot);
   } else if (page.kind == DisplayPageKind::Widgets) {
     widgetDashboard(g, snapshot, page);
+  } else if (page.kind == DisplayPageKind::Ogn) {
+    ognList(g, snapshot, false);
   } else {
     titleText(g, 35, 241, "Keine Widgetseiten aktiviert");
     smallText(g, 35, 270, "WLAN: Display / Wetterstation widgets konfigurieren.");
   }
   g.drawFastHLine(0, 464, 800, BLACK);
-  smallText(g, 14, 470, forecast || extra ?
+  smallText(g, 14, 470, page.kind == DisplayPageKind::Ogn ||
+      (snapshot.targetCount && radarAuxIsOgn(snapshot)) ?
+      "OGN: letzte gemeldete Hoehe MSL, kein AGL | Ablauf 3min | Kein Kollisionswarner" :
+      forecast || extra ?
       "DWD / Open-Meteo (CC BY 4.0) | Modelldaten, keine Flugwetterberatung" :
       "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");
 }

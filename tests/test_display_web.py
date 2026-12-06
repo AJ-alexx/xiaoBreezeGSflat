@@ -34,6 +34,8 @@ const fields = {
 for (let i = 1; i <= 6; i++) {
   fields[`displayFavorite${i}`] = { value: `FANET:00000${i}` };
   fields[`displayLabel${i}`] = { value: `Pilot ${i}` };
+  fields[`displayOgn${i}`] = { type: 'checkbox', checked: false };
+  fields[`displayOgnId${i}`] = { value: '' };
 }
 let save;
 for (let i = 1; i <= 12; i++) {
@@ -152,6 +154,28 @@ fields.displayBackground.value = 'black';
 fields.forecastView.value = '1';
 save();
 const backup = { ...messages.at(-1) };
+fields.displayOgn1.checked = true;
+fields.displayOgnId1.value = ' flrabc123 ';
+save();
+assert.equal(messages.at(-1).displayOgn1, true);
+assert.equal(messages.at(-1).displayOgnId1, 'FLRABC123');
+let count = messages.length;
+fields.displayOgnId1.value = 'FLRABC123/FLR000001';
+save();
+assert.equal(messages.length, count);
+fields.displayOgnId1.value = '';
+save();
+assert.equal(messages.length, count);
+fields.displayOgnId1.value = 'FNTABC123';
+fields.displayFavorite1.value = '';
+save();
+assert.equal(messages.length, count);
+fields.displayFavorite1.value = 'FANET:ABC123';
+fields.displayOgn1.checked = false;
+for (let i = 1; i <= 6; ++i) {
+  delete backup[`displayOgn${i}`];
+  delete backup[`displayOgnId${i}`];
+}
 delete backup.displayBackground;
 delete backup.forecastView;
 fields.importBtn = { addEventListener: () => {} };
@@ -173,6 +197,8 @@ importFile({ target: { files: [backup] } });
 assert.equal(messages.at(-1).cmd, 'save_display');
 assert.equal(messages.at(-1).displayBackground, 'white');
 assert.equal(messages.at(-1).forecastView, 2);
+assert.equal(messages.at(-1).displayOgn1, false);
+assert.equal(messages.at(-1).displayOgnId1, '');
 backup.displayBackground = 'black';
 backup.forecastView = 1;
 importFile({ target: { files: [backup] } });

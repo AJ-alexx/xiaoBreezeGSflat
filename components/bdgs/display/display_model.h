@@ -5,6 +5,7 @@
 #include "forecast_model.h"
 #include "widget_model.h"
 #include "ntfy_model.h"
+#include "ogn_model.h"
 
 namespace flat {
 
@@ -47,7 +48,7 @@ struct DisplayBackgroundState {
 };
 
 struct DisplayConfig {
-  uint32_t version = 5;
+  uint32_t version = 6;
   bool enabled = true;
   Favorite favorites[FAVORITES];
   char title[33] = {};
@@ -57,6 +58,7 @@ struct DisplayConfig {
   bool radarWeather = true;
   WidgetSettings widgets;
   DisplayBackground background = DisplayBackground::White;
+  OgnFavorite ogn[FAVORITES];
 };
 
 struct Target {
@@ -118,6 +120,9 @@ struct Snapshot {
   int targetCount = 0, weatherCount = 0;
   Target targets[MAX_TARGETS];
   Weather weather[MAX_WEATHER];
+  OgnPosition ogn[FAVORITES];
+  int ognOrder[FAVORITES] = {};
+  int ognCount = 0;
 };
 
 struct Point {
@@ -162,6 +167,9 @@ bool normalizeFavorite(const char* input, char* output, size_t capacity,
                        char* error, size_t errorSize);
 void mergeDisplayTargets(Snapshot& snapshot);
 void filterDisplayTargets(Snapshot& snapshot);
+void collectOgnFavorites(Snapshot& snapshot);
+unsigned radarAuxPage(const Snapshot& snapshot);
+bool radarAuxIsOgn(const Snapshot& snapshot);
 Point projectPosition(const Snapshot& snapshot, double lat, double lon, float range);
 bool clipRadarSegment(Point& start, Point& end);
 bool overlaps(const Rect& a, const Rect& b);

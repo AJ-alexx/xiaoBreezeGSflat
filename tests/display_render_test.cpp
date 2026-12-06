@@ -106,6 +106,37 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
 
 int main(int argc, char** argv) {
   checkPageBackground();
+  {
+    flat::Snapshot ogn;
+    ogn.config.widgets.forecast = false;
+    ogn.now = 1728043230;
+    const Pixels empty = image(ogn);
+    ogn.config.ogn[0].enabled = true;
+    strcpy(ogn.config.ogn[0].callsign, "FLRABC123");
+    strcpy(ogn.config.favorites[0].match, "FLARM:ABC123");
+    strcpy(ogn.config.favorites[0].label, "SYNTHETIC");
+    flat::collectOgnFavorites(ogn);
+    assert(image(ogn) == empty);
+    ogn.ogn[0].available = ogn.ogn[0].hasAltitude = true;
+    ogn.ogn[0].timestamp = ogn.now-30;
+    ogn.ogn[0].altitude = 1524;
+    flat::collectOgnFavorites(ogn);
+    const Pixels online = image(ogn);
+    assert(ogn.ognCount == 1 && online != empty);
+    checkBackground(ogn);
+    ogn.ogn[0].altitude = 0;
+    assert(image(ogn) != online);
+    ogn.ogn[0].hasAltitude = false;
+    assert(image(ogn) != online);
+    ogn.targetCount = 1;
+    const auto compact = flat::makeLayout(ogn, 0);
+    assert(compact.rowHeight == 198);
+    checkBackground(ogn);
+    ogn.targetCount = 0;
+    ogn.now += 150;
+    flat::collectOgnFavorites(ogn);
+    assert(ogn.ognCount == 0 && image(ogn) == empty);
+  }
   char encoded[32];
   flat::panelText(encoded, sizeof(encoded), "\xc3\x84\xc3\x96\xc3\x9c\xc3\xa4\xc3\xb6\xc3\xbc\xc3\x9f\xc2\xb0",
                   flat::PanelEncoding::Latin1);
@@ -128,7 +159,7 @@ int main(int argc, char** argv) {
   legacy.widgets.grid = true;
   legacy.widgets.forecast = false;
   auto config = loadConfig(&legacy, sizeof(legacy));
-  assert(config.version == 5 && config.enabled &&
+  assert(config.version == 6 && config.enabled &&
          config.background == flat::DisplayBackground::White);
   assert(config.widgets.forecastView == flat::ForecastView::Periods);
   assert(!strcmp(config.title, legacy.title));
@@ -138,21 +169,35 @@ int main(int argc, char** argv) {
   assert(!memcmp(config.widgets.slots, legacy.widgets.slots, sizeof(config.widgets.slots)));
   assert(config.widgets.intervalSeconds == 60 && config.widgets.radarSlot == 12);
   assert(config.widgets.grid && !config.widgets.forecast);
-  for (auto mode : {flat::DisplayBackground::White, flat::DisplayBackground::Black}) {
-    config.version = 4;
-    config.background = mode;
-    const auto migrated = loadConfig(&config, sizeof(config));
-    assert(migrated.version == 5 && migrated.background == mode);
+  LegacyDisplayConfigV5 old = {};
+  old.enabled = config.enabled;
+  memcpy(old.favorites, config.favorites, sizeof(old.favorites));
+  memcpy(old.title, config.title, sizeof(old.title));
+  old.protocols = config.protocols;
+  old.targetTypes = config.targetTypes;
+  old.favoritesOnly = config.favoritesOnly;
+  old.radarWeather = config.radarWeather;
+  old.widgets = config.widgets;
+  for (auto mode : {flat::DisplayBackground::White, flat::DisplayBackground::Black,
+                    flat::DisplayBackground::Alternating}) {
+    old.version = mode == flat::DisplayBackground::Alternating ? 5 : 4;
+    old.background = mode;
+    const auto migrated = loadConfig(&old, sizeof(old));
+    assert(migrated.version == 6 && migrated.background == mode);
     assert(migrated.widgets.slots[11].station == 47800);
     assert(!strcmp(migrated.favorites[0].label, "Pilot"));
+    assert(!migrated.ogn[0].enabled && !migrated.ogn[0].callsign[0]);
   }
-  config.version = 5;
+  config.ogn[0].enabled = true;
+  strcpy(config.ogn[0].callsign, "FNTABC123");
   config.background = flat::DisplayBackground::Alternating;
   config.widgets.forecastView = flat::ForecastView::Alternating;
   const auto restored = loadConfig(&config, sizeof(config));
   assert(restored.background == flat::DisplayBackground::Alternating &&
          restored.widgets.forecastView == flat::ForecastView::Alternating);
   assert(restored.widgets.slots[11].station == 47800);
+  assert(restored.version == 6 && restored.ogn[0].enabled &&
+         !strcmp(restored.ogn[0].callsign, "FNTABC123"));
   LegacyDisplayConfigV2 v2 = {};
   v2.version = 2;
   strcpy(v2.title, "Alt");

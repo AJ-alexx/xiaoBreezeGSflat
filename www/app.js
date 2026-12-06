@@ -312,6 +312,7 @@ function onStatus(s) {
   if (s.ntfyStatus !== undefined) setText('ntfyStatus', s.ntfyStatus);
   if (s.displayStatus !== undefined) setText('displayStatus', s.displayStatus);
   if (s.forecastStatus !== undefined) setText('forecastStatus', s.forecastStatus);
+  if (s.ognStatus !== undefined) setText('ognStatus', s.ognStatus);
   state.status = s;
   renderDiag(s.diag);
   renderNight(s.night);
@@ -1611,7 +1612,7 @@ $('saveNtfyBtn').addEventListener('click', () => {
 const DISPLAY_FIELDS = ['displayEnabled', 'displayBackground', 'forecastView', 'displayTitle', 'displayFanet', 'displayFlarm', 'displayAdsl',
   'displayParagliders', 'displayAircraft', 'displayPedestrians', 'displayOtherTargets',
   'displayFavoritesOnly', 'displayRadarWeather', ...Array.from({ length: 6 }, (_, i) =>
-  [`displayFavorite${i + 1}`, `displayLabel${i + 1}`]).flat(),
+  [`displayFavorite${i + 1}`, `displayLabel${i + 1}`, `displayOgn${i + 1}`, `displayOgnId${i + 1}`]).flat(),
   'widgetRadar', 'widgetInterval', 'widgetGrid', 'widgetForecast',
   ...Array.from({ length: 12 }, (_, i) =>
     ['widgetId', 'widgetStyle', 'widgetMinutes', 'widgetUnit', 'widgetTimezone', 'widgetPage']
@@ -1621,7 +1622,12 @@ $('displayFavorites').innerHTML = Array.from({ length: 6 }, (_, i) => `
   <div class="field"><label for="displayFavorite${i + 1}">Favorit ${i + 1}: Adresse / Name</label>
     <input type="text" id="displayFavorite${i + 1}" maxlength="48" autocomplete="off"></div>
   <div class="field"><label for="displayLabel${i + 1}">Anzeigename ${i + 1} (optional)</label>
-    <input type="text" id="displayLabel${i + 1}" maxlength="32" autocomplete="off"></div>`).join('');
+    <input type="text" id="displayLabel${i + 1}" maxlength="32" autocomplete="off"></div>
+  <label class="check"><input id="displayOgn${i + 1}" type="checkbox">
+    <span class="text">OGN anzeigen, wenn dieser Favorit nicht selbst empfangen wird</span></label>
+  <div class="field"><label for="displayOgnId${i + 1}">Exaktes OGN-Rufzeichen ${i + 1}</label>
+    <input type="text" id="displayOgnId${i + 1}" maxlength="9" placeholder="z.B. FNTABC123 / FLRABC123" autocomplete="off">
+    <small>Name allein genügt nicht. FNT/FLR/ICA/OGN + sechs Hex-Zeichen. Letzte Position/Höhe max. 3 Minuten; Flugstatus nur wenn gemeldet.</small></div>`).join('');
 $('widgetRadar').innerHTML = '<option value="0">Kein Radar-Widget</option>' +
   Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">Widget ${i + 1}</option>`).join('');
 $('displayWidgets').innerHTML = Array.from({ length: 12 }, (_, i) => `
@@ -1643,7 +1649,8 @@ $('displayWidgets').innerHTML = Array.from({ length: 12 }, (_, i) => `
   </div></details>`).join('');
 
 function displayDirty() {
-  return !!state.config && DISPLAY_FIELDS.some((field) => readField(field) !== state.config[field]);
+  return !!state.config && DISPLAY_FIELDS.some((field) =>
+    (field.startsWith('displayOgnId') ? readField(field).trim().toUpperCase() : readField(field)) !== state.config[field]);
 }
 
 function displayPayload(source) {
@@ -1663,6 +1670,13 @@ function displayPayload(source) {
     if (encoder.encode(data[`displayFavorite${i}`] || '').length > 48 ||
         encoder.encode(data[`displayLabel${i}`] || '').length > 32) {
       throw new Error('Favoriten: maximal 48 Bytes fuer Adresse/Name und 32 Bytes fuer Anzeigename.');
+    }
+    const key = `displayOgnId${i}`;
+    data[key] = (data[key] || '').toUpperCase();
+    if (typeof data[`displayOgn${i}`] !== 'boolean' ||
+        (data[key] && !/^(FNT|FLR|ICA|OGN)[0-9A-F]{6}$/.test(data[key])) ||
+        (data[`displayOgn${i}`] && (!data[key] || !data[`displayFavorite${i}`]))) {
+      throw new Error(`Favorit ${i}: OGN-Schalter, Favorit und exaktes OGN-Rufzeichen pruefen.`);
     }
   }
   if (!Number.isInteger(data.widgetRadar) || data.widgetRadar < 0 || data.widgetRadar > 12 ||
@@ -1694,13 +1708,15 @@ function onDisplayConfig(data) {
   if (!state.config) state.config = {};
   DISPLAY_FIELDS.forEach((field) => {
     const live = readField(field);
-    const current = typeof live === 'string' ? live.trim() : live;
+    const current = field.startsWith('displayOgnId') ? live.trim().toUpperCase() :
+      typeof live === 'string' ? live.trim() : live;
     if (displayPending && current === displayPending[field]) writeField(field, data[field]);
     state.config[field] = data[field];
   });
   displayPending = null;
   setText('displayStatus', data.displayStatus || '');
   setText('forecastStatus', data.forecastStatus || '');
+  setText('ognStatus', data.ognStatus || '');
   if (data.msg) toast(data.msg);
 }
 
@@ -1765,6 +1781,7 @@ function onConfig(c) {
   setText('ntfyStatus', c.ntfyStatus || '');
   setText('displayStatus', c.displayStatus || '');
   setText('forecastStatus', c.forecastStatus || '');
+  setText('ognStatus', c.ognStatus || '');
   setText('hdrName', c.deviceName || 'Groundstation');
   document.title = (c.deviceName ? c.deviceName + ' · ' : '') + 'Breezedude Groundstation';
   updateFormUi();
@@ -2901,6 +2918,10 @@ $('importFile').addEventListener('change', (event) => {
     if (data.displayEnabled !== undefined) {
       if (data.displayBackground === undefined) data.displayBackground = 'white';
       if (data.forecastView === undefined) data.forecastView = 2;
+      for (let i = 1; i <= 6; ++i) {
+        if (data[`displayOgn${i}`] === undefined) data[`displayOgn${i}`] = false;
+        if (data[`displayOgnId${i}`] === undefined) data[`displayOgnId${i}`] = '';
+      }
     }
     send(settingsPayload(settings));
     if (ntfy) send(ntfy);

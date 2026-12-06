@@ -11,7 +11,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.8** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Firmware **0.7.5-flat.9** basiert auf **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
@@ -212,6 +212,31 @@ die uebrigen Ziele. Mit Radar-Widget stehen vier Listenplaetze zur Verfuegung;
 bei vier oder mehr Favoriten blaettert die gesamte priorisierte Liste,
 damit kein Ziel dauerhaft unsichtbar bleibt. Die Einstellungen werden getrennt in NVS gespeichert,
 sind im Konfigurationsexport enthalten und benutzen den originalen Passwortschutz.
+
+Pro Favorit ist optional **OGN anzeigen, wenn dieser Favorit nicht selbst empfangen
+wird** einstellbar. Dazu das exakte OGN-Rufzeichen (`FNTABC123`, `FLRABC123`,
+`ICAABC123` oder `OGNABC123`) angeben, nicht nur den Pilotennamen.
+Die reine Empfangsverbindung zu `aprs.glidernet.org:14580` filtert diese Geraete
+und funktioniert unabhaengig vom OGN-Uplink. Frische eigene Funkdaten haben
+Vorrang, auch wenn Displayfilter sie ausblenden. OGN-Ziele werden nicht in das
+Radar oder die Funk-/Weiterleitungstabellen eingespeist.
+
+Die separate OGN-Liste zeigt Name, Online-Symbol, **letzte gemeldete Hoehe in
+Metern MSL**, Meldungsalter und einen ausdruecklich gemeldeten Bodenstatus.
+Fehlende Hoehe bleibt `--`; ohne eindeutige Flugstatusmeldung erscheint
+**Flugstatus unbekannt**. Geschwindigkeit oder Steigen werden nicht zu einem
+Flug-/Bodenstatus umgedeutet. Ohne neue Positionsmeldung bleibt der Eintrag
+bis zu **drei Minuten ab Messzeit** sichtbar; dann verschwindet er. Nicht
+empfangene Favoriten und geschuetzte OGN-Identitaeten werden nicht angezeigt.
+Bei lokalen Piloten steht die Liste rechts unten, bei mehreren OGN-Favoriten
+in Dreiergruppen. Ein eingerichtetes Radar-Widget wechselt dort mit der Liste
+im eingestellten Seitenintervall; ohne lokale Piloten ist OGN eine eigene Seite
+im normalen Seitenwechsel. Ohne sichtbare OGN-Favoriten gibt es keine OGN-Seite.
+
+Format und Hoehenbezug folgen der
+[offiziellen OGN-Protokollbeschreibung](https://github.com/glidernet/ogn-aprs-protocol/blob/main/Publishing_to_OGN.md).
+Der Online-Status bedeutet eine frische Positionsmeldung, keine garantierte
+Dauerverbindung und keine exakte Position in diesem Moment.
 
 ## Wetterstation widgets
 

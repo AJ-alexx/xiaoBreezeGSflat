@@ -39,9 +39,10 @@ void DisplayBackgroundState::presented(DisplayBackground nextMode, uint64_t next
 uint64_t displayPageKey(const Snapshot& snapshot, const Layout& layout) {
   if (snapshot.notice.visible) return (uint64_t(1) << 63) | snapshot.notice.revision;
   const WidgetPage page = widgetPage(snapshot.config.widgets, snapshot.targetCount,
-                                    snapshot.elapsedMs);
+                                    snapshot.elapsedMs, snapshot.ognCount);
   uint64_t key = uint64_t(page.kind) << 56;
-  if (page.kind == DisplayPageKind::Radar) return key | unsigned(layout.page);
+  if (page.kind == DisplayPageKind::Radar)
+    return key | (uint64_t(radarAuxPage(snapshot)) << 32) | unsigned(layout.page);
   key |= uint64_t(page.index) << 32;
   if (page.kind == DisplayPageKind::Widgets) {
     for (int i = 0; i < page.count; ++i) key |= uint64_t(page.slots[i]+1) << (i*4);
@@ -374,6 +375,40 @@ int favoriteRank(const DisplayConfig& config, const Target& target) {
   return FAVORITES;
 }
 
+void collectOgnFavorites(Snapshot& snapshot) {
+  snapshot.ognCount = 0;
+  for (int i = 0; i < FAVORITES; ++i) {
+    const OgnFavorite& favorite = snapshot.config.ogn[i];
+    if (!favorite.enabled || !ognFresh(snapshot.ogn[i], snapshot.now)) continue;
+    bool local = false, duplicate = false;
+    const int protocol = !strncmp(favorite.callsign, "FNT", 3) ? 0 :
+        !strncmp(favorite.callsign, "OGN", 3) ? 2 : 1;
+    for (int j = 0; j < snapshot.targetCount; ++j) {
+      const Target& target = snapshot.targets[j];
+      local = local || matchesFavorite(snapshot.config.favorites[i], target) ||
+          (target.protocol == protocol && !strcmp(favorite.callsign+3, target.id)) ||
+          !strcmp(favorite.callsign+3, target.sourceIds[protocol]);
+    }
+    for (int j = 0; j < snapshot.ognCount; ++j)
+      duplicate = duplicate ||
+          !strcmp(favorite.callsign, snapshot.config.ogn[snapshot.ognOrder[j]].callsign);
+    if (!local && !duplicate) snapshot.ognOrder[snapshot.ognCount++] = i;
+  }
+}
+
+unsigned radarAuxPage(const Snapshot& snapshot) {
+  const auto& widgets = snapshot.config.widgets;
+  const bool widget = snapshot.config.radarWeather && widgets.radarSlot &&
+      widgets.radarSlot <= MAX_WIDGETS && widgets.slots[widgets.radarSlot-1].station;
+  const unsigned pages = (snapshot.ognCount+2)/3 + (widget ? 1 : 0);
+  const unsigned interval = std::max(10u, unsigned(widgets.intervalSeconds))*1000;
+  return pages ? (snapshot.elapsedMs/interval)%pages : 0;
+}
+
+bool radarAuxIsOgn(const Snapshot& snapshot) {
+  return snapshot.ognCount && radarAuxPage(snapshot) < unsigned((snapshot.ognCount+2)/3);
+}
+
 const char* targetName(const Snapshot& snapshot, int index) {
   const Target& target = snapshot.targets[index];
   const int rank = favoriteRank(snapshot.config, target);
@@ -477,9 +512,9 @@ Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRan
   for (int i = 0; i < restCount; ++i) arranged[layout.pinnedCount + i] = rest[i];
   std::copy(arranged, arranged + count, layout.order);
   const WidgetSettings& widgets = snapshot.config.widgets;
-  const bool radarWidget = snapshot.config.radarWeather && widgets.radarSlot &&
+  const bool radarWidget = snapshot.ognCount || (snapshot.config.radarWeather && widgets.radarSlot &&
       widgets.radarSlot <= MAX_WIDGETS &&
-      widgets.slots[widgets.radarSlot-1].station;
+      widgets.slots[widgets.radarSlot-1].station);
   const int capacity = radarWidget ? 4 : count <= 4 ? 4 : count <= 7 ? 7 : 10;
   if (layout.pinnedCount >= capacity) {
     layout.pinnedCount = 0;
