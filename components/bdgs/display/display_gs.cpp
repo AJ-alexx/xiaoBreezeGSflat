@@ -617,7 +617,7 @@ void displayTick() {
     }
   }
   store_unlock();
-  ognRead(snapshot.ogn);
+  ognRead(snapshot.ogn, nullptr, 0, snapshot.config.ogn);
   flat::collectOgnFavorites(snapshot);
   flat::mergeDisplayTargets(snapshot);
   flat::filterDisplayTargets(snapshot);

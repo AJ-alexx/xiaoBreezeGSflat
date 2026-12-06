@@ -37,9 +37,15 @@ void ognConfigure(const flat::OgnFavorite* favorites, bool displayEnabled) {
   portEXIT_CRITICAL(&mux);
 }
 
-void ognRead(flat::OgnPosition* positions, char* text, size_t capacity) {
+void ognRead(flat::OgnPosition* positions, char* text, size_t capacity,
+             const flat::OgnFavorite* expected) {
   portENTER_CRITICAL(&mux);
-  if (positions) memcpy(positions, cached, sizeof(cached));
+  if (positions) {
+    for (int i = 0; i < flat::OGN_FAVORITES; ++i)
+      positions[i] = expected && (expected[i].enabled != configured[i].enabled ||
+          strcmp(expected[i].callsign, configured[i].callsign)) ?
+          flat::OgnPosition() : cached[i];
+  }
   if (text && capacity) snprintf(text, capacity, "%s", statusText);
   portEXIT_CRITICAL(&mux);
 }
@@ -71,6 +77,13 @@ bool ognTick(bool networkReady) {
     dropping = loggedIn = false;
     status(enabled ? "OGN wartet auf WLAN / OTA-Ende" : "OGN aus");
     return enabled;
+  }
+  if (time(nullptr) <= 1700000000) {
+    client.stop();
+    pending = used = 0;
+    dropping = loggedIn = false;
+    status("OGN wartet auf gueltige UTC-Uhrzeit (NTP)");
+    return true;
   }
   const uint32_t now = millis();
   auto fail = [&](const char* text) {

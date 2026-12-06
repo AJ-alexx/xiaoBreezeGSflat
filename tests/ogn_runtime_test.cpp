@@ -39,6 +39,13 @@ int main() {
   ognRead(positions);
   assert(positions[0].available && positions[0].hasAltitude && positions[0].altitude == 1524);
   assert(!positions[1].available);
+  flat::OgnFavorite mismatched[flat::OGN_FAVORITES];
+  mismatched[0] = config[0];
+  strcpy(mismatched[0].callsign, "FNTABC123");
+  ognRead(positions, nullptr, 0, mismatched);
+  assert(!positions[0].available);
+  ognRead(positions, nullptr, 0, config);
+  assert(positions[0].available);
   const auto timestamp = positions[0].timestamp;
   testMillis = 1000;
   assert(ognTick(false));
