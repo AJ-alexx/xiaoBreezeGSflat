@@ -338,7 +338,7 @@ void displayReadSettings(JsonDocument& response) {
       response[String("widgetMinutes")+(i+1)] = widget.minutes;
       response[String("widgetUnit")+(i+1)] = widget.unit;
       response[String("widgetTimezone")+(i+1)] = widget.timezone;
-      response[String("widgetPage")+(i+1)] = widget.page;
+      response[String("widgetPage")+(i+1)] = true;
     }
     for (int i = 0; i < flat::FAVORITES; ++i) {
       response[String("displayFavorite") + (i+1)] = panelConfig.favorites[i].match;
@@ -454,7 +454,7 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
     if (!request["widgetId"+number].is<const char*>() ||
         !request["widgetTimezone"+number].is<const char*>() ||
         !request["widgetStyle"+number].is<int>() || !request["widgetUnit"+number].is<int>() ||
-        !request["widgetMinutes"+number].is<int>() || !request["widgetPage"+number].is<bool>()) {
+        !request["widgetMinutes"+number].is<int>()) {
       error = "Bitte alle zwoelf Widget-Konfigurationen uebertragen.";
       return false;
     }
@@ -478,7 +478,11 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
     widget.style = style;
     widget.unit = unit;
     widget.minutes = minutes;
-    widget.page = request["widgetPage"+number].as<bool>();
+    if (!request["widgetPage"+number].isNull() && !request["widgetPage"+number].is<bool>()) {
+      error = "Widget: das veraltete Seitenfeld muss ein boolescher Wert sein.";
+      return false;
+    }
+    widget.page = true;
     memcpy(widget.timezone, zone.c_str(), zone.length()+1);
   }
   if (next.widgets.radarSlot &&

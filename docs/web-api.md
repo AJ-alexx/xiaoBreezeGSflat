@@ -142,7 +142,7 @@ uppercase callsign matching `(FNT|FLR|ICA|OGN)[0-9A-F]{6}`, or empty when disabl
 `status` additionally returns `displayStatus`, `forecastStatus` and `ognStatus`;
 status updates never overwrite form inputs.
 
-`save_display` is a protected command and requires all 101 existing display/widget fields
+`save_display` is a protected command and requires all 89 existing display/widget fields
 plus the twelve OGN fields for the current web client,
 with the same `auth` session token as other writes. Favorites allow 48 UTF-8 bytes,
 labels and title 32 bytes. All switches must be JSON booleans. A successful response has `type: "display_config"` and contains
@@ -196,7 +196,13 @@ The protected save/config/export protocol adds:
 | `widgetMinutes1` ... `widgetMinutes12` | Integer 30-360, in steps of 30 |
 | `widgetUnit1` ... `widgetUnit12` | Integer 0 (km/h), 1 (kt), 2 (m/s) |
 | `widgetTimezone1` ... `widgetTimezone12` | IANA name, at most 40 ASCII bytes, default `Europe/Berlin` |
-| `widgetPage1` ... `widgetPage12` | Boolean: include this slot in idle page rotation |
+| `widgetPage1` ... `widgetPage12` | Deprecated, optional boolean: accepted but ignored; config returns true for old clients |
+
+All slots with a station ID automatically participate in idle rotation and
+download scheduling, independently of `widgetRadar` / `displayRadarWeather`.
+Legacy NVS page flags and old backup values no longer suppress configured
+stations. The per-widget page checkbox is removed from the web client.
+The retained NVS byte preserves the existing settings layout.
 
 Thermal and visibility pages have been removed. The cloud page displays today
 before 12:00 local time and tomorrow from 12:00; it does not cycle forecast days.

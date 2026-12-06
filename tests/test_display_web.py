@@ -10,7 +10,7 @@ class DisplayWebTest(unittest.TestCase):
     def test_display_payload_authentication_and_utf8_limits(self):
         source = (ROOT / "www/app.js").read_text()
         functions = source[source.index("const DISPLAY_FIELDS"):
-                           source.index("function writeField")]
+                           source.index("function nameValid")]
         send = source[source.index("function send(obj)"):
                       source.index("function setConnected")]
         imports = source[source.index("$('importBtn').addEventListener"):
@@ -44,7 +44,6 @@ for (let i = 1; i <= 12; i++) {
   fields[`widgetUnit${i}`] = { value: '0' };
   fields[`widgetMinutes${i}`] = { value: '120' };
   fields[`widgetTimezone${i}`] = { value: 'Europe/Berlin' };
-  fields[`widgetPage${i}`] = { type: 'checkbox', checked: true };
 }
 for (const name of ['displayFanet', 'displayFlarm', 'displayAdsl', 'displayParagliders',
   'displayAircraft', 'displayPedestrians', 'displayOtherTargets', 'displayRadarWeather',
@@ -62,6 +61,14 @@ const context = {
 };
 vm.createContext(context);
 vm.runInContext(SOURCE, context);
+const favoriteGroups = fields.displayFavorites.innerHTML.match(/<fieldset\b[\s\S]*?<\/fieldset>/g);
+assert.equal(favoriteGroups.length, 6);
+for (let i = 1; i <= 6; ++i) {
+  assert(favoriteGroups[i - 1].includes(`id="displayFavorite${i}"`));
+  assert(favoriteGroups[i - 1].includes(`id="displayOgn${i}" type="checkbox"`));
+  assert(favoriteGroups[i - 1].includes(`id="displayOgnId${i}"`));
+}
+assert(!fields.displayWidgets.innerHTML.includes('widgetPage'));
 save();
 assert.equal(messages.length, 1);
 assert.equal(messages[0].cmd, 'save_display');
@@ -72,6 +79,7 @@ assert.equal(messages[0].displayBackground, 'white');
 assert.equal(messages[0].forecastView, 2);
 assert.equal(messages[0].displayFavoritesOnly, false);
 assert.equal(messages[0].displayFanet, true);
+assert(!('widgetPage1' in messages[0]));
 for (let i = 1; i <= 6; i++) {
   assert.equal(messages[0][`displayFavorite${i}`], `FANET:00000${i}`);
   assert.equal(messages[0][`displayLabel${i}`], `Pilot ${i}`);
@@ -159,6 +167,9 @@ fields.displayOgnId1.value = ' flrabc123 ';
 save();
 assert.equal(messages.at(-1).displayOgn1, true);
 assert.equal(messages.at(-1).displayOgnId1, 'FLRABC123');
+context.setText = () => {};
+vm.runInContext('onDisplayConfig('+JSON.stringify(messages.at(-1))+')', context);
+assert.equal(fields.displayOgn1.checked, true);
 let count = messages.length;
 fields.displayOgnId1.value = 'FLRABC123/FLR000001';
 save();

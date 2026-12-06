@@ -17,7 +17,7 @@ struct WidgetConfig {
   uint16_t minutes = 120;
   uint8_t style = 0;  // Bit 0: windrose; bit 1: hide timeline.
   uint8_t unit = 0;
-  bool page = true;
+  bool page = true;  // Retained for old NVS layout; all configured stations now rotate.
   char timezone[41] = "Europe/Berlin";
 };
 

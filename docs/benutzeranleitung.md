@@ -300,8 +300,8 @@ passen. Ohne passende Favoriten bleibt die Pilotenanzeige leer.
 
 ### OGN-Favoriten ohne eigenen Funkempfang
 
-Aktiviere beim betreffenden Favoriten **OGN anzeigen, wenn dieser Favorit nicht
-selbst empfangen wird** und trage dessen **exaktes OGN-Rufzeichen** ein:
+Aktiviere direkt im Bereich des betreffenden Favoriten **OGN fuer diesen Piloten
+abfragen** und trage dessen **exaktes OGN-Rufzeichen** ein:
 `FNTABC123`, `FLRABC123`, `ICAABC123` oder `OGNABC123`. Die sechs Zeichen nach
 dem Praefix sind die Hex-Adresse des Geraets. Ein Name allein ist nicht
 eindeutig. Speichere mit **Display speichern**. WLAN und gueltige NTP-Uhrzeit
@@ -381,9 +381,12 @@ keine Beispielstation ist fest vorgegeben.
 3. Oeffne den gewuenschten Widget-Eintrag und trage die ID ein. Mit und ohne
    fuehrendes `w` ist moeglich.
 4. Stelle Darstellung, Zeitraum, Einheit und Zeitzone ein.
-5. Entscheide, ob dieser Eintrag auch ohne Piloten auf den Widgetseiten
-   erscheinen soll.
-6. Klicke **Display speichern** und pruefe die Bestaetigung.
+5. Klicke **Display speichern** und pruefe die Bestaetigung.
+
+Jeder Eintrag mit ausgefuellter Stations-ID erscheint automatisch im
+Seitenwechsel, wenn keine lokalen Piloten angezeigt werden.
+Ein zusaetzlicher Seiten-Schalter ist nicht erforderlich. Eine leere ID
+entfernt das Widget; die Auswahl des Radar-Widgets ist davon unabhaengig.
 
 | Einstellung je Eintrag | Bedeutung |
 |---|---|
@@ -392,7 +395,6 @@ keine Beispielstation ist fest vorgegeben.
 | **Zeitraum (Minuten)** | Rueckblick von 30 bis 360 Minuten in 30-Minuten-Schritten |
 | **Einheit** | km/h, Knoten oder m/s; fuer jeden Eintrag separat |
 | **IANA-Zeitzone** | Zeitzone der Widget-Uhrzeiten; fuer Deutschland normalerweise `Europe/Berlin` |
-| **Ohne Piloten auf eigener Widgetseite anzeigen** | Diesen Eintrag in den Seitenwechsel aufnehmen |
 
 Verlauf und Windrose kannst du damit fuer jeden Eintrag unabhaengig ein- oder
 ausblenden. Ohne Verlauf bleiben die aktuellen Werte und gegebenenfalls die
@@ -449,8 +451,8 @@ Aktiviere **Widget im Radar aktivieren** und waehle unter
 Dieser braucht eine ausgefuellte Stations-ID.
 
 Die Auswahl bleibt fest: Das Radar wechselt nicht selbst zwischen allen
-zwoelf Eintraegen. Ob derselbe Eintrag zusaetzlich auf den Widgetseiten
-erscheint, bestimmst du mit dessen eigener Seiten-Auswahl.
+zwoelf Eintraegen. Alle Eintraege mit Stations-ID erscheinen unabhaengig
+von dieser Radar-Auswahl automatisch auf den Widgetseiten ohne lokale Piloten.
 
 **Empfangene Funk-Wetterstationen sind davon getrennt:** Sie bleiben unter
 **Dashboard / Weather stations** sichtbar und werden wie eingestellt
@@ -465,10 +467,10 @@ Sind keine mehr vorhanden, gelten die Einstellungen im Untermenue
 
 | Gewuenschte Anzeige | So einstellen |
 |---|---|
-| Nur Wetterseiten | Bei allen Widgets die eigene Widgetseite abwaehlen; **Wetterbericht und Wolken im Seitenwechsel anzeigen** einschalten |
-| Nur ein Widget | Nur diesen Eintrag fuer die Widgetseiten auswaehlen; Wetterbericht ausschalten |
-| Mehrere Widgets einzeln nacheinander | Gewuenschte Eintraege fuer Widgetseiten auswaehlen; **Kachelansicht** und Wetterbericht ausschalten |
-| Widgets einzeln und Wetterbericht im Wechsel | Gewuenschte Eintraege auswaehlen; Kachelansicht ausschalten; Wetterbericht einschalten |
+| Nur Wetterseiten | Widget-IDs leer lassen; **Wetterbericht und Wolken im Seitenwechsel anzeigen** einschalten |
+| Nur ein Widget | Nur bei diesem Eintrag eine Stations-ID eintragen; Wetterbericht ausschalten |
+| Mehrere Widgets einzeln nacheinander | Gewuenschte Stations-IDs eintragen; **Kachelansicht** und Wetterbericht ausschalten |
+| Widgets einzeln und Wetterbericht im Wechsel | Gewuenschte Stations-IDs eintragen; Kachelansicht ausschalten; Wetterbericht einschalten |
 | Mehrere Widgets zusammen | **Kachelansicht** einschalten; Wetterbericht nach Wunsch ein- oder ausschalten |
 
 **Seitenwechsel ohne angezeigte Piloten (Sekunden)** bestimmt die
@@ -476,7 +478,7 @@ Anzeigedauer einer Seite: 10-120 Sekunden in 10er-Schritten.
 Die Widgets erscheinen in der Reihenfolge ihrer Eintraege, danach folgen
 gegebenenfalls Wetterbericht und Wolkenverteilung.
 Alle Wetterseiten werden gemeinsam ein- und ausgeschaltet. Bei nur einer
-aktivierten Widgetseite ohne Wetterseiten bleibt diese stehen.
+eingetragenen Wetterstation ohne Wetterseiten bleibt deren Widget stehen.
 
 ![Beispiel: vier Widgets gemeinsam auf einer Seite](images/bedienung-widgetkacheln.png)
 
@@ -484,12 +486,12 @@ aktivierten Widgetseite ohne Wetterseiten bleibt diese stehen.
 oben mit Verlauf, unten ohne Verlauf, jeweils ohne und mit Windrose.
 Im Alltag kannst du dafuer vier unterschiedliche Stationen waehlen.*
 
-Es stehen **bis zu vier Widgets auf einer Kachelseite**. Zwoelf ausgewaehlte
+Es stehen **bis zu vier Widgets auf einer Kachelseite**. Zwoelf eingetragene
 Eintraege ergeben drei Kachelseiten oder zwoelf Einzelseiten; mit
-eingeschalteten Wetterseiten kommen vier weitere Seiten dazu, bei beiden
-Wetterbericht-Ansichten im Wechsel insgesamt fuenf.
+eingeschalteten Wetterseiten kommen zwei weitere Seiten dazu, bei beiden
+Wetterbericht-Ansichten im Wechsel insgesamt drei.
 
-Sind keine Widgetseiten und kein Wetterbericht ausgewaehlt, erscheint
+Sind keine Widget-IDs eingetragen und ist der Wetterbericht ausgeschaltet, erscheint
 **Keine Widgetseiten aktiviert**. Sobald wieder ein passendes Pilotenziel
 angezeigt wird, kehrt die Anzeige automatisch zum Radar zurueck.
 
@@ -652,9 +654,9 @@ WLAN-Oberflaeche wird in dieser Ausgabe nicht angeboten.
 | Nach dem letzten Empfang bleibt das Radar noch stehen. | Ein Ziel bleibt bis zu drei Minuten nach der letzten Positionsmeldung sichtbar. Danach beginnt der Seitenwechsel. |
 | Ich habe etwas geaendert, aber das Display reagiert nicht. | **Display speichern** statt nur **Save** verwendet? Erfolgsmeldung abgewartet? Die Anzeige aktualisiert sich nicht sofort; einige Sekunden warten. |
 | Das Bild bleibt trotz ausgeschaltetem Display sichtbar. | Das letzte Bild kann stehen bleiben. Zum Aktualisieren **Display aktiv** wieder einschalten und speichern. |
-| Ein Widget fehlt. | Richtige Stations-ID? Fuer Widgetseiten ausgewaehlt oder als Radar-Widget gewaehlt? Internet und angezeigten Fehler pruefen. |
+| Ein Widget fehlt. | Richtige Stations-ID? Bei lokalen Piloten: als Radar-Widget ausgewaehlt und dort aktiviert? Internet und angezeigten Fehler pruefen. |
 | Das Widget zeigt alte Werte. | Messalter im Widget und **Abruf vor ...** darunter getrennt pruefen. Auch die Wetterstation selbst kann laenger keine neue Messung geliefert haben. |
-| Es steht **Keine Widgetseiten aktiviert** da. | Mindestens einen ausgefuellten Widget-Eintrag fuer Seiten auswaehlen oder den Wetterbericht einschalten. |
+| Es steht **Keine Widgetseiten aktiviert** da. | Mindestens eine Widget-Stations-ID eintragen oder den Wetterbericht einschalten. |
 | Der Wetterbericht passt zum falschen Ort. | Gespeicherten Standort unter **Station** pruefen. Die Widget-ID bestimmt nicht den Vorhersageort. |
 | ntfy zeigt keinen Text oder sendet keine Bestaetigung. | ntfy aktiviert und separat gespeichert? Server, Thema, Internet und Statuszeile pruefen. Der Token muss Lesen und Schreiben erlauben. Fuer Text **Display aktiv** einschalten. |
 | Statt Radar oder Wetter sehe ich nur einen Text. | Eine ntfy-Daueranzeige ist aktiv. **Stopp** ins abonnierte Thema senden oder die angegebene Dauer abwarten. |

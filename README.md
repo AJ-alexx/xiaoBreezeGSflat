@@ -11,7 +11,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.9** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Firmware **0.7.5-flat.10** basiert auf **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
@@ -212,8 +212,9 @@ bei vier oder mehr Favoriten blaettert die gesamte priorisierte Liste,
 damit kein Ziel dauerhaft unsichtbar bleibt. Die Einstellungen werden getrennt in NVS gespeichert,
 sind im Konfigurationsexport enthalten und benutzen den originalen Passwortschutz.
 
-Pro Favorit ist optional **OGN anzeigen, wenn dieser Favorit nicht selbst empfangen
-wird** einstellbar. Dazu das exakte OGN-Rufzeichen (`FNTABC123`, `FLRABC123`,
+Pro Favorit ist optional **OGN fuer diesen Piloten abfragen** einstellbar.
+Der Schalter steht direkt im jeweiligen Favoritenbereich.
+Dazu das exakte OGN-Rufzeichen (`FNTABC123`, `FLRABC123`,
 `ICAABC123` oder `OGNABC123`) angeben, nicht nur den Pilotennamen.
 Die reine Empfangsverbindung zu `aprs.glidernet.org:14580` filtert diese Geraete
 und funktioniert unabhaengig vom OGN-Uplink. Frische eigene Funkdaten haben
@@ -242,13 +243,14 @@ Dauerverbindung und keine exakte Position in diesem Moment.
 Unter **Display / Wetterstation widgets** sind **zwoelf unabhaengige Eintraege**
 moeglich. Jeder hat seine eigene Stations-ID, Ansicht mit/ohne Verlauf und
 mit/ohne Windrose, Rueckschau
-(30-360 Minuten in 30er-Schritten), Einheit (km/h, kt, m/s), IANA-Zeitzone und
-Auswahl fuer die Widgetseiten. Alle IDs sind anfangs leer; Beispielstationen
+(30-360 Minuten in 30er-Schritten), Einheit (km/h, kt, m/s) und IANA-Zeitzone.
+Alle Widgets mit eingetragener ID erscheinen automatisch im Seitenwechsel;
+ein zusaetzlicher Seiten-Haken entfaellt. Alle IDs sind anfangs leer; Beispielstationen
 sind nicht fest in der Firmware hinterlegt. `47800` und `w47800` sind gleichwertig.
 
 Ein bestimmter Eintrag kann rechts unten im Radar stehen. Die Pilotenliste
 darueber blaettert, das Radar bleibt bei passenden Piloten dauerhaft sichtbar.
-Ohne angezeigte Piloten erscheinen die ausgewaehlten Widgets einzeln nacheinander
+Ohne angezeigte Piloten erscheinen alle eingetragenen Widgets einzeln nacheinander
 oder als Kacheln mit **bis zu vier Widgets je Seite**. Zwoelf Stationen ergeben
 damit zwoelf Einzel- oder drei Kachelseiten. Der Wetterseiten-Schalter aktiviert
 zusaetzlich den Wetterbericht und die Wolkenseite. Bei beiden
@@ -257,7 +259,7 @@ Wetterbericht-Ansichten sind es insgesamt drei statt zwei Wetterseiten.
 10 bis 120 Sekunden in 10er-Schritten, standardmaessig 30 Sekunden. Die Auswahl
 gilt fuer Widget-, Wetter- und Wolkenseiten ohne angezeigte Piloten; die
 schonende Vollrefresh-Taktung ist davon unabhaengig.
-Sind weder Widgetseiten noch Wetterbericht aktiviert, erscheint ein expliziter
+Sind keine Widget-IDs eingetragen und ist der Wetterbericht ausgeschaltet, erscheint ein expliziter
 Konfigurationshinweis statt einer unerwuenschten Ersatzseite.
 
 Die Firmware laedt die originalen SVGs von `https://breezedude.de/widget/ID.svg`

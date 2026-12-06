@@ -38,6 +38,9 @@ int main() {
     }
     settings.forecast = false;
     for (auto& slot : settings.slots) slot.page = false;
+    assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Widgets);
+    assert(widgetPage(settings, 0, 0).count == 4);
+    for (auto& slot : settings.slots) slot.station = 0;
     assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Empty);
     settings.forecast = true;
     settings.forecastView = ForecastView::Daily;
@@ -49,7 +52,7 @@ int main() {
     assert(widgetPage(settings, 0, 30000).forecastView == ForecastView::Periods);
     assert(widgetPage(settings, 0, 60000).kind == DisplayPageKind::Clouds);
     assert(widgetPage(settings, 0, 90000).forecastView == ForecastView::Daily);
-    settings.slots[0].page = true;
+    settings.slots[0].station = 47800;
     const auto daily = widgetPage(settings, 0, 30000);
     const auto periods = widgetPage(settings, 0, 60000);
     assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Widgets);

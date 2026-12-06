@@ -414,6 +414,7 @@ tr.detail td { padding: 0 16px 16px !important; background: var(--surface-2); wh
 
 /* --- forms ------------------------------------------------------------------- */
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 14px; }
+.display-favorite { margin: 14px 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field.full { grid-column: 1 / -1; }
 .field > label, .field-label { font-size: 0.82rem; color: var(--muted); font-weight: 550; }

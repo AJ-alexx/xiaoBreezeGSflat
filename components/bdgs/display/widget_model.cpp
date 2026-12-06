@@ -58,7 +58,7 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   if (targetCount) { page.kind = DisplayPageKind::Radar; return page; }
   int eligible[MAX_WIDGETS], count = 0;
   for (int i = 0; i < MAX_WIDGETS; ++i)
-    if (config.slots[i].station && config.slots[i].page) eligible[count++] = i;
+    if (config.slots[i].station) eligible[count++] = i;
   const int size = config.grid ? WIDGET_PAGE_SIZE : 1;
   const int widgetPages = (count+size-1)/size;
   const int forecastPages = !config.forecast ? 0 :

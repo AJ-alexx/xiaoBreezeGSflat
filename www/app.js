@@ -1615,19 +1615,23 @@ const DISPLAY_FIELDS = ['displayEnabled', 'displayBackground', 'forecastView', '
   [`displayFavorite${i + 1}`, `displayLabel${i + 1}`, `displayOgn${i + 1}`, `displayOgnId${i + 1}`]).flat(),
   'widgetRadar', 'widgetInterval', 'widgetGrid', 'widgetForecast',
   ...Array.from({ length: 12 }, (_, i) =>
-    ['widgetId', 'widgetStyle', 'widgetMinutes', 'widgetUnit', 'widgetTimezone', 'widgetPage']
+    ['widgetId', 'widgetStyle', 'widgetMinutes', 'widgetUnit', 'widgetTimezone']
       .map(prefix => `${prefix}${i + 1}`)).flat()];
 let displayPending = null;
 $('displayFavorites').innerHTML = Array.from({ length: 6 }, (_, i) => `
-  <div class="field"><label for="displayFavorite${i + 1}">Favorit ${i + 1}: Adresse / Name</label>
+  <fieldset class="display-favorite"><legend>Favorit ${i + 1}</legend><div class="form-grid">
+  <div class="field"><label for="displayFavorite${i + 1}">Adresse / Name</label>
     <input type="text" id="displayFavorite${i + 1}" maxlength="48" autocomplete="off"></div>
-  <div class="field"><label for="displayLabel${i + 1}">Anzeigename ${i + 1} (optional)</label>
+  <div class="field"><label for="displayLabel${i + 1}">Anzeigename (optional)</label>
     <input type="text" id="displayLabel${i + 1}" maxlength="32" autocomplete="off"></div>
+  </div>
   <label class="check"><input id="displayOgn${i + 1}" type="checkbox">
-    <span class="text">OGN anzeigen, wenn dieser Favorit nicht selbst empfangen wird</span></label>
-  <div class="field"><label for="displayOgnId${i + 1}">Exaktes OGN-Rufzeichen ${i + 1}</label>
+    <span class="text">OGN für diesen Piloten abfragen
+      <small>Position und gemeldete Höhe anzeigen, wenn die Bodenstation ihn nicht selbst empfängt.</small></span></label>
+  <div class="field"><label for="displayOgnId${i + 1}">Exaktes OGN-Rufzeichen</label>
     <input type="text" id="displayOgnId${i + 1}" maxlength="9" placeholder="z.B. FNTABC123 / FLRABC123" autocomplete="off">
-    <small>Name allein genügt nicht. FNT/FLR/ICA/OGN + sechs Hex-Zeichen. Letzte Position/Höhe max. 3 Minuten; Flugstatus nur wenn gemeldet.</small></div>`).join('');
+    <small>Name allein genügt nicht. FNT/FLR/ICA/OGN + sechs Hex-Zeichen. Letzte Position/Höhe max. 3 Minuten; Flugstatus nur wenn gemeldet.</small></div>
+  </fieldset>`).join('');
 $('widgetRadar').innerHTML = '<option value="0">Kein Radar-Widget</option>' +
   Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">Widget ${i + 1}</option>`).join('');
 $('displayWidgets').innerHTML = Array.from({ length: 12 }, (_, i) => `
@@ -1644,8 +1648,6 @@ $('displayWidgets').innerHTML = Array.from({ length: 12 }, (_, i) => `
       <option value="0">km/h</option><option value="1">Knoten</option><option value="2">m/s</option></select></div>
     <div class="field"><label for="widgetTimezone${i + 1}">IANA-Zeitzone</label>
       <input id="widgetTimezone${i + 1}" type="text" maxlength="40" value="Europe/Berlin"></div>
-    <label class="check"><input id="widgetPage${i + 1}" type="checkbox" checked>
-      <span class="text">Ohne Piloten auf eigener Widgetseite anzeigen</span></label>
   </div></details>`).join('');
 
 function displayDirty() {

@@ -119,7 +119,7 @@ void runWidgets(void*) {
     if (!displayWidgetSettings(settings, enabled)) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
     for (int i = 0; i < flat::MAX_WIDGETS; ++i) {
       const auto requested = settings.slots[i];
-      const bool wanted = requested.station && (requested.page || settings.radarSlot == i+1);
+      const bool wanted = requested.station != 0;
       const uint32_t now = millis();
       xSemaphoreTake(mutex, portMAX_DELAY);
       CachedWidget& item = cache[i];

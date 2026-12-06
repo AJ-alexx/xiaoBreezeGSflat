@@ -550,14 +550,15 @@
         <label class="check"><input type="checkbox" id="widgetGrid"><span class="text">Kachelansicht: bis zu vier Widgets je Seite statt einzeln nacheinander</span></label>
         <label class="check"><input type="checkbox" id="widgetForecast"><span class="text">Wetterbericht und Wolken im Seitenwechsel anzeigen</span></label>
         <p class="hint">Solange passende Piloten empfangen werden, bleibt das Radar sichtbar.
-          Ohne Piloten wechseln die ausgewaehlten Widgetseiten und optional Wetterbericht und Wolkenseite.
+          Ohne angezeigte Piloten erscheinen alle Widgets mit eingetragener Stations-ID automatisch
+          im Seitenwechsel, dazu optional Wetterbericht und Wolkenseite. Die Radar-Auswahl ist unabhaengig.
           Wolken: vor 12 Uhr heute, ab 12 Uhr morgen (Ortszeit). Die Wolkenraster zeigen Bedeckung,
           nicht Schichtdicke. Hoehen sind grobe Modellbereiche; fehlende Werte bleiben sichtbar.
           Internet und NTP-Uhrzeit erforderlich; Abruf hoechstens einmal pro Minute je Widget.
           Farben werden fuer Schwarz-Weiss gerastert. Keine Mausfunktionen auf dem E-Paper.</p>
         <div id="displayWidgets"></div>
       </details>
-      <div class="form-grid" id="displayFavorites"></div>
+      <div id="displayFavorites"></div>
       <p class="hint">Sechs Favoriten in dieser Reihenfolge: FANET:ABC123, FLARM:ABC123,
         ADSL:ABC123, sechsstellige Hex-Adresse oder exakter empfangener Name.
         Unterschiedliche Adressen desselben Piloten gemeinsam eintragen, z.B.
