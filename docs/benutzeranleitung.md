@@ -1,743 +1,305 @@
-# Benutzeranleitung
+# Bodenstation bedienen
 
-[Diese Anleitung als PDF herunterladen](benutzeranleitung.pdf).
+[Bebilderte Anleitung als PDF herunterladen](benutzeranleitung.pdf).
 
-Diese Anleitung erklaert die Bedienung, die Einstellungen im WLAN-Menue und die
-Anzeigen auf dem Bildschirm. Die englischen Menuebezeichnungen stehen jeweils
-dabei, damit du sie in der Oberflaeche wiederfindest.
+**Flugverkehr beobachten, Wetter ansehen, Lieblingspiloten verfolgen und
+eigene Nachrichten anzeigen.** Diese Anleitung zeigt nur die Bedienung
+der fertigen Station.
 
-**Wichtig:** Die Anzeige ist eine Orientierungshilfe, kein Kollisionswarner
-und keine Flugwetterberatung. Fehlende Ziele bedeuten nicht, dass die Umgebung
-frei von Flugverkehr ist.
+Alle Bilder sind Beispiele, **keine aktuellen Flug- oder Wetterdaten**.
+Die Station ist **kein Kollisionswarner und keine Flugwetterberatung**.
 
-## Inhalt
+## 1. Starten und einstellen
 
-- [WLAN-Menue oeffnen und Einstellungen speichern](#wlan-menue-oeffnen-und-einstellungen-speichern)
-- [Die vier Hauptbereiche](#die-vier-hauptbereiche)
-- [Station und WLAN einrichten](#station-und-wlan-einrichten)
-- [Nachrichten mit ntfy anzeigen](#nachrichten-mit-ntfy-anzeigen)
-- [Funkempfang und Datenfreigabe](#funkempfang-und-datenfreigabe)
-- [Display, Filter und Favoriten](#display-filter-und-favoriten)
-- [Das Radar verstehen](#das-radar-verstehen)
-- [Bis zu zwoelf Wetterstation-Widgets einrichten](#bis-zu-zwoelf-wetterstation-widgets-einrichten)
-- [Seitenwechsel ohne angezeigte Piloten](#seitenwechsel-ohne-angezeigte-piloten)
-- [Wetterbericht lesen](#wetterbericht-lesen)
-- [Weitere WLAN-Funktionen](#weitere-wlan-funktionen)
-- [Haeufige Fragen](#haeufige-fragen)
+1. Station einschalten. Handy mit **BD-Groundstation** verbinden;
+   anfaengliches WLAN-Passwort: **configureme**. Bei einer bereits eingerichteten
+   Station gelten deren WLAN-Name und Passwort.
+2. Im Browser **http://192.168.4.1/** oeffnen. Im Heimnetz stattdessen die
+   Stations-IP verwenden: auf der Stationsuebersicht oder im Router ablesen.
+3. **Settings** oeffnen, bei Passwortschutz zuerst **Unlock**.
 
-## WLAN-Menue oeffnen und Einstellungen speichern
+![WLAN verbinden, Browser oeffnen und den passenden Menuebereich waehlen](images/bedienung-menue.png)
 
-1. Verbinde dein Handy, Tablet oder deinen Computer mit dem WLAN der Station.
-   Nach einer Neueinrichtung heisst es **BD-Groundstation**, das anfaengliche
-   WLAN-Passwort lautet **configureme**.
-2. Oeffne im Browser **http://192.168.4.1/**. Ist die Station bereits in deinem
-   Heimnetz, kannst du auch ihre dort zugewiesene Adresse verwenden. Die Adresse
-   findest du bei Bedarf in der Geraeteliste deines Routers.
-3. Waehle **Settings** fuer die Einstellungen. Bei gesetztem Zugriffspasswort
-   zuerst **Unlock** waehlen und das Passwort eingeben.
-4. Aendere die gewuenschten Werte und speichere sie. Warte auf die Bestaetigung
-   oder eine Fehlermeldung.
+*Wegweiser zum WLAN-Menue; vereinfachte Darstellung, kein Bildschirmfoto.*
 
-**Getrennt speichern:** Station, WLAN, Datenfreigabe und
-Funkempfang werden mit **Save** unten gespeichert. Displayeinstellungen,
-Favoriten und saemtliche Widgets werden gemeinsam mit **Display speichern**
-im Bereich **Display** gespeichert. Nachrichten-Einstellungen haben den
-eigenen Knopf **ntfy speichern**. Nur das Aufklappen oder Wechseln einer
-Seite speichert noch nichts.
-
-**Discard** verwirft nicht gespeicherte allgemeine Einstellungen. Es ist kein
-Rueckgaengig-Knopf fuer bereits gespeicherte Werte oder fuer den Displaybereich.
-Nach geaenderten WLAN-Einstellungen kann die Verbindung abbrechen; verbinde
-dich dann mit dem neu eingestellten WLAN erneut.
-
-## Die vier Hauptbereiche
-
-| Bereich | Was du dort findest |
+| Bereich im Browser | Damit kannst du ... |
 |---|---|
-| **Dashboard** | Empfangene Wetterstationen, Flugverkehr, Empfangsaktivitaet und Verbindungsuebersicht |
-| **Tools** | Anzeige laufender Sensoraktualisierungen, Repeater-Auswertung und OGN-Meldungen |
-| **Settings** | Station, WLAN, Datenfreigabe, Funkempfang, Nachtmodus, Display und Zugriffsschutz |
-| **System** | Stationsstatus, Portalverknuepfung, Neustart sowie Sichern und Wiederherstellen der Einstellungen |
+| **Dashboard** | Empfangene Wetterstationen und Flugziele ansehen; Wetterstation fuer Details anklicken. |
+| **Tools** | Sensor-Updatefortschritt, Repeater-Auswertung und OGN-Meldungen ansehen. |
+| **Settings** | Standort, WLAN, Funk, Display und ntfy einstellen. |
+| **System** | Status ansehen, Einstellungen sichern und Station neu starten. |
 
-Die Kopfzeile und Hinweise zeigen unter anderem den Verbindungszustand.
-**Read only** bedeutet, dass du ansehen, aber ohne Freigabe nichts aendern
-kannst. Eine Freigabe gilt nur fuer begrenzte Zeit in diesem Browser.
+**Erste Einrichtung:** Unter **Station** Name (3-9 Buchstaben/Ziffern),
+**Latitude / Longitude** und **Elevation (m MSL)** eintragen.
+Die Hoehe ist ueber dem Meer. Unter **WiFi / Network / Password**
+das Internet-WLAN eintragen; **Scan** hilft bei der Auswahl.
+Der Stationsstandort bestimmt Radarentfernungen und Wettervorhersage.
 
-## Station und WLAN einrichten
+**Richtig speichern:** Allgemeine Einstellungen mit **Save**;
+Display, Widgets und Favoriten mit **Display speichern**;
+ntfy mit **ntfy speichern**. Immer die Erfolgsmeldung abwarten.
+Bei WLAN-Aenderungen gegebenenfalls neu verbinden.
 
-### Station
+---
 
-Unter **Settings / Station** traegst du Folgendes ein:
+## 2. Den Seiten-Taster bedienen
 
-| Einstellung | Bedeutung |
+![Kurzer Druck haelt die naechste Seite fest, langes Halten startet die Automatik](images/bedienung-taster.png)
+
+*Der Seiten-Taster blaettert; das Display ist kein Touchscreen.*
+
+| Bedienung | Was passiert? |
 |---|---|
-| **Name** | Stationsname, 3-9 Buchstaben oder Ziffern; keine Leerzeichen |
-| **Latitude / Longitude** | Genauer Standort der Station, nicht der Standort deines Handys |
-| **Elevation (m MSL)** | Hoehe des Stationsstandorts ueber dem Meer |
-| **Choose on map** | Standort auf der Karte auswaehlen und uebernehmen; die Kartenfunktion benoetigt Internet |
+| **Kurz druecken und loslassen** | Eine Seite weiter. Diese Ansicht bleibt stehen; die Daten werden weiterhin aktualisiert. |
+| **Erneut kurz druecken** | Zur naechsten Seite blaettern, auch bei laufendem Funkempfang. |
+| **Laenger als 3 Sekunden halten** | Zur Automatik zurueck. Beim Loslassen wird nicht nochmals geblaettert. |
 
-Der Standort bestimmt die Entfernungen im Radar und den Ort der
-Wettervorhersage. Solange Name und Standort nicht vollstaendig eingerichtet
-sind, bleiben bestimmte Empfangs- und Freigabeoptionen gesperrt. Beachte den
-Hinweis im Menue.
+**Manueller Umlauf:** Radar, eingerichtete Widgetseiten, eingeschaltete
+Wetter-/Wolkenseiten, verfuegbare OGN-Favoriten, eingeschaltete Uhrseite,
+zuletzt **Stationsuebersicht**. Danach wieder Radar.
+Nicht eingerichtete oder nicht verfuegbare Seiten werden ausgelassen.
 
-### WiFi
+**Automatik:** Passende Flugziele haben Vorrang mit dem Radar.
+Ohne passende Ziele wechseln die eingerichteten Seiten, normalerweise alle
+30 Sekunden. Die Stationsuebersicht erscheint **nur beim manuellen Blaettern**.
+Nach einem Neustart ist wieder Automatik aktiv.
 
-**Network** und **Password** sind die Zugangsdaten des WLANs, ueber das die
-Station ins Internet gelangen soll. Mit **Scan** suchst du verfuegbare Netze.
-**Show** blendet ein Passwort voruebergehend ein.
+**Bei einer ntfy-Nachricht:** Kurz druecken verlaesst den Text und blendet
+diese Nachricht aus. Eine neue Nachricht hat wieder Vorrang.
+Langes Halten zeigt die bisherige Nachricht wieder, sofern sie noch laeuft.
 
-Unter **Access point** legst du Name und Passwort des eigenen Stations-WLANs
-fest. Dieses Passwort ist nicht dasselbe wie der Zugriffsschutz fuer
-Einstellungen.
+**Geduld:** E-Paper braucht mehrere Sekunden. Kurzes Schwarz-Weiss-Blinken
+ist normal. In der manuellen Ansicht pausieren auch automatische Listenwechsel.
 
-| Auswahl | Verhalten |
-|---|---|
-| **Access Point (AP) always on** | Das Stations-WLAN bleibt dauerhaft erreichbar |
-| **Turn on the AP for 3 minutes ...** | Nach Neustart oder Tastenbetaetigung zeitweise einschalten; bei verbundenem Geraet bleibt es an |
-| Keine dieser Optionen | Das Stations-WLAN oeffnet, solange keine Verbindung zum eingestellten WLAN besteht |
+---
 
-Die beiden Einschaltoptionen schliessen sich gegenseitig aus. Ein dauerhaftes
-Stations-WLAN erhoeht den Stromverbrauch.
+## 3. Radar und Lieblingspiloten
 
-## Nachrichten mit ntfy anzeigen
+![Radar mit Flugspuren, Pilotenliste und einem Wetter-Widget rechts unten](images/bedienung-radar.png)
 
-Mit ntfy kannst du aus der ntfy-App oder ueber deinen ntfy-Server einen
-Text auf den Bildschirm senden. Die Station bestaetigt den Empfang im
-selben abonnierten Thema. Internet, eine gueltige Uhrzeit und ein
-eingeschaltetes Display sind fuer die normale Nutzung erforderlich.
+*Beispiel: Norden oben, Bodenstation in der Mitte, Pilotenliste rechts.*
 
-### Einrichten
+**Entfernung:** Beschriftete Kreise zeigen den Abstand zur Station.
+Der Massstab passt sich automatisch an. Die Spuren zeigen die letzten
+drei Minuten empfangener Positionen, keinen lueckenlos gemessenen Flugweg.
 
-Oeffne **Settings / ntfy-Nachrichten**, direkt unter **WiFi**.
+**Pilotenliste:** Name, Hoehe ueber dem Meer, Entfernung und je nach Platz
+weitere Flugdaten. Erkannte gelandete Gleitschirme erscheinen als Fussgaenger.
+**Nach drei Minuten ohne neue Position verschwindet ein Ziel**, auch ein Favorit.
+Keine Anzeige bedeutet nicht: kein Flugverkehr.
 
-| Einstellung | Was du eintraegst |
-|---|---|
-| **ntfy aktivieren** | Nachrichtenempfang ein- oder ausschalten |
-| **ntfy-Server** | Standardmaessig `https://ntfy.sh`, alternativ dein eigener HTTPS-Server; kein abschliessender Schraegstrich |
-| **Abonniertes Thema** | Dein Themenname, maximal 64 Buchstaben, Ziffern, Bindestriche oder Unterstriche |
-| **Zugriffstoken (optional)** | Bei einem geschuetzten Thema einen Token mit Lese- und Schreibberechtigung fuer dieses Thema |
-| **Gespeicherten Token entfernen** | Den bisherigen Token loeschen; ohne diese Auswahl behaelt ein leeres Tokenfeld den gespeicherten Wert |
+### Favoriten einstellen
 
-1. Abonniere in deiner ntfy-App denselben Server und exakt dasselbe Thema.
-2. Trage die Angaben an der Station ein und waehle **ntfy speichern**.
-3. Pruefe die Statuszeile. **ntfy verbunden** bestaetigt den erfolgreichen
-   Abruf; Fehler bei Verbindung oder Rueckantwort werden dort angezeigt.
-4. Sende **Hilfe** als Nachricht in das Thema. Die Station antwortet mit
-   den verfuegbaren Befehlen.
+Unter **Settings / Display** einen der sechs Favoriten ausfuellen:
+**Adresse / Name** z. B. `FANET:ABC123`, **Anzeigename** z. B. `Anna`.
+Mit **Display speichern** bestaetigen.
+**Nur Favoriten anzeigen** blendet die anderen Ziele aus.
 
-**Zugriff schuetzen:** Jeder, der in das Thema schreiben darf, kann die
-Anzeige steuern. Ein schwer zu erratender oeffentlicher Themenname ersetzt
-keinen Zugriffsschutz. Verwende moeglichst ein geschuetztes Thema und
-schuetze auch die WLAN-Einstellungen mit **Limit access**. Server, Thema
-und Token muessen in der App und an der Station zusammenpassen.
-
-### Befehle
-
-| Nachricht an das Thema | Wirkung auf dem Display |
-|---|---|
-| `2.wechsel.Alles Gute Zum Geburtstag` | Zwei Stunden lang jeweils 15 Sekunden den Text, dann 15 Sekunden die aktuelle normale Ansicht zeigen |
-| `1,5.dauer.Dein Text` | Anderthalb Stunden ausschliesslich den Text zeigen |
-| `Stopp` | Die laufende Nachricht beenden und zur normalen Ansicht zurueckkehren |
-| `Hilfe` | Eine Befehlsanleitung ins Thema zuruecksenden; die laufende Anzeige bleibt unveraendert |
-
-Die Zahl vor dem ersten Punkt ist die Dauer in Stunden. Dezimalstunden
-werden mit **Komma** geschrieben: `0,5` bedeutet 30 Minuten. Nach dem
-ersten Punkt folgt **wechsel** oder **dauer**, nach dem zweiten der Text.
-Weitere Punkte im Text sind erlaubt. Gross- und Kleinschreibung sind bei
-den Befehlen und beim Modus egal.
-
-![Beispiel: Geburtstagsnachricht im Wechsel mit der normalen Ansicht](images/bedienung-ntfy.png)
-
-*Beispiel einer ntfy-Nachricht. Der Text erscheint schwarz auf weissem
-Grund und wird je nach Laenge automatisch groesser oder kleiner gesetzt.*
-
-Die Empfangsbestaetigung lautet **Nachricht erhalten, wird ausgefuehrt**.
-Bei **Stopp** bestaetigt die Station die Rueckkehr zur normalen Ansicht.
-Ungueltige Befehle werden mit einem Hinweis beantwortet. Eigene Antworten
-loesen keine weiteren Befehle aus.
-
-### Dauer, Schrift und Unterbrechungen
-
-Ein neuer Textbefehl ersetzt die vorherige Nachricht. Nach Ablauf der
-Stunden oder mit **Stopp** erscheint automatisch wieder die aktuelle
-Radar-, Widget- oder Wetteransicht. Deren Einstellungen bleiben erhalten;
-der Empfang laeuft im Hintergrund weiter.
-
-Kurze Texte sind besser lesbar. Maximal **1000 UTF-8-Bytes** Text und
-32 umgebrochene Zeilen sind moeglich; Umlaute zaehlen dabei mehr als ein
-Byte. Zeilenumbrueche sind erlaubt. Umlaute werden als **ae, oe, ue**
-beziehungsweise **Ae, Oe, Ue**, und scharfes S als **ss** dargestellt.
-Andere Sonderzeichen und Emojis koennen als **?** erscheinen.
-
-Die Station fragt neue Nachrichten normalerweise etwa alle fuenf Sekunden
-ab; die Bildschirmaktualisierung benoetigt zusaetzlich Zeit. Bei
-Verbindungsfehlern dauert der naechste Versuch mindestens 15 Sekunden.
-Eine bereits empfangene Nachricht laeuft auch ohne Internet weiter;
-neue Befehle und Bestaetigungen benoetigen die Verbindung.
-Verspaetet zugestellte Texte werden nur fuer ihre verbleibende Zeit
-angezeigt, bereits abgelaufene nicht mehr.
-
-Ein Neustart, das Ausschalten von ntfy oder das erneute Speichern der
-ntfy-Einstellungen beendet den laufenden Text. Alte Nachrichten von vor
-dem Neustart oder der erneuten Aktivierung werden nicht nachtraeglich
-ausgefuehrt. Bei ausgeschaltetem Display laeuft die Zeit trotzdem weiter;
-das letzte sichtbare Bild kann wie ueblich stehen bleiben.
-
-## Funkempfang und Datenfreigabe
-
-### Radio protocols: was die Station empfaengt
-
-Unter **Settings / Radio protocols** schaltest du **FANET**, **FLARM** und
-**ADS-L** ein oder aus. FANET umfasst auch empfangene Wetterstationen.
-
-Sind mehrere Verfahren eingeschaltet, verteilt sich die Empfangszeit.
-Mehr Zeit fuer FLARM/ADS-L kann den Empfang von FANET-Wetterstationen und
-FANET-Piloten verschlechtern. Unter **Radio time for FLARM / ADS-L** waehlt
-**Sparing** einen sparsamen Anteil, **Balanced** einen mittleren und
-**Priority** einen hohen Anteil.
-
-**Nicht verwechseln:** Diese Schalter beeinflussen den tatsaechlichen Empfang.
-Die spaeter beschriebenen Filter unter **Display** blenden dagegen nur
-Anzeigen aus.
-
-### Data sharing: welche Daten weitergegeben werden
-
-| Einstellung | Wirkung |
-|---|---|
-| **Send data to an APRS server (OGN)** | Empfangene Wetter- und Trackingdaten an den eingestellten Dienst weiterleiten |
-| **Server / Port** | Ziel der OGN-Weiterleitung; nur aendern, wenn du einen anderen Dienst verwenden moechtest |
-| **Send FANET data to Breezedude** | FANET-Daten fuer Breezedude bereitstellen, unter anderem fuer Sensordetails und Sensoraktualisierungen |
-| **Send GS diagnostics to Breezedude** | Regelmaessige Zustandsmeldungen fuer die Stationsuebersicht im Portal senden |
-| **Send packet history** | Zusaetzliche Empfangshistorie fuer das Portal senden; erhoeht den Datenverbrauch |
-| **Allow changes from the device portal** | Bestimmte Betriebsoptionen auch vom Portal aus aendern lassen |
-
-Die Portal-Fernbedienung gibt keine Aenderung von WLAN-Zugangsdaten,
-Zugriffspasswort, Stationsname oder Standort frei. Weiterleitungsschalter
-bestimmen nicht, welche Wetterstationen als Internet-Widgets erscheinen.
-
-### Power: Nachtmodus
-
-**Night power saving** reduziert den Empfang zwischen Sonnenuntergang und
-Sonnenaufgang. Nachts werden dann gezielt Wetterstationen beruecksichtigt;
-FLARM, ADS-L und die Pilotenverfolgung stehen dabei nicht normal zur Verfuegung.
-Den angezeigten Nachtzeitraum beachten. Fuer durchgehende Pilotenanzeige
-diesen Modus ausgeschaltet lassen.
-
-Ausgegraute Optionen, beispielsweise Batterieanzeige, Solarmodus oder
-zeitgesteuertes Ausschalten, stehen in dieser Ausgabe nicht zur Verfuegung.
-
-## Display, Filter und Favoriten
-
-Oeffne **Settings / Display**.
-
-**Display-Seitenwechsel** waehlt 10 bis 120 Sekunden in 10er-Schritten;
-standardmaessig 30 Sekunden. Die Auswahl steht direkt bei den Displayoptionen
-und gilt fuer Widget-, Wetter- und Wolkenseiten ohne passende Piloten.
-Die Refresh-Schonung ist davon unabhaengig: Ein Seitenwechsel erzwingt keinen
-zusaetzlichen Vollrefresh.
-
-**Display-Hintergrund** bietet **Weiss**, **Schwarz** und **Im Wechsel** fuer
-alle E-Paper-Seiten, auch Nachrichten und Widgets. Die Schrift nutzt die Gegenfarbe.
-Weiss und Schwarz bleiben fest. Im Wechsel startet weiss und merkt einen
-Seitenwechsel fuer den naechsten regulaeren Vollrefresh vor, fruehestens nach
-**3 Minuten**. Nicht jeder Seitenwechsel erzwingt also einen Vollrefresh.
-Dazwischen erfolgen Teilrefreshs; nach jedem Refresh wird die Panel-Hochspannung
-abgeschaltet. Unveraenderte Nachrichten werden spaetestens nach 24 Stunden
-erneuert. Eine manuelle Hintergrundwahl oder ein Neustart kann sofort einen
-Vollrefresh ausloesen. Das kurze Schwarz-Weiss-Blinken
-beim Vollrefresh ist weiterhin normal.
-
-**Display aktiv** schaltet die laufende Bildschirmaktualisierung ein oder aus.
-Nach dem Ausschalten kann das letzte Bild stehen bleiben. Das ist keine
-aktuelle Anzeige mehr.
-
-Der **Displaytitel fuer Radar und Widgetseiten** ist frei waehlbar. Leer
-bedeutet: Stationsname verwenden. Die Vorhersageseite heisst unabhaengig davon
-immer **Wetterbericht**.
-
-### Funkquellen und Zielarten kombinieren
-
-Unter **Funkquellen auf dem Display** kannst du FANET, FLARM und ADS-L einzeln,
-zu zweit oder zusammen auswaehlen.
-
-Unter **Zielarten auf dem Display** waehlst du unabhaengig davon:
-
-- **Gleitschirme**
-- **Flieger / andere Luftfahrzeuge**
-- **Fussgaenger**
-- **Sonstige Bodenziele**
-
-Jede Kombination ist moeglich. Ein gelandeter, entsprechend erkannter
-Gleitschirm erscheint als Fussgaenger. Andere Luftfahrzeuge werden durch die
-Landung nicht automatisch zu Fussgaengern.
-
-Es muessen immer alle ausgewaehlten Bedingungen passen. Sind keine
-Funkquellen oder keine Zielarten angehakt, erscheinen keine Piloten auf dem
-Display. Empfang, Weiterleitung und Dashboard werden durch diese Displayfilter
-nicht abgeschaltet.
-
-### Favoriten
-
-Es gibt **sechs geordnete Favoriten**. Trage in **Adresse / Name** einen
-empfangenen Namen oder eine Adresse ein, zum Beispiel `FANET:ABC123`.
-Ein optionaler **Anzeigename** wie `Anna` ersetzt den angezeigten Namen.
-Leere Favoritenfelder werden nicht verwendet.
-
-Moegliche Adressformen sind `FANET:ABC123`, `FLARM:ABC123`, `ADSL:ABC123`
-oder eine sechsstellige Hex-Adresse. Namen muessen genau mit dem empfangenen
-Namen uebereinstimmen.
-
-Sendet derselbe Pilot unter unterschiedlichen Adressen, kannst du sie in
-einem Favoriten zusammen eintragen, beispielsweise
+Ein Pilot mit mehreren Funkadressen kann gemeinsam eingetragen werden:
 `FANET:ABC123,FLARM:DEF456,ADSL:123456`.
-Pro Funkverfahren ist dabei eine Adresse moeglich. Gleiche Adressen werden
-automatisch gemeinsam angezeigt; gleiche Namen allein reichen dafuer nicht.
 
-**Nur Favoriten anzeigen** blendet alle anderen Ziele aus. Auch Favoriten
-muessen empfangen werden und zu den ausgewaehlten Funkquellen und Zielarten
-passen. Ohne passende Favoriten bleibt die Pilotenanzeige leer.
+### OGN-Favoriten aus dem Internet
 
-### OGN-Favoriten ohne eigenen Funkempfang
+Beim Favoriten **OGN fuer diesen Piloten abfragen** einschalten und das
+exakte OGN-Rufzeichen eintragen, z. B. `FLRABC123`; dann **Display speichern**.
+Internet und gueltige Uhrzeit sind erforderlich.
 
-Aktiviere direkt im Bereich des betreffenden Favoriten **OGN fuer diesen Piloten
-abfragen** und trage dessen **exaktes OGN-Rufzeichen** ein:
-`FNTABC123`, `FLRABC123`, `ICAABC123` oder `OGNABC123`. Die sechs Zeichen nach
-dem Praefix sind die Hex-Adresse des Geraets. Ein Name allein ist nicht
-eindeutig. Speichere mit **Display speichern**. WLAN und gueltige NTP-Uhrzeit
-sind erforderlich; der OGN-Uplink muss dafuer nicht aktiviert sein.
+![OGN-Favorit mit Hoehe und Alter der letzten Position](images/bedienung-ogn.png)
 
-Eine separate **OGN FAVORITEN**-Liste zeigt nur solche Favoriten, deren frische
-Position im OGN empfangen wurde und die nicht bereits lokal empfangen werden.
-Sie erscheinen nicht als eigene Funkziele im Radar. Der Vorrang eigener
-Funkdaten wird vor den Displayfiltern geprueft.
+*Bildausschnitt: ohne eigenen Funkempfang separate OGN-Liste, kein eigenes Radarziel.
+Ohne frische Position entfaellt der Eintrag nach drei Minuten.*
 
-Neben dem Namen stehen ein Online-Symbol, die **letzte gemeldete Hoehe in
-Metern ueber dem Meer (MSL)** und das Alter der Meldung. Das ist keine Hoehe
-ueber Grund. Fehlende Hoehendaten bleiben `--`; keine Hoehe wird berechnet.
-Ein expliziter FANET-Bodenstatus bzw. eine Boden-/Static-Meldung erscheint
-mit Bodensymbol. Ohne eindeutigen Status steht **Online | Flugstatus unbekannt**:
-Stillstand beweist nicht, dass jemand gelandet ist.
+---
 
-**Drei Minuten ab Messzeit ohne neue Position** ueberbruecken kurze
-Empfangsluecken. Danach wird der Favorit entfernt, auch bei WLAN-Ausfall.
-Favoriten ohne frischen Funk- oder OGN-Empfang erscheinen nicht als leere
-oder Offline-Zeilen. Verspaetete Meldungen und geschuetzte OGN-Identitaeten
-(No-Tracking/Stealth) werden nicht angezeigt.
+## 4. Wetterstationen als Widgets
 
-Bei lokalen Piloten steht die OGN-Liste rechts unten mit bis zu drei Zeilen
-je Teilseite. Ein dort konfiguriertes Wetter-Widget wechselt mit diesen
-Teilseiten im eingestellten Seitenintervall. Ohne lokale Piloten erscheint
-OGN als eigene Seite im normalen Seitenwechsel. Ohne sichtbare OGN-Favoriten
-entfaellt diese Seite vollstaendig. **OGN verbunden** im Einstellbereich
-bezeichnet nur die Empfangsverbindung, nicht die Sichtbarkeit jedes Favoriten.
+![Vier Wetter-Widgets in der Kachelansicht](images/bedienung-widgetkacheln.png)
 
-Quelle: [offizielle OGN-Protokollbeschreibung](https://github.com/glidernet/ogn-aprs-protocol/blob/main/Publishing_to_OGN.md).
-Die Verbindung ist ein ungepruefter, unverschluesselter APRS-Empfang;
-die Daten sind keine sicherheitskritische Flug- oder Kollisionsinformation.
+*Beispiel: vier Darstellungen derselben Station. Du kannst unterschiedliche
+Stationen waehlen.*
 
-## Das Radar verstehen
+1. Gewuenschte Station auf **breezedude.de** oeffnen. Aus der Adresse
+   `?id=w47800` wird die Stations-ID **47800** (nur ein Beispiel).
+2. **Settings / Display / Wetterstation widgets** aufklappen.
+   Bei **Widget 1** die **Breezedude-Stations-ID** eintragen.
+3. Darstellung, Zeitraum, Einheit und Zeitzone waehlen;
+   fuer Deutschland normalerweise **Europe/Berlin**.
+4. **Display speichern**. Fuer weitere Stationen Widget 2-12 ausfuellen.
 
-![Beispiel: Radar mit Pilotenliste und ausgewaehltem Wetter-Widget](images/bedienung-radar.png)
-
-*Beispielanzeige mit erfundenen Pilotennamen und einer ausgewaehlten
-Wetterstation. Die Werte sind keine Live-Auskunft.*
-
-Die Station liegt in der Mitte. **Norden ist oben.** Die Entfernungskreise
-zeigen Abstaende zur Station; jeder zweite Kreis ist beschriftet. Der
-angezeigte Radius passt sich den Zielen automatisch an.
-
-Symbole unterscheiden Gleitschirme, Luftfahrzeuge und Fussgaenger. Die
-Flugspur zeigt nur die letzten drei Minuten empfangener Positionen.
-Verbindungen zwischen einzelnen Punkten sind keine lueckenlose Messung des
-tatsaechlichen Flugwegs.
-
-Rechts steht die Pilotenliste. Je nach verfuegbarem Platz erscheinen Name,
-Hoehe ueber dem Meer, Steigen/Sinken und Entfernung. In groesseren Zeilen
-kommen Quelle, Alter, Geschwindigkeit und Kurs hinzu. `Zu Fuss` bezeichnet
-ein Fussgaengerziel. Die Seitenanzeige zeigt, wenn die Liste blaettert.
-
-Empfangene Favoriten stehen bevorzugt vorn. Ist rechts unten ein Widget
-eingeschaltet, bleiben darueber vier Listenplaetze. Fuellen Favoriten diese
-Plaetze, blaettert die gesamte priorisierte Liste, damit weitere Ziele
-trotzdem sichtbar werden.
-
-**Nach drei Minuten ohne neue Positionsmeldung verschwindet ein Ziel** aus
-Radar und Liste, auch ein Favorit. Es erscheint bei neuem Empfang wieder.
-Erst wenn kein passendes Ziel mehr angezeigt wird, beginnt der eingestellte
-Wechsel zu Widgets oder Wetterbericht.
-
-## Bis zu zwoelf Wetterstation-Widgets einrichten
-
-Oeffne unter **Display** das Untermenue **Wetterstation widgets**.
-Es gibt **Widget 1 bis Widget 12**. Alle Eintraege sind voneinander unabhaengig;
-keine Beispielstation ist fest vorgegeben.
-
-### Ein Widget ausfuellen
-
-1. Waehle die gewuenschte Station auf **breezedude.de** aus.
-2. Lies die Stations-ID aus der Adresszeile ab. Beispielsweise bedeutet
-   `?id=w77800` die ID `77800`. Das ist nur ein Beispiel fuer die Schreibweise.
-3. Oeffne den gewuenschten Widget-Eintrag und trage die ID ein. Mit und ohne
-   fuehrendes `w` ist moeglich.
-4. Stelle Darstellung, Zeitraum, Einheit und Zeitzone ein.
-5. Klicke **Display speichern** und pruefe die Bestaetigung.
-
-Jeder Eintrag mit ausgefuellter Stations-ID erscheint automatisch im
-Seitenwechsel, wenn keine lokalen Piloten angezeigt werden.
-Ein zusaetzlicher Seiten-Schalter ist nicht erforderlich. Eine leere ID
-entfernt das Widget; die Auswahl des Radar-Widgets ist davon unabhaengig.
-
-| Einstellung je Eintrag | Bedeutung |
+| Wunsch | Einstellung |
 |---|---|
-| **Breezedude-Stations-ID** | Gewuenschte Station; leer bedeutet unbenutzter Eintrag |
-| **Darstellung** | Windverlauf, Windverlauf mit Windrose, aktueller Wind ohne Verlauf oder Windrose ohne Verlauf |
-| **Zeitraum (Minuten)** | Rueckblick von 30 bis 360 Minuten in 30-Minuten-Schritten |
-| **Einheit** | km/h, Knoten oder m/s; fuer jeden Eintrag separat |
-| **IANA-Zeitzone** | Zeitzone der Widget-Uhrzeiten; fuer Deutschland normalerweise `Europe/Berlin` |
+| Eine Station gross anzeigen | Eine ID eintragen, **Kachelansicht** ausschalten. |
+| Mehrere Stationen zusammen | Mehrere IDs eintragen, **Kachelansicht** einschalten: bis zu vier je Seite. |
+| Ein Widget neben dem Radar | **Widget im Radar aktivieren**, Eintrag unter **Bestimmtes Widget rechts unten im Radar** auswaehlen. |
+| Ein Widget entfernen | Seine ID leeren; gegebenenfalls die Radar-Auswahl anpassen. |
 
-Verlauf und Windrose kannst du damit fuer jeden Eintrag unabhaengig ein- oder
-ausblenden. Ohne Verlauf bleiben die aktuellen Werte und gegebenenfalls die
-Windrose sichtbar. Durchschnitt, Boeenspitze und Windrose beziehen sich
-weiterhin auf den eingestellten Zeitraum.
+**Lesen:** Grosse Zahl = aktueller Wind; Verlauf = Wind und Boeen;
+Pfeile zeigen, **wohin** der Wind weht, die Windrose, **woher** er kommt.
+Darstellungen mit oder ohne Verlauf und Windrose sind waehlbar.
 
-Du kannst zwoelf verschiedene Stationen oder dieselbe Station mehrfach mit
-unterschiedlichen Darstellungen einrichten. Ein Eintrag ohne ausgefuellte ID
-wird nicht angezeigt. Zum Entfernen die ID leeren; ist der Eintrag als
-Radar-Widget ausgewaehlt, gleichzeitig dort einen anderen Eintrag oder
-**Kein Radar-Widget** waehlen.
+**Aktualitaet:** Messzeit im Widget und **Abruf vor ...** darunter getrennt
+pruefen. **VERALTET** bedeutet: seit ueber 15 Minuten kein erfolgreicher Abruf.
+Widgets benoetigen Internet; empfangene Funk-Wetterstationen findest du
+stattdessen im **Dashboard / Weather stations**.
 
-### Was das Widget zeigt
+---
 
-![Beispiel: eine Wetterstation auf einer eigenen Seite](images/bedienung-widget.png)
+## 5. Wetterbericht und Wolken
 
-*Original-Widget der Beispielstation 47800. Andere IDs sind frei waehlbar;
-die abgebildeten Messwerte sind nicht aktuell.*
+**Einschalten:** **Settings / Display / Wetterstation widgets /
+Wetterbericht und Wolken im Seitenwechsel anzeigen**, danach **Display speichern**.
+Beide Seiten beziehen sich auf den **Stationsstandort**, nicht auf eine Widget-ID.
 
-Die grosse Zahl zeigt den aktuellen Wind. Daneben stehen unter anderem
-Durchschnitt und staerkste Boee fuer den gewaehlten Rueckblick.
-Die Balken zeigen den mittleren Wind je Zeitraum, ihre helleren Aufsaetze
-die Boeenspitzen. Pfeile zeigen, **wohin der Wind weht**. Ein blasser Pfeil
-weist auf stark wechselnde Windrichtung hin.
+![Wetterbericht fuer drei Tage mit morgens, mittags und abends](images/bedienung-wetterbericht.png)
 
-Die zusaetzliche Windrose zeigt die Herkunftsrichtungen der Messungen;
-aeltere Messungen erscheinen blasser. Farben der Internetdarstellung werden
-auf dem Display durch Schwarz-Weiss-Abstufungen dargestellt. **Schrift und
-Zahlen sind immer durchgehend schwarz**, ohne graue Rasterung. Grautoene
-werden nur fuer Flaechen verwendet; Rahmen und Balkenkonturen sind duenne
-schwarze Linien. Eine Anzeige
-durch Beruehren oder mit der Maus gibt es auf dem Display nicht.
+*Drei Tage: Temperatur, Regen, Wind und Boeen. `3/10` heisst:
+3 km/h Grundwind, 10 km/h Boeen. Windrichtung = Herkunft; Pfeil = Stroemung.*
 
-**Messalter und Abrufalter sind nicht dasselbe:** Die Zeitangabe im Widget
-bezieht sich auf die Messung der Wetterstation. **Abruf vor ...** unter dem
-Widget beschreibt, wann die Station das Widget zuletzt aus dem Internet
-geladen hat. Ein frischer Abruf macht eine alte Messung nicht aktuell.
+Unter **Wetterbericht-Ansicht**: ein Wettersymbol pro Tag,
+drei Symbole fuer 08:00 / 12:00 / 18:00 oder **Beide Ansichten im Wechsel**.
 
-Fuer Widgets braucht die Station eine Internetverbindung und eine aktuelle
-Uhrzeit. Neue Abrufe erfolgen hoechstens einmal pro Minute je verwendetem
-Eintrag; haeufigeres Umschalten bringt keine schnelleren Messwerte.
-Bei Fehlern bleibt ein vorhandenes Bild mit Hinweis stehen. Nach mehr als
-15 Minuten ohne erfolgreichen Abruf erscheint **VERALTET**. Mehr aktivierte
-Widgets bedeuten mehr Internet-Datenverbrauch.
-HTTP 301 bedeutet eine Weiterleitung des Widgetdienstes. Die Firmware folgt
-bis zu drei HTTPS-Weiterleitungen; Zertifikatspruefung und Groessenlimit
-bleiben aktiv. Weiterleitungsschleifen und unverschluesselte Ziele werden
-als Fehler angezeigt.
+![Wolkenverteilung nach Uhrzeit und Hoehenschicht](images/bedienung-wolken.png)
 
-### Ein bestimmtes Widget im Radar
+*Wolken: hohe, mittlere und tiefe Bedeckung. Beim weissen Hintergrund:
+dunkler = mehr Wolken. `?` = fehlende Daten, nicht wolkenlos.*
 
-Aktiviere **Widget im Radar aktivieren** und waehle unter
-**Bestimmtes Widget rechts unten im Radar** den gewuenschten Eintrag.
-Dieser braucht eine ausgefuellte Stations-ID.
+**Wolkentag:** Vor 12 Uhr Ortszeit heute, ab 12 Uhr morgen.
+Die groben Hoehenbereiche sind Modellschichten, **keine gemessene Wolkenbasis**.
+Internet und gueltige Uhrzeit sind noetig; Fehler- und Altershinweise beachten.
+Keine Thermikhoehen- oder Flugwetterberatung.
 
-Die Auswahl bleibt fest: Das Radar wechselt nicht selbst zwischen allen
-zwoelf Eintraegen. Alle Eintraege mit Stations-ID erscheinen unabhaengig
-von dieser Radar-Auswahl automatisch auf den Widgetseiten ohne lokale Piloten.
+---
 
-**Empfangene Funk-Wetterstationen sind davon getrennt:** Sie bleiben unter
-**Dashboard / Weather stations** sichtbar und werden wie eingestellt
-weitergegeben. Auf dem Display erscheinen stattdessen die von dir
-ausgewaehlten Internet-Widgets.
+## 6. Uhr und Stationsuebersicht
 
-## Seitenwechsel ohne angezeigte Piloten
+![Analoge Uhr mit digitaler Ortszeit und Datum](images/bedienung-uhr.png)
 
-### Optionaler Taster fuer eine Daueransicht
+*Uhrseite: analoge Uhr, digitale Uhrzeit und Datum.*
 
-Ein Taster zwischen **D2 / GPIO3 und GND** erlaubt die manuelle Bedienung.
-GPIO3 verwendet einen internen Pull-up. Beim Einschalten oder Reset den
-Taster nicht gedrueckt halten, da GPIO3 ein Strapping-Pin ist.
-Der BOOT-Taster auf GPIO0 ist nicht der Seiten-Taster.
+Unter **Settings / Display / Uhrseite anzeigen** einschalten und
+**Display speichern**. Dann automatisch und per Taster erreichbar.
+Die Uhr nutzt die Stations-Ortszeit inklusive Sommer-/Winterzeit.
+Ohne gueltige Uhrzeit erscheinen Platzhalter. Anfangs ist die Uhrseite aus.
 
-**Kurz druecken und loslassen:** eine Seite weiterblaettern und diese
-als Daueransicht behalten. Das Radar ist dabei auch ohne Empfang erreichbar.
-Bei laufendem Empfang lassen sich trotzdem die konfigurierten Widget-,
-Wetter- und verfuegbaren OGN-Seiten auswaehlen. Die Daten werden weiterhin
-aktualisiert; automatisches Blaettern, auch der Listen und Teilseiten,
-pausiert. Ein Display-Refresh dauert mehrere Sekunden.
+![Stationsuebersicht mit WLAN, IP-Adresse, Funkempfang und Displaystatus](images/bedienung-station.png)
 
-**Laenger als drei Sekunden halten:** immer zur Automatik zurueckkehren.
-Bei passenden empfangenen Zielen erscheint wieder das Radar; ohne diese
-Ziele wechseln die konfigurierten Seiten automatisch. Loslassen nach
-langem Halten blaettert nicht noch einmal weiter. Auch von einer sichtbaren
-ntfy-Seite kannst du mit kurzem Druck weiterblaettern. Die aktuelle Nachricht
-bleibt dann ausgeblendet, auch beim 15-Sekunden-Wechsel. Eine neue Nachricht
-hat wieder Vorrang; langes Halten zeigt die aktuelle Nachricht wieder,
-sofern sie noch aktiv ist. Nach einem Neustart startet die Automatik. Aenderungen an den
-konfigurierten Seiten koennen die manuell ausgewaehlte Ansicht aendern.
+*Stationsuebersicht: nur per Taster erreichbar; letzte Seite vor dem Radar.*
 
-### Stationsuebersicht nur per Taster
+Hier findest du **WLAN-Verbindung und IP-Adresse**, Stations-WLAN,
+Firmware, Standort, Funkempfang und aktive Einstellungen.
+Hilfreich, wenn das Internet fehlt oder die Browseradresse unbekannt ist.
+Keine Passwoerter oder Zugriffstoken werden angezeigt.
 
-Die **Stationsuebersicht** erreichst du ausschliesslich durch manuelles
-Weiterblaettern. Sie steht am Ende des Umlaufs; der naechste kurze Druck
-zeigt wieder das Radar. Auch ohne konfigurierte Wetter-, Widget- oder
-OGN-Seiten ist sie erreichbar. In der Automatik erscheint sie niemals.
+Die Signalwerte betreffen das letzte Funkpaket, nicht die gesamte Reichweite.
+Auch diese manuell festgehaltene Seite aktualisiert ihre Daten weiter.
 
-Die Seite zeigt WLAN-Name, Verbindungszustand, Signalstaerke und IP-Adresse
-sowie Name, Zustand und IP des Stations-AP. Dazu kommen Firmware und
-Updatekanal, Standort und Hoehe, Versorgung und Akkuspannung, Solar- und
-Nachtbetrieb, Schlafplan, APRS, Breezedude, Diagnostik, Fernkonfiguration
-und ntfy-Status. Passwoerter und Zugriffstoken werden nicht angezeigt.
+---
 
-Unter **Funkempfang** stehen die eingestellten Empfaenger FANET, FLARM
-und ADS-L getrennt von den **Display-Protokollfiltern**. Die Uebersicht
-zeigt Flugziele vor der Displayfilterung, die Zielzahlen je Protokoll
-und die Anzahl empfangener Wetterstationen. Flugziele laufen nach drei,
-Wetterstationen nach 15 Minuten ab. Verknuepfte Identitaeten zaehlen in der
-Gesamtzahl einmal; dasselbe Ziel kann in mehreren Protokollzahlen erscheinen.
-OGN-Internetfavoriten werden separat gezaehlt.
+## 7. Eine ntfy-Nachricht senden
 
-RSSI und bei FANET auch SNR stammen vom letzten gueltigen Funkpaket je
-Protokoll. Nach drei Minuten ohne Paket erscheint `--` statt einer
-veralteten Signalbewertung. Die Bewertung ist kein Reichweitentest und
-keine Aussage ueber alle Sender. Im Nachtbetrieb pausieren FLARM und ADS-L.
-Zeitprofil, Zielarten, Favoritenfilter, Radar-Widget, Widgetanzahl und Raster,
-Wechselintervall, Vorhersageansicht und Hintergrund vervollstaendigen die
-Uebersicht. Die Daten werden auch auf der manuell festgehaltenen Seite
-weiter aktualisiert.
+### Einmal einrichten
 
-### Analoge und digitale Uhr
+1. **Settings / ntfy-Nachrichten**: **ntfy aktivieren** einschalten.
+2. **ntfy-Server**: `https://ntfy.sh` oder deinen HTTPS-Server eintragen,
+   ohne abschliessenden Schraegstrich.
+3. **Abonniertes Thema**: dein Thema eintragen. In App und Station
+   muessen **Server und Thema exakt gleich** sein.
+4. Bei geschuetztem Thema **Zugriffstoken** mit **Lese- und Schreibrecht**
+   eintragen. **ntfy speichern** und Status **ntfy verbunden** abwarten.
 
-Aktiviere **Settings / Display / Uhrseite anzeigen** und waehle
-**Display speichern**. Zum Ausblenden den Haken entfernen und erneut
-speichern. Standardmaessig bleibt die Uhrseite ausgeschaltet.
+![Vom identischen ntfy-Thema in App und Station zur angezeigten Nachricht](images/bedienung-ntfy-senden.png)
 
-Die Seite zeigt ausschliesslich eine grosse analoge Uhr, digitale Uhrzeit
-im Format `HH:MM` und Datum im Format `TT.MM.JJJJ`, ohne weitere
-Beschriftung. Sie erscheint bei eingeschaltetem Haken im automatischen
-Seitenwechsel und ist auch mit dem Seitentaster erreichbar. Die manuelle
-Stationsuebersicht bleibt weiterhin ausschliesslich manuell erreichbar.
-Passende Flugziele haben in der Automatik wie bisher Radar-Vorrang;
-ntfy-Nachrichten behalten ihren Vorrang, lassen sich aber manuell verlassen.
+*Schematisches Beispiel: `DEIN-THEMA` durch dein eigenes Thema ersetzen.*
 
-Die Uhr nutzt die Ortszeit der Station einschliesslich Sommer-/Winterzeit,
-nicht die Zeitzone eines einzelnen Widgets. Sie aktualisiert die Zeiger
-und Digitalanzeige beim Minutenwechsel; ein Sekundenzeiger wird wegen
-der E-Paper-Aktualisierungszeit nicht angezeigt. Ohne gueltige Uhrzeit
-erscheinen `--:--` und `--.--.----`, die Zeiger bleiben verborgen.
+### Vom Handy
 
-![Uhrseite mit analoger Uhr, digitaler Uhrzeit und Datum](images/bedienung-uhr.png)
+In der **ntfy-App** denselben Server und dasselbe Thema abonnieren.
+Die Funktion zum Veroeffentlichen/Senden oeffnen und **als Nachrichtentext**
+eingeben, nicht als Titel:
 
-### Automatischer Seitenwechsel
+`0,5.dauer.Treffpunkt um 14 Uhr`
 
-Solange passende Piloten angezeigt werden, bleibt das Radar sichtbar.
-Sind keine mehr vorhanden, gelten die Einstellungen im Untermenue
-**Wetterstation widgets**:
+**Senden.** Die Station antwortet im selben Thema:
+**Nachricht erhalten, wird ausgefuehrt**.
+Der Text erscheint 30 Minuten; Abruf und Display brauchen einige Sekunden.
 
-| Gewuenschte Anzeige | So einstellen |
+### Vom Computer
+
+Alternativ im Terminal (Beispiel fuer ein Thema ohne Token):
+
+```bash
+curl -d '0,5.dauer.Treffpunkt um 14 Uhr' https://ntfy.sh/DEIN-THEMA
+```
+
+Bei Token-Schutz zusaetzlich den HTTP-Header
+`Authorization: Bearer DEIN-TOKEN` mitsenden.
+**Token nie weitergeben.** Ein oeffentlicher Themenname ist kein
+Zugriffsschutz: Wer schreiben darf, steuert die Anzeige.
+
+---
+
+## 8. ntfy-Befehle und Anzeige
+
+![Beispiel einer Geburtstagsnachricht auf dem Display](images/bedienung-ntfy.png)
+
+*Kurzer Text wird gross dargestellt; der eingestellte Display-Hintergrund gilt.*
+
+**So schreibst du den Befehl:** `Stunden.Modus.Text`
+
+| Nachrichtentext | Ergebnis |
 |---|---|
-| Nur Wetterseiten | Widget-IDs leer lassen; **Wetterbericht und Wolken im Seitenwechsel anzeigen** einschalten |
-| Nur ein Widget | Nur bei diesem Eintrag eine Stations-ID eintragen; Wetterbericht ausschalten |
-| Mehrere Widgets einzeln nacheinander | Gewuenschte Stations-IDs eintragen; **Kachelansicht** und Wetterbericht ausschalten |
-| Widgets einzeln und Wetterbericht im Wechsel | Gewuenschte Stations-IDs eintragen; Kachelansicht ausschalten; Wetterbericht einschalten |
-| Mehrere Widgets zusammen | **Kachelansicht** einschalten; Wetterbericht nach Wunsch ein- oder ausschalten |
+| `2.wechsel.Alles Gute Zum Geburtstag` | Zwei Stunden: abwechselnd 15 Sekunden Nachricht und 15 Sekunden normale Ansicht. |
+| `0,5.dauer.Treffpunkt um 14 Uhr` | 30 Minuten nur diese Nachricht. |
+| `1,5.dauer.Dein Text` | Anderthalb Stunden nur diese Nachricht. |
+| `Stopp` | Nachricht beenden, normale Ansicht zurueckholen. |
+| `Hilfe` | Befehlsanleitung als Antwort im selben Thema erhalten. |
 
-**Seitenwechsel ohne angezeigte Piloten (Sekunden)** bestimmt die
-Anzeigedauer einer Seite: 10-120 Sekunden in 10er-Schritten.
-Die Widgets erscheinen in der Reihenfolge ihrer Eintraege, danach folgen
-gegebenenfalls Wetterbericht und Wolkenverteilung.
-Alle Wetterseiten werden gemeinsam ein- und ausgeschaltet. Bei nur einer
-eingetragenen Wetterstation ohne Wetterseiten bleibt deren Widget stehen.
+**Dezimalstunden mit Komma**, nicht mit Punkt.
+Weitere Punkte im Text sind erlaubt. Ein neuer Text ersetzt den vorherigen.
+Kurze Texte sind am besten lesbar; maximal 1000 UTF-8-Bytes.
+Umlaute erscheinen als ae/oe/ue/ss; Emojis koennen als `?` erscheinen.
 
-![Beispiel: vier Widgets gemeinsam auf einer Seite](images/bedienung-widgetkacheln.png)
+**Anzeige verlassen:** Seiten-Taster kurz druecken. Die aktuelle Nachricht
+bleibt ausgeblendet, laeuft aber weiter. Langes Halten bringt sie wieder,
+solange sie aktiv ist. Nach Ablauf oder **Stopp** endet sie.
 
-*Layoutbeispiel mit den vier Darstellungen derselben Beispielstation:
-oben mit Verlauf, unten ohne Verlauf, jeweils ohne und mit Windrose.
-Im Alltag kannst du dafuer vier unterschiedliche Stationen waehlen.*
+**Neustart**, Abschalten von ntfy oder erneutes **ntfy speichern** beendet
+die Nachricht. Empfangene Texte laufen ohne Internet weiter; neue Befehle
+brauchen Internet. Funkempfang laeuft waehrend der Nachricht weiter.
 
-Es stehen **bis zu vier Widgets auf einer Kachelseite**. Zwoelf eingetragene
-Eintraege ergeben drei Kachelseiten oder zwoelf Einzelseiten; mit
-eingeschalteten Wetterseiten kommen zwei weitere Seiten dazu, bei beiden
-Wetterbericht-Ansichten im Wechsel insgesamt drei.
+**Kein Text?** **Display aktiv**, ntfy-Schalter, Server, Thema, Tokenrechte
+und Statuszeile pruefen. Mit **Hilfe** die Verbindung testen.
+Ein ausgeblendeter Text laesst sich durch langes Halten wieder anzeigen.
 
-Sind keine Widget-IDs eingetragen und ist der Wetterbericht ausgeschaltet, erscheint
-**Keine Widgetseiten aktiviert**. Sobald wieder ein passendes Pilotenziel
-angezeigt wird, kehrt die Anzeige automatisch zum Radar zurueck.
+---
 
-## Wetterbericht lesen
+## 9. Weitere Einstellungen und schnelle Hilfe
 
-![Beispiel: Wetterbericht fuer drei Tage](images/bedienung-wetterbericht.png)
-
-*Beispielwerte zur Erlaeuterung; keine aktuelle Vorhersage.*
-
-Der **Wetterbericht** zeigt drei Tage fuer den gespeicherten
-**Stationsstandort**, nicht fuer die ausgewaehlte Widget-Wetterstation.
-Unter **Settings / Display / Wetterbericht-Ansicht** waehlst du ein
-zusammengefasstes Wettersymbol pro Tag, drei Symbole fuer morgens/mittags/abends
-oder beide Ansichten im Wechsel. Beide Ansichten enthalten Windrichtung,
-Grundwind und Boeen fuer 08:00, 12:00 und 18:00 Ortszeit. Bei **Beide Ansichten**
-kommen zwei Wetterbericht-Seiten in den Seitenwechsel; die drei Zusatzseiten
-bleiben ebenfalls aktiviert. Die eingestellte Wechselzeit
-gilt auch hier. Passende Piloten behalten wie bisher Vorrang mit dem Radar.
-Standard bleibt die Ansicht mit drei Symbolen.
-
-Die Seite enthaelt je Tag:
-
-- Datum
-- niedrigste und hoechste Temperatur
-- Niederschlagssumme
-- hoechsten Wind und staerkste Boee
-- darunter drei getrennte Abschnitte um 08:00, 12:00 und 18:00 Ortszeit:
-  in der Dreisymbolansicht jeweils ein eigenes Wettersymbol und Wettertext;
-  Richtung, **aus der** der Wind kommt, in 10 m ueber Grund und
-  **Grundwind/Boeen** in km/h (`3/10` bedeutet 3 km/h Wind und 10 km/h Boeen)
-- Angabe der zugrunde liegenden Vorhersage und Datenabdeckung
-
-**ICON-D2** und **ICON-EU** bezeichnen unterschiedliche Wettervorhersagen.
-Da ICON-D2 nur bis 48 Stunden reicht, koennen spaetere Stunden aus ICON-EU
-stammen. Bei gemischter Abdeckung steht **ICON-D2 + ICON-EU** dabei.
-Hinweise auf fehlende Stunden, Abruffehler oder veraltete Daten beachten;
-fehlende Werte sind keine Nullwerte.
-Die Windrichtung steht als Himmelsrichtung und Gradzahl dabei
-(0 Grad = Nord, 90 Grad = Ost). Fehlende Zeitwerte werden ausdruecklich
-gemeldet; bei Windstille wird keine Richtung behauptet.
-Der Pfeil neben den Werten zeigt die Stroemungsrichtung, also **wohin**
-der Wind weht.
-In der Dreisymbolansicht zeigen die Wettersymbole die Vorhersage fuer die
-jeweilige Uhrzeit, nicht dreimal das zusammengefasste Tageswetter.
-In der Tagesansicht steht stattdessen ein zusammengefasstes Wettersymbol
-mit Wettertext ueber den drei Windzeilen.
-
-Die Vorhersage benoetigt Internet, aktuelle Uhrzeit und den eingerichteten
-Stationsstandort. Normalerweise wird sie stuendlich erneuert, nach Fehlern
-fruehestens nach fuenf Minuten erneut versucht. Nach drei Stunden ohne
-erfolgreiche Aktualisierung gilt sie als veraltet.
-
-Die bisherigen Thermik- und Sichtseiten entfallen. Wetterbericht und
-Wolkenverteilung bleiben erhalten; eine eigene Thermikhöhe wird nicht berechnet.
-
-## Wolkenverteilung lesen
-
-![Beispiel: echte Firmwareansicht der Wolkenverteilung](images/bedienung-wolken.png)
-
-*Beispielwerte zur Darstellung, nicht aktuelle Bewölkung.*
-
-Das Diagramm zeigt **hohe, mittlere und tiefe Bewölkung** im Tagesverlauf
-für 06:00, 09:00, 12:00, 15:00, 18:00 und 21:00 Ortszeit.
-**Dunkler = mehr Bedeckung**; 0 % ist weiß, 100 % schwarz.
-Bei schwarzem Hintergrund sind die Farben umgekehrt; die Prozent-Legende gilt
-weiterhin unverändert.
-Die Graustufen werden auf dem Schwarzweißdisplay durch Punktmuster erzeugt.
-**?** mit Schraffur bedeutet fehlende Daten, nicht wolkenlos.
-`D2`/`EU` unter den Spalten benennt das jeweilige ICON-Modell.
-
-Als grobe Orientierung stehen die Modellbereiche an den Schichten:
-**tief: bis ca. 3 km**, **mittel: ca. 3-8 km**, **hoch: ab ca. 8 km**.
-Dies folgt der Open-Meteo-Einteilung, nicht einer Messung am Standort.
-Die Schichten sind keine punktgenauen Höhenbereiche. Das Raster behauptet
-weder optische Wolkendichte noch physische Schichtdicke; eine genaue
-Wolkenuntergrenze wird nicht erfunden. Es wird keine Thermikhöhe mehr angezeigt.
-
-Die Wolkenseite zeigt vor **12 Uhr Ortszeit heute**, ab **12 Uhr morgen**.
-Nach Mitternacht ist dieser Tag wieder der heutige Tag. Die Anzeige wechselt
-nicht zyklisch durch drei Tage. Datum und **Heute** bzw. **Morgen** stehen dabei.
-Passende Piloten und
-ntfy-Nachrichten behalten ihren bisherigen Vorrang.
-Alle Werte stammen aus offenen Modelldaten, nicht aus DWD-Flugwetterberichten,
-XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
-
-## Weitere WLAN-Funktionen
-
-### Dashboard: empfangene Daten ansehen
-
-**Weather stations** zeigt ueber Funk empfangene Stationen mit Wind, Boeen,
-Temperatur und weiteren verfuegbaren Werten. Klicke eine Station fuer Details
-an. Diese Liste ist nicht die Liste deiner Internet-Widgets. Hier kann auch
-Luftfeuchte stehen; auf den Displayseiten wird sie nicht dargestellt.
-
-**Live traffic** zeigt empfangene Luft- und Bodenziele samt Quelle, Zustand,
-Entfernung und weiteren Daten. Die Webliste und das Display koennen wegen
-der Displayfilter und unterschiedlicher Anzeigedauern voneinander abweichen.
-
-Die Uebersicht und Verlaufskurven helfen einzuschaetzen, ob Daten empfangen
-werden und die WLAN-Verbindung stabil ist. Empfangsaktivitaet und WLAN-Signal
-lassen sich ueber die letzten 24 Stunden ansehen. Ein fehlender Wert
-bedeutet nicht automatisch einen gemessenen Wert von null.
-
-### Tools
-
-**Sensor firmware update** zeigt den Fortschritt einer laufenden
-Sensoraktualisierung. Das ist keine Aktualisierung dieser Bodenstation.
-
-**Repeater analysis** zeigt, welche empfangenen Meldungen auch ueber
-Weiterleitungsstationen ankamen. Du kannst Zeitfenster von 5, 15, 30 oder
-60 Minuten waehlen und die Paketliste aufklappen. **Reset** setzt die
-Auswertung zurueck, nicht deine Stationseinstellungen.
-
-**APRS / OGN console** zeigt Meldungen der entsprechenden Weiterleitung.
-Bei ausgeschalteter OGN-Freigabe erscheint dort nichts. **Clear** leert die
-Meldungsanzeige, schaltet aber keine Weiterleitung ab.
-
-### Limit access: Einstellungen schuetzen
-
-Unter **Settings / Limit access** kannst du ein Zugriffspasswort setzen,
-aendern oder entfernen. Neues Passwort zweimal eingeben und mit
-**Set password** beziehungsweise **Change password** bestaetigen.
-
-Der Schutz verhindert unberechtigte Aenderungen, verbirgt aber nicht die
-lesbaren Stationsdaten vor anderen Teilnehmern desselben Netzes.
-WLAN-Passwoerter und Zugriffspasswort getrennt behandeln und nur in einem
-vertrauenswuerdigen Netzwerk verwalten.
-
-### System: Portal, Neustart und Sicherung
-
-**Breezedude portal:** Mit **Link to my Breezedude account** kannst du die
-Station deinem Konto zuordnen. Dafuer muessen Diagnosemeldungen freigegeben
-und vom Dienst angenommen sein; fuer Aenderungen musst du entsperrt sein.
-Den angezeigten einmaligen Verknuepfungslink innerhalb von 15 Minuten
-verwenden. Fehlermeldungen des Portals beachten.
-
-**Restart** startet die Station neu. Dabei wird die Verbindung
-voruebergehend unterbrochen; die gespeicherten Einstellungen bleiben bestehen.
-
-**Export configuration** sichert die Einstellungen einschliesslich
-Display, Favoriten, Widgets und ntfy. Fuer eine vollstaendige Sicherung
-zuerst entsperren. **Achtung: Die Sicherung enthaelt auch
-Passwoerter und den ntfy-Zugriffstoken.** Bewahre sie geschuetzt auf und veroeffentliche sie nicht.
-Mit **Import configuration** waehlst du eine vorherige Sicherung aus.
-Ergebnis pruefen und gegebenenfalls mit dem wiederhergestellten WLAN
-neu verbinden.
-
-Die **System console** zeigt Betriebs- und Fehlermeldungen. Die zusaetzlichen
-Detail-Schalter fuer den normalen Betrieb ausgeschaltet lassen; insbesondere
-Empfangsdetails koennen den regulaeren Empfang beeinflussen.
-Die automatische oder manuelle Aktualisierung der Bodenstation ueber diese
-WLAN-Oberflaeche wird in dieser Ausgabe nicht angeboten.
-
-## Haeufige Fragen
-
-| Beobachtung | Was du pruefen kannst |
+| Unter **Settings** | Kurz erklaert |
 |---|---|
-| Ich sehe Piloten im Dashboard, aber nicht auf dem Display. | Display aktiv? Funkquelle und Zielart angehakt? **Nur Favoriten anzeigen** eingeschaltet? Passt der Favorit genau? |
-| Es erscheint Wetter, obwohl noch etwas empfangen wird. | Entscheidend sind die nach deinen Displayfiltern angezeigten Piloten, nicht saemtliche empfangenen Meldungen. |
-| Nach dem letzten Empfang bleibt das Radar noch stehen. | Ein Ziel bleibt bis zu drei Minuten nach der letzten Positionsmeldung sichtbar. Danach beginnt der Seitenwechsel. |
-| Ich habe etwas geaendert, aber das Display reagiert nicht. | **Display speichern** statt nur **Save** verwendet? Erfolgsmeldung abgewartet? Die Anzeige aktualisiert sich nicht sofort; einige Sekunden warten. |
-| Das Bild bleibt trotz ausgeschaltetem Display sichtbar. | Das letzte Bild kann stehen bleiben. Zum Aktualisieren **Display aktiv** wieder einschalten und speichern. |
-| Ein Widget fehlt. | Richtige Stations-ID? Bei lokalen Piloten: als Radar-Widget ausgewaehlt und dort aktiviert? Internet und angezeigten Fehler pruefen. |
-| Das Widget zeigt alte Werte. | Messalter im Widget und **Abruf vor ...** darunter getrennt pruefen. Auch die Wetterstation selbst kann laenger keine neue Messung geliefert haben. |
-| Es steht **Keine Widgetseiten aktiviert** da. | Mindestens eine Widget-Stations-ID eintragen oder den Wetterbericht einschalten. |
-| Der Wetterbericht passt zum falschen Ort. | Gespeicherten Standort unter **Station** pruefen. Die Widget-ID bestimmt nicht den Vorhersageort. |
-| ntfy zeigt keinen Text oder sendet keine Bestaetigung. | ntfy aktiviert und separat gespeichert? Server, Thema, Internet und Statuszeile pruefen. Der Token muss Lesen und Schreiben erlauben. Fuer Text **Display aktiv** einschalten. |
-| Statt Radar oder Wetter sehe ich nur einen Text. | Eine ntfy-Daueranzeige ist aktiv. **Stopp** ins abonnierte Thema senden oder die angegebene Dauer abwarten. |
-| Alle Eingabefelder sind gesperrt. | Mit **Unlock** entsperren; einige grundsaetzlich nicht verfuegbare Optionen bleiben trotzdem grau. |
-| Empfangene Wetterstationen erscheinen nicht als Display-Widget. | Im Dashboard empfangene Stationen und Internet-Widgets sind getrennt. Gewuenschte Breezedude-ID unter **Display / Wetterstation widgets** eintragen. |
-| Fuer eine Aenderung kommt eine Fehlermeldung. | Eingabe korrigieren, erneut mit dem passenden Knopf speichern und die Bestaetigung abwarten. Die Oberflaeche gegebenenfalls neu laden. |
+| **WiFi / Access point** | Name und Passwort des Stations-WLANs aendern. **AP always on** haelt es erreichbar, braucht mehr Strom. Die 3-Minuten-Option oeffnet es nach Neustart oder Betaetigung des separaten BOOT-Tasters. |
+| **Radio protocols** | FANET, FLARM und ADS-L bestimmen den echten Funkempfang. Mehr FLARM-/ADS-L-Zeit bedeutet weniger FANET-Empfang. |
+| **Data sharing** | Empfang an OGN/Breezedude weiterleiten; Diagnostik und Portal-Fernbedienung separat freigeben. |
+| **Power / Night power saving** | Nachts eingeschraenkter Wetterempfang, keine normale Pilotenverfolgung. Fuer durchgehenden Flugempfang ausschalten. Ausgegraute Batterie-/Solaroptionen sind hier nicht verfuegbar. |
+| **Display** | Aktivierung, Hintergrund, Titel und Seitenwechsel (10-120 Sekunden). **Funkquellen** und **Zielarten** filtern nur die Anzeige, nicht den Empfang. |
+| **Limit access** | Zugriffspasswort zweimal eingeben und **Set password**. Spaeter mit **Unlock** entsperren. Nicht mit dem WLAN-Passwort verwechseln. |
+
+**BOOT ist nicht der Seiten-Taster:** Im laufenden Betrieb kann er das
+zeitweise Stations-WLAN oeffnen und eine angeforderte Browser-Freigabe
+bestaetigen. Beim Start nicht gedrueckt halten: Einstellungen koennen
+zurueckgesetzt werden.
+
+**Sichern:** **System / Export configuration**, vorher entsperren.
+Die Datei enthaelt auch Passwoerter und Token: sicher aufbewahren.
+**Import configuration** stellt eine Sicherung wieder her.
+**Restart** startet neu; gespeicherte Einstellungen bleiben.
+Bodenstations-Updates werden in diesem WLAN-Menue nicht angeboten.
+
+| Problem | Schnell pruefen |
+|---|---|
+| Seite wechselt nicht mehr | Seiten-Taster laenger als 3 Sekunden halten. |
+| Pilot nur im Browser sichtbar | Displayfilter und **Nur Favoriten anzeigen** pruefen. |
+| Wetter oder Widget fehlt | Internet, Stationsstandort, Widget-ID und Statushinweis pruefen. |
+| Aenderung wirkt nicht | Passenden Speicherknopf verwenden, Bestaetigung und Refresh abwarten. |
+| Bild bleibt trotz Ausschalten | Normal bei E-Paper; stehendes Bild ist dann nicht mehr aktuell. |
+| ntfy-Dauertext stoert | **Stopp** senden oder mit kurzem Tastendruck ausblenden. |

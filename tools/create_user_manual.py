@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Render the illustrated user guide to PDF."""
+"""Generate guide diagrams and render the illustrated user guide to PDF.
+
+Run with the packages from tools/requirements-docs.txt installed.
+Display examples are repository assets, not live station data.
+"""
 
 import re
 from html import escape
 from pathlib import Path
 
 from markdown_it import MarkdownIt
+from PIL import Image as PillowImage, ImageDraw, ImageFont
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import (
-    Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+    Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,7 +69,49 @@ def footer(canvas, document):
     canvas.restoreState()
 
 
+def diagrams():
+    font = ROOT / "components/widget_svg/fonts/FlatWidgetSans-Regular.ttf"
+    bold = ROOT / "components/widget_svg/fonts/FlatWidgetSans-Bold.ttf"
+    heading = ImageFont.truetype(str(bold), 32)
+    body = ImageFont.truetype(str(font), 25)
+    small = ImageFont.truetype(str(font), 20)
+    examples = [
+        ("bedienung-menue", "Mit dem Handy ins Stationsmenue", [
+            ("1  WLAN verbinden", ["BD-Groundstation", "Passwort: configureme", "(bei Neueinrichtung)"]),
+            ("2  Browser oeffnen", ["http://192.168.4.1/", "oder Stations-IP", "im Heimnetz"]),
+            ("3  Menue waehlen", ["Dashboard / Tools", "Settings / System", "Aenderungen speichern"]),
+        ], "Settings: Save  |  Display: Display speichern  |  ntfy: ntfy speichern"),
+        ("bedienung-taster", "Seiten-Taster: zwei einfache Gesten", [
+            ("KURZ", ["Druecken + loslassen", "Naechste Seite", "Ansicht bleibt stehen"]),
+            ("NOCHMALS KURZ", ["Wieder weiterblaettern", "Auch bei Flugempfang", "Daten bleiben aktuell"]),
+            ("> 3 SEKUNDEN", ["Gedrueckt halten", "Automatik startet", "Dann loslassen"]),
+        ], "Radar > eingerichtete Seiten > Stationsuebersicht > Radar"),
+        ("bedienung-ntfy-senden", "Eine Nachricht vom Handy auf die Station", [
+            ("1  Station einrichten", ["Server: https://ntfy.sh", "Thema: DEIN-THEMA", "ntfy speichern"]),
+            ("2  In ntfy senden", ["Gleicher Server + Thema", "Nachrichtentext:", "0,5.dauer.Treffpunkt"]),
+            ("3  Anzeige abwarten", ["Bestaetigung im Thema", "Text auf dem Display", "30 Minuten sichtbar"]),
+        ], "Eigenes Thema verwenden. Bei Schutz: Token mit Lese- UND Schreibrecht."),
+    ]
+    for name, title, cards, note in examples:
+        image = PillowImage.new("RGB", (1200, 390), "#f4f7fa")
+        draw = ImageDraw.Draw(image)
+        draw.text((30, 22), title, font=heading, fill="#142d45")
+        for index, (label, lines) in enumerate(cards):
+            x = 30 + index * 390
+            draw.rounded_rectangle((x, 85, x+350, 290), radius=16,
+                                   fill="white", outline="#b4c5d4", width=2)
+            draw.text((x+18, 106), label, font=body, fill="#174f78")
+            for row, line in enumerate(lines):
+                draw.text((x+18, 158+row*36), line, font=small, fill="#142d45")
+            if index < 2:
+                draw.line((x+357, 190, x+381, 190), fill="#174f78", width=4)
+                draw.polygon([(x+381, 190), (x+372, 183), (x+372, 197)], fill="#174f78")
+        draw.text((30, 323), note, font=small, fill="#142d45")
+        image.save(SOURCE.parent / "images" / f"{name}.png")
+
+
 def main():
+    diagrams()
     tokens = MarkdownIt("commonmark").enable("table").parse(
         SOURCE.read_text(encoding="utf-8")
     )
@@ -101,7 +148,11 @@ def main():
             if images:
                 for item in images:
                     image = Image(str(SOURCE.parent / item.attrGet("src")))
-                    scale = min(1, width/image.imageWidth)
+                    max_height = {
+                        "images/bedienung-radar.png": 240,
+                        "images/bedienung-widgetkacheln.png": 306,
+                    }.get(item.attrGet("src"), 210)
+                    scale = min(1, width/image.imageWidth, max_height/image.imageHeight)
                     image.drawWidth = image.imageWidth*scale
                     image.drawHeight = image.imageHeight*scale
                     before, after = Spacer(1, 7), Spacer(1, 7)
@@ -115,6 +166,14 @@ def main():
             bullet = None
             index += 3
             continue
+        elif token.type == "fence":
+            story.append(Paragraph(
+                '<font name="Courier">'+escape(token.content.strip()).replace("\n", "<br/>")+'</font>',
+                STYLES["Cell"],
+            ))
+            story.append(Spacer(1, 10))
+        elif token.type == "hr":
+            story.append(PageBreak())
         elif token.type == "table_open":
             rows = []
             index += 1

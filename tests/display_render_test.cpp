@@ -102,6 +102,47 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
     for (uint8_t byte : pixels) output.put(static_cast<char>(~byte));
     assert(output.good());
   }
+  snapshot.config.widgets.forecast = false;
+  snapshot.config.widgets.clock = false;
+  snapshot.manualPage = 1;
+  snapshot.stationValid = true;
+  snapshot.lat = 47.5;
+  snapshot.lon = 11.2;
+  auto& status = snapshot.status;
+  strcpy(status.wifiSsid, "Beispiel-WLAN");
+  strcpy(status.wifiIp, "192.168.1.42");
+  strcpy(status.apSsid, "BD-Groundstation");
+  strcpy(status.apIp, "192.168.4.1");
+  strcpy(status.firmware, "BEISPIEL");
+  strcpy(status.ntfy, "ntfy verbunden");
+  status.wifiConnected = status.apActive = status.keepAp = true;
+  status.wifiRssi = -58;
+  status.elevation = 850;
+  status.radioAvailable = true;
+  status.receiveProtocols = snapshot.config.protocols;
+  {
+    const Pixels pixels = image(snapshot);
+    std::ofstream output(directory+"/bedienung-station.pbm", std::ios::binary);
+    output << "P4\n800 480\n";
+    for (uint8_t byte : pixels) output.put(static_cast<char>(~byte));
+    assert(output.good());
+  }
+  snapshot.manualPage = -1;
+  snapshot.config.ogn[0].enabled = true;
+  strcpy(snapshot.config.ogn[0].callsign, "FLRABC123");
+  strcpy(snapshot.config.favorites[0].match, "FLARM:ABC123");
+  strcpy(snapshot.config.favorites[0].label, "Anna (Beispiel)");
+  snapshot.ogn[0].available = snapshot.ogn[0].hasAltitude = true;
+  snapshot.ogn[0].timestamp = snapshot.now-30;
+  snapshot.ogn[0].altitude = 1524;
+  flat::collectOgnFavorites(snapshot);
+  {
+    const Pixels pixels = image(snapshot);
+    std::ofstream output(directory+"/bedienung-ogn.pbm", std::ios::binary);
+    output << "P4\n800 480\n";
+    for (uint8_t byte : pixels) output.put(static_cast<char>(~byte));
+    assert(output.good());
+  }
 }
 
 int main(int argc, char** argv) {

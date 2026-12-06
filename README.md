@@ -2,8 +2,9 @@
 
 **Bedienung und Einstellungen:** [Benutzeranleitung mit Beispielbildern](docs/benutzeranleitung.md).
 Auch als [PDF zum Herunterladen](docs/benutzeranleitung.pdf) verfuegbar.
-Sie erklaert ausschliesslich das WLAN-Menue und die Displayanzeigen,
-ohne Anschlussplaene oder Programmierhinweise.
+Kurz erklaert fuer die fertige Station: WLAN-Menue, Displayseiten,
+Seiten-Taster und ntfy-Nachrichten mit kopierbaren Beispielen.
+Ohne Anschlussplaene, Pinbelegung oder Programmierhinweise.
 
 Die folgenden Abschnitte dokumentieren Aufbau, Installation und Entwicklung.
 
