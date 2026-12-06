@@ -15,6 +15,11 @@
 #include "bd_state.h"
 #include "bd_web.h"
 #include "bd_ntfy.h"
+#include "bd_net.h"
+#include "bd_night.h"
+#include "bd_power.h"
+#include "bd_radio.h"
+#include "bd_stats.h"
 #include "forecast.h"
 #include "widgets.h"
 #include "ogn.h"
@@ -667,13 +672,61 @@ void displayTick() {
   snapshot.sequence = sequence++;
   snapshot.elapsedMs = now;
   snapshot.targetCount = snapshot.weatherCount = 0;
+  snapshot.status = flat::StationStatus();
+  flat::StationStatus& status = snapshot.status;
   settings_lock();
   snapshot.lat = settings.latitude;
   snapshot.lon = settings.longitude;
   snapshot.stationValid = isRequiredSetupComplete() &&
       flat::validPosition(snapshot.lat, snapshot.lon);
   flat::asciiText(snapshot.station, sizeof(snapshot.station), settings.deviceName);
+  snprintf(status.wifiSsid, sizeof(status.wifiSsid), "%s", settings.wifi_ssid);
+  snprintf(status.apSsid, sizeof(status.apSsid), "%s", settings.ap_ssid);
+  snprintf(status.updateBranch, sizeof(status.updateBranch), "%s", settings.updateBranch);
+  status.receiveProtocols = (settings.receiveFanet ? 1 : 0) |
+      (settings.receiveFlarm ? 2 : 0) | (settings.receiveAdsl ? 4 : 0);
+  status.dutyProfile = settings.flarmDutyProfile;
+  status.elevation = settings.elevation;
+  status.keepAp = settings.keepAP;
+  status.apAutoOff = settings.apAutoOff;
+  status.batteryPowered = settings.batteryPowered;
+  status.solarPowered = settings.solarPowered;
+  status.nightSaving = settings.nightSaving;
+  status.sleepScheduled = settings.sleepScheduleEnabled;
+  status.sleepOffMinutes = settings.sleepOffMinutes;
+  status.sleepOnMinutes = settings.sleepOnMinutes;
+  status.sendAprs = settings.sendAPRS;
+  status.sendBreezedude = settings.sendBreezedude;
+  status.autoUpdate = settings.autoUpdate;
+  status.diagnostics = !settings.disableDiagnostics;
+  status.remoteConfig = !settings.disableRemoteConfig;
   settings_unlock();
+  status.wifiConnected = bd_net_sta_connected();
+  if (status.wifiConnected) {
+    status.wifiRssi = bd_net_sta_rssi();
+    snprintf(status.wifiIp, sizeof(status.wifiIp), "%s", bd_net_sta_ip().c_str());
+  }
+  status.apActive = bd_net_ap_active();
+  if (status.apActive)
+    snprintf(status.apIp, sizeof(status.apIp), "%s", bd_net_ap_ip().c_str());
+  snprintf(status.firmware, sizeof(status.firmware), "%s", fw_version.c_str());
+  snprintf(status.ntfy, sizeof(status.ntfy), "%s", ntfyStatus().c_str());
+  status.radioAvailable = radio_phy != nullptr;
+  status.nightActive = bd_night_active();
+  status.batteryVoltage = getBatteryVoltage();
+  status.noiseFloor = bd_radio_noise_floor();
+  status.noiseAvailable = isfinite(status.noiseFloor);
+  aprs_lock();
+  status.aprsConnected = aprs.connected();
+  aprs_unlock();
+  BdReceptionSignal signal[3];
+  bd_stats_read_signals(signal);
+  for (int i = 0; i < 3; ++i) {
+    status.signal[i].received = signal[i].received;
+    status.signal[i].rssi = signal[i].rssi;
+    status.signal[i].snr = signal[i].snr;
+    status.signal[i].ageMs = signal[i].ageMs;
+  }
   forecastRead(snapshot.forecast, snapshot.lat, snapshot.lon);
   const time_t epoch = time(nullptr);
   snapshot.now = epoch;
@@ -686,6 +739,9 @@ void displayTick() {
   }
   store_lock();
   for (int i = 0; i < MAX_DEVICES; ++i) {
+    const weatherData& weather = weatherStore[i];
+    if (weather.received && now-weather.receivedMs < flat::WEATHER_TTL_MS)
+      ++status.weatherStations;
     const trackingData& t = trackingStore[i];
     if (flat::targetFresh(t.received, t.receivedMs, now) &&
         flat::validPosition(t.lat, t.lon)) {
@@ -707,6 +763,7 @@ void displayTick() {
     }
   }
   store_unlock();
+  flat::collectReceptionTargets(snapshot);
   ognRead(snapshot.ogn, nullptr, 0, snapshot.config.ogn);
   flat::collectOgnFavorites(snapshot);
   flat::mergeDisplayTargets(snapshot);

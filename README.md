@@ -152,6 +152,20 @@ aendern. Ohne angeschlossenen Taster bleibt die Automatik unveraendert.
 Das E-Paper braucht mehrere Sekunden pro Aktualisierung; Tastendruecke
 waehrend eines Refreshs werden fuer die naechste Ansicht gesammelt.
 
+Die **Stationsuebersicht** ist die letzte Seite im manuellen Umlauf,
+direkt vor dem Radar, und erscheint **nie im automatischen Seitenwechsel**.
+Sie zeigt WLAN-Name, Verbindung, RSSI und IP, Stations-AP, Firmware,
+Standort, Versorgung und Schlafplan sowie die eingeschalteten Funkprotokolle,
+deren letzte Paket-Signalwerte, Flugziele und empfangene Wetterstationen.
+Displayfilter, Zeitprofil, Widgets, Vorhersage, Hintergrund und
+Weiterleitungseinstellungen werden ebenfalls angezeigt; keine Passwoerter
+oder Zugriffstoken. Flugziele zaehlen vor den Displayfiltern fuer drei Minuten,
+verknuepfte Identitaeten einmal; Protokollzahlen koennen dasselbe Ziel enthalten.
+Wetterstationen gelten fuer 15 Minuten als empfangen. Signalwerte beziehen
+sich auf das letzte gueltige Paket je Protokoll, nicht auf die Funkreichweite;
+ohne Paket in den letzten drei Minuten erscheint `--`. Die Seite wird auch
+als manuelle Daueransicht weiter aktualisiert.
+
 ## Display
 
 - Nordorientiertes Radar mit automatischem Reichweitenwechsel, benannten

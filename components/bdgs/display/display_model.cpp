@@ -37,11 +37,15 @@ WidgetPage displayPage(const Snapshot& snapshot) {
   const auto& config = snapshot.config.widgets;
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   WidgetPage page = widgetPage(config, 0, 0, snapshot.ognCount);
-  const int pages = page.kind == DisplayPageKind::Empty ? 1 : page.pages+1;
+  const int contentPages = page.kind == DisplayPageKind::Empty ? 0 : page.pages;
+  const int pages = contentPages+2;
   const int index = snapshot.manualPage % pages;
   if (index == 0) {
     page = WidgetPage();
     page.kind = DisplayPageKind::Radar;
+  } else if (index == pages-1) {
+    page = WidgetPage();
+    page.kind = DisplayPageKind::Status;
   } else {
     page = widgetPage(config, 0, uint32_t(index-1)*interval, snapshot.ognCount);
   }
@@ -64,7 +68,7 @@ void PageNavigation::apply(Snapshot& snapshot, uint32_t steps, bool automatic) {
     }
     if (page_ < 0) page_ = shownPage_;
     const WidgetPage first = widgetPage(snapshot.config.widgets, 0, 0, snapshot.ognCount);
-    const unsigned pages = first.kind == DisplayPageKind::Empty ? 1 : unsigned(first.pages+1);
+    const unsigned pages = first.kind == DisplayPageKind::Empty ? 2 : unsigned(first.pages+2);
     page_ = int((unsigned(page_) + steps % pages) % pages);
   }
   if (noticeDismissed_) snapshot.notice.visible = false;
@@ -392,6 +396,23 @@ static void canonicalIdentity(const DisplayConfig& config, const char* id, char 
   memcpy(canonical, reachable[0], 7);
   for (int i = 1; i < reached; ++i)
     if (strcmp(reachable[i], canonical) < 0) memcpy(canonical, reachable[i], 7);
+}
+
+void collectReceptionTargets(Snapshot& snapshot) {
+  snapshot.status.aircraftCount = 0;
+  memset(snapshot.status.aircraftByProtocol, 0, sizeof(snapshot.status.aircraftByProtocol));
+  char identities[MAX_TARGETS][7];
+  for (int i = 0; i < snapshot.targetCount; ++i) {
+    const Target& target = snapshot.targets[i];
+    if (!target.airborne || target.protocol > 2 || target.ageMs >= TARGET_TTL_MS) continue;
+    ++snapshot.status.aircraftByProtocol[target.protocol];
+    char identity[7];
+    canonicalIdentity(snapshot.config, target.id, identity);
+    bool known = false;
+    for (int j = 0; j < snapshot.status.aircraftCount; ++j)
+      known = known || !strcmp(identities[j], identity);
+    if (!known) memcpy(identities[snapshot.status.aircraftCount++], identity, sizeof(identity));
+  }
 }
 
 void mergeDisplayTargets(Snapshot& snapshot) {

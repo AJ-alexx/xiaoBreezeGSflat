@@ -67,6 +67,8 @@ struct StatsStore {
 // ~5.6 KB of RTC slow memory, untouched by software resets and deep sleep.
 RTC_NOINIT_ATTR static StatsStore s_store;
 static SemaphoreHandle_t s_mutex = nullptr;
+static BdReceptionSignal s_signal[3];
+static uint32_t s_signalAt[3] = {};
 
 static bool clock_valid() { return time(nullptr) > VALID_EPOCH; }
 
@@ -148,12 +150,28 @@ void bd_stats_rx(BdStatProto proto, float snr, float rssi) {
   lock();
   StatSlot& slot = stats_slot();
   bump(slot.rx[proto]);
+  if (isfinite(rssi) && (proto != BD_STAT_FANET || isfinite(snr))) {
+    s_signal[proto].received = true;
+    s_signal[proto].rssi = rssi;
+    s_signal[proto].snr = proto == BD_STAT_FANET ? snr : 0;
+    s_signalAt[proto] = millis();
+  }
   // SNR only means something for LoRa; FLARM and ADS-L contribute RSSI only
   // through their packet counts.
   if (proto == BD_STAT_FANET && !isnan(snr) && !isnan(rssi) && slot.snrN < UINT16_MAX) {
     slot.snrN++;
     slot.snrSum += (int32_t)lroundf(snr * 10.0f);
     slot.rssiSum += (int32_t)lroundf(rssi);
+  }
+  unlock();
+}
+
+void bd_stats_read_signals(BdReceptionSignal out[3]) {
+  lock();
+  const uint32_t now = millis();
+  for (int i = 0; i < 3; ++i) {
+    out[i] = s_signal[i];
+    out[i].ageMs = now-s_signalAt[i];
   }
   unlock();
 }

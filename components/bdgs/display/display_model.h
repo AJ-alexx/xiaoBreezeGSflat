@@ -105,9 +105,36 @@ struct Weather {
   uint32_t ageMs = 0;
 };
 
+struct ReceptionSignal {
+  bool received = false;
+  float rssi = 0, snr = 0;
+  uint32_t ageMs = 0;
+};
+
+struct StationStatus {
+  char wifiSsid[64] = {}, wifiIp[16] = {}, apSsid[64] = {}, apIp[16] = {};
+  char firmware[32] = {}, updateBranch[8] = {}, ntfy[96] = {};
+  bool wifiConnected = false, apActive = false;
+  bool keepAp = false, apAutoOff = false;
+  int wifiRssi = 0;
+  uint8_t receiveProtocols = 0, dutyProfile = 0;
+  bool radioAvailable = false, nightActive = false, nightSaving = false;
+  bool batteryPowered = false, solarPowered = false;
+  float batteryVoltage = 0, noiseFloor = 0;
+  bool noiseAvailable = false;
+  bool sleepScheduled = false, sendAprs = false, aprsConnected = false;
+  bool sendBreezedude = false, autoUpdate = false;
+  bool diagnostics = false, remoteConfig = false;
+  uint16_t sleepOffMinutes = 0, sleepOnMinutes = 0;
+  int elevation = 0, aircraftCount = 0, aircraftByProtocol[3] = {};
+  int weatherStations = 0;
+  ReceptionSignal signal[3];
+};
+
 struct Snapshot {
   Notice notice;
   Forecast forecast;
+  StationStatus status;
   DisplayConfig config;
   bool stationValid = false;
   double lat = 0, lon = 0;
@@ -190,6 +217,7 @@ bool targetFresh(bool received, uint32_t receivedMs, uint32_t now);
 bool normalizeFavorite(const char* input, char* output, size_t capacity,
                        char* error, size_t errorSize);
 void mergeDisplayTargets(Snapshot& snapshot);
+void collectReceptionTargets(Snapshot& snapshot);
 void filterDisplayTargets(Snapshot& snapshot);
 void collectOgnFavorites(Snapshot& snapshot);
 unsigned radarAuxPage(const Snapshot& snapshot);

@@ -31,5 +31,13 @@ void bd_stats_noise(float rssi);
 void bd_stats_wifi(int rssi);
 void bd_stats_battery(float volts);
 
+struct BdReceptionSignal {
+  bool received = false;
+  float rssi = 0, snr = 0;
+  uint32_t ageMs = 0;
+};
+// Latest valid packet per protocol since boot; age is wrap-safe monotonic time.
+void bd_stats_read_signals(BdReceptionSignal out[3]);
+
 // {"type":"stats",...} - see bd_stats.cpp for the layout.
 void bd_stats_write(BdJsonOut& out, bool withBattery);

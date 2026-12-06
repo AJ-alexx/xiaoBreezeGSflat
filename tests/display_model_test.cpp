@@ -58,12 +58,15 @@ int main() {
     assert(displayPage(frame).kind == DisplayPageKind::Clouds);
     assert(frame.sequence == 7 && frame.now == 1800000000 && frame.elapsedMs == 600000);
     navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    navigation.presented(frame);
+    navigation.apply(frame, 1, false);
     assert(displayPage(frame).kind == DisplayPageKind::Radar && frame.targetCount == 0);
     navigation.presented(frame);
     frame.targetCount = 1;
     navigation.apply(frame, 1, false);
     assert(displayPage(frame).kind == DisplayPageKind::Widgets);
-    assert(displayPage(frame).slots[0] == 0 && displayPage(frame).pages == 4);
+    assert(displayPage(frame).slots[0] == 0 && displayPage(frame).pages == 5);
     navigation.apply(frame, 1, false);
     assert(displayPage(frame).kind == DisplayPageKind::Forecast);
     frame.elapsedMs = 900000;
@@ -76,13 +79,13 @@ int main() {
     navigation.apply(frame, 0, true);
     assert(displayPage(frame).kind == DisplayPageKind::Forecast);
     navigation.presented(frame);
-    navigation.apply(frame, 5, false);
+    navigation.apply(frame, 6, false);
     assert(displayPage(frame).kind == DisplayPageKind::Clouds);
     frame.config.widgets.forecast = false;
     frame.config.widgets.slots[0].station = 0;
     navigation.apply(frame, 1, false);
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
-    assert(displayPage(frame).pages == 1);
+    assert(displayPage(frame).pages == 2);
     navigation.apply(frame, 0, true);
     assert(displayPage(frame).kind == DisplayPageKind::Empty);
   }
@@ -128,10 +131,43 @@ int main() {
     frame.notice.visible = true;
     PageNavigation navigation;
     navigation.apply(frame, 1, false);
-    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Radar);
+    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Status);
     frame.notice.visible = true;
     navigation.apply(frame, 0, false);
     assert(!frame.notice.visible);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+  }
+  {
+    for (bool forecast : {false, true}) {
+      Snapshot frame;
+      frame.config.widgets.forecast = forecast;
+      frame.ognCount = 1;
+      frame.config.widgets.slots[0].station = 47800;
+      const int contentPages = widgetPage(frame.config.widgets, 0, 0, frame.ognCount).pages;
+      for (int targets : {0, 1}) {
+        frame.targetCount = targets;
+        frame.manualPage = -1;
+        for (int tick = 0; tick < 20; ++tick) {
+          frame.elapsedMs = tick*30000;
+          assert(displayPage(frame).kind != DisplayPageKind::Status);
+        }
+        frame.manualPage = contentPages+1;
+        assert(displayPage(frame).kind == DisplayPageKind::Status);
+        const uint64_t key = displayPageKey(frame, Layout());
+        frame.manualPage = 0;
+        assert(displayPage(frame).kind == DisplayPageKind::Radar);
+        assert(key != displayPageKey(frame, Layout()));
+        PageNavigation navigation;
+        navigation.apply(frame, contentPages+1, false);
+        assert(displayPage(frame).kind == DisplayPageKind::Status);
+        navigation.presented(frame);
+        navigation.apply(frame, 1, false);
+        assert(displayPage(frame).kind == DisplayPageKind::Radar);
+        navigation.apply(frame, 0, true);
+        assert(frame.manualPage == -1 && displayPage(frame).kind != DisplayPageKind::Status);
+      }
+    }
   }
   for (uint16_t seconds : {10, 30, 120}) {
     WidgetSettings config;
@@ -230,6 +266,19 @@ int main() {
       target.altitude = 1200+i*100;
     }
     strcpy(raw.targets[0].name, "Anna");
+    raw.config.protocols = 0;
+    collectReceptionTargets(raw);
+    assert(raw.status.aircraftCount == 1);
+    for (int count : raw.status.aircraftByProtocol) assert(count == 1);
+    raw.targets[1].airborne = false;
+    raw.targets[2].ageMs = TARGET_TTL_MS;
+    collectReceptionTargets(raw);
+    assert(raw.status.aircraftCount == 1);
+    assert(raw.status.aircraftByProtocol[0] == 1 &&
+           raw.status.aircraftByProtocol[1] == 0 && raw.status.aircraftByProtocol[2] == 0);
+    raw.targets[1].airborne = true;
+    raw.targets[2].ageMs = 1000;
+    raw.config.protocols = 7;
     Snapshot merged = raw;
     mergeDisplayTargets(merged);
     assert(merged.targetCount == 1 && merged.targets[0].sourceMask == 7);
@@ -260,6 +309,8 @@ int main() {
     assert(merged.targetCount == 3);  // Names or proximity are not identity proof.
     strcpy(raw.config.favorites[0].match, "FANET:ABC123,FLARM:DEF456,ADSL:123456");
     strcpy(raw.config.favorites[0].label, "Anna Berg");
+    collectReceptionTargets(raw);
+    assert(raw.status.aircraftCount == 1);
     merged = raw;
     mergeDisplayTargets(merged);
     assert(merged.targetCount == 1 && favoriteRank(merged.config, merged.targets[0]) == 0);

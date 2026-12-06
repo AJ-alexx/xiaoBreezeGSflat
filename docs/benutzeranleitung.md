@@ -485,6 +485,36 @@ hat wieder Vorrang; langes Halten zeigt die aktuelle Nachricht wieder,
 sofern sie noch aktiv ist. Nach einem Neustart startet die Automatik. Aenderungen an den
 konfigurierten Seiten koennen die manuell ausgewaehlte Ansicht aendern.
 
+### Stationsuebersicht nur per Taster
+
+Die **Stationsuebersicht** erreichst du ausschliesslich durch manuelles
+Weiterblaettern. Sie steht am Ende des Umlaufs; der naechste kurze Druck
+zeigt wieder das Radar. Auch ohne konfigurierte Wetter-, Widget- oder
+OGN-Seiten ist sie erreichbar. In der Automatik erscheint sie niemals.
+
+Die Seite zeigt WLAN-Name, Verbindungszustand, Signalstaerke und IP-Adresse
+sowie Name, Zustand und IP des Stations-AP. Dazu kommen Firmware und
+Updatekanal, Standort und Hoehe, Versorgung und Akkuspannung, Solar- und
+Nachtbetrieb, Schlafplan, APRS, Breezedude, Diagnostik, Fernkonfiguration
+und ntfy-Status. Passwoerter und Zugriffstoken werden nicht angezeigt.
+
+Unter **Funkempfang** stehen die eingestellten Empfaenger FANET, FLARM
+und ADS-L getrennt von den **Display-Protokollfiltern**. Die Uebersicht
+zeigt Flugziele vor der Displayfilterung, die Zielzahlen je Protokoll
+und die Anzahl empfangener Wetterstationen. Flugziele laufen nach drei,
+Wetterstationen nach 15 Minuten ab. Verknuepfte Identitaeten zaehlen in der
+Gesamtzahl einmal; dasselbe Ziel kann in mehreren Protokollzahlen erscheinen.
+OGN-Internetfavoriten werden separat gezaehlt.
+
+RSSI und bei FANET auch SNR stammen vom letzten gueltigen Funkpaket je
+Protokoll. Nach drei Minuten ohne Paket erscheint `--` statt einer
+veralteten Signalbewertung. Die Bewertung ist kein Reichweitentest und
+keine Aussage ueber alle Sender. Im Nachtbetrieb pausieren FLARM und ADS-L.
+Zeitprofil, Zielarten, Favoritenfilter, Radar-Widget, Widgetanzahl und Raster,
+Wechselintervall, Vorhersageansicht und Hintergrund vervollstaendigen die
+Uebersicht. Die Daten werden auch auf der manuell festgehaltenen Seite
+weiter aktualisiert.
+
 ### Automatischer Seitenwechsel
 
 Solange passende Piloten angezeigt werden, bleibt das Radar sichtbar.

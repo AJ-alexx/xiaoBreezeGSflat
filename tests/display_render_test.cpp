@@ -107,6 +107,54 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
 int main(int argc, char** argv) {
   checkPageBackground();
   {
+    flat::Snapshot snapshot;
+    snapshot.config.widgets.forecast = false;
+    snapshot.manualPage = 1;
+    assert(flat::displayPage(snapshot).kind == flat::DisplayPageKind::Status);
+    strcpy(snapshot.station, "Teststation");
+    strcpy(snapshot.status.wifiSsid, "Test-WLAN");
+    strcpy(snapshot.status.wifiIp, "192.168.1.50");
+    snapshot.status.wifiConnected = true;
+    snapshot.status.wifiRssi = -65;
+    snapshot.status.receiveProtocols = 7;
+    snapshot.status.radioAvailable = true;
+    snapshot.status.signal[0].received = true;
+    snapshot.status.signal[0].rssi = -95;
+    snapshot.status.signal[0].snr = 6;
+    snapshot.status.signal[0].ageMs = 10000;
+    const Pixels connected = image(snapshot);
+    snapshot.config.background = flat::DisplayBackground::Black;
+    const Pixels dark = image(snapshot);
+    for (size_t i = 0; i < connected.size(); ++i) {
+      const size_t x = i%100*8, y = i/100;
+      // The settings summary itself names the selected background.
+      if (x >= 416 && y >= 413 && y < 421) continue;
+      assert(connected[i] == static_cast<uint8_t>(~dark[i]));
+    }
+    snapshot.config.background = flat::DisplayBackground::White;
+    snapshot.status.wifiConnected = false;
+    assert(image(snapshot) != connected);
+    snapshot.status.wifiConnected = true;
+    snapshot.status.wifiRssi = -85;
+    assert(image(snapshot) != connected);
+    snapshot.status.wifiRssi = -65;
+    snapshot.status.receiveProtocols = 1;
+    assert(image(snapshot) != connected);
+    snapshot.status.receiveProtocols = 7;
+    snapshot.status.signal[0].ageMs = flat::TARGET_TTL_MS;
+    assert(image(snapshot) != connected);
+    snapshot.status.signal[0].ageMs = 10000;
+    snapshot.status.aircraftCount = 3;
+    assert(image(snapshot) != connected);
+    snapshot.status.aircraftCount = 0;
+    snapshot.status.weatherStations = 1;
+    assert(image(snapshot) != connected);
+    snapshot.manualPage = -1;
+    const Pixels automatic = image(snapshot);
+    snapshot.status.weatherStations = 10;
+    assert(image(snapshot) == automatic);
+  }
+  {
     flat::Snapshot ogn;
     ogn.config.widgets.forecast = false;
     ogn.now = 1728043230;

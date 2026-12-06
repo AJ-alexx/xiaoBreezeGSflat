@@ -622,6 +622,144 @@ static void noticePage(Adafruit_GFX& g, const Notice& notice) {
       "ntfy | Daueranzeige | Stopp beendet die Nachricht");
 }
 
+static void protocolText(char* out, size_t capacity, uint8_t mask) {
+  snprintf(out, capacity, "%s%s%s", mask & 1 ? "FANET " : "",
+           mask & 2 ? "FLARM " : "", mask & 4 ? "ADS-L" : "");
+  if (!(mask & 7)) snprintf(out, capacity, "keine");
+}
+
+static void statusDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
+  const StationStatus& status = snapshot.status;
+  char line[160], protocols[32];
+  const auto row = [&](int x, int y) { fitText(g, x, y, line, 368); };
+  const auto onOff = [](bool enabled) { return enabled ? "ein" : "aus"; };
+  g.drawFastVLine(400, 70, 380, BLACK);
+  titleText(g, 16, 91, "WLAN / Verbindung");
+  if (status.wifiConnected && status.wifiRssi < 0)
+    snprintf(line, sizeof(line), "Verbunden | %d dBm | %s", status.wifiRssi,
+             status.wifiRssi >= -60 ? "stark" : status.wifiRssi >= -80 ? "mittel" : "schwach");
+  else snprintf(line, sizeof(line), "%s", status.wifiConnected ?
+                "Verbunden | Signal unbekannt" : "Nicht verbunden");
+  fitText(g, 16, 104, line, 368, 2);
+  snprintf(line, sizeof(line), "WLAN: %s", status.wifiSsid[0] ? status.wifiSsid : "nicht eingerichtet");
+  row(16, 128);
+  snprintf(line, sizeof(line), "IP: %s", status.wifiConnected ? status.wifiIp : "--");
+  row(16, 146);
+  snprintf(line, sizeof(line), "Stations-AP: %s | %s", status.apActive ? "aktiv" : "aus",
+           status.apActive ? status.apIp : "--");
+  row(16, 164);
+  snprintf(line, sizeof(line), "AP-Name: %s", status.apSsid);
+  row(16, 182);
+  snprintf(line, sizeof(line), "AP behalten: %s | Auto-Aus: %s", onOff(status.keepAp), onOff(status.apAutoOff));
+  row(16, 200);
+
+  titleText(g, 16, 239, "Station / Betrieb");
+  snprintf(line, sizeof(line), "Standort: %.5f / %.5f", snapshot.lat, snapshot.lon);
+  row(16, 251);
+  snprintf(line, sizeof(line), "Hoehe: %d m | Einrichtung: %s", status.elevation,
+           snapshot.stationValid ? "vollstaendig" : "unvollstaendig");
+  row(16, 269);
+  snprintf(line, sizeof(line), "Firmware: %s | Kanal: %s", status.firmware, status.updateBranch);
+  row(16, 287);
+  snprintf(line, sizeof(line), "Laufzeit: %luh %lumin | Auto-Update: %s",
+           static_cast<unsigned long>(snapshot.elapsedMs/3600000),
+           static_cast<unsigned long>(snapshot.elapsedMs/60000%60), onOff(status.autoUpdate));
+  row(16, 305);
+  if (status.batteryPowered && isfinite(status.batteryVoltage) && status.batteryVoltage > 0.5f)
+    snprintf(line, sizeof(line), "Versorgung: Akku %.2f V | Solar: %s", status.batteryVoltage,
+             onOff(status.solarPowered));
+  else snprintf(line, sizeof(line), "Versorgung: %s | Solar: %s",
+                status.batteryPowered ? "Akku / Spannung unbekannt" : "USB / Netz", onOff(status.solarPowered));
+  row(16, 323);
+  snprintf(line, sizeof(line), "Nachtsparen: %s | Nachtbetrieb: %s",
+           onOff(status.nightSaving), status.nightActive ? "aktiv" : "nein");
+  row(16, 341);
+  snprintf(line, sizeof(line), "Schlafplan: %s | %02u:%02u bis %02u:%02u",
+           onOff(status.sleepScheduled), unsigned(status.sleepOffMinutes/60),
+           unsigned(status.sleepOffMinutes%60), unsigned(status.sleepOnMinutes/60),
+           unsigned(status.sleepOnMinutes%60));
+  row(16, 359);
+  snprintf(line, sizeof(line), "APRS: %s | Verbindung: %s", onOff(status.sendAprs),
+           status.aprsConnected ? "online" : "offline");
+  row(16, 377);
+  snprintf(line, sizeof(line), "Breezedude senden: %s | Diagnostik: %s",
+           onOff(status.sendBreezedude), onOff(status.diagnostics));
+  row(16, 395);
+  snprintf(line, sizeof(line), "Fernkonfiguration: %s", onOff(status.remoteConfig));
+  row(16, 413);
+  snprintf(line, sizeof(line), "ntfy: %s", status.ntfy[0] ? status.ntfy : "unbekannt");
+  row(16, 431);
+
+  titleText(g, 416, 91, "Funkempfang");
+  protocolText(protocols, sizeof(protocols), status.receiveProtocols);
+  snprintf(line, sizeof(line), "Eingeschaltet: %s", protocols);
+  row(416, 104);
+  snprintf(line, sizeof(line), "Funkmodul: %s%s", status.radioAvailable ? "bereit" : "nicht erkannt",
+           status.nightActive ? " | FLARM / ADS-L nachts pausiert" : "");
+  row(416, 122);
+  snprintf(line, sizeof(line), "Flugziele: %d | Radar: %d", status.aircraftCount, snapshot.targetCount);
+  fitText(g, 416, 140, line, 368, 2);
+  snprintf(line, sizeof(line), "FANET: %d | FLARM: %d | ADS-L: %d",
+           status.aircraftByProtocol[0], status.aircraftByProtocol[1], status.aircraftByProtocol[2]);
+  row(416, 164);
+  snprintf(line, sizeof(line), "Wetterstationen: %d | %s", status.weatherStations,
+           status.weatherStations ? "empfangen (15min)" : "kein Empfang (15min)");
+  row(416, 182);
+  const char* names[] = {"FANET", "FLARM", "ADS-L"};
+  for (int i = 0; i < 3; ++i) {
+    const ReceptionSignal& signal = status.signal[i];
+    if (!signal.received || signal.ageMs >= TARGET_TTL_MS) {
+      snprintf(line, sizeof(line), "%s: -- | kein aktuelles Paket (3min)", names[i]);
+    } else {
+      const int bars = i == 0 ? signal.snr > 5 ? 4 : signal.snr > 0 ? 3 : signal.snr > -7 ? 2 : 1 :
+          signal.rssi > -80 ? 4 : signal.rssi > -95 ? 3 : signal.rssi > -105 ? 2 : 1;
+      const char* quality = bars == 4 ? "sehr gut" : bars == 3 ? "gut" : bars == 2 ? "maessig" : "schwach";
+      if (i == 0)
+        snprintf(line, sizeof(line), "%s: %.0f dBm / SNR %.1f dB | %s | %lus", names[i],
+                 signal.rssi, signal.snr, quality, static_cast<unsigned long>(signal.ageMs/1000));
+      else snprintf(line, sizeof(line), "%s: %.0f dBm | %s | vor %lus", names[i],
+                    signal.rssi, quality, static_cast<unsigned long>(signal.ageMs/1000));
+    }
+    row(416, 200+i*18);
+  }
+  if (status.noiseAvailable)
+    snprintf(line, sizeof(line), "FANET Rauschpegel: %.0f dBm", status.noiseFloor);
+  else snprintf(line, sizeof(line), "FANET Rauschpegel: --");
+  row(416, 254);
+
+  titleText(g, 416, 293, "Display / Einstellungen");
+  const char* duty = status.dutyProfile == 2 ? "Prioritaet (~90%)" :
+      status.dutyProfile == 1 ? "Ausgewogen (~23%)" : "Sparsam (~10%)";
+  snprintf(line, sizeof(line), "FLARM / ADS-L Zeitprofil: %s", duty);
+  row(416, 305);
+  protocolText(protocols, sizeof(protocols), snapshot.config.protocols);
+  snprintf(line, sizeof(line), "Display-Protokolle: %s", protocols);
+  row(416, 323);
+  const unsigned types = snapshot.config.targetTypes;
+  snprintf(line, sizeof(line), "Zielarten: %s%s%s%s", types & 1 ? "Schirme " : "",
+           types & 2 ? "Flugzeuge " : "", types & 4 ? "Fuss " : "", types & 8 ? "Boden" : "");
+  if (!(types & 15)) snprintf(line, sizeof(line), "Zielarten: keine");
+  row(416, 341);
+  snprintf(line, sizeof(line), "Nur Favoriten: %s | Radar-Widget: %s",
+           onOff(snapshot.config.favoritesOnly), onOff(snapshot.config.radarWeather));
+  row(416, 359);
+  int widgets = 0;
+  for (const WidgetConfig& widget : snapshot.config.widgets.slots)
+    if (widget.station) ++widgets;
+  snprintf(line, sizeof(line), "Widgets: %d | Raster: %s | Wechsel: %us",
+           widgets, onOff(snapshot.config.widgets.grid), unsigned(snapshot.config.widgets.intervalSeconds));
+  row(416, 377);
+  snprintf(line, sizeof(line), "Vorhersage: %s | Ansicht: %s", onOff(snapshot.config.widgets.forecast),
+           snapshot.config.widgets.forecastView == ForecastView::Daily ? "Tage" :
+           snapshot.config.widgets.forecastView == ForecastView::Alternating ? "im Wechsel" : "Perioden");
+  row(416, 395);
+  snprintf(line, sizeof(line), "Hintergrund: %s | OGN online: %d",
+           snapshot.config.background == DisplayBackground::White ? "weiss" :
+           snapshot.config.background == DisplayBackground::Black ? "schwarz" : "abwechselnd", snapshot.ognCount);
+  row(416, 413);
+  smallText(g, 416, 431, "Flugziele: 3min, vor Filtern | Protokolle ggf. doppelt");
+}
+
 static void widgetTile(Adafruit_GFX& g, const Snapshot& snapshot, int slot,
                        int x, int y, int width, int height) {
   const WidgetImage& image = snapshot.widgets[slot];
@@ -730,6 +868,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   const char* rawHeading = forecast ? "Wetterbericht" :
       page.kind == DisplayPageKind::Clouds ? "Wolkenverteilung" :
       page.kind == DisplayPageKind::Ogn ? "OGN Favoriten" :
+      page.kind == DisplayPageKind::Status ? "Stationsuebersicht" :
       snapshot.config.title[0] ? snapshot.config.title : snapshot.station;
   char heading[65];
   panelText(heading, sizeof(heading), rawHeading, PanelEncoding::Latin1);
@@ -748,7 +887,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   else snprintf(line, sizeof(line), "%s  |  Seite %d/%d", station,
                 page.index+1, page.pages);
   encodedSmallText(g, 526, 13, line, 1, WHITE);
-  snprintf(line, sizeof(line), "Stand %s  |  %s", snapshot.updated, forecast || extra ? "Ortszeit" : "NORD OBEN");
+  snprintf(line, sizeof(line), "Stand %s  |  %s", snapshot.updated,
+           page.kind == DisplayPageKind::Status ? "MANUELL" : forecast || extra ? "Ortszeit" : "NORD OBEN");
   smallText(g, 526, 33, line, 1, WHITE);
   if (radarPage) {
     radar(g, snapshot, layout);
@@ -766,12 +906,16 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
     widgetDashboard(g, snapshot, page);
   } else if (page.kind == DisplayPageKind::Ogn) {
     ognList(g, snapshot, false);
+  } else if (page.kind == DisplayPageKind::Status) {
+    statusDashboard(g, snapshot);
   } else {
     titleText(g, 35, 241, "Keine Widgetseiten aktiviert");
     smallText(g, 35, 270, "WLAN: Display / Wetterstation widgets konfigurieren.");
   }
   g.drawFastHLine(0, 464, 800, BLACK);
-  smallText(g, 14, 470, page.kind == DisplayPageKind::Ogn ||
+  smallText(g, 14, 470, page.kind == DisplayPageKind::Status ?
+      "Nur manuell | Kurz: weiter | >3s halten: Automatik | Signal = letztes Paket, kein Reichweitentest" :
+      page.kind == DisplayPageKind::Ogn ||
       (radarPage && radarAuxIsOgn(snapshot)) ?
       "OGN: letzte gemeldete Hoehe MSL, kein AGL | Ablauf 3min | Kein Kollisionswarner" :
       forecast || extra ?
