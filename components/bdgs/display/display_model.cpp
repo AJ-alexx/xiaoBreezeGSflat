@@ -51,13 +51,23 @@ WidgetPage displayPage(const Snapshot& snapshot) {
 }
 
 void PageNavigation::apply(Snapshot& snapshot, uint32_t steps, bool automatic) {
-  if (automatic) page_ = -1;
+  if (automatic) {
+    page_ = -1;
+    noticeDismissed_ = false;
+  }
+  if (snapshot.notice.revision != dismissedNoticeRevision_)
+    noticeDismissed_ = false;
   if (steps) {
+    if (snapshot.notice.visible) {
+      dismissedNoticeRevision_ = snapshot.notice.revision;
+      noticeDismissed_ = true;
+    }
     if (page_ < 0) page_ = shownPage_;
     const WidgetPage first = widgetPage(snapshot.config.widgets, 0, 0, snapshot.ognCount);
     const unsigned pages = first.kind == DisplayPageKind::Empty ? 1 : unsigned(first.pages+1);
     page_ = int((unsigned(page_) + steps % pages) % pages);
   }
+  if (noticeDismissed_) snapshot.notice.visible = false;
   snapshot.manualPage = page_;
   if (page_ >= 0) {
     snapshot.sequence = sequence_;

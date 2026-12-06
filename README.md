@@ -143,7 +143,10 @@ automatische Listen-/Teilseitenwechsel pausieren ebenfalls.
 des Haltens zur Automatik zurueck; beim Loslassen wird nicht weitergeblaettert.
 Dann hat das Radar bei passenden empfangenen Zielen wieder Vorrang,
 ansonsten gilt der eingestellte automatische Seitenwechsel.
-ntfy-Nachrichten behalten ihren Vorrang. Nach Neustart startet die
+Auch von einer sichtbaren ntfy-Seite blaettert ein kurzer Tastendruck weiter;
+die aktuelle Nachricht bleibt danach ausgeblendet. Eine neue Nachricht
+oder die Rueckkehr zur Automatik zeigt ntfy wieder, sofern die Nachricht
+noch aktiv ist. Nach Neustart startet die
 Automatik; geaenderte Seitenkonfigurationen koennen die manuelle Auswahl
 aendern. Ohne angeschlossenen Taster bleibt die Automatik unveraendert.
 Das E-Paper braucht mehrere Sekunden pro Aktualisierung; Tastendruecke

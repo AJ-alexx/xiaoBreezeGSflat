@@ -478,8 +478,11 @@ pausiert. Ein Display-Refresh dauert mehrere Sekunden.
 **Laenger als drei Sekunden halten:** immer zur Automatik zurueckkehren.
 Bei passenden empfangenen Zielen erscheint wieder das Radar; ohne diese
 Ziele wechseln die konfigurierten Seiten automatisch. Loslassen nach
-langem Halten blaettert nicht noch einmal weiter. ntfy-Nachrichten behalten
-Vorrang. Nach einem Neustart startet die Automatik. Aenderungen an den
+langem Halten blaettert nicht noch einmal weiter. Auch von einer sichtbaren
+ntfy-Seite kannst du mit kurzem Druck weiterblaettern. Die aktuelle Nachricht
+bleibt dann ausgeblendet, auch beim 15-Sekunden-Wechsel. Eine neue Nachricht
+hat wieder Vorrang; langes Halten zeigt die aktuelle Nachricht wieder,
+sofern sie noch aktiv ist. Nach einem Neustart startet die Automatik. Aenderungen an den
 konfigurierten Seiten koennen die manuell ausgewaehlte Ansicht aendern.
 
 ### Automatischer Seitenwechsel

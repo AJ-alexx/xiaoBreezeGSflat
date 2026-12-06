@@ -86,6 +86,53 @@ int main() {
     navigation.apply(frame, 0, true);
     assert(displayPage(frame).kind == DisplayPageKind::Empty);
   }
+  {
+    Snapshot frame;
+    frame.config.widgets.slots[0].station = 47800;
+    frame.targetCount = 1;
+    PageNavigation navigation;
+    navigation.presented(frame);
+    frame.notice.visible = true;
+    frame.notice.revision = 7;
+    navigation.apply(frame, 0, false);
+    assert(frame.notice.visible);
+    navigation.presented(frame);
+    navigation.apply(frame, 1, false);
+    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Widgets);
+    navigation.presented(frame);
+    frame.notice.visible = true;
+    navigation.apply(frame, 0, false);
+    assert(!frame.notice.visible);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    // Alternating notifications must not reappear on their next visible interval.
+    frame.notice.alternate = true;
+    frame.notice.visible = false;
+    navigation.apply(frame, 0, false);
+    frame.notice.visible = true;
+    navigation.apply(frame, 0, false);
+    assert(!frame.notice.visible);
+    frame.notice.revision = 8;
+    frame.notice.visible = true;
+    navigation.apply(frame, 0, false);
+    assert(frame.notice.visible);
+    navigation.apply(frame, 1, false);
+    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Clouds);
+    frame.notice.visible = true;
+    navigation.apply(frame, 0, true);
+    assert(frame.notice.visible && frame.manualPage == -1);
+  }
+  {
+    Snapshot frame;
+    frame.config.widgets.forecast = false;
+    frame.notice.visible = true;
+    PageNavigation navigation;
+    navigation.apply(frame, 1, false);
+    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Radar);
+    frame.notice.visible = true;
+    navigation.apply(frame, 0, false);
+    assert(!frame.notice.visible);
+  }
   for (uint16_t seconds : {10, 30, 120}) {
     WidgetSettings config;
     config.intervalSeconds = seconds;

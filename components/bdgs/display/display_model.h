@@ -145,6 +145,8 @@ class PageNavigation {
  private:
   int page_ = -1, shownPage_ = 0;
   uint32_t sequence_ = 0, elapsedMs_ = 0;
+  uint32_t dismissedNoticeRevision_ = 0;
+  bool noticeDismissed_ = false;
 };
 
 struct Point {
