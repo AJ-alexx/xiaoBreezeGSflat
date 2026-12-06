@@ -62,63 +62,20 @@ class ForecastTest(unittest.TestCase):
 
     def extended_fixture(self):
         data = copy.deepcopy(self.fixture)
-        data["elevation"] = 500
-        levels = [1000, 975, 950, 925, 900, 850, 800, 700, 600]
-        heights = [100, 300, 500, 750, 1000, 1600, 2200, 3400, 4700]
-        differences = [0, 0, 0, -1, -2, 1, 3, 5, 8]
-        extra = {"dew_point_2m": ("°C", 0), "visibility": ("m", None),
-                 "sensible_heat_flux": ("W/m²", -150), "surface_pressure": ("hPa", 950),
-                 "is_day": ("", 1), "wind_speed_850hPa": ("km/h", 25),
-                 "wind_direction_850hPa": ("°", 270),
-                 "cloud_cover_low": ("%", 25), "cloud_cover_mid": ("%", 50),
+        extra = {"cloud_cover_low": ("%", 25), "cloud_cover_mid": ("%", 50),
                  "cloud_cover_high": ("%", 75)}
         for model in ["d2", "eu"]:
             for field, (unit, value) in extra.items():
                 key = f"{field}_icon_{model}"
                 data["hourly_units"][key] = unit
                 data["hourly"][key] = [value] * 72
-            data["hourly"][f"is_day_icon_{model}"] = [int(8 <= h % 24 <= 18) for h in range(72)]
-            for level, height, difference in zip(levels, heights, differences):
-                tkey = f"temperature_{level}hPa_icon_{model}"
-                zkey = f"geopotential_height_{level}hPa_icon_{model}"
-                data["hourly_units"].update({tkey: "°C", zkey: "m"})
-                data["hourly"][zkey] = [height] * 72
-                data["hourly"][tkey] = [
-                    (((5 if model == "d2" else 20) + h // 24 + 273.15) *
-                     (1000 / 950) ** 0.286 + difference) * (level / 1000) ** 0.286 - 273.15
-                    for h in range(72)]
-        data["hourly"]["visibility_icon_eu"] = [6000 if h % 24 == 8 else None for h in range(72)]
-        data["hourly_units"]["visibility_gfs_seamless"] = "m"
-        data["hourly"]["visibility_gfs_seamless"] = [
-            1500 if h % 24 == 12 else 0 if h % 24 == 18 else 7500 for h in range(72)]
         return data
 
-    def test_dry_parcel_crossing_units_missing_profile_and_stable_conditions(self):
-        subprocess.run([str(self.binary), "--thermal"], check=True)
+    def test_url_validation(self):
+        subprocess.run([str(self.binary), "--url"], check=True)
 
-    def test_extended_forecast_and_visibility_fallback(self):
+    def test_extended_forecast_clouds(self):
         self.check_fixture(self.extended_fixture(), "extras")
-
-    def test_thermal_fallback_keeps_a_complete_eu_profile(self):
-        data = self.extended_fixture()
-        data["hourly"]["temperature_850hPa_icon_d2"] = [None] * 72
-        self.check_fixture(data, "thermal_eu")
-
-    def test_missing_heat_or_profile_remains_unavailable(self):
-        for field in ["sensible_heat_flux", "temperature_850hPa"]:
-            data = self.extended_fixture()
-            for model in ["d2", "eu"]:
-                data["hourly"][f"{field}_icon_{model}"] = [None] * 72
-            self.check_fixture(data, "missing_thermal")
-
-    def test_downward_icon_heat_and_no_daylight_are_distinct_from_missing_data(self):
-        data = self.extended_fixture()
-        for model in ["d2", "eu"]:
-            data["hourly"][f"sensible_heat_flux_icon_{model}"] = [10] * 72
-        self.check_fixture(data, "no_heat")
-        for model in ["d2", "eu"]:
-            data["hourly"][f"is_day_icon_{model}"] = [0] * 72
-        self.check_fixture(data, "no_daylight")
 
     def test_missing_cloud_layer_is_not_cloudlessness(self):
         data = self.extended_fixture()
@@ -135,12 +92,10 @@ class ForecastTest(unittest.TestCase):
         data["hourly"]["cloud_cover_mid_icon_eu"] = [0] * 72
         self.check_fixture(data, "cloud_eu")
 
-    def test_rejects_wrong_profile_visibility_and_heat_units(self):
-        for key, unit in [("visibility_gfs_seamless", "km"),
-                          ("sensible_heat_flux_icon_d2", "W"),
-                          ("geopotential_height_850hPa_icon_eu", "ft")]:
+    def test_rejects_wrong_cloud_units(self):
+        for key in ["cloud_cover_low_icon_d2", "cloud_cover_mid_icon_eu"]:
             data = self.extended_fixture()
-            data["hourly_units"][key] = unit
+            data["hourly_units"][key] = "m"
             self.check_fixture(data, "invalid")
 
     def test_missing_d2_hour_falls_back_to_complete_eu_hour(self):

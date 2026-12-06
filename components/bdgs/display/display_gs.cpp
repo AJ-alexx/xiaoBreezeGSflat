@@ -331,18 +331,15 @@ void displayReadStatus(JsonDocument& response) {
   settings_unlock();
   flat::Forecast forecast;
   forecastRead(forecast, latitude, longitude);
-  int thermalDays = 0, visibilityPeriods = 0, cloudPeriods = 0;
+  int cloudPeriods = 0;
   for (const auto& day : forecast.days) {
-    thermalDays += day.thermalHours != 0;
-    for (const auto& sight : day.sight) visibilityPeriods += sight.hasVisibility;
     for (const auto& clouds : day.clouds)
       cloudPeriods += clouds.valid[0] && clouds.valid[1] && clouds.valid[2];
   }
   char forecastStatus[160];
   snprintf(forecastStatus, sizeof(forecastStatus),
-           "Modelldaten: Thermik %d/3 Tage | Sicht %d/9 | Wolken %d/18 Zeitpunkte",
-           thermalDays, visibilityPeriods, cloudPeriods);
-  response["forecastStatus"] = forecast.fetching ? "Wetter-, Thermik- und Wolkenmodelle werden geladen" :
+           "Modelldaten: Wolken %d/18 Zeitpunkte", cloudPeriods);
+  response["forecastStatus"] = forecast.fetching ? "Wetter- und Wolkenmodelle werden geladen" :
       forecast.error[0] ? forecast.error : forecast.stale ? "Vorhersage veraltet (>3 Stunden)" : forecastStatus;
 }
 
@@ -533,6 +530,7 @@ void displayTick() {
   settings_unlock();
   forecastRead(snapshot.forecast, snapshot.lat, snapshot.lon);
   const time_t epoch = time(nullptr);
+  snapshot.now = epoch;
   struct tm local;
   if (epoch > 1700000000 && localtime_r(&epoch, &local)) {
     strftime(snapshot.updated, sizeof(snapshot.updated), "%H:%M:%S", &local);

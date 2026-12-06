@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as directory:
     fields = parse_qs(urlsplit(request["url"]).query)["hourly"][0].split(",")
     hours = sample["hourly"]
     for field in fields:
-        keys = [field + "_" + model for model in ("icon_d2", "icon_eu", "gfs_seamless")]
+        keys = [field + "_" + model for model in ("icon_d2", "icon_eu")]
         assert all(key in hours for key in keys), f"Requested field absent: {field}"
         assert any(value is not None for key in keys for value in hours[key]), (
             f"No model supplies the requested field: {field}")

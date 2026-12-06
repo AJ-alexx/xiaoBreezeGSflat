@@ -467,7 +467,7 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot, Forecas
     fitText(g, 200, 190, forecast.fetching ? "Modelldaten werden geladen ..." :
         forecast.error, 565, 2);
     fitText(g, 200, 236, "Stationsposition, WLAN und Internet erforderlich", 565);
-    fitText(g, 200, 262, "Wetter / Thermik: ICON; Sichtweite auch GFS", 565);
+    fitText(g, 200, 262, "Wetter und Wolken: ICON-D2 / ICON-EU", 565);
     return;
   }
   char line[128];
@@ -536,108 +536,6 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot, Forecas
   smallText(g, 16, 445, "10m-Wind/B\xc3\xb6" "en km/h | 08/12/18 Uhr Ortszeit | Pfeil: Str\xc3\xb6mungsrichtung");
 }
 
-static void forecastCard(Adafruit_GFX& g, int x, int y, const char* label,
-                         const char* value, const char* detail, const char* more = "") {
-  g.drawRoundRect(x, y, 242, 130, 9, BLACK);
-  titleText(g, x+14, y+29, label);
-  titleText(g, x+14, y+73, value, 18);
-  fitText(g, x+14, y+84, detail, 214, 2);
-  fitText(g, x+14, y+112, more, 214);
-}
-
-static void thermalDashboard(Adafruit_GFX& g, const ForecastDay& day) {
-  char value[48], detail[48], more[64];
-  if (day.thermalHours) snprintf(value, sizeof(value), "%.0f m", day.thermalHeight);
-  else snprintf(value, sizeof(value), "-- m");
-  snprintf(more, sizeof(more), "%s | %u/%u Tagstunden", forecastSource(day.thermalSource),
-           unsigned(day.thermalHours), unsigned(day.daylightHours));
-  forecastCard(g, 16, 116, "Thermikh\xc3\xb6he (max)", value, "\xc3\xbc" "ber Grund", more);
-  if (day.thermalHours) snprintf(value, sizeof(value), "%.1f m/s", day.thermalVelocity);
-  else snprintf(value, sizeof(value), "-- m/s");
-  forecastCard(g, 278, 116, "Thermikskala w*", value, "keine Steigrate", "Konvektive Geschwindigkeit");
-  if (day.thermalHour >= 0) snprintf(value, sizeof(value), "%02d Uhr", day.thermalHour);
-  else snprintf(value, sizeof(value), "--");
-  forecastCard(g, 540, 116, "Modellstunde", value, day.thermalHours ? "bei Tagesmaximum" : "Daten fehlen",
-               day.inversion ? "Inversion im Modellprofil" : "Trockenes Luftpaket");
-  g.drawRoundRect(16, 260, 766, 40, 7, BLACK);
-  fitText(g, 30, 273, "Tages-Sch\xc3\xa4tzung - keine garantierte nutzbare Flugh\xc3\xb6he", 738, 2);
-  ForecastWind wind = day.thermalHours ? day.thermalWind : day.winds[1];
-  if (wind.valid) {
-    snprintf(value, sizeof(value), "%.0f / %.0f", wind.speed, wind.gust);
-    if (wind.speed > 0) {
-      snprintf(detail, sizeof(detail), "km/h aus %s", forecastWindDirection(wind.direction));
-      snprintf(more, sizeof(more), "%.0f\xc2\xb0 | Wind / B\xc3\xb6" "en", wind.direction);
-    } else {
-      snprintf(detail, sizeof(detail), "km/h | windstill");
-      snprintf(more, sizeof(more), "Wind / B\xc3\xb6" "en");
-    }
-  } else {
-    snprintf(value, sizeof(value), "-- / --");
-    snprintf(detail, sizeof(detail), "Winddaten fehlen");
-    more[0] = '\0';
-  }
-  forecastCard(g, 16, 310, "10m-Wind / B\xc3\xb6" "en", value, detail, more);
-  if (day.upperWind.valid) {
-    snprintf(value, sizeof(value), "%.0f km/h", day.upperWind.speed);
-    if (day.upperWind.speed > 0) {
-      snprintf(detail, sizeof(detail), "aus %s", forecastWindDirection(day.upperWind.direction));
-      snprintf(more, sizeof(more), "%.0f\xc2\xb0 | Druckniveau 850 hPa", day.upperWind.direction);
-    } else {
-      snprintf(detail, sizeof(detail), "windstill");
-      snprintf(more, sizeof(more), "Druckniveau 850 hPa");
-    }
-  } else {
-    snprintf(value, sizeof(value), "-- km/h");
-    snprintf(detail, sizeof(detail), "Winddaten fehlen");
-    more[0] = '\0';
-  }
-  forecastCard(g, 278, 310, "Wind in 850 hPa", value, detail, more);
-  const bool hasTemperature = day.thermalHours || day.sight[1].valid;
-  const float temperature = day.thermalHours ? day.thermalTemperature : day.sight[1].temperature;
-  const bool hasDewPoint = day.thermalHours ? day.hasThermalDewPoint : day.sight[1].hasDewPoint;
-  const float dewPoint = day.thermalHours ? day.thermalDewPoint : day.sight[1].dewPoint;
-  if (hasTemperature) snprintf(value, sizeof(value), "%.0f \xc2\xb0" "C", temperature);
-  else snprintf(value, sizeof(value), "-- \xc2\xb0" "C");
-  if (hasDewPoint) snprintf(detail, sizeof(detail), "Tau %.0f \xc2\xb0" "C", dewPoint);
-  else snprintf(detail, sizeof(detail), "Taupunkt fehlt");
-  forecastCard(g, 540, 310, "Temperatur", value, detail,
-               day.thermalHours ? "Bei der Modellstunde" : "Um 12 Uhr Ortszeit");
-}
-
-static void visibilityDashboard(Adafruit_GFX& g, const ForecastDay& day) {
-  char value[48];
-  for (int i = 0; i < 3; ++i) {
-    const int x = 16+i*262;
-    const ForecastSight& sight = day.sight[i];
-    g.drawRoundRect(x, 116, 242, 150, 9, BLACK);
-    snprintf(value, sizeof(value), "%02d Uhr Ortszeit", FORECAST_PERIOD_HOURS[i]);
-    titleText(g, x+14, 146, value);
-    if (!sight.hasVisibility) snprintf(value, sizeof(value), "--");
-    else if (sight.visibility < 1000) snprintf(value, sizeof(value), "%.0f m", sight.visibility);
-    else snprintf(value, sizeof(value), sight.visibility < 10000 ? "%.1f km" : "%.0f km",
-                  sight.visibility/1000);
-    titleText(g, x+14, 193, value, 24);
-    titleText(g, x+14, 226, sight.hasVisibility ? visibilityText(sight.visibility) : "Daten fehlen");
-    fitText(g, x+14, 246, forecastSource(sight.source), 214);
-  }
-  const bool available = day.d2Hours+day.euHours > 0;
-  const char* labels[] = {"Wind / B\xc3\xb6" "en (max)", "Wetterhinweis", "Temperatur", "Sichtweite"};
-  for (int i = 0; i < 4; ++i) {
-    const int x = i%2 ? 410 : 16, y = i/2 ? 373 : 282;
-    g.drawRoundRect(x, y, 372, 80, 9, BLACK);
-    titleText(g, x+14, y+28, labels[i]);
-    if (i == 0) {
-      if (available) snprintf(value, sizeof(value), "%.0f / %.0f km/h", day.wind, day.gust);
-      else snprintf(value, sizeof(value), "-- / -- km/h");
-    } else if (i == 1) snprintf(value, sizeof(value), "%s", weatherText(day.code));
-    else if (i == 2) {
-      if (available) snprintf(value, sizeof(value), "%.0f / %.0f \xc2\xb0" "C", day.low, day.high);
-      else snprintf(value, sizeof(value), "-- / -- \xc2\xb0" "C");
-    } else snprintf(value, sizeof(value), "Modellwert, kein GAFOR");
-    titleText(g, x+14, y+63, value, i == 3 ? 12 : 18);
-  }
-}
-
 static void cloudShade(Adafruit_GFX& g, int x, int y, int width, int height,
                        bool valid, uint8_t cover) {
   for (int row = 0; row < height; ++row)
@@ -649,12 +547,9 @@ static void cloudShade(Adafruit_GFX& g, int x, int y, int width, int height,
 static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
   char line[128];
   g.drawRoundRect(16, 116, 766, 44, 7, BLACK);
-  if (day.thermalHours)
-    snprintf(line, sizeof(line), "Tages-Thermikh\xc3\xb6he: %.0f m \xc3\xbc" "ber Grund (Sch\xc3\xa4tzung)",
-             day.thermalHeight);
-  else snprintf(line, sizeof(line), "Tages-Thermikh\xc3\xb6he: Daten fehlen");
-  titleText(g, 30, 146, line);
+  titleText(g, 30, 146, "Modellbedeckung nach Wolkenschichten");
   const char* layers[] = {"hoch", "mittel", "tief"};
+  const char* heights[] = {"ab ca. 8 km", "ca. 3-8 km", "bis ca. 3 km"};
   for (int column = 0; column < 6; ++column) {
     const int x = 174+column*100;
     snprintf(line, sizeof(line), "%02d Uhr", FORECAST_CLOUD_HOURS[column]);
@@ -673,7 +568,10 @@ static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
     if (clouds.valid[0] || clouds.valid[1] || clouds.valid[2])
       smallText(g, x+28, 389, clouds.source == ForecastSource::IconD2 ? "D2" : "EU");
   }
-  for (int row = 0; row < 3; ++row) titleText(g, 18, 236+row*60, layers[row]);
+  for (int row = 0; row < 3; ++row) {
+    titleText(g, 18, 230+row*60, layers[row]);
+    smallText(g, 18, 240+row*60, heights[row], 2);
+  }
   titleText(g, 16, 422, "Bedeckung");
   for (int i = 0; i < 5; ++i) {
     const int x = 174+i*120;
@@ -682,24 +580,22 @@ static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
     snprintf(line, sizeof(line), "%d%%", i*25);
     smallText(g, x+44, 408, line, 2);
   }
-  smallText(g, 16, 443, "Raster = Bedeckung, nicht Wolkendicke | Keine genaue Wolkenuntergrenze");
+  smallText(g, 16, 443, "H\xc3\xb6hen: grobe Modellbereiche | Raster = Bedeckung, keine genaue Wolkenbasis");
 }
 
-static void extraForecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage& page) {
+static void extraForecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
   if (!snapshot.forecast.available) {
     forecastDashboard(g, snapshot, ForecastView::Periods);
     return;
   }
   forecastStamp(g, snapshot.forecast);
-  const int index = forecastPageDay(snapshot.config.widgets, page, snapshot.elapsedMs);
+  const int index = cloudForecastDay(snapshot.forecast, snapshot.now);
   const ForecastDay& day = snapshot.forecast.days[index];
   char label[96];
-  snprintf(label, sizeof(label), "%.2s.%.2s.%.4s | Tag %d/3 | Ortszeit",
-           day.date+8, day.date+5, day.date, index+1);
+  snprintf(label, sizeof(label), "%.2s.%.2s.%.4s | %s | Ortszeit",
+           day.date+8, day.date+5, day.date, index ? "Morgen" : "Heute");
   titleText(g, 16, 103, label);
-  if (page.kind == DisplayPageKind::Thermal) thermalDashboard(g, day);
-  else if (page.kind == DisplayPageKind::Visibility) visibilityDashboard(g, day);
-  else cloudDashboard(g, day);
+  cloudDashboard(g, day);
 }
 
 static void noticePage(Adafruit_GFX& g, const Notice& notice) {
@@ -780,8 +676,7 @@ static void widgetDashboard(Adafruit_GFX& g, const Snapshot& snapshot, const Wid
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
   const WidgetPage page = widgetPage(snapshot.config.widgets, snapshot.targetCount, snapshot.elapsedMs);
   const bool forecast = page.kind == DisplayPageKind::Forecast;
-  const bool extra = page.kind == DisplayPageKind::Thermal ||
-      page.kind == DisplayPageKind::Visibility || page.kind == DisplayPageKind::Clouds;
+  const bool extra = page.kind == DisplayPageKind::Clouds;
   g.setTextWrap(false);
   g.fillScreen(WHITE);
   if (snapshot.notice.visible) {
@@ -790,8 +685,6 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   }
   g.fillRect(0, 0, 800, 54, BLACK);
   const char* rawHeading = forecast ? "Wetterbericht" :
-      page.kind == DisplayPageKind::Thermal ? "Thermiksch\xc3\xa4tzung" :
-      page.kind == DisplayPageKind::Visibility ? "Sichtbedingungen" :
       page.kind == DisplayPageKind::Clouds ? "Wolkenverteilung" :
       snapshot.config.title[0] ? snapshot.config.title : snapshot.station;
   char heading[65];
@@ -823,7 +716,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   } else if (forecast) {
     forecastDashboard(g, snapshot, page.forecastView);
   } else if (extra) {
-    extraForecastDashboard(g, snapshot, page);
+    extraForecastDashboard(g, snapshot);
   } else if (page.kind == DisplayPageKind::Widgets) {
     widgetDashboard(g, snapshot, page);
   } else {
@@ -832,7 +725,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   }
   g.drawFastHLine(0, 464, 800, BLACK);
   smallText(g, 14, 470, forecast || extra ?
-      "DWD / NOAA / Open-Meteo (CC BY 4.0) | Modelldaten, keine Flugwetterberatung" :
+      "DWD / Open-Meteo (CC BY 4.0) | Modelldaten, keine Flugwetterberatung" :
       "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");
 }
 

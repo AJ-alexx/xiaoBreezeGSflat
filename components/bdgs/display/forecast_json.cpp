@@ -15,10 +15,9 @@ static const char* const fields[] = {
 static const char* const units[] = {
     "\xc2\xb0" "C", "mm", "wmo code", "km/h", "km/h", "\xc2\xb0"};
 static const char* const extras[] = {
-    "dew_point_2m", "visibility", "sensible_heat_flux", "surface_pressure", "is_day",
-    "wind_speed_850hPa", "wind_direction_850hPa", "cloud_cover_low", "cloud_cover_mid", "cloud_cover_high"};
+    "cloud_cover_low", "cloud_cover_mid", "cloud_cover_high"};
 static const char* const extraUnits[] = {
-    "\xc2\xb0" "C", "m", "W/m\xc2\xb2", "hPa", "", "km/h", "\xc2\xb0", "%", "%", "%"};
+    "%", "%", "%"};
 
 static bool number(JsonArrayConst values, size_t index, float low, float high, float& output) {
   JsonVariantConst value = values[index];
@@ -64,7 +63,7 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
   const size_t count = times.size();
   if (count < 48 || count > 75) return fail("Unerwarteter Vorhersagezeitraum");
   JsonArrayConst values[2][6];
-  JsonArrayConst extraValues[2][10], profiles[2][FORECAST_PROFILE_COUNT][2], gfsVisibility;
+  JsonArrayConst extraValues[2][3];
   const auto optional = [&](const char* key, const char* expected, JsonArrayConst& array) {
     JsonVariantConst raw = doc["hourly"][key];
     if (raw.isNull()) return true;
@@ -82,26 +81,13 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
       if (strcmp(unit, units[field]) || values[model][field].size() != count)
         return fail("Modelldaten fehlen oder Einheiten sind ungueltig");
     }
-    for (int field = 0; field < 10; ++field) {
+    for (int field = 0; field < 3; ++field) {
       char key[64];
       snprintf(key, sizeof(key), "%s_icon_%s", extras[field], model ? "eu" : "d2");
       if (!optional(key, extraUnits[field], extraValues[model][field]))
         return fail("Zusatzdaten: Zeitachse oder Einheit ungueltig");
     }
-    for (int level = 0; level < FORECAST_PROFILE_COUNT; ++level) {
-      for (int field = 0; field < 2; ++field) {
-        char key[64];
-        snprintf(key, sizeof(key), "%s_%dhPa_icon_%s",
-                 field ? "geopotential_height" : "temperature",
-                 FORECAST_PROFILE_LEVELS[level], model ? "eu" : "d2");
-        if (!optional(key, field ? "m" : "\xc2\xb0" "C", profiles[model][level][field]))
-          return fail("Hoehenprofil: Zeitachse oder Einheit ungueltig");
-      }
-    }
   }
-  if (!optional("visibility_gfs_seamless", "m", gfsVisibility))
-    return fail("GFS-Sichtweite: Zeitachse oder Einheit ungueltig");
-  const float elevation = doc["elevation"].is<float>() ? doc["elevation"].as<float>() : NAN;
   Forecast next;
   next.utcOffset = doc["utc_offset_seconds"].as<int>();
   if (next.utcOffset < -50400 || next.utcOffset > 50400) return fail("Ungueltige Zeitzone");
@@ -124,10 +110,6 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
     }
     ForecastHour models[2];
     for (int model = 0; model < 2; ++model) {
-      float daylight = 0;
-      models[model].hasDaytime = number(extraValues[model][4], hour, 0, 1, daylight) &&
-          (daylight == 0 || daylight == 1);
-      models[model].daytime = models[model].hasDaytime && daylight == 1;
       float numbers[5];
       bool valid = true;
       for (int field = 0; field < 5; ++field) {
@@ -158,47 +140,16 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
         }
       }
       models[model].valid = true;
-      models[model].hasDewPoint = number(extraValues[model][0], hour, -100, 80,
-                                        models[model].dewPoint) &&
-          models[model].dewPoint <= models[model].temperature+0.5f;
-      models[model].hasVisibility = number(extraValues[model][1], hour, 0, 200000,
-                                          models[model].visibility);
-      float pressure = 0, flux = 0, upperSpeed = 0, upperDirection = 0;
-      const bool hasPressure = number(extraValues[model][3], hour, 100, 1100, pressure);
-      if (hasPressure && pressure > 850 && number(extraValues[model][5], hour, 0, 500, upperSpeed) &&
-          number(extraValues[model][6], hour, 0, 360, upperDirection))
-        models[model].upperWind = {upperSpeed, 0, upperDirection == 360 ? 0 : upperDirection, true};
       for (int layer = 0; layer < 3; ++layer) {
         float cover = 0;
-        models[model].clouds.valid[layer] = number(extraValues[model][7+layer], hour, 0, 100, cover);
+        models[model].clouds.valid[layer] = number(extraValues[model][layer], hour, 0, 100, cover);
         if (models[model].clouds.valid[layer])
           models[model].clouds.cover[layer] = static_cast<uint8_t>(lroundf(cover));
       }
       models[model].clouds.source = model ? ForecastSource::IconEU : ForecastSource::IconD2;
-      if (models[model].daytime && hasPressure &&
-          number(extraValues[model][2], hour, -2000, 2000, flux)) {
-        float temperatures[FORECAST_PROFILE_COUNT], heights[FORECAST_PROFILE_COUNT];
-        for (int level = 0; level < FORECAST_PROFILE_COUNT; ++level) {
-          temperatures[level] = heights[level] = NAN;
-          number(profiles[model][level][0], hour, -150, 80, temperatures[level]);
-          number(profiles[model][level][1], hour, -1000, 30000, heights[level]);
-        }
-        // ICON ASHFL_S is positive downward; the parcel calculation takes upward heat flux.
-        models[model].thermal = estimateThermal(models[model].temperature, pressure, -flux,
-                                                elevation, temperatures, heights);
-      }
     }
     if (models[0].valid || models[1].valid) ++validHours;
     addForecastHour(next.days[dayIndex], models[0], models[1], localHour);
-    if (models[0].hasVisibility)
-      addForecastVisibility(next.days[dayIndex], models[0].visibility, ForecastSource::IconD2, localHour);
-    else if (models[1].hasVisibility)
-      addForecastVisibility(next.days[dayIndex], models[1].visibility, ForecastSource::IconEU, localHour);
-    else {
-      float metres = 0;
-      if (number(gfsVisibility, hour, 0, 200000, metres))
-        addForecastVisibility(next.days[dayIndex], metres, ForecastSource::GFS, localHour);
-    }
   }
   if (dayIndex != 2 || !validHours) return fail("Keine nutzbare Dreitagesvorhersage");
   next.available = true;

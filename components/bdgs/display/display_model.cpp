@@ -47,9 +47,8 @@ uint64_t displayPageKey(const Snapshot& snapshot, const Layout& layout) {
     for (int i = 0; i < page.count; ++i) key |= uint64_t(page.slots[i]+1) << (i*4);
   } else if (page.kind == DisplayPageKind::Forecast) {
     key |= uint64_t(page.forecastView);
-  } else if (page.kind == DisplayPageKind::Thermal ||
-             page.kind == DisplayPageKind::Visibility || page.kind == DisplayPageKind::Clouds) {
-    key |= unsigned(forecastPageDay(snapshot.config.widgets, page, snapshot.elapsedMs));
+  } else if (page.kind == DisplayPageKind::Clouds) {
+    key |= unsigned(cloudForecastDay(snapshot.forecast, snapshot.now));
   }
   return key;
 }

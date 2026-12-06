@@ -53,11 +53,6 @@ bool widgetUrl(const WidgetConfig& config, char* output, size_t capacity) {
   return length > 0 && static_cast<size_t>(length) < capacity;
 }
 
-int forecastPageDay(const WidgetSettings& config, const WidgetPage& page, uint32_t elapsedMs) {
-  const uint32_t cycle = std::max(10u, unsigned(config.intervalSeconds))*1000*unsigned(page.pages);
-  return (elapsedMs/cycle)%3;
-}
-
 WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs) {
   WidgetPage page;
   if (targetCount) { page.kind = DisplayPageKind::Radar; return page; }
@@ -68,7 +63,7 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   const int widgetPages = (count+size-1)/size;
   const int forecastPages = !config.forecast ? 0 :
       config.forecastView == ForecastView::Alternating ? 2 : 1;
-  page.pages = std::max(1, widgetPages + forecastPages + (config.forecast ? 3 : 0));
+  page.pages = std::max(1, widgetPages + forecastPages + (config.forecast ? 1 : 0));
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
   if (page.index < widgetPages) {
@@ -82,9 +77,7 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
       page.forecastView = config.forecastView == ForecastView::Alternating ?
           (index == 0 ? ForecastView::Daily : ForecastView::Periods) : config.forecastView;
     } else {
-      const DisplayPageKind extras[] = {
-          DisplayPageKind::Thermal, DisplayPageKind::Visibility, DisplayPageKind::Clouds};
-      page.kind = extras[index-forecastPages];
+      page.kind = DisplayPageKind::Clouds;
     }
   }
   return page;

@@ -16,43 +16,14 @@ int main(int argc, char** argv) {
     std::printf("{\"url\":\"%s\",\"max_body\":%zu}\n", url, flat::FORECAST_BODY_LIMIT);
     return 0;
   }
-  if (argc == 2 && !strcmp(argv[1], "--thermal")) {
-    float temperatures[flat::FORECAST_PROFILE_COUNT];
-    float heights[] = {100, 300, 500, 750, 1000, 1600, 2200, 3400, 4700};
-    const float differences[] = {0, 0, 0, -1, -2, 1, 3, 5, 8};
-    const float theta = 278.15f*std::pow(1000.0f/950, 0.286f);
-    for (int i = 0; i < flat::FORECAST_PROFILE_COUNT; ++i)
-      temperatures[i] = (theta+differences[i])*
-          std::pow(flat::FORECAST_PROFILE_LEVELS[i]/1000.0f, 0.286f)-273.15f;
-    auto estimate = [&](float flux = 150, float elevation = 500) {
-      return flat::estimateThermal(5, 950, flux, elevation, temperatures, heights);
-    };
-    auto result = estimate();
-    assert(result.valid && std::abs(result.height-900) < 0.1f);
-    assert(std::abs(result.velocity-1.586f) < 0.02f);
-    for (float& height : heights) height += 1000;
-    assert(std::abs(estimate(150, 1500).height-result.height) < 0.1f);
-    for (float& height : heights) height -= 1000;
-    assert(estimate(-10).valid && estimate(-10).height == 0 && estimate(-10).velocity == 0);
-    assert(!estimate(NAN).valid);
-    const float saved = temperatures[5];
-    temperatures[5] = NAN;
-    assert(!estimate().valid);
-    temperatures[5] = saved;
-    heights[5] = 900;
-    assert(!estimate().valid);
-    heights[5] = 1600;
-    for (int i = 0; i < flat::FORECAST_PROFILE_COUNT; ++i)
-      temperatures[i] = (theta-2)*std::pow(flat::FORECAST_PROFILE_LEVELS[i]/1000.0f, 0.286f)-273.15f;
-    assert(!estimate().valid);
-    for (int i = 0; i < flat::FORECAST_PROFILE_COUNT; ++i)
-      temperatures[i] = (theta+2)*std::pow(flat::FORECAST_PROFILE_LEVELS[i]/1000.0f, 0.286f)-273.15f;
-    assert(estimate().valid && estimate().height == 0 && estimate().velocity == 0);
+  if (argc == 2 && !strcmp(argv[1], "--url")) {
     char url[flat::FORECAST_URL_CAPACITY], shortUrl[32];
     assert(flat::forecastUrl(-33.123456, 151.234567, url, sizeof(url)));
     assert(strstr(url, "latitude=-33.123456&longitude=151.234567"));
     assert(!flat::forecastUrl(91, 0, url, sizeof(url)));
     assert(!flat::forecastUrl(0, 0, shortUrl, sizeof(shortUrl)));
+    assert(!strstr(url, "sensible_heat_flux") && !strstr(url, "visibility") &&
+           !strstr(url, "geopotential_height"));
     return 0;
   }
   assert(argc == 3);
@@ -76,36 +47,19 @@ int main(int argc, char** argv) {
       assert(day.d2Hours+day.euHours > 0);
       std::printf("%s: %s (%d/%d hours)\n", day.date, flat::forecastModel(day),
                   day.d2Hours+day.euHours, day.expectedHours);
-      assert(day.daylightHours);
-      assert(day.sight[1].hasVisibility);
       assert(day.clouds[2].valid[0] && day.clouds[2].valid[1] && day.clouds[2].valid[2]);
-      std::printf("  thermal %.0f m AGL (%u/%u daylight hours), visibility %.0f m (%s)\n",
-                  day.thermalHeight, unsigned(day.thermalHours), unsigned(day.daylightHours),
-                  day.sight[1].visibility, flat::forecastSource(day.sight[1].source));
+      std::printf("  clouds %u/%u/%u %% (%s)\n", day.clouds[2].cover[0],
+                  day.clouds[2].cover[1], day.clouds[2].cover[2],
+                  flat::forecastSource(day.clouds[2].source));
     }
-    if (mode == "extras" || mode == "thermal_eu" || mode == "missing_cloud") {
-      assert(result.days[0].thermalHours == 11 && result.days[0].daylightHours == 11);
-      assert(std::abs(result.days[0].thermalHeight-900) < 0.1f);
-      assert(result.days[0].thermalSource ==
-             (mode == "thermal_eu" ? flat::ForecastSource::IconEU : flat::ForecastSource::IconD2));
-      assert(result.days[2].thermalSource == flat::ForecastSource::IconEU);
-      assert(result.days[0].sight[0].source == flat::ForecastSource::IconEU);
-      assert(result.days[0].sight[0].visibility == 6000);
-      assert(result.days[0].sight[1].source == flat::ForecastSource::GFS);
-      assert(result.days[0].sight[1].visibility == 1500);
-      assert(result.days[0].sight[2].hasVisibility && result.days[0].sight[2].visibility == 0);
+    return 0;
+  }
+  if (mode == "extras" || mode == "missing_cloud" || mode == "cloud_eu") {
+    if (mode == "extras" || mode == "missing_cloud") {
       assert(result.days[0].clouds[0].cover[0] == 25);
       assert(result.days[0].clouds[0].cover[1] == 50);
       assert(result.days[0].clouds[0].valid[2] == (mode != "missing_cloud"));
       assert(result.days[2].clouds[0].source == flat::ForecastSource::IconEU);
-    } else if (mode == "missing_thermal") {
-      assert(!result.days[0].thermalHours && result.days[0].daylightHours == 11);
-      assert(result.days[0].thermalSource == flat::ForecastSource::None);
-    } else if (mode == "no_daylight") {
-      assert(!result.days[0].thermalHours && !result.days[0].daylightHours);
-    } else if (mode == "no_heat") {
-      assert(result.days[0].thermalHours == 11 && result.days[0].thermalHeight == 0);
-      assert(result.days[0].thermalVelocity == 0 && result.days[0].thermalHour == 8);
     } else if (mode == "cloud_eu") {
       const auto& cloud = result.days[0].clouds[0];
       assert(cloud.source == flat::ForecastSource::IconEU);
@@ -170,7 +124,6 @@ int main(int argc, char** argv) {
   assert(result.stale);
   assert(!result.days[2].winds[0].valid);
   assert(result.days[2].weatherCodes[0] == -1);
-  assert(!result.days[2].thermalHours && !result.days[2].sight[0].hasVisibility);
   assert(!result.days[2].clouds[0].valid[0]);
   assert(!flat::showForecast(1, 0, 3));
   assert(!flat::showForecast(1, 1, 3));

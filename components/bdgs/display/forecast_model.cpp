@@ -12,98 +12,19 @@ bool forecastUrl(double latitude, double longitude, char* output, size_t capacit
   int length = snprintf(output, capacity,
       "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f"
       "&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m"
-      ",dew_point_2m,visibility,sensible_heat_flux,surface_pressure,is_day"
-      ",wind_speed_850hPa,wind_direction_850hPa,cloud_cover_low,cloud_cover_mid,cloud_cover_high",
+      ",cloud_cover_low,cloud_cover_mid,cloud_cover_high"
+      "&models=icon_d2,icon_eu&forecast_days=3&timezone=auto"
+      "&wind_speed_unit=kmh&temperature_unit=celsius&precipitation_unit=mm",
       latitude, longitude);
-  if (length < 0 || static_cast<size_t>(length) >= capacity) return false;
-  size_t used = length;
-  for (int level : FORECAST_PROFILE_LEVELS) {
-    length = snprintf(output+used, capacity-used, ",temperature_%dhPa,geopotential_height_%dhPa",
-                      level, level);
-    if (length < 0 || static_cast<size_t>(length) >= capacity-used) return false;
-    used += length;
-  }
-  length = snprintf(output+used, capacity-used,
-      "&models=icon_d2,icon_eu,gfs_seamless&forecast_days=3&timezone=auto"
-      "&wind_speed_unit=kmh&temperature_unit=celsius&precipitation_unit=mm");
-  return length >= 0 && static_cast<size_t>(length) < capacity-used;
-}
-
-ThermalEstimate estimateThermal(float temperature, float pressure, float heatFlux,
-                               float elevation, const float* profileTemperature,
-                               const float* profileHeight) {
-  ThermalEstimate result;
-  if (!isfinite(temperature) || temperature < -100 || temperature > 80 ||
-      !isfinite(pressure) || pressure < 100 || pressure > 1100 ||
-      !isfinite(heatFlux) || heatFlux < -2000 || heatFlux > 2000 ||
-      !isfinite(elevation) || elevation < -500 || elevation > 9000) return result;
-  float previousHeight = elevation+2, previousTemperature = temperature;
-  int levels = 0;
-  for (int i = 0; i < FORECAST_PROFILE_COUNT; ++i) {
-    if (FORECAST_PROFILE_LEVELS[i] >= pressure) continue;
-    const float t = profileTemperature[i], z = profileHeight[i];
-    if (!isfinite(t) || !isfinite(z) || t < -150 || t > 80 ||
-        z <= previousHeight || z > 30000) return result;
-    if (t > previousTemperature+0.5f) result.inversion = true;
-    previousTemperature = t;
-    previousHeight = z;
-    ++levels;
-  }
-  if (levels < 2) return ThermalEstimate();
-  if (heatFlux <= 0) {
-    result.valid = true;
-    return result;
-  }
-  const float kelvin = temperature+273.15f;
-  // Intersect a dry surface parcel with the pressure-level potential-temperature profile.
-  const float surfaceTheta = kelvin*powf(1000/pressure, 0.286f);
-  float previousTheta = surfaceTheta;
-  previousHeight = elevation+2;
-  bool rising = false;
-  for (int i = 0; i < FORECAST_PROFILE_COUNT; ++i) {
-    if (FORECAST_PROFILE_LEVELS[i] >= pressure) continue;
-    const float theta = (profileTemperature[i]+273.15f)*
-        powf(1000.0f/FORECAST_PROFILE_LEVELS[i], 0.286f);
-    const float z = profileHeight[i];
-    if (theta >= surfaceTheta) {
-      if (rising) {
-        const float fraction = (surfaceTheta-previousTheta)/(theta-previousTheta);
-        result.height = previousHeight+fraction*(z-previousHeight)-elevation;
-        const float density = pressure*100/(287.05f*kelvin);
-        result.velocity = cbrtf(9.80665f*heatFlux*result.height/(density*1004.0f*kelvin));
-      }
-      result.valid = true;
-      return result;
-    }
-    rising = true;
-    previousHeight = z;
-    previousTheta = theta;
-  }
-  return ThermalEstimate();
+  return length >= 0 && static_cast<size_t>(length) < capacity;
 }
 
 const char* forecastSource(ForecastSource source) {
   switch (source) {
     case ForecastSource::IconD2: return "ICON-D2";
     case ForecastSource::IconEU: return "ICON-EU";
-    case ForecastSource::GFS: return "GFS";
     default: return "Keine Daten";
   }
-}
-const char* visibilityText(float metres) {
-  if (metres >= 10000) return "Sehr gut";
-  if (metres >= 5000) return "Gut";
-  if (metres >= 2000) return "Eingeschränkt";
-  if (metres >= 1000) return "Gering";
-  return "Sehr gering";
-}
-void addForecastVisibility(ForecastDay& day, float metres, ForecastSource source, int localHour) {
-  for (int i = 0; i < 3; ++i)
-    if (localHour == FORECAST_PERIOD_HOURS[i]) {
-      day.sight[i].visibility = metres;
-      day.sight[i].hasVisibility = true;
-      day.sight[i].source = source;
-    }
 }
 bool knownWeatherCode(int code) {
   switch (code) {
@@ -127,28 +48,6 @@ static int severity(int code) {
 void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHour& eu,
                      int localHour) {
   ++day.expectedHours;
-  const ForecastHour& daylight = d2.hasDaytime ? d2 : eu;
-  if (daylight.hasDaytime && daylight.daytime) ++day.daylightHours;
-  const ForecastHour& thermal = d2.valid && d2.daytime && d2.thermal.valid ? d2 : eu;
-  if (thermal.valid && thermal.daytime && thermal.thermal.valid) {
-    const bool best = !day.thermalHours || thermal.thermal.height > day.thermalHeight;
-    ++day.thermalHours;
-    day.inversion = day.inversion || thermal.thermal.inversion;
-    if (best) {
-      day.thermalHeight = thermal.thermal.height;
-      day.thermalHour = localHour;
-      day.thermalSource = &thermal == &d2 ? ForecastSource::IconD2 : ForecastSource::IconEU;
-      day.thermalTemperature = thermal.temperature;
-      day.thermalDewPoint = thermal.dewPoint;
-      day.hasThermalDewPoint = thermal.hasDewPoint;
-      day.thermalWind.speed = thermal.wind;
-      day.thermalWind.gust = thermal.gust;
-      day.thermalWind.direction = thermal.direction;
-      day.thermalWind.valid = thermal.hasDirection;
-      day.upperWind = thermal.upperWind;
-    }
-    day.thermalVelocity = std::max(day.thermalVelocity, thermal.thermal.velocity);
-  }
   const auto cloudCount = [](const ForecastCloud& clouds) {
     return int(clouds.valid[0])+int(clouds.valid[1])+int(clouds.valid[2]);
   };
@@ -171,10 +70,6 @@ void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHou
   for (int i = 0; i < 3; ++i) {
     if (localHour == FORECAST_PERIOD_HOURS[i]) {
       day.weatherCodes[i] = hour.code;
-      day.sight[i].valid = true;
-      day.sight[i].temperature = hour.temperature;
-      day.sight[i].dewPoint = hour.dewPoint;
-      day.sight[i].hasDewPoint = hour.hasDewPoint;
       if (wind.hasDirection) {
         day.winds[i].speed = wind.wind;
         day.winds[i].gust = wind.gust;
@@ -208,6 +103,13 @@ const char* weatherText(int code) {
   if (code == 1) return "Meist sonnig";
   return "Sonnig";
 }
+int cloudForecastDay(const Forecast& forecast, int64_t now) {
+  const time_t local = static_cast<time_t>(now + forecast.utcOffset);
+  struct tm date;
+  gmtime_r(&local, &date);
+  return date.tm_hour >= 12 ? 1 : 0;
+}
+
 void rollForecast(Forecast& forecast, int64_t now) {
   if (!forecast.available) return;
   ForecastDay next[3];

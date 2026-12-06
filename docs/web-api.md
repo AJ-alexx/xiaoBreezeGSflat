@@ -167,7 +167,7 @@ The protected save/config/export protocol adds:
 | `widgetRadar` | Integer 0 (none) or 1-12, referring to a configured slot |
 | `widgetInterval` | Integer 10-120 seconds, in steps of 10 |
 | `widgetGrid` | Boolean: four widgets per page instead of one |
-| `widgetForecast` | Boolean: include weather forecast, daily thermal estimate, model visibility and layered-cloud pages in idle rotation |
+| `widgetForecast` | Boolean: include weather forecast and layered-cloud page in idle rotation |
 | `displayBackground` | String: `white` (default), `black` or `alternating`; applies to all e-paper pages, including ntfy. Alternating starts white and defers page-triggered color changes until the next regular full refresh (at least 180 seconds apart). Intermediate updates use partial refresh. Manual fixed-color changes can force an immediate full refresh. |
 | `forecastView` | Integer 0 (one daily symbol with wind), 1 (both views in rotation), 2 (morning/midday/evening symbols, default) |
 | `widgetId1` ... `widgetId12` | String: empty, positive 32-bit numeric ID, or ID prefixed with `w` |
@@ -177,11 +177,12 @@ The protected save/config/export protocol adds:
 | `widgetTimezone1` ... `widgetTimezone12` | IANA name, at most 40 ASCII bytes, default `Europe/Berlin` |
 | `widgetPage1` ... `widgetPage12` | Boolean: include this slot in idle page rotation |
 
-The thermal estimate is a daily maximum, not an hourly soaring-height product.
-The three extra pages advance to the next forecast day after each complete
-rotation. No additional persistent fields or NVS migration are required.
-`forecastStatus` reports available thermal days (of 3), visibility periods
-(of 9), and complete cloud periods (of 18), as well as fetch/stale errors.
+Thermal and visibility pages have been removed. The cloud page displays today
+before 12:00 local time and tomorrow from 12:00; it does not cycle forecast days.
+Approximate layer labels follow Open-Meteo: low up to 3 km, middle 3-8 km, high
+above 8 km. These are model bands, not measured cloud heights or cloud bases.
+No additional persistent fields or NVS migration are required.
+`forecastStatus` reports complete cloud periods (of 18), as well as fetch/stale errors.
 
 Configuration responses normalize IDs to digits. Each slot is independent, including
 different views of one station. Widget pages rotate only when no filtered pilots

@@ -129,7 +129,7 @@ void runForecast(void*) {
       }
       xSemaphoreGive(mutex);
       interval = ok ? 3600000 : 300000;
-      if (ok) ESP_LOGI("forecast", "Updated ICON weather/thermal/clouds and model visibility at %.6f, %.6f", lat, lon);
+      if (ok) ESP_LOGI("forecast", "Updated ICON weather/clouds at %.6f, %.6f", lat, lon);
       else ESP_LOGE("forecast", "%s", error);
     }
     wasOnline = online && enabled;

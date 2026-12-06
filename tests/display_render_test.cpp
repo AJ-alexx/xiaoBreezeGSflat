@@ -90,9 +90,10 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
   stamp.tm_mday = 5;
   stamp.tm_hour = 6;
   snapshot.forecast.fetchedAt = timegm(&stamp);
+  snapshot.now = snapshot.forecast.fetchedAt;
   const char* names[] = {"bedienung-wetterbericht-tag", "bedienung-wetterbericht",
-                        "bedienung-thermik", "bedienung-sichtbedingungen", "bedienung-wolken"};
-  for (int i = 0; i < 5; ++i) {
+                        "bedienung-wolken"};
+  for (int i = 0; i < 3; ++i) {
     snapshot.config.widgets.forecastView = i ? flat::ForecastView::Periods : flat::ForecastView::Daily;
     snapshot.elapsedMs = i < 2 ? 0 : (i-1)*30000;
     const Pixels pixels = image(snapshot);
@@ -163,6 +164,11 @@ int main(int argc, char** argv) {
   flat::Snapshot snapshot;
   snapshot.forecast.available = true;
   snapshot.forecast.error[0] = '\0';
+  std::tm clock = {};
+  clock.tm_year = 126;
+  clock.tm_mon = 11;
+  clock.tm_mday = 5;
+  snapshot.now = timegm(&clock);
   for (auto& day : snapshot.forecast.days) {
     strcpy(day.date, "2026-12-05");
     day.d2Hours = day.expectedHours = 24;
@@ -171,27 +177,12 @@ int main(int argc, char** argv) {
     day.wind = 12;
     day.gust = 25;
     day.code = 3;
-    day.thermalHours = day.daylightHours = 10;
-    day.thermalHeight = 1800;
-    day.thermalVelocity = 1.6f;
-    day.thermalHour = 14;
-    day.thermalSource = flat::ForecastSource::IconD2;
-    day.thermalTemperature = 25;
-    day.thermalDewPoint = 14;
-    day.hasThermalDewPoint = true;
-    day.thermalWind = {12, 25, 110, true};
-    day.upperWind = {20, 0, 270, true};
     for (int i = 0; i < 3; ++i) {
       day.weatherCodes[i] = i == 1 ? 2 : 3;
       day.winds[i].valid = true;
       day.winds[i].speed = 10;
       day.winds[i].gust = 20;
       day.winds[i].direction = 90;
-      day.sight[i].valid = day.sight[i].hasVisibility = day.sight[i].hasDewPoint = true;
-      day.sight[i].visibility = i == 0 ? 12000 : i == 1 ? 7000 : 1500;
-      day.sight[i].source = i == 0 ? flat::ForecastSource::IconEU : flat::ForecastSource::GFS;
-      day.sight[i].temperature = 25;
-      day.sight[i].dewPoint = 14;
     }
     const uint8_t cloudValues[3][6] = {{75, 100, 50, 25, 0, 0},
                                      {0, 0, 50, 75, 50, 0},
@@ -223,23 +214,11 @@ int main(int argc, char** argv) {
     checkBackground(snapshot);
   }
   snapshot.config.widgets.forecastView = flat::ForecastView::Periods;
-  for (int i = 1; i <= 3; ++i) {
-    snapshot.elapsedMs = i*30000;
+  {
+    snapshot.elapsedMs = 30000;
     const Pixels original = image(snapshot);
     flat::Snapshot changed = snapshot;
-    if (i == 1) {
-      changed.forecast.days[0].thermalHeight = 0;
-      const Pixels zero = image(changed);
-      assert(zero != original);
-      changed.forecast.days[0].thermalHours = 0;
-      assert(image(changed) != zero);
-    } else if (i == 2) {
-      changed.forecast.days[0].sight[1].visibility = 0;
-      const Pixels zero = image(changed);
-      assert(zero != original);
-      changed.forecast.days[0].sight[1].hasVisibility = false;
-      assert(image(changed) != zero);
-    } else {
+    {
       changed.forecast.days[0].clouds[0].cover[2] = 100;
       assert(image(changed) != original);
       changed.forecast.days[0].clouds[0].cover[2] = 0;
@@ -257,6 +236,23 @@ int main(int argc, char** argv) {
       }
     }
     checkBackground(snapshot);
+    snapshot.forecast.days[1].clouds[0].cover[2] = 0;
+    snapshot.now += 12*3600-1;
+    const Pixels beforeNoon = image(snapshot);
+    const auto morningKey = flat::displayPageKey(snapshot, flat::Layout());
+    assert(flat::cloudForecastDay(snapshot.forecast, snapshot.now) == 0);
+    ++snapshot.now;
+    assert(flat::cloudForecastDay(snapshot.forecast, snapshot.now) == 1);
+    assert(image(snapshot) != beforeNoon);
+    assert(flat::displayPageKey(snapshot, flat::Layout()) != morningKey);
+    snapshot.elapsedMs += 60000;
+    assert(flat::cloudForecastDay(snapshot.forecast, snapshot.now) == 1);
+    snapshot.forecast.utcOffset = -3600;
+    assert(flat::cloudForecastDay(snapshot.forecast, snapshot.now) == 0);
+    snapshot.forecast.utcOffset = 0;
+    snapshot.now += 12*3600;
+    flat::rollForecast(snapshot.forecast, snapshot.now);
+    assert(flat::cloudForecastDay(snapshot.forecast, snapshot.now) == 0);
   }
   snapshot.elapsedMs = 0;
   snapshot.forecast.available = false;

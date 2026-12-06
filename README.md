@@ -11,11 +11,11 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.7** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Firmware **0.7.5-flat.8** basiert auf **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
-Wettervorhersage, Tages-Thermikschätzung, Modellsichtweite und Wolkenverteilung.
+Wettervorhersage und Wolkenverteilung.
 **Die urspruenglichen Bodenstations-Firmwareupdates sind
 gesperrt**, damit keine Heltec-Firmware das XIAO ueberschreibt.
 
@@ -48,7 +48,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 Das fertig gebaute [USB-Komplettimage](firmware/usb/xiao-flat-all-in-one.bin)
 mit RAM-, TLS-/Light-Sleep-Korrektur, festem Hintergrund auch beim Teilrefresh
-und Wetterbericht, Tages-Thermikschätzung, Sichtbedingungen sowie
+und Wetterbericht sowie
 Wolkenverteilung liegt auch direkt im Repository
 unter `firmware/usb/`.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
@@ -155,7 +155,7 @@ es auf diesem Board nicht; deren Bedienelemente sind deaktiviert.
   FANET-Wetterstationen. Deren Empfang, Weiterleitung und originale WLAN-Ansicht
   einschliesslich Luftfeuchte bleiben unveraendert.
 - Ohne zum Displayfilter passende Ziele wechseln die konfigurierten Widgetseiten
-  und optional Wetterbericht, Tages-Thermikschätzung, Sichtbedingungen und
+  und optional Wetterbericht und
   Wolkenverteilung; standardmaessig alle 30 Sekunden.
 - Aktualisierung etwa alle zehn Sekunden; regelmaessiger Vollrefresh gegen
   Geisterbilder. Eine Bildschirmaktualisierung dauert mehrere Sekunden.
@@ -164,8 +164,8 @@ es auf diesem Board nicht; deren Bedienelemente sind deaktiviert.
 Unter **Settings / Display** kann das Display abgeschaltet werden
 (das letzte E-Paper-Bild bleibt physikalisch sichtbar). Der manuell eingebbare
 Displaytitel gilt fuer Radar und Widgetseiten; leer bedeutet Stationsname.
-Die Wetterseiten haben feste Ueberschriften: **Wetterbericht**,
-**Thermikschätzung**, **Sichtbedingungen** und **Wolkenverteilung**.
+Die Wetterseiten haben feste Ueberschriften: **Wetterbericht**
+und **Wolkenverteilung**.
 Umlaute, scharfes S und Gradzeichen werden als echte Glyphen dargestellt.
 **Display-Hintergrund** waehlt **Weiss**, **Schwarz** oder **Im Wechsel** mit
 kontrastierender Schrift fuer alle E-Paper-Seiten. Weiss und Schwarz bleiben
@@ -227,8 +227,8 @@ darueber blaettert, das Radar bleibt bei passenden Piloten dauerhaft sichtbar.
 Ohne angezeigte Piloten erscheinen die ausgewaehlten Widgets einzeln nacheinander
 oder als Kacheln mit **bis zu vier Widgets je Seite**. Zwoelf Stationen ergeben
 damit zwoelf Einzel- oder drei Kachelseiten. Der Wetterseiten-Schalter aktiviert
-zusaetzlich den Wetterbericht und drei weitere Modellseiten. Bei beiden
-Wetterbericht-Ansichten sind es insgesamt fuenf statt vier Wetterseiten.
+zusaetzlich den Wetterbericht und die Wolkenseite. Bei beiden
+Wetterbericht-Ansichten sind es insgesamt drei statt zwei Wetterseiten.
 Die Wechselzeit ist von 10 bis 120 Sekunden einstellbar.
 Sind weder Widgetseiten noch Wetterbericht aktiviert, erscheint ein expliziter
 Konfigurationshinweis statt einer unerwuenschten Ersatzseite.
@@ -285,62 +285,28 @@ nach Ortswechsel oder erneuter WLAN-Verbindung frueher. Bei abgeschaltetem
 Display erfolgen keine neuen Abrufe. Nach drei Stunden gilt der Cache als
 veraltet; Daten fuer einen vorherigen Stationsstandort werden nicht angezeigt.
 
-### Tages-Thermikschätzung
+### Wolkenverteilung
 
-Die Thermikhöhe bleibt ein **Tagesmaximum**, keine stündliche Verlaufskurve.
-Sie ist eine eigene trockene Mischhöhen-Schätzung aus Temperatur in 2 m,
-Oberflächendruck, fühlbarem Wärmefluss und den ICON-Temperatur-/Geopotentialprofilen
-bei 1000, 975, 950, 925, 900, 850, 800, 700 und 600 hPa.
-Die Profile werden nicht zwischen Modellen vermischt. Ein vollständiger
-ICON-D2-Datensatz wird bevorzugt; bei fehlenden Zusatzdaten kann ICON-EU
-die gesamte thermische Berechnung einer Stunde übernehmen.
-
-Ein trocken aufsteigendes Oberflächen-Luftpaket wird über seine potentielle
-Temperatur `theta = T * (1000 / p)^0.286` mit dem Modellprofil verglichen.
-Die erste Schnittstelle begrenzt die geschätzte Mischhöhe; Geopotentialhöhen
-sind über Meer, die angezeigte Differenz zur API-Geländehöhe ist **über Grund**.
-ICONs `ASHFL_S` ist positiv abwärts und wird für die Berechnung in positiven
-aufwärts gerichteten Wärmefluss umgerechnet. Bei fehlendem Profil, fehlendem
-Wärmefluss oder nicht begrenztem Aufstieg bleibt die Schätzung **unverfügbar**.
-Eine stabile Schichtung oder kein aufwärts gerichteter Wärmefluss liefert
-bei vollständigen Daten dagegen einen echten Modellwert von 0 m.
-
-**Thermikskala w*** ist das Tagesmaximum der konvektiven Geschwindigkeitsskala
-`cbrt(g * H * zi / (rho * cp * T))`, mit `rho = p / (R * T)`.
-Sie ist **keine mittlere oder maximale Piloten-Steigrate**. Die Modellstunde,
-Bodenwind, Wind in 850 hPa sowie Temperatur/Taupunkt gehören zum ausgewählten
-Maximum der Mischhöhe, nicht notwendigerweise zum Maximum von w*.
-Die Abdeckung zeigt gültige/erwartete Tagstunden. Maximum bedeutet das Maximum
-der verfügbaren gültigen Stunden; ein unvollständiger Tag kann seine Spitze
-vermissen. Grobe Druckniveaus, Feuchte, Gelände und Wind begrenzen die Aussage.
-Weder eine garantiert nutzbare Flughöhe noch eine offizielle DWD-Thermikprognose.
-
-### Sichtbedingungen und Wolken
-
-Die Modellsichtweite wird für 08/12/18 Uhr Ortszeit bevorzugt aus ICON-D2,
-dann ICON-EU und bei fehlenden Werten aus **NOAA GFS** übernommen. Der tatsächlich
-verwendete Anbieter steht an jedem Wert. Ein gemeldeter Wert von 0 m ist von
-fehlenden Daten unterscheidbar. Die Worte Sehr gut/Gut/Eingeschränkt/Gering/Sehr
-gering bezeichnen nur Sichtweiten ab 10/5/2/1 km beziehungsweise darunter.
-**Keine GAFOR-Codes oder GAFOR-Flugklassifikation**, insbesondere ohne
-Bewertung einer Wolkenuntergrenze.
+Die bisherigen Thermik- und Sichtseiten entfallen. Es werden keine eigene
+Thermikhöhe und keine Modellsichtweite mehr berechnet oder abgerufen.
 
 Das Wolkendiagramm zeigt die Modellbedeckung in tiefen, mittleren und hohen
 Schichten für 06/09/12/15/18/21 Uhr Ortszeit. Mehr Rasterpunkte in Schriftfarbe
 bedeuten mehr Bedeckung, **nicht optische Dichte oder physische Schichtdicke**. Die drei
-Schichten sind keine punktgenauen Höhenbereiche. Es wird keine genaue
+Schichten sind keine punktgenauen Höhenbereiche. Als grobe Orientierung nach
+der [Open-Meteo-Definition](https://open-meteo.com/en/docs) stehen **tief: bis ca.
+3 km**, **mittel: ca. 3-8 km**, **hoch: ab ca. 8 km** an den Schichten.
+Das sind Modellbereiche, keine gemessenen Höhen am Standort. Es wird keine genaue
 Wolkenuntergrenze erfunden; fehlende Schichten sind schraffiert und mit `?`
 markiert; bekannte 0 % haben die Hintergrundfarbe, 100 % die Schriftfarbe.
-Die zugehörige Tages-Thermikhöhe bleibt als
-konstanter Zahlenwert erhalten.
-
-Die Zusatzseiten wechseln pro vollständigem Seitenzyklus zum nächsten der
-drei Kalendertage. Der vorhandene Wetterseiten-Schalter schaltet alle gemeinsam;
+Die Wolkenseite zeigt vor **12 Uhr Ortszeit heute**, ab **12 Uhr den Folgetag**.
+Sie wechselt nicht durch drei Kalendertage. Die Wetterbericht-Ansichten bleiben
+unverändert. Der vorhandene Wetterseiten-Schalter schaltet alle gemeinsam;
 NVS-Format und bestehende Sicherungen bleiben unverändert. Radar und ntfy
 behalten Vorrang. Kein Nachweis für fehlende Vereisung, Turbulenz oder Gewitter.
 
-Daten: **DWD / NOAA / Open-Meteo**, CC BY 4.0,
-https://open-meteo.com/en/docs/dwd-api und https://open-meteo.com/en/docs/gfs-api .
+Daten: **DWD / Open-Meteo**, CC BY 4.0,
+https://open-meteo.com/en/docs/dwd-api .
 Die kostenlose API ist fuer nichtkommerzielle Nutzung vorgesehen.
 Die Produktion und der Live-API-Test benutzen denselben URL-Builder und
 denselben Antwortgrenzwert von 192 KiB. Antwortpuffer und JSON-Allokationen

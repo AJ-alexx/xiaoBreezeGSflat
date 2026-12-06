@@ -113,6 +113,7 @@ struct Snapshot {
   char updated[16] = "--:--:--";
   uint32_t sequence = 0;
   uint32_t elapsedMs = 0;
+  int64_t now = 0;
   WidgetImage widgets[MAX_WIDGETS];
   int targetCount = 0, weatherCount = 0;
   Target targets[MAX_TARGETS];

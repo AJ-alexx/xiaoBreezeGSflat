@@ -421,7 +421,7 @@ Sind keine mehr vorhanden, gelten die Einstellungen im Untermenue
 
 | Gewuenschte Anzeige | So einstellen |
 |---|---|
-| Nur Wetterseiten | Bei allen Widgets die eigene Widgetseite abwaehlen; **Wetterbericht, Thermik, Sichtbedingungen und Wolken im Seitenwechsel anzeigen** einschalten |
+| Nur Wetterseiten | Bei allen Widgets die eigene Widgetseite abwaehlen; **Wetterbericht und Wolken im Seitenwechsel anzeigen** einschalten |
 | Nur ein Widget | Nur diesen Eintrag fuer die Widgetseiten auswaehlen; Wetterbericht ausschalten |
 | Mehrere Widgets einzeln nacheinander | Gewuenschte Eintraege fuer Widgetseiten auswaehlen; **Kachelansicht** und Wetterbericht ausschalten |
 | Widgets einzeln und Wetterbericht im Wechsel | Gewuenschte Eintraege auswaehlen; Kachelansicht ausschalten; Wetterbericht einschalten |
@@ -430,7 +430,7 @@ Sind keine mehr vorhanden, gelten die Einstellungen im Untermenue
 **Seitenwechsel ohne angezeigte Piloten (Sekunden)** bestimmt die
 Anzeigedauer einer Seite: 10-120 Sekunden in 10er-Schritten.
 Die Widgets erscheinen in der Reihenfolge ihrer Eintraege, danach folgen
-gegebenenfalls Wetterbericht, Thermik, Sichtbedingungen und Wolkenverteilung.
+gegebenenfalls Wetterbericht und Wolkenverteilung.
 Alle Wetterseiten werden gemeinsam ein- und ausgeschaltet. Bei nur einer
 aktivierten Widgetseite ohne Wetterseiten bleibt diese stehen.
 
@@ -498,50 +498,8 @@ Stationsstandort. Normalerweise wird sie stuendlich erneuert, nach Fehlern
 fruehestens nach fuenf Minuten erneut versucht. Nach drei Stunden ohne
 erfolgreiche Aktualisierung gilt sie als veraltet.
 
-## Tages-Thermikschätzung lesen
-
-![Beispiel: echte Firmwareansicht der Tages-Thermikschätzung](images/bedienung-thermik.png)
-
-*Vom Firmware-Renderer erzeugte Beispielansicht mit erfundenen Werten;
-keine aktuelle oder offizielle DWD-Flugwetterprognose.*
-
-**Thermikschätzung** zeigt die maximale trockene Mischhöhe eines Tages als
-Schätzung **über Grund**. Der Wert bleibt ein Tagesmaximum, keine stündliche
-Thermik-Verlaufskurve. Grundlage sind offene ICON-Temperaturprofile und
-Wärmefluss am gespeicherten Stationsstandort. Die **Modellstunde** benennt
-die Stunde des ausgewählten Maximums. Grundwind/Böen sowie Temperatur/Taupunkt
-gehören zu dieser Stunde; Wind in 850 hPa bezieht sich auf ein Druckniveau,
-nicht auf eine feste Höhe von 1500 m.
-
-**Thermikskala w*** ist eine modellbasierte konvektive Geschwindigkeit,
-**keine Piloten-Steigrate**. Ihr Tagesmaximum muss nicht zur selben Stunde
-wie die maximale Mischhöhe auftreten.
-Die Anzeige `10/10 Tagstunden` bedeutet zehn gültige von zehn erwarteten
-Tagstunden. Bei unvollständiger Abdeckung kann die tatsächliche Modellspitze
-fehlen. `--` oder **Daten fehlen** bedeuten unbekannt, nicht keine Thermik.
-Ein echter Modellwert von 0 m ist davon unterscheidbar.
-
-Feuchte, Wind, Gelände und grobe Modellhöhen begrenzen die Schätzung.
-Die Höhe ist **keine garantiert nutzbare Flughöhe**. Diese Seite ersetzt
-kein Flugwetterbriefing und erkennt nicht alle gefährlichen Bedingungen.
-
-## Sichtbedingungen lesen
-
-![Beispiel: echte Firmwareansicht der Modellsichtweite](images/bedienung-sichtbedingungen.png)
-
-*Beispielwerte, keine Live-Vorhersage.*
-
-**Sichtbedingungen** zeigt Sichtweiten für 08:00, 12:00 und 18:00 Ortszeit.
-Die Modellquelle steht unter jedem Wert: ICON-D2, ICON-EU oder als Ersatz
-GFS. Die Einordnung bedeutet **Sehr gut** ab 10 km, **Gut** ab 5 km,
-**Eingeschränkt** ab 2 km, **Gering** ab 1 km, darunter **Sehr gering**.
-Dies sind eigene Sichtweitenbeschreibungen, **keine GAFOR-Codes oder
-GAFOR-Flugbedingungen**. Eine Wolkenuntergrenze wird dabei nicht bewertet.
-Fehlende Sichtwerte bleiben sichtbar; sie werden nicht durch 0 m ersetzt.
-
-Wind/Böen-Maximum, Temperaturbereich und der zusammengefasste Wetterhinweis
-ergänzen den Tag. Ein fehlender Gefahrenhinweis bedeutet nicht, dass
-Vereisung, Turbulenz oder andere Fluggefahren ausgeschlossen sind.
+Die bisherigen Thermik- und Sichtseiten entfallen. Wetterbericht und
+Wolkenverteilung bleiben erhalten; eine eigene Thermikhöhe wird nicht berechnet.
 
 ## Wolkenverteilung lesen
 
@@ -558,14 +516,17 @@ Die Graustufen werden auf dem Schwarzweißdisplay durch Punktmuster erzeugt.
 **?** mit Schraffur bedeutet fehlende Daten, nicht wolkenlos.
 `D2`/`EU` unter den Spalten benennt das jeweilige ICON-Modell.
 
+Als grobe Orientierung stehen die Modellbereiche an den Schichten:
+**tief: bis ca. 3 km**, **mittel: ca. 3-8 km**, **hoch: ab ca. 8 km**.
+Dies folgt der Open-Meteo-Einteilung, nicht einer Messung am Standort.
 Die Schichten sind keine punktgenauen Höhenbereiche. Das Raster behauptet
 weder optische Wolkendichte noch physische Schichtdicke; eine genaue
-Wolkenuntergrenze wird nicht erfunden. Oben bleibt das zugehörige
-geschätzte **Tagesmaximum der Thermikhöhe über Grund** erhalten.
+Wolkenuntergrenze wird nicht erfunden. Es wird keine Thermikhöhe mehr angezeigt.
 
-Thermik-, Sicht- und Wolkenseite zeigen in einem vollständigen Seitenzyklus
-denselben Kalendertag; im nächsten Zyklus folgt der nächste der drei Tage.
-Datum und **Tag 1/3**, **2/3**, **3/3** stehen dabei. Passende Piloten und
+Die Wolkenseite zeigt vor **12 Uhr Ortszeit heute**, ab **12 Uhr morgen**.
+Nach Mitternacht ist dieser Tag wieder der heutige Tag. Die Anzeige wechselt
+nicht zyklisch durch drei Tage. Datum und **Heute** bzw. **Morgen** stehen dabei.
+Passende Piloten und
 ntfy-Nachrichten behalten ihren bisherigen Vorrang.
 Alle Werte stammen aus offenen Modelldaten, nicht aus DWD-Flugwetterberichten,
 XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
