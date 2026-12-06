@@ -9,6 +9,16 @@
 using namespace flat;
 
 int main() {
+  for (uint16_t seconds : {10, 30, 120}) {
+    WidgetSettings config;
+    config.intervalSeconds = seconds;
+    config.forecastView = ForecastView::Alternating;
+    const uint32_t interval = uint32_t(seconds)*1000;
+    assert(widgetPage(config, 0, interval-1).forecastView == ForecastView::Daily);
+    assert(widgetPage(config, 0, interval).forecastView == ForecastView::Periods);
+    assert(widgetPage(config, 0, 2*interval).kind == DisplayPageKind::Clouds);
+    assert(widgetPage(config, 0, 3*interval).forecastView == ForecastView::Daily);
+  }
   {
     WidgetSettings settings;
     assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Forecast);

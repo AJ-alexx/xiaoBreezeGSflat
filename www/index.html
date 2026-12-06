@@ -499,6 +499,16 @@
             <option value="2" selected>Drei Bilder pro Tag: morgens / mittags / abends</option>
           </select>
           <small>Beide Ansichten zeigen Windrichtung, Grundwind und Boeen. Der Wechsel nutzt die eingestellte Seitenwechselzeit.</small></div>
+        <div class="field"><label for="widgetInterval">Display-Seitenwechsel</label>
+          <select id="widgetInterval">
+            <option value="10">Alle 10 Sekunden</option><option value="20">Alle 20 Sekunden</option>
+            <option value="30" selected>Alle 30 Sekunden</option><option value="40">Alle 40 Sekunden</option>
+            <option value="50">Alle 50 Sekunden</option><option value="60">Jede Minute</option>
+            <option value="70">Alle 70 Sekunden</option><option value="80">Alle 80 Sekunden</option>
+            <option value="90">Alle 90 Sekunden</option><option value="100">Alle 100 Sekunden</option>
+            <option value="110">Alle 110 Sekunden</option><option value="120">Alle 2 Minuten</option>
+          </select>
+          <small>Fuer Widget-, Wetter- und Wolkenseiten, solange keine passenden Piloten angezeigt werden. Die Refresh-Schonung bleibt davon unabhaengig.</small></div>
       </div>
       <div class="field">
         <label for="displayTitle">Displaytitel fuer Radar und Widgetseiten</label>
@@ -535,8 +545,6 @@
           <div class="field"><label for="widgetRadar">Bestimmtes Widget rechts unten im Radar</label>
             <select id="widgetRadar"></select>
             <small>Die Pilotenliste darueber blaettert. Bei vielen Favoriten werden auch diese auf Seiten verteilt.</small></div>
-          <div class="field"><label for="widgetInterval">Seitenwechsel ohne angezeigte Piloten (Sekunden)</label>
-            <input id="widgetInterval" type="number" min="10" max="120" step="10" value="30"></div>
         </div>
         <label class="check"><input type="checkbox" id="widgetGrid"><span class="text">Kachelansicht: bis zu vier Widgets je Seite statt einzeln nacheinander</span></label>
         <label class="check"><input type="checkbox" id="widgetForecast"><span class="text">Wetterbericht und Wolken im Seitenwechsel anzeigen</span></label>

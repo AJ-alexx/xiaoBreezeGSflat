@@ -229,7 +229,10 @@ oder als Kacheln mit **bis zu vier Widgets je Seite**. Zwoelf Stationen ergeben
 damit zwoelf Einzel- oder drei Kachelseiten. Der Wetterseiten-Schalter aktiviert
 zusaetzlich den Wetterbericht und die Wolkenseite. Bei beiden
 Wetterbericht-Ansichten sind es insgesamt drei statt zwei Wetterseiten.
-Die Wechselzeit ist von 10 bis 120 Sekunden einstellbar.
+**Display-Seitenwechsel** steht direkt in den Display-Einstellungen zur Auswahl:
+10 bis 120 Sekunden in 10er-Schritten, standardmaessig 30 Sekunden. Die Auswahl
+gilt fuer Widget-, Wetter- und Wolkenseiten ohne angezeigte Piloten; die
+schonende Vollrefresh-Taktung ist davon unabhaengig.
 Sind weder Widgetseiten noch Wetterbericht aktiviert, erscheint ein expliziter
 Konfigurationshinweis statt einer unerwuenschten Ersatzseite.
 

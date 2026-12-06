@@ -231,6 +231,12 @@ zeitgesteuertes Ausschalten, stehen in dieser Ausgabe nicht zur Verfuegung.
 
 Oeffne **Settings / Display**.
 
+**Display-Seitenwechsel** waehlt 10 bis 120 Sekunden in 10er-Schritten;
+standardmaessig 30 Sekunden. Die Auswahl steht direkt bei den Displayoptionen
+und gilt fuer Widget-, Wetter- und Wolkenseiten ohne passende Piloten.
+Die Refresh-Schonung ist davon unabhaengig: Ein Seitenwechsel erzwingt keinen
+zusaetzlichen Vollrefresh.
+
 **Display-Hintergrund** bietet **Weiss**, **Schwarz** und **Im Wechsel** fuer
 alle E-Paper-Seiten, auch Nachrichten und Widgets. Die Schrift nutzt die Gegenfarbe.
 Weiss und Schwarz bleiben fest. Im Wechsel startet weiss und merkt einen
