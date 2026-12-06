@@ -115,6 +115,8 @@ struct Snapshot {
   char updated[16] = "--:--:--";
   uint32_t sequence = 0;
   uint32_t elapsedMs = 0;
+  int manualPage = -1;
+  uint32_t manualElapsedMs = 0;
   int64_t now = 0;
   WidgetImage widgets[MAX_WIDGETS];
   int targetCount = 0, weatherCount = 0;
@@ -123,6 +125,26 @@ struct Snapshot {
   OgnPosition ogn[FAVORITES];
   int ognOrder[FAVORITES] = {};
   int ognCount = 0;
+};
+
+enum class PageButtonAction { None, Next, Automatic };
+
+class PageButton {
+ public:
+  PageButtonAction poll(bool pressed, uint32_t now);
+  bool active() const { return raw_ || pressed_; }
+ private:
+  bool raw_ = false, pressed_ = false, longPress_ = false;
+  uint32_t changedAt_ = 0, pressedAt_ = 0;
+};
+
+class PageNavigation {
+ public:
+  void apply(Snapshot& snapshot, uint32_t steps, bool automatic);
+  void presented(const Snapshot& snapshot);
+ private:
+  int page_ = -1, shownPage_ = 0;
+  uint32_t sequence_ = 0, elapsedMs_ = 0;
 };
 
 struct Point {
@@ -179,6 +201,7 @@ const char* targetName(const Snapshot& snapshot, int index);
 float distanceKm(double lat1, double lon1, double lat2, double lon2);
 float niceRange(float km);
 Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRange = 0);
+WidgetPage displayPage(const Snapshot& snapshot);
 uint64_t displayPageKey(const Snapshot& snapshot, const Layout& layout);
 
 }  // namespace flat

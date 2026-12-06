@@ -241,6 +241,35 @@ int main(int argc, char** argv) {
     }
   }
   if (argc == 2) writeExamples(snapshot, argv[1]);
+  {
+    flat::Snapshot manual = snapshot;
+    manual.manualPage = 0;
+    const Pixels emptyRadar = image(manual);
+    assert(emptyRadar != image(snapshot));
+    manual.targetCount = 1;
+    strcpy(manual.targets[0].id, "ABC123");
+    manual.targets[0].lat = manual.lat;
+    manual.targets[0].lon = manual.lon;
+    const Pixels occupiedRadar = image(manual);
+    assert(occupiedRadar != emptyRadar);
+    flat::Snapshot automatic = manual;
+    automatic.manualPage = -1;
+    assert(image(automatic) == occupiedRadar);
+    manual.manualPage = 1;
+    const Pixels forecastWithReception = image(manual);
+    assert(forecastWithReception != occupiedRadar);
+    manual.targetCount = 0;
+    assert(image(manual) == forecastWithReception);
+    manual.elapsedMs = 120000;
+    assert(image(manual) == forecastWithReception);
+    manual.forecast.days[0].winds[1].speed += 25;
+    assert(image(manual) != forecastWithReception);
+    manual.notice.visible = true;
+    strcpy(manual.notice.text, "Nachricht");
+    automatic = manual;
+    automatic.manualPage = -1;
+    assert(image(manual) == image(automatic));
+  }
   for (auto view : {flat::ForecastView::Daily, flat::ForecastView::Periods}) {
     snapshot.config.widgets.forecastView = view;
     const Pixels original = image(snapshot);

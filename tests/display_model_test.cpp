@@ -9,6 +9,83 @@
 using namespace flat;
 
 int main() {
+  {
+    PageButton button;
+    assert(button.poll(true, 100) == PageButtonAction::None);
+    assert(button.poll(false, 110) == PageButtonAction::None);
+    assert(button.poll(false, 140) == PageButtonAction::None);
+    assert(!button.active());
+    assert(button.poll(true, 200) == PageButtonAction::None);
+    assert(button.poll(true, 230) == PageButtonAction::None);
+    assert(button.poll(false, 300) == PageButtonAction::None);
+    assert(button.poll(true, 310) == PageButtonAction::None);
+    assert(button.poll(false, 320) == PageButtonAction::None);
+    assert(button.poll(false, 350) == PageButtonAction::Next);
+    assert(button.poll(false, 400) == PageButtonAction::None);
+    assert(button.poll(true, 1000) == PageButtonAction::None);
+    assert(button.poll(true, 1030) == PageButtonAction::None);
+    assert(button.poll(true, 4000) == PageButtonAction::None);
+    assert(button.poll(true, 4001) == PageButtonAction::Automatic);
+    assert(button.poll(true, 5000) == PageButtonAction::None);
+    assert(button.poll(false, 5100) == PageButtonAction::None);
+    assert(button.poll(false, 5130) == PageButtonAction::None);
+    // A release just before the threshold remains a short press after debounce.
+    assert(button.poll(true, 6000) == PageButtonAction::None);
+    assert(button.poll(true, 6030) == PageButtonAction::None);
+    assert(button.poll(false, 8999) == PageButtonAction::None);
+    assert(button.poll(false, 9029) == PageButtonAction::Next);
+    PageButton wrapped;
+    assert(wrapped.poll(true, UINT32_MAX-99) == PageButtonAction::None);
+    assert(wrapped.poll(true, UINT32_MAX-69) == PageButtonAction::None);
+    assert(wrapped.poll(true, 2900) == PageButtonAction::None);
+    assert(wrapped.poll(true, 2901) == PageButtonAction::Automatic);
+  }
+  {
+    Snapshot frame;
+    frame.config.widgets.slots[0].station = 47800;
+    frame.sequence = 7;
+    frame.elapsedMs = 30000;
+    PageNavigation navigation;
+    assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    navigation.presented(frame);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Clouds);
+    navigation.presented(frame);
+    frame.elapsedMs = 600000;
+    frame.sequence = 60;
+    frame.now = 1800000000;
+    navigation.apply(frame, 0, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Clouds);
+    assert(frame.sequence == 7 && frame.now == 1800000000 && frame.elapsedMs == 600000);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar && frame.targetCount == 0);
+    navigation.presented(frame);
+    frame.targetCount = 1;
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+    assert(displayPage(frame).slots[0] == 0 && displayPage(frame).pages == 4);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    frame.elapsedMs = 900000;
+    navigation.apply(frame, 0, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    navigation.apply(frame, 0, true);
+    assert(frame.manualPage == -1 && displayPage(frame).kind == DisplayPageKind::Radar);
+    frame.targetCount = 0;
+    frame.elapsedMs = 30000;
+    navigation.apply(frame, 0, true);
+    assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    navigation.presented(frame);
+    navigation.apply(frame, 5, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Clouds);
+    frame.config.widgets.forecast = false;
+    frame.config.widgets.slots[0].station = 0;
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    assert(displayPage(frame).pages == 1);
+    navigation.apply(frame, 0, true);
+    assert(displayPage(frame).kind == DisplayPageKind::Empty);
+  }
   for (uint16_t seconds : {10, 30, 120}) {
     WidgetSettings config;
     config.intervalSeconds = seconds;

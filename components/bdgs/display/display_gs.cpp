@@ -21,6 +21,8 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pm.h"
+#include "esp_sleep.h"
+#include "driver/gpio.h"
 #include "display_model.h"
 #include "display_render.h"
 #include "types.h"
@@ -94,6 +96,77 @@ enum class PanelState { Starting, Off, Updating, Ready, Error };
 static PanelState panelState = PanelState::Starting;
 static uint32_t panelConfigRevision = 1;
 static uint32_t publishedRevision = 0;
+static constexpr gpio_num_t PAGE_BUTTON_PIN = GPIO_NUM_3;
+static TaskHandle_t pageButtonTask = nullptr;
+static bool pageButtonEvent = false;
+static uint32_t pageButtonSteps = 0;
+static bool pageButtonAutomatic = false;
+
+static void IRAM_ATTR pageButtonIsr(void*) {
+  gpio_intr_disable(PAGE_BUTTON_PIN);
+  portENTER_CRITICAL_ISR(&panelStatusMux);
+  pageButtonEvent = true;
+  portEXIT_CRITICAL_ISR(&panelStatusMux);
+  BaseType_t woken = pdFALSE;
+  vTaskNotifyGiveFromISR(pageButtonTask, &woken);
+  portYIELD_FROM_ISR(woken);
+}
+
+void displayButtonStart(void* task) {
+  if (!task || pageButtonTask) return;
+  gpio_reset_pin(PAGE_BUTTON_PIN);
+  gpio_config_t config = {};
+  config.pin_bit_mask = 1ULL << PAGE_BUTTON_PIN;
+  config.mode = GPIO_MODE_INPUT;
+  config.pull_up_en = GPIO_PULLUP_ENABLE;
+  config.intr_type = GPIO_INTR_DISABLE;
+  esp_err_t err = gpio_config(&config);
+  pageButtonTask = static_cast<TaskHandle_t>(task);
+  if (err == ESP_OK) {
+    err = gpio_isr_handler_add(PAGE_BUTTON_PIN, pageButtonIsr, nullptr);
+    if (err == ESP_ERR_INVALID_STATE) {
+      err = gpio_install_isr_service(0);
+      if (err == ESP_OK)
+        err = gpio_isr_handler_add(PAGE_BUTTON_PIN, pageButtonIsr, nullptr);
+    }
+  }
+  if (err == ESP_OK) err = gpio_sleep_sel_dis(PAGE_BUTTON_PIN);
+  if (err == ESP_OK) err = gpio_wakeup_enable(PAGE_BUTTON_PIN, GPIO_INTR_LOW_LEVEL);
+  if (err == ESP_OK) err = esp_sleep_enable_gpio_wakeup();
+  if (err == ESP_OK) err = gpio_set_intr_type(PAGE_BUTTON_PIN, GPIO_INTR_LOW_LEVEL);
+  if (err == ESP_OK) err = gpio_intr_enable(PAGE_BUTTON_PIN);
+  if (err != ESP_OK) {
+    gpio_intr_disable(PAGE_BUTTON_PIN);
+    gpio_isr_handler_remove(PAGE_BUTTON_PIN);
+    gpio_wakeup_disable(PAGE_BUTTON_PIN);
+    pageButtonTask = nullptr;
+    ESP_LOGE("epaper", "GPIO3 page button setup failed: %s", esp_err_to_name(err));
+  }
+}
+
+bool displayButtonPoll() {
+  static flat::PageButton button;
+  portENTER_CRITICAL(&panelStatusMux);
+  const bool pending = pageButtonEvent;
+  portEXIT_CRITICAL(&panelStatusMux);
+  if (!pending) return false;
+  const flat::PageButtonAction action = button.poll(gpio_get_level(PAGE_BUTTON_PIN) == 0,
+                                                   millis());
+  portENTER_CRITICAL(&panelStatusMux);
+  if (action == flat::PageButtonAction::Next) ++pageButtonSteps;
+  if (action == flat::PageButtonAction::Automatic) {
+    pageButtonAutomatic = true;
+    pageButtonSteps = 0;
+  }
+  if (!button.active()) pageButtonEvent = false;
+  portEXIT_CRITICAL(&panelStatusMux);
+  if (!button.active()) {
+    const esp_err_t err = gpio_intr_enable(PAGE_BUTTON_PIN);
+    if (err != ESP_OK)
+      ESP_LOGE("epaper", "GPIO3 page button rearm failed: %s", esp_err_to_name(err));
+  }
+  return button.active();
+}
 
 static void setPanelState(PanelState state) {
   portENTER_CRITICAL(&panelStatusMux);
@@ -106,6 +179,7 @@ static void runPanel(void*) {
   bool initialized = false, faulted = false;
   bool noticeShown = false;
   flat::DisplayBackgroundState background;
+  flat::PageNavigation navigation;
   uint32_t noticeRevision = 0;
   float range = 0;
   uint8_t* pixels = static_cast<uint8_t*>(
@@ -141,6 +215,13 @@ static void runPanel(void*) {
       continue;
     }
     if (faulted) continue;
+    portENTER_CRITICAL(&panelStatusMux);
+    const uint32_t steps = pageButtonSteps;
+    const bool automatic = pageButtonAutomatic;
+    pageButtonSteps = 0;
+    pageButtonAutomatic = false;
+    portEXIT_CRITICAL(&panelStatusMux);
+    navigation.apply(frame, steps, automatic);
     const uint32_t now = millis();
     if (noticeShown && frame.notice.visible && noticeRevision == frame.notice.revision &&
         background.mode == frame.config.background &&
@@ -172,6 +253,7 @@ static void runPanel(void*) {
     } else {
       background.presented(frame.config.background, currentPage, nextDarkBackground,
                            fullRefresh, millis());
+      navigation.presented(frame);
       noticeShown = frame.notice.visible;
       noticeRevision = frame.notice.revision;
       setPanelState(PanelState::Ready);
@@ -563,7 +645,11 @@ void displayTick() {
   const uint32_t noticeState = ntfyDisplayState();
   if (xSemaphoreTake(panelConfigMutex, 0) != pdTRUE) return;
   const bool changed = publishedRevision != panelConfigRevision;
-  if (!changed && noticeState == lastNoticeState && now - lastPublish < flat::REFRESH_MS) {
+  portENTER_CRITICAL(&panelStatusMux);
+  const bool buttonChanged = pageButtonSteps || pageButtonAutomatic;
+  portEXIT_CRITICAL(&panelStatusMux);
+  if (!changed && !buttonChanged && noticeState == lastNoticeState &&
+      now - lastPublish < flat::REFRESH_MS) {
     xSemaphoreGive(panelConfigMutex);
     return;
   }

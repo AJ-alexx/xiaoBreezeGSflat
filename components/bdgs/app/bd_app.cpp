@@ -198,6 +198,7 @@ static void house_task(void*) {
   // GPIO44 is the display BUSY input; provisioning uses native USB only.
 
   for (;;) {
+    const bool pageButtonActive = displayButtonPoll();
     bd_board_button_poll();
 
     while (Serial.available()) {
@@ -219,7 +220,8 @@ static void house_task(void*) {
     // after flashing, while the boot grace period keeps the station awake
     // anyway; afterwards a slower poll is enough.
     ulTaskNotifyTake(pdTRUE,
-                     pdMS_TO_TICKS(millis() < (uint32_t)CONFIG_BDGS_SLEEP_HOLD_AFTER_BOOT_S * 1000UL
+                     pdMS_TO_TICKS(pageButtonActive ? 20 :
+                                   millis() < (uint32_t)CONFIG_BDGS_SLEEP_HOLD_AFTER_BOOT_S * 1000UL
                                        ? 100
                                        : 2000));
   }
@@ -328,6 +330,7 @@ void bd_app_start(void) {
         bd_net_ap_activate("button");
       },
       s_house_task);
+  displayButtonStart(s_house_task);
 
   // The image is confirmed later by the housekeeping task, after it has run stably
   // for CONFIG_BDGS_MARK_VALID_AFTER_S - a fresh update that crashes before

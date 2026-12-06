@@ -3,6 +3,8 @@
 #include <ArduinoJson.h>
 
 void displayBegin(bool resetSettings);
+void displayButtonStart(void* task);
+bool displayButtonPoll();
 bool displayIsEnabled();
 void displayTick();
 void displayReadSettings(JsonDocument& response);

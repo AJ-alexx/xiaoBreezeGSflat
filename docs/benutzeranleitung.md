@@ -461,6 +461,29 @@ ausgewaehlten Internet-Widgets.
 
 ## Seitenwechsel ohne angezeigte Piloten
 
+### Optionaler Taster fuer eine Daueransicht
+
+Ein Taster zwischen **D2 / GPIO3 und GND** erlaubt die manuelle Bedienung.
+GPIO3 verwendet einen internen Pull-up. Beim Einschalten oder Reset den
+Taster nicht gedrueckt halten, da GPIO3 ein Strapping-Pin ist.
+Der BOOT-Taster auf GPIO0 ist nicht der Seiten-Taster.
+
+**Kurz druecken und loslassen:** eine Seite weiterblaettern und diese
+als Daueransicht behalten. Das Radar ist dabei auch ohne Empfang erreichbar.
+Bei laufendem Empfang lassen sich trotzdem die konfigurierten Widget-,
+Wetter- und verfuegbaren OGN-Seiten auswaehlen. Die Daten werden weiterhin
+aktualisiert; automatisches Blaettern, auch der Listen und Teilseiten,
+pausiert. Ein Display-Refresh dauert mehrere Sekunden.
+
+**Laenger als drei Sekunden halten:** immer zur Automatik zurueckkehren.
+Bei passenden empfangenen Zielen erscheint wieder das Radar; ohne diese
+Ziele wechseln die konfigurierten Seiten automatisch. Loslassen nach
+langem Halten blaettert nicht noch einmal weiter. ntfy-Nachrichten behalten
+Vorrang. Nach einem Neustart startet die Automatik. Aenderungen an den
+konfigurierten Seiten koennen die manuell ausgewaehlte Ansicht aendern.
+
+### Automatischer Seitenwechsel
+
 Solange passende Piloten angezeigt werden, bleibt das Radar sichtbar.
 Sind keine mehr vorhanden, gelten die Einstellungen im Untermenue
 **Wetterstation widgets**:

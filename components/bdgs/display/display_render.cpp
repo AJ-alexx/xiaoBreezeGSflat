@@ -716,8 +716,8 @@ static void ognList(Adafruit_GFX& g, const Snapshot& snapshot, bool compact) {
 }
 
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
-  const WidgetPage page = widgetPage(snapshot.config.widgets, snapshot.targetCount,
-                                    snapshot.elapsedMs, snapshot.ognCount);
+  const WidgetPage page = displayPage(snapshot);
+  const bool radarPage = page.kind == DisplayPageKind::Radar;
   const bool forecast = page.kind == DisplayPageKind::Forecast;
   const bool extra = page.kind == DisplayPageKind::Clouds;
   g.setTextWrap(false);
@@ -743,14 +743,14 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   char line[80];
   char station[16];
   panelText(station, sizeof(station), snapshot.station, PanelEncoding::Fixed);
-  if (snapshot.targetCount)
+  if (radarPage)
     snprintf(line, sizeof(line), "%s  |  %d Ziele", station, snapshot.targetCount);
   else snprintf(line, sizeof(line), "%s  |  Seite %d/%d", station,
                 page.index+1, page.pages);
   encodedSmallText(g, 526, 13, line, 1, WHITE);
   snprintf(line, sizeof(line), "Stand %s  |  %s", snapshot.updated, forecast || extra ? "Ortszeit" : "NORD OBEN");
   smallText(g, 526, 33, line, 1, WHITE);
-  if (snapshot.targetCount) {
+  if (radarPage) {
     radar(g, snapshot, layout);
     pilotList(g, snapshot, layout);
     const unsigned slot = snapshot.config.widgets.radarSlot;
@@ -772,7 +772,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   }
   g.drawFastHLine(0, 464, 800, BLACK);
   smallText(g, 14, 470, page.kind == DisplayPageKind::Ogn ||
-      (snapshot.targetCount && radarAuxIsOgn(snapshot)) ?
+      (radarPage && radarAuxIsOgn(snapshot)) ?
       "OGN: letzte gemeldete Hoehe MSL, kein AGL | Ablauf 3min | Kein Kollisionswarner" :
       forecast || extra ?
       "DWD / Open-Meteo (CC BY 4.0) | Modelldaten, keine Flugwetterberatung" :

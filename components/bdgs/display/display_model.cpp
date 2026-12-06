@@ -7,6 +7,74 @@
 #include <string.h>
 
 namespace flat {
+PageButtonAction PageButton::poll(bool pressed, uint32_t now) {
+  if (pressed != raw_) {
+    raw_ = pressed;
+    changedAt_ = now;
+  }
+  if (raw_ != pressed_ && now-changedAt_ >= 30) {
+    pressed_ = raw_;
+    if (pressed_) {
+      pressedAt_ = changedAt_;
+      longPress_ = false;
+    } else if (!longPress_) {
+      // Measure to the release edge, not the end of release debouncing.
+      return changedAt_-pressedAt_ > 3000 ?
+          PageButtonAction::Automatic : PageButtonAction::Next;
+    }
+  }
+  if (pressed_ && raw_ && !longPress_ && now-pressedAt_ > 3000) {
+    longPress_ = true;
+    return PageButtonAction::Automatic;
+  }
+  return PageButtonAction::None;
+}
+
+WidgetPage displayPage(const Snapshot& snapshot) {
+  if (snapshot.manualPage < 0)
+    return widgetPage(snapshot.config.widgets, snapshot.targetCount,
+                      snapshot.elapsedMs, snapshot.ognCount);
+  const auto& config = snapshot.config.widgets;
+  const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
+  WidgetPage page = widgetPage(config, 0, 0, snapshot.ognCount);
+  const int pages = page.kind == DisplayPageKind::Empty ? 1 : page.pages+1;
+  const int index = snapshot.manualPage % pages;
+  if (index == 0) {
+    page = WidgetPage();
+    page.kind = DisplayPageKind::Radar;
+  } else {
+    page = widgetPage(config, 0, uint32_t(index-1)*interval, snapshot.ognCount);
+  }
+  page.index = index;
+  page.pages = pages;
+  return page;
+}
+
+void PageNavigation::apply(Snapshot& snapshot, uint32_t steps, bool automatic) {
+  if (automatic) page_ = -1;
+  if (steps) {
+    if (page_ < 0) page_ = shownPage_;
+    const WidgetPage first = widgetPage(snapshot.config.widgets, 0, 0, snapshot.ognCount);
+    const unsigned pages = first.kind == DisplayPageKind::Empty ? 1 : unsigned(first.pages+1);
+    page_ = int((unsigned(page_) + steps % pages) % pages);
+  }
+  snapshot.manualPage = page_;
+  if (page_ >= 0) {
+    snapshot.sequence = sequence_;
+    snapshot.manualElapsedMs = elapsedMs_;
+  }
+}
+
+void PageNavigation::presented(const Snapshot& snapshot) {
+  if (snapshot.notice.visible) return;
+  const WidgetPage page = displayPage(snapshot);
+  shownPage_ = snapshot.manualPage >= 0 ? page.index :
+      page.kind == DisplayPageKind::Radar || page.kind == DisplayPageKind::Empty ?
+      0 : page.index+1;
+  sequence_ = snapshot.sequence;
+  elapsedMs_ = snapshot.manualPage >= 0 ? snapshot.manualElapsedMs : snapshot.elapsedMs;
+}
+
 bool DisplayBackgroundState::fullRefreshDue(uint32_t now) const {
   return !shown || now-fullRefreshAt >= FULL_REFRESH_MS;
 }
@@ -38,8 +106,7 @@ void DisplayBackgroundState::presented(DisplayBackground nextMode, uint64_t next
 
 uint64_t displayPageKey(const Snapshot& snapshot, const Layout& layout) {
   if (snapshot.notice.visible) return (uint64_t(1) << 63) | snapshot.notice.revision;
-  const WidgetPage page = widgetPage(snapshot.config.widgets, snapshot.targetCount,
-                                    snapshot.elapsedMs, snapshot.ognCount);
+  const WidgetPage page = displayPage(snapshot);
   uint64_t key = uint64_t(page.kind) << 56;
   if (page.kind == DisplayPageKind::Radar)
     return key | (uint64_t(radarAuxPage(snapshot)) << 32) | unsigned(layout.page);
@@ -402,7 +469,9 @@ unsigned radarAuxPage(const Snapshot& snapshot) {
       widgets.radarSlot <= MAX_WIDGETS && widgets.slots[widgets.radarSlot-1].station;
   const unsigned pages = (snapshot.ognCount+2)/3 + (widget ? 1 : 0);
   const unsigned interval = std::max(10u, unsigned(widgets.intervalSeconds))*1000;
-  return pages ? (snapshot.elapsedMs/interval)%pages : 0;
+  const uint32_t elapsed = snapshot.manualPage >= 0 ?
+      snapshot.manualElapsedMs : snapshot.elapsedMs;
+  return pages ? (elapsed/interval)%pages : 0;
 }
 
 bool radarAuxIsOgn(const Snapshot& snapshot) {
