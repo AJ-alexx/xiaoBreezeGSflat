@@ -5,10 +5,56 @@
 #include <cstdio>
 #include <cstring>
 #include <set>
+#include <cstdlib>
+#include <ctime>
 
 using namespace flat;
 
 int main() {
+  {
+    Snapshot frame;
+    frame.config.widgets.forecast = false;
+    frame.config.widgets.clock = true;
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    frame.manualPage = 1;
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    frame.manualPage = 2;
+    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    frame.manualPage = -1;
+    frame.targetCount = 1;
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    frame.targetCount = 0;
+    frame.config.widgets.slots[0].station = 47800;
+    frame.config.widgets.forecast = true;
+    frame.ognCount = 1;
+    assert(widgetPage(frame.config.widgets, 0, 120000, 1).kind == DisplayPageKind::Clock);
+    frame.config.widgets.clock = false;
+    for (uint32_t time = 0; time < 300000; time += 30000)
+      assert(widgetPage(frame.config.widgets, 0, time, 1).kind != DisplayPageKind::Clock);
+    int hour, minute;
+    char date[16];
+    assert(!clockTime(frame, hour, minute, date, sizeof(date)));
+    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+    tzset();
+    std::tm utc = {};
+    utc.tm_year = 126;
+    utc.tm_mon = 11;
+    utc.tm_mday = 6;
+    utc.tm_hour = 15;
+    utc.tm_min = 25;
+    frame.now = timegm(&utc);
+    assert(clockTime(frame, hour, minute, date, sizeof(date)));
+    assert(hour == 16 && minute == 25 && !strcmp(date, "06.12.2026"));
+    utc.tm_mon = 5;
+    utc.tm_mday = 30;
+    utc.tm_hour = 22;
+    utc.tm_min = 0;
+    frame.now = timegm(&utc);
+    assert(clockTime(frame, hour, minute, date, sizeof(date)));
+    assert(hour == 0 && minute == 0 && !strcmp(date, "01.07.2026"));
+    setenv("TZ", "UTC0", 1);
+    tzset();
+  }
   {
     PageButton button;
     assert(button.poll(true, 100) == PageButtonAction::None);

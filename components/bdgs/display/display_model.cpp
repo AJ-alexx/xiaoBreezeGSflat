@@ -5,6 +5,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 namespace flat {
 PageButtonAction PageButton::poll(bool pressed, uint32_t now) {
@@ -52,6 +53,15 @@ WidgetPage displayPage(const Snapshot& snapshot) {
   page.index = index;
   page.pages = pages;
   return page;
+}
+
+bool clockTime(const Snapshot& snapshot, int& hour, int& minute, char* date, size_t capacity) {
+  const time_t epoch = snapshot.now;
+  struct tm local;
+  if (epoch <= 1700000000 || !localtime_r(&epoch, &local)) return false;
+  hour = local.tm_hour;
+  minute = local.tm_min;
+  return strftime(date, capacity, "%d.%m.%Y", &local) != 0;
 }
 
 void PageNavigation::apply(Snapshot& snapshot, uint32_t steps, bool automatic) {

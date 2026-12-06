@@ -515,6 +515,28 @@ Wechselintervall, Vorhersageansicht und Hintergrund vervollstaendigen die
 Uebersicht. Die Daten werden auch auf der manuell festgehaltenen Seite
 weiter aktualisiert.
 
+### Analoge und digitale Uhr
+
+Aktiviere **Settings / Display / Uhrseite anzeigen** und waehle
+**Display speichern**. Zum Ausblenden den Haken entfernen und erneut
+speichern. Standardmaessig bleibt die Uhrseite ausgeschaltet.
+
+Die Seite zeigt ausschliesslich eine grosse analoge Uhr, digitale Uhrzeit
+im Format `HH:MM` und Datum im Format `TT.MM.JJJJ`, ohne weitere
+Beschriftung. Sie erscheint bei eingeschaltetem Haken im automatischen
+Seitenwechsel und ist auch mit dem Seitentaster erreichbar. Die manuelle
+Stationsuebersicht bleibt weiterhin ausschliesslich manuell erreichbar.
+Passende Flugziele haben in der Automatik wie bisher Radar-Vorrang;
+ntfy-Nachrichten behalten ihren Vorrang, lassen sich aber manuell verlassen.
+
+Die Uhr nutzt die Ortszeit der Station einschliesslich Sommer-/Winterzeit,
+nicht die Zeitzone eines einzelnen Widgets. Sie aktualisiert die Zeiger
+und Digitalanzeige beim Minutenwechsel; ein Sekundenzeiger wird wegen
+der E-Paper-Aktualisierungszeit nicht angezeigt. Ohne gueltige Uhrzeit
+erscheinen `--:--` und `--.--.----`, die Zeiger bleiben verborgen.
+
+![Uhrseite mit analoger Uhr, digitaler Uhrzeit und Datum](images/bedienung-uhr.png)
+
 ### Automatischer Seitenwechsel
 
 Solange passende Piloten angezeigt werden, bleibt das Radar sichtbar.

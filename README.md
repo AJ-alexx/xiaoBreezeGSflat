@@ -170,6 +170,17 @@ als manuelle Daueransicht weiter aktualisiert.
 
 ## Display
 
+Unter **Settings / Display / Uhrseite anzeigen** laesst sich eine
+Uhrseite ein- oder ausblenden; danach **Display speichern** waehlen.
+Sie zeigt eine grosse analoge Uhr links sowie digitale Ortszeit (`HH:MM`)
+und Datum (`TT.MM.JJJJ`) rechts, ohne Kopf-/Fusszeile oder weitere Beschriftung.
+Aktiviert erscheint sie automatisch im Seitenumlauf und ist auch manuell
+erreichbar. Radar bei Flugzielen und ntfy behalten ihren Vorrang.
+Die Uhr verwendet die Stationszeitzone mit Sommer-/Winterzeit und wird
+minutenweise aktualisiert; ohne gueltige Uhrzeit erscheinen Platzhalter
+und keine Zeiger. Bei bestehenden Einstellungen und nach einem frischen
+Flash ist die Uhrseite zunaechst aus, damit der bisherige Umlauf gleich bleibt.
+
 - Nordorientiertes Radar mit automatischem Reichweitenwechsel, benannten
   Gleitschirmen und Flugzeugsymbolen; rechts adaptive Pilotenliste mit Seitenwechsel.
 - Der zweite und vierte Entfernungskreis zeigen ihren Radius ab Bodenstation

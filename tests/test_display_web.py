@@ -22,6 +22,7 @@ const fields = {
   displayEnabled: { type: 'checkbox', checked: false },
   displayBackground: { value: 'white' },
   forecastView: { value: '2' },
+  displayClock: { type: 'checkbox', checked: false },
   displayTitle: { value: 'Alpenblick' },
   displayFavorites: {},
   displayWidgets: {},
@@ -77,6 +78,7 @@ assert.equal(messages[0].displayTitle, 'Alpenblick');
 assert.equal(messages[0].auth, 'test-session-token');
 assert.equal(messages[0].displayBackground, 'white');
 assert.equal(messages[0].forecastView, 2);
+assert.equal(messages[0].displayClock, false);
 assert.equal(messages[0].displayFavoritesOnly, false);
 assert.equal(messages[0].displayFanet, true);
 assert(!('widgetPage1' in messages[0]));
@@ -95,9 +97,11 @@ assert.equal(messages.length, 1);
 assert.equal(errors.length, 2);
 fields.displayLabel1.value = 'ü'.repeat(16);
 fields.displayEnabled.checked = true;
+fields.displayClock.checked = true;
 save();
 assert.equal(messages.length, 2);
 assert.equal(messages[1].displayEnabled, true);
+assert.equal(messages[1].displayClock, true);
 context.connected = false;
 save();
 assert.equal(messages.length, 2);
@@ -189,6 +193,7 @@ for (let i = 1; i <= 6; ++i) {
 }
 delete backup.displayBackground;
 delete backup.forecastView;
+delete backup.displayClock;
 fields.importBtn = { addEventListener: () => {} };
 fields.importStatus = { textContent: '' };
 fields.importFile = { value: 'backup.json', addEventListener: (_, callback) => { importFile = callback; } };
@@ -208,13 +213,16 @@ importFile({ target: { files: [backup] } });
 assert.equal(messages.at(-1).cmd, 'save_display');
 assert.equal(messages.at(-1).displayBackground, 'white');
 assert.equal(messages.at(-1).forecastView, 2);
+assert.equal(messages.at(-1).displayClock, false);
 assert.equal(messages.at(-1).displayOgn1, false);
 assert.equal(messages.at(-1).displayOgnId1, '');
 backup.displayBackground = 'black';
 backup.forecastView = 1;
+backup.displayClock = true;
 importFile({ target: { files: [backup] } });
 assert.equal(messages.at(-1).displayBackground, 'black');
 assert.equal(messages.at(-1).forecastView, 1);
+assert.equal(messages.at(-1).displayClock, true);
 '''
         subprocess.run(["node", "-e",
                         "const SOURCE = " + json.dumps(send + functions) + ";\n"

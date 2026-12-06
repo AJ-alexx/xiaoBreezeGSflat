@@ -622,6 +622,68 @@ static void noticePage(Adafruit_GFX& g, const Notice& notice) {
       "ntfy | Daueranzeige | Stopp beendet die Nachricht");
 }
 
+static void clockPage(Adafruit_GFX& g, const Snapshot& snapshot) {
+  constexpr int cx = 224, cy = 240, radius = 205;
+  const auto point = [](double degrees, int length) {
+    const double angle = (degrees-90)*3.14159265358979323846/180;
+    return Point(cx+int(lround(cos(angle)*length)), cy+int(lround(sin(angle)*length)));
+  };
+  for (int r = radius-3; r <= radius; ++r) g.drawCircle(cx, cy, r, BLACK);
+  for (int tick = 0; tick < 60; ++tick) {
+    const bool major = tick%5 == 0;
+    const Point start = point(tick*6, radius-8);
+    const Point end = point(tick*6, radius-(major ? 25 : 15));
+    g.drawLine(start.x, start.y, end.x, end.y, BLACK);
+    if (major) {
+      g.drawLine(start.x+1, start.y, end.x+1, end.y, BLACK);
+      g.drawLine(start.x, start.y+1, end.x, end.y+1, BLACK);
+    }
+  }
+  for (int hour = 1; hour <= 12; ++hour) {
+    const Point label = point(hour*30, radius-53);
+    char text[3];
+    snprintf(text, sizeof(text), "%d", hour);
+    g.setFont(&FlatSansBold12pt);
+    g.setTextSize(1);
+    g.setTextColor(BLACK);
+    int16_t left, top;
+    uint16_t width, height;
+    g.getTextBounds(text, 0, 0, &left, &top, &width, &height);
+    g.setCursor(label.x-int(width)/2-left, label.y-int(height)/2-top);
+    g.print(text);
+  }
+  int hour = 0, minute = 0;
+  char date[16] = "--.--.----", digital[8] = "--:--";
+  if (clockTime(snapshot, hour, minute, date, sizeof(date))) {
+    snprintf(digital, sizeof(digital), "%02d:%02d", hour, minute);
+    const auto hand = [&](double angle, int length, int width) {
+      const Point tip = point(angle, length);
+      const Point left = point(angle-90, width);
+      const Point right = point(angle+90, width);
+      const Point tipLeft(tip.x+left.x-cx, tip.y+left.y-cy);
+      const Point tipRight(tip.x+right.x-cx, tip.y+right.y-cy);
+      g.fillTriangle(left.x, left.y, right.x, right.y, tipLeft.x, tipLeft.y, BLACK);
+      g.fillTriangle(tipLeft.x, tipLeft.y, tipRight.x, tipRight.y, right.x, right.y, BLACK);
+    };
+    hand((hour%12+minute/60.0)*30, 112, 6);
+    hand(minute*6, 159, 4);
+    g.fillCircle(cx, cy, 9, BLACK);
+  }
+  g.setFont(&FlatSansBold24pt);
+  g.setTextSize(2);
+  g.setTextColor(BLACK);
+  int16_t left, top;
+  uint16_t width, height;
+  g.getTextBounds(digital, 0, 0, &left, &top, &width, &height);
+  g.setCursor(613-int(width)/2-left, 213-int(height)/2-top);
+  g.print(digital);
+  g.setFont(&FlatSansBold18pt);
+  g.setTextSize(1);
+  g.getTextBounds(date, 0, 0, &left, &top, &width, &height);
+  g.setCursor(613-int(width)/2-left, 293-int(height)/2-top);
+  g.print(date);
+}
+
 static void protocolText(char* out, size_t capacity, uint8_t mask) {
   snprintf(out, capacity, "%s%s%s", mask & 1 ? "FANET " : "",
            mask & 2 ? "FLARM " : "", mask & 4 ? "ADS-L" : "");
@@ -757,7 +819,9 @@ static void statusDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
            snapshot.config.background == DisplayBackground::White ? "weiss" :
            snapshot.config.background == DisplayBackground::Black ? "schwarz" : "abwechselnd", snapshot.ognCount);
   row(416, 413);
-  smallText(g, 416, 431, "Flugziele: 3min, vor Filtern | Protokolle ggf. doppelt");
+  snprintf(line, sizeof(line), "Uhrseite: %s | Flugziele vor Filtern (3min)",
+           onOff(snapshot.config.widgets.clock));
+  row(416, 431);
 }
 
 static void widgetTile(Adafruit_GFX& g, const Snapshot& snapshot, int slot,
@@ -862,6 +926,10 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   g.fillScreen(WHITE);
   if (snapshot.notice.visible) {
     noticePage(g, snapshot.notice);
+    return;
+  }
+  if (page.kind == DisplayPageKind::Clock) {
+    clockPage(g, snapshot);
     return;
   }
   g.fillRect(0, 0, 800, 54, BLACK);

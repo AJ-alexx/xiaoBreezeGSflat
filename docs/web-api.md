@@ -52,6 +52,14 @@ Requests are `{"cmd":...}`:
 | `repeat_reset` | `{"repeat_reset":true}` to every client |
 | `save_ntfy` | `{"type":"ntfy_config","msg":...,"ntfyEnabled":...,"ntfyServer":...,"ntfyTopic":...,"ntfyTokenSet":...,"ntfyToken":...,"ntfyStatus":...}` or `{"error":...}` |
 
+### Clock display page
+
+`save_display` accepts `displayClock` (boolean) to enable the analog/digital
+clock page in automatic and manual navigation. `config` and `display_config`
+include the saved flag. Missing flags in older requests/backups mean `false`;
+non-boolean values are rejected. The flag is saved in display NVS v7;
+v1-v6 settings migrate with the clock disabled and all existing fields retained.
+
 ### ntfy display messages
 
 `save_ntfy` is protected like `save_display`. Required fields:

@@ -48,7 +48,7 @@ struct DisplayBackgroundState {
 };
 
 struct DisplayConfig {
-  uint32_t version = 6;
+  uint32_t version = 7;
   bool enabled = true;
   Favorite favorites[FAVORITES];
   char title[33] = {};
@@ -232,6 +232,7 @@ float distanceKm(double lat1, double lon1, double lat2, double lon2);
 float niceRange(float km);
 Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRange = 0);
 WidgetPage displayPage(const Snapshot& snapshot);
+bool clockTime(const Snapshot& snapshot, int& hour, int& minute, char* date, size_t capacity);
 uint64_t displayPageKey(const Snapshot& snapshot, const Layout& layout);
 
 }  // namespace flat

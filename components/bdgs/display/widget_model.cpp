@@ -64,13 +64,16 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   const int forecastPages = !config.forecast ? 0 :
       config.forecastView == ForecastView::Alternating ? 2 : 1;
   const int weatherPages = forecastPages + (config.forecast ? 1 : 0);
-  page.pages = std::max(1, widgetPages + weatherPages + (ognCount ? 1 : 0));
+  const int ognPages = ognCount ? 1 : 0;
+  page.pages = std::max(1, widgetPages + weatherPages + ognPages + (config.clock ? 1 : 0));
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
   if (page.index < widgetPages) {
     page.kind = DisplayPageKind::Widgets;
     for (int i = page.index*size; i < std::min(count, (page.index+1)*size); ++i)
       page.slots[page.count++] = eligible[i];
+  } else if (page.index == widgetPages+weatherPages+ognPages && config.clock) {
+    page.kind = DisplayPageKind::Clock;
   } else if (page.index >= widgetPages+weatherPages && ognCount) {
     page.kind = DisplayPageKind::Ogn;
   } else if (config.forecast) {

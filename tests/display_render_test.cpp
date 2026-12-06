@@ -107,6 +107,38 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
 int main(int argc, char** argv) {
   checkPageBackground();
   {
+    flat::Snapshot clock;
+    clock.config.widgets.forecast = false;
+    clock.config.widgets.clock = true;
+    std::tm utc = {};
+    utc.tm_year = 126;
+    utc.tm_mon = 11;
+    utc.tm_mday = 6;
+    utc.tm_hour = 16;
+    utc.tm_min = 25;
+    clock.now = timegm(&utc);
+    const Pixels shown = image(clock);
+    strcpy(clock.station, "MUST NOT BE SHOWN");
+    strcpy(clock.config.title, "MUST NOT BE SHOWN");
+    strcpy(clock.updated, "23:59:59");
+    assert(image(clock) == shown);
+    clock.now += 20;
+    assert(image(clock) == shown);
+    clock.now += 40;
+    assert(image(clock) != shown);
+    checkBackground(clock);
+    clock.now = 0;
+    assert(image(clock) != shown);
+    if (argc > 1) {
+      clock.now = timegm(&utc);
+      std::ofstream output(std::string(argv[1])+"/bedienung-uhr.pbm", std::ios::binary);
+      const Pixels pixels = image(clock);
+      output << "P4\n800 480\n";
+      for (uint8_t byte : pixels) output.put(static_cast<char>(~byte));
+      assert(output.good());
+    }
+  }
+  {
     flat::Snapshot snapshot;
     snapshot.config.widgets.forecast = false;
     snapshot.manualPage = 1;
@@ -207,7 +239,7 @@ int main(int argc, char** argv) {
   legacy.widgets.grid = true;
   legacy.widgets.forecast = false;
   auto config = loadConfig(&legacy, sizeof(legacy));
-  assert(config.version == 6 && config.enabled &&
+  assert(config.version == 7 && config.enabled &&
          config.background == flat::DisplayBackground::White);
   assert(config.widgets.forecastView == flat::ForecastView::Periods);
   assert(!strcmp(config.title, legacy.title));
@@ -226,12 +258,14 @@ int main(int argc, char** argv) {
   old.favoritesOnly = config.favoritesOnly;
   old.radarWeather = config.radarWeather;
   old.widgets = config.widgets;
+  old.widgets.clock = true; // Simulate nonzero padding in pre-clock settings.
   for (auto mode : {flat::DisplayBackground::White, flat::DisplayBackground::Black,
                     flat::DisplayBackground::Alternating}) {
     old.version = mode == flat::DisplayBackground::Alternating ? 5 : 4;
     old.background = mode;
     const auto migrated = loadConfig(&old, sizeof(old));
-    assert(migrated.version == 6 && migrated.background == mode);
+    assert(migrated.version == 7 && migrated.background == mode);
+    assert(!migrated.widgets.clock);
     assert(migrated.widgets.slots[11].station == 47800);
     assert(!strcmp(migrated.favorites[0].label, "Pilot"));
     assert(!migrated.ogn[0].enabled && !migrated.ogn[0].callsign[0]);
@@ -240,12 +274,17 @@ int main(int argc, char** argv) {
   strcpy(config.ogn[0].callsign, "FNTABC123");
   config.background = flat::DisplayBackground::Alternating;
   config.widgets.forecastView = flat::ForecastView::Alternating;
+  config.widgets.clock = true;
   const auto restored = loadConfig(&config, sizeof(config));
   assert(restored.background == flat::DisplayBackground::Alternating &&
          restored.widgets.forecastView == flat::ForecastView::Alternating);
   assert(restored.widgets.slots[11].station == 47800);
-  assert(restored.version == 6 && restored.ogn[0].enabled &&
+  assert(restored.version == 7 && restored.widgets.clock && restored.ogn[0].enabled &&
          !strcmp(restored.ogn[0].callsign, "FNTABC123"));
+  config.version = 6;
+  const auto migratedV6 = loadConfig(&config, sizeof(config));
+  assert(migratedV6.version == 7 && !migratedV6.widgets.clock);
+  assert(migratedV6.ogn[0].enabled && migratedV6.widgets.slots[11].station == 47800);
   LegacyDisplayConfigV2 v2 = {};
   v2.version = 2;
   strcpy(v2.title, "Alt");

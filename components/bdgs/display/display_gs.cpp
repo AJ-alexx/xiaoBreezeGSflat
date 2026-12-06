@@ -183,6 +183,8 @@ static void runPanel(void*) {
   static flat::Snapshot frame;
   bool initialized = false, faulted = false;
   bool noticeShown = false;
+  bool clockShown = false;
+  int64_t clockMinute = -1;
   flat::DisplayBackgroundState background;
   flat::PageNavigation navigation;
   uint32_t noticeRevision = 0;
@@ -215,6 +217,7 @@ static void runPanel(void*) {
       initialized = false;
       faulted = false;
       noticeShown = false;
+      clockShown = false;
       background = flat::DisplayBackgroundState();
       setPanelState(PanelState::Off);
       continue;
@@ -229,6 +232,12 @@ static void runPanel(void*) {
     navigation.apply(frame, steps, automatic);
     const uint32_t now = millis();
     if (noticeShown && frame.notice.visible && noticeRevision == frame.notice.revision &&
+        background.mode == frame.config.background &&
+        !background.staticRefreshDue(now)) continue;
+    const bool clockVisible = !frame.notice.visible &&
+        flat::displayPage(frame).kind == flat::DisplayPageKind::Clock;
+    const int64_t minute = frame.now > 1700000000 ? frame.now/60 : 0;
+    if (clockShown && clockVisible && clockMinute == minute &&
         background.mode == frame.config.background &&
         !background.staticRefreshDue(now)) continue;
     setPanelState(PanelState::Updating);
@@ -260,6 +269,8 @@ static void runPanel(void*) {
                            fullRefresh, millis());
       navigation.presented(frame);
       noticeShown = frame.notice.visible;
+      clockShown = clockVisible;
+      clockMinute = minute;
       noticeRevision = frame.notice.revision;
       setPanelState(PanelState::Ready);
     }
@@ -286,8 +297,12 @@ void displayBegin(bool resetSettings) {
     bool loaded = false;
     if (size == sizeof(panelConfig)) {
       loaded = storage.getBytes("config", &panelConfig, sizeof(panelConfig)) == sizeof(panelConfig);
-      loaded = loaded && panelConfig.version == 6 &&
+      loaded = loaded && (panelConfig.version == 6 || panelConfig.version == 7) &&
           uint8_t(panelConfig.background) <= uint8_t(flat::DisplayBackground::Alternating);
+      if (loaded && panelConfig.version == 6) {
+        panelConfig.widgets.clock = false;
+        panelConfig.version = 7;
+      }
     } else if (size == sizeof(LegacyDisplayConfigV5)) {
       LegacyDisplayConfigV5 legacy;
       if (storage.getBytes("config", &legacy, sizeof(legacy)) == sizeof(legacy) &&
@@ -302,6 +317,7 @@ void displayBegin(bool resetSettings) {
         panelConfig.favoritesOnly = legacy.favoritesOnly;
         panelConfig.radarWeather = legacy.radarWeather;
         panelConfig.widgets = legacy.widgets;
+        panelConfig.widgets.clock = false;
         panelConfig.background = legacy.background;
         ESP_LOGI("epaper", "Loaded display v4/v5; OGN favorites start disabled");
         loaded = true;
@@ -417,6 +433,7 @@ void displayReadSettings(JsonDocument& response) {
     response["widgetRadar"] = panelConfig.widgets.radarSlot;
     response["widgetGrid"] = panelConfig.widgets.grid;
     response["widgetForecast"] = panelConfig.widgets.forecast;
+    response["displayClock"] = panelConfig.widgets.clock;
     response["widgetInterval"] = panelConfig.widgets.intervalSeconds;
     for (int i = 0; i < flat::MAX_WIDGETS; ++i) {
       const auto& widget = panelConfig.widgets.slots[i];
@@ -495,6 +512,11 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
       !strcmp(background, "alternating") ? flat::DisplayBackground::Alternating :
       flat::DisplayBackground::White;
   next.widgets.forecastView = static_cast<flat::ForecastView>(request["forecastView"].as<int>());
+  if (!request["displayClock"].isNull() && !request["displayClock"].is<bool>()) {
+    error = "Uhrseite: Schalter muss ein oder aus sein.";
+    return false;
+  }
+  next.widgets.clock = request["displayClock"].as<bool>();
   if (!request["displayTitle"].is<const char*>()) {
     error = "Displaytitel fehlt oder ist ungueltig.";
     return false;

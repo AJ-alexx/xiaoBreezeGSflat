@@ -30,7 +30,11 @@ struct WidgetSettings {
   bool grid = false;
   bool forecast = true;
   ForecastView forecastView = ForecastView::Periods;
+  bool clock = false;
 };
+// The clock flag occupies old tail padding; existing NVS offsets stay intact.
+static_assert(offsetof(WidgetSettings, clock) == 630 && sizeof(WidgetSettings) == 632,
+              "Keep the stored widget settings layout.");
 
 struct WidgetImage {
   const uint8_t* pixels = nullptr;
@@ -39,7 +43,7 @@ struct WidgetImage {
   char error[96] = {};
 };
 
-enum class DisplayPageKind { Radar, Widgets, Forecast, Clouds, Empty, Ogn, Status };
+enum class DisplayPageKind { Radar, Widgets, Forecast, Clouds, Empty, Ogn, Status, Clock };
 struct WidgetPage {
   DisplayPageKind kind = DisplayPageKind::Empty;
   ForecastView forecastView = ForecastView::Periods;
