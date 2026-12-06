@@ -52,8 +52,8 @@ und Wetterbericht, Wolkenverteilung sowie OGN-Favoriten mit Hoehenangabe liegt a
 unter `firmware/usb/`.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.9** aus Quellcommit
-`147fe7d5cbb9739acaaa98623e58e05d75b5a48f` gebaut und ist noch nicht
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.10** aus Quellcommit
+`3c26ef2fd4ad825217c4a4b06caeb971fd3978b7` gebaut und ist noch nicht
 am Board getestet. TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Stack-Budgets, Partitionsgroessen, Komplettimage und Pruefsumme wurden
