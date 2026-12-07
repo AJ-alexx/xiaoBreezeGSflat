@@ -48,16 +48,16 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 ## USB flashen
 
 Das fertig gebaute [USB-Komplettimage](firmware/usb/xiao-flat-all-in-one.bin)
-mit RAM-, TLS-/Light-Sleep-Korrektur, festem Hintergrund auch beim Teilrefresh
-und Wetterbericht, Wolkenverteilung, OGN-Favoriten mit Hoehenangabe,
-manueller GPIO3-Seitensteuerung auch bei ntfy sowie der nur manuell
-erreichbaren Stationsuebersicht sowie schaltbarer analoger/digitaler Uhrseite
-liegt auch direkt im Repository
-unter `firmware/usb/`.
+mit Vorwaerts-/Rueckwaertsblaettern ueber GPIO3/GPIO43 und Rueckkehr zur
+Automatik durch langes Halten beider Tasterrichtungen liegt direkt im
+Repository unter `firmware/usb/`. Enthalten sind die zusammengefassten,
+uebersichtlicheren Favoriten-/Widget-Editoren ohne sichtbare Einheiten-/
+Zeitzonenauswahl sowie Wolkenschichten ohne ungefaehre Hoehenangaben.
+Stationsuebersicht, Uhrseite, ntfy und die bisherigen Funktionen bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.12** aus Quellcommit
-`b08d83e4f86a84494e98b6e485a30bd7c60b5572` gebaut und ist noch nicht
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.13** aus Quellcommit
+`1982a029b1834e7b69d824643996772d0e6593fa` gebaut und ist noch nicht
 am Board getestet. TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Stack-Budgets, Partitionsgroessen, Komplettimage und Pruefsumme wurden
