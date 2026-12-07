@@ -112,7 +112,7 @@ bool download(Tile& tile, std::string& body, Response& response, bool& unchanged
            tile.zoom, tile.x, tile.y);
   esp_http_client_config_t options = {};
   options.url = url;
-  options.user_agent = "xiaoBreezeGSflat/0.7.5-flat.15 (+https://github.com/AJ-alexx/xiaoBreezeGSflat)";
+  options.user_agent = "xiaoBreezeGSflat/0.7.5-flat.16 (+https://github.com/AJ-alexx/xiaoBreezeGSflat)";
   options.crt_bundle_attach = esp_crt_bundle_attach;
   options.timeout_ms = 7000;
   options.buffer_size = options.buffer_size_tx = 1024;
