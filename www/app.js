@@ -1619,7 +1619,11 @@ const DISPLAY_FIELDS = ['displayEnabled', 'displayBackground', 'forecastView', '
       .map(prefix => `${prefix}${i + 1}`)).flat()];
 let displayPending = null;
 $('displayFavorites').innerHTML = Array.from({ length: 6 }, (_, i) => `
-  <fieldset class="display-favorite"><legend>Favorit ${i + 1}</legend><div class="form-grid">
+  <details class="settings-entry" name="display-favorite">
+  <summary><span class="settings-number">${i + 1}</span><span class="settings-entry-title">
+    <strong id="favoriteTitle${i + 1}">Favorit ${i + 1}</strong>
+    <small id="favoriteSummary${i + 1}">Nicht eingerichtet</small></span></summary>
+  <div class="settings-entry-content"><div class="form-grid">
   <div class="field"><label for="displayFavorite${i + 1}">Adresse / Name</label>
     <input type="text" id="displayFavorite${i + 1}" maxlength="48" autocomplete="off"></div>
   <div class="field"><label for="displayLabel${i + 1}">Anzeigename (optional)</label>
@@ -1631,11 +1635,16 @@ $('displayFavorites').innerHTML = Array.from({ length: 6 }, (_, i) => `
   <div class="field"><label for="displayOgnId${i + 1}">Exaktes OGN-Rufzeichen</label>
     <input type="text" id="displayOgnId${i + 1}" maxlength="9" placeholder="z.B. FNTABC123 / FLRABC123" autocomplete="off">
     <small>Name allein genügt nicht. FNT/FLR/ICA/OGN + sechs Hex-Zeichen. Letzte Position/Höhe max. 3 Minuten; Flugstatus nur wenn gemeldet.</small></div>
-  </fieldset>`).join('');
+  <button type="button" class="settings-close" data-close-settings>Eintrag schliessen</button>
+  </div></details>`).join('');
 $('widgetRadar').innerHTML = '<option value="0">Kein Radar-Widget</option>' +
-  Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">Widget ${i + 1}</option>`).join('');
+  Array.from({ length: 12 }, (_, i) => `<option id="widgetRadarOption${i + 1}" value="${i + 1}">Widget ${i + 1}</option>`).join('');
 $('displayWidgets').innerHTML = Array.from({ length: 12 }, (_, i) => `
-  <details><summary>Widget ${i + 1}</summary><div class="form-grid">
+  <details class="settings-entry" name="display-widget">
+  <summary><span class="settings-number">${i + 1}</span><span class="settings-entry-title">
+    <strong id="widgetTitle${i + 1}">Widget ${i + 1}</strong>
+    <small id="widgetSummary${i + 1}">Nicht eingerichtet</small></span></summary>
+  <div class="settings-entry-content"><div class="form-grid">
     <div class="field"><label for="widgetId${i + 1}">Breezedude-Stations-ID</label>
       <input id="widgetId${i + 1}" type="text" maxlength="11" placeholder="Leer = nicht verwendet" autocomplete="off"></div>
     <div class="field"><label for="widgetStyle${i + 1}">Darstellung</label><select id="widgetStyle${i + 1}">
@@ -1644,11 +1653,47 @@ $('displayWidgets').innerHTML = Array.from({ length: 12 }, (_, i) => `
       <option value="3">Windrose ohne Verlauf</option></select></div>
     <div class="field"><label for="widgetMinutes${i + 1}">Zeitraum (Minuten)</label>
       <input id="widgetMinutes${i + 1}" type="number" min="30" max="360" step="30" value="120"></div>
-    <div class="field"><label for="widgetUnit${i + 1}">Einheit</label><select id="widgetUnit${i + 1}">
-      <option value="0">km/h</option><option value="1">Knoten</option><option value="2">m/s</option></select></div>
-    <div class="field"><label for="widgetTimezone${i + 1}">IANA-Zeitzone</label>
-      <input id="widgetTimezone${i + 1}" type="text" maxlength="40" value="Europe/Berlin"></div>
+  </div>
+  <input id="widgetUnit${i + 1}" type="hidden" value="0">
+  <input id="widgetTimezone${i + 1}" type="hidden" value="Europe/Berlin">
+  <button type="button" class="settings-close" data-close-settings>Eintrag schliessen</button>
   </div></details>`).join('');
+
+function updateDisplaySummaries() {
+  let favorites = 0, widgets = 0;
+  for (let i = 1; i <= 6; ++i) {
+    const match = readField(`displayFavorite${i}`).trim();
+    const label = readField(`displayLabel${i}`).trim();
+    if (match) ++favorites;
+    setText(`favoriteTitle${i}`, label || match || `Favorit ${i}`);
+    setText(`favoriteSummary${i}`, match ?
+      `${match}${readField(`displayOgn${i}`) ? ' · OGN aktiv' : ''}` : 'Nicht eingerichtet');
+  }
+  const styles = ['Windverlauf', 'Windverlauf mit Windrose', 'Aktueller Wind', 'Windrose'];
+  for (let i = 1; i <= 12; ++i) {
+    const id = readField(`widgetId${i}`).trim();
+    if (id) ++widgets;
+    setText(`widgetTitle${i}`, id ? `Station ${id}` : `Widget ${i}`);
+    setText(`widgetSummary${i}`, id ?
+      `${styles[readField(`widgetStyle${i}`)]} · ${readField(`widgetMinutes${i}`)} Minuten` : 'Nicht eingerichtet');
+    setText(`widgetRadarOption${i}`, `Widget ${i}${id ? ` · Station ${id}` : ' · nicht eingerichtet'}`);
+  }
+  setText('displayFavoriteCount', `${favorites} / 6 eingerichtet`);
+  setText('displayWidgetCount', `${widgets} / 12 eingerichtet`);
+}
+
+for (const id of ['displayFavorites', 'displayWidgets']) {
+  $(id).addEventListener('input', updateDisplaySummaries);
+}
+for (const group of document.querySelectorAll('.settings-group')) {
+  group.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-close-settings]');
+    if (!button) return;
+    const details = button.closest('details');
+    details.open = false;
+    details.querySelector('summary').focus();
+  });
+}
 
 function displayDirty() {
   return !!state.config && DISPLAY_FIELDS.some((field) =>
@@ -1719,6 +1764,7 @@ function onDisplayConfig(data) {
     state.config[field] = data[field];
   });
   displayPending = null;
+  updateDisplaySummaries();
   setText('displayStatus', data.displayStatus || '');
   setText('forecastStatus', data.forecastStatus || '');
   setText('ognStatus', data.ognStatus || '');
@@ -1782,6 +1828,7 @@ function onConfig(c) {
   UPDATE_FIELDS.forEach((f) => writeField(f, c[f]));
   if (!keepWifi) WIFI_FIELDS.forEach((f) => writeField(f, c[f]));
   if (!keepDisplay) DISPLAY_FIELDS.forEach((f) => writeField(f, c[f]));
+  updateDisplaySummaries();
   if (!keepNtfy) writeNtfyConfig(c);
   setText('ntfyStatus', c.ntfyStatus || '');
   setText('displayStatus', c.displayStatus || '');

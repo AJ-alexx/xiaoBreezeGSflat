@@ -167,7 +167,7 @@ class PageButton {
 
 class PageNavigation {
  public:
-  void apply(Snapshot& snapshot, uint32_t steps, bool automatic);
+  void apply(Snapshot& snapshot, uint32_t steps, bool automatic, uint32_t reverseSteps = 0);
   void presented(const Snapshot& snapshot);
  private:
   int page_ = -1, shownPage_ = 0;

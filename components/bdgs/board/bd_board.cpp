@@ -167,7 +167,7 @@ static void led_off_cb(void*) { bd_board_led(false); }
 // could switch it off - the station hangs in the interrupt until the watchdog
 // restarts it, which again keeps the GPIO state. Only a power cycle helped.
 static void disarm_level_interrupts() {
-  const int pins[] = {BD_PIN_USER_BUTTON, BD_PIN_LORA_DIO1,
+  const int pins[] = {BD_PIN_USER_BUTTON, BD_PIN_LORA_DIO1, 3, 43,
                       // in case the board was set by hand before the restart
                       CONFIG_BDGS_PIN_USER_BUTTON, CONFIG_BDGS_PIN_LORA_DIO1};
   for (int pin : pins) {

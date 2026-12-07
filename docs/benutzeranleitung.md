@@ -44,15 +44,17 @@ Bei WLAN-Aenderungen gegebenenfalls neu verbinden.
 
 ## 2. Den Seiten-Taster bedienen
 
-![Kurzer Druck haelt die naechste Seite fest, langes Halten startet die Automatik](images/bedienung-taster.png)
+![Kurz vor oder zurueck, auf beiden Seiten lang fuer Automatik](images/bedienung-taster.png)
 
 *Der Seiten-Taster blaettert; das Display ist kein Touchscreen.*
 
 | Bedienung | Was passiert? |
 |---|---|
-| **Kurz druecken und loslassen** | Eine Seite weiter. Diese Ansicht bleibt stehen; die Daten werden weiterhin aktualisiert. |
-| **Erneut kurz druecken** | Zur naechsten Seite blaettern, auch bei laufendem Funkempfang. |
-| **Laenger als 3 Sekunden halten** | Zur Automatik zurueck. Beim Loslassen wird nicht nochmals geblaettert. |
+| **Kurz Richtung vorwaerts tippen** | Eine Seite weiter. Diese Ansicht bleibt stehen; die Daten werden weiterhin aktualisiert. |
+| **Kurz Richtung rueckwaerts tippen** | Eine Seite zurueck, auch bei laufendem Funkempfang. Am Ende/Anfang geht es umlaufend weiter. |
+| **Eine beliebige Richtung laenger als 3 Sekunden halten** | Zur Automatik zurueck. Beim Loslassen wird nicht nochmals geblaettert. |
+
+Der bisherige einzelne Seiten-Taster kann weiterhin vorwaerts blaettern.
 
 **Manueller Umlauf:** Radar, eingerichtete Widgetseiten, eingeschaltete
 Wetter-/Wolkenseiten, verfuegbare OGN-Favoriten, eingeschaltete Uhrseite,
@@ -63,6 +65,8 @@ Nicht eingerichtete oder nicht verfuegbare Seiten werden ausgelassen.
 Ohne passende Ziele wechseln die eingerichteten Seiten, normalerweise alle
 30 Sekunden. Die Stationsuebersicht erscheint **nur beim manuellen Blaettern**.
 Nach einem Neustart ist wieder Automatik aktiv.
+Die Automatik laeuft immer in derselben Reihenfolge, unabhaengig davon,
+in welche Richtung zuletzt manuell geblaettert wurde.
 
 **Bei einer ntfy-Nachricht:** Kurz druecken verlaesst den Text und blendet
 diese Nachricht aus. Eine neue Nachricht hat wieder Vorrang.
@@ -90,10 +94,13 @@ Keine Anzeige bedeutet nicht: kein Flugverkehr.
 
 ### Favoriten einstellen
 
-Unter **Settings / Display** einen der sechs Favoriten ausfuellen:
+Unter **Settings / Display / Favoriten** einen der sechs Eintraege oeffnen:
 **Adresse / Name** z. B. `FANET:ABC123`, **Anzeigename** z. B. `Anna`.
 Mit **Display speichern** bestaetigen.
 **Nur Favoriten anzeigen** blendet die anderen Ziele aus.
+In der geschlossenen Liste bleiben Name, Adresse und OGN-Status sichtbar.
+Es ist jeweils nur ein Eintrag offen; **Eintrag schliessen** fuehrt zur
+Uebersicht zurueck. Aenderungen bleiben bis **Display speichern** ungespeichert.
 
 Ein Pilot mit mehreren Funkadressen kann gemeinsam eingetragen werden:
 `FANET:ABC123,FLARM:DEF456,ADSL:123456`.
@@ -122,9 +129,14 @@ Stationen waehlen.*
    `?id=w47800` wird die Stations-ID **47800** (nur ein Beispiel).
 2. **Settings / Display / Wetterstation widgets** aufklappen.
    Bei **Widget 1** die **Breezedude-Stations-ID** eintragen.
-3. Darstellung, Zeitraum, Einheit und Zeitzone waehlen;
-   fuer Deutschland normalerweise **Europe/Berlin**.
+3. Darstellung und Zeitraum waehlen. Einheit und Zeitzone werden nicht mehr
+   angeboten; Standard sind km/h und Europe/Berlin. Bereits gespeicherte
+   Werte bleiben erhalten.
 4. **Display speichern**. Fuer weitere Stationen Widget 2-12 ausfuellen.
+
+Die Uebersicht zeigt Stations-ID, Darstellung und Zeitraum direkt am Eintrag.
+Es ist nur ein Widget zur Bearbeitung offen. Mit **Eintrag schliessen**
+zur Liste zurueckkehren; der Knopf **Display speichern** bleibt erreichbar.
 
 | Wunsch | Einstellung |
 |---|---|
@@ -164,7 +176,8 @@ drei Symbole fuer 08:00 / 12:00 / 18:00 oder **Beide Ansichten im Wechsel**.
 dunkler = mehr Wolken. `?` = fehlende Daten, nicht wolkenlos.*
 
 **Wolkentag:** Vor 12 Uhr Ortszeit heute, ab 12 Uhr morgen.
-Die groben Hoehenbereiche sind Modellschichten, **keine gemessene Wolkenbasis**.
+**Hoch, mittel, tief** bezeichnen Modellschichten, **keine gemessene Wolkenbasis**.
+Ungefaehre Hoehenangaben werden nicht angezeigt.
 Internet und gueltige Uhrzeit sind noetig; Fehler- und Altershinweise beachten.
 Keine Thermikhoehen- oder Flugwetterberatung.
 

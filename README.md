@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.11** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Firmware **0.7.5-flat.13** basiert auf **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
@@ -133,18 +133,41 @@ es auf diesem Board nicht; deren Bedienelemente sind deaktiviert.
 ### Optionaler Seiten-Taster
 
 Einen Schliesser-Taster zwischen **D2 / GPIO3 und GND** anschliessen.
-Der Eingang verwendet den internen Pull-up und wird entprellt; keine
-externe Spannung anlegen. GPIO3 ist ein ESP32-S3-Strapping-Pin: den Taster
+Der Eingang verwendet den internen Pull-up und wird entprellt;
+der Taster verbindet nur nach GND. GPIO3 ist ein ESP32-S3-Strapping-Pin: den Taster
 beim Einschalten oder Reset nicht gedrueckt halten. BOOT auf GPIO0 behaelt
 seine bisherigen Funktionen.
 
+Fuer beide Blaetterrichtungen einen beidseitig federnden
+**(Ein)-Aus-(Ein)-Taster** verwenden. COM anhand des Datenblatts oder mit
+einem Durchgangspruefer bestimmen, nicht nach der Lage der Loetanschluesse.
+Vor dem Verdrahten die Versorgung trennen:
+
+```text
+D2 / GPIO3 --------------------- Kontakt A (vorwaerts)
+GND ---------------------------- COM
+D6 / GPIO43 ----[ 1 kOhm ]------- Kontakt B (rueckwaerts)
+```
+
+In Mittelstellung sind beide Kontakte offen. Beide Eingaenge verwenden
+interne Pull-ups und wecken aus Light Sleep auf. Optional kann an jedem
+GPIO ein **10-kOhm-Pull-up nach 3,3 V** bleiben oder ergaenzt werden;
+an GPIO43 liegt dessen Anschluss auf der GPIO-Seite des 1-kOhm-Widerstands.
+Niemals 5 V anschliessen. Der **1-kOhm-Serienwiderstand ist erforderlich**:
+GPIO43 sendet beim Start ROM-UART-Ausgaben und darf dabei nicht direkt
+auf Masse kurzgeschlossen werden. GPIO3 beim Einschalten/Reset freilassen.
+Ohne zweiten Kontakt funktioniert der bisherige Vorwaerts-Taster weiter.
+
 Ein kurzer Druck blaettert beim Loslassen genau eine Seite weiter und
-haelt diese als Daueransicht fest. Manuell sind das Radar auch ohne Ziele
+haelt diese als Daueransicht fest; Kontakt B blaettert eine Seite zurueck.
+Am Anfang und Ende wird umlaufend weitergeblaettert. Manuell sind das Radar auch ohne Ziele
 und alle konfigurierten Widget-, Wetter- und verfuegbaren OGN-Seiten
 erreichbar, auch waehrend Funkempfang. Die Daten werden weiter aktualisiert;
 automatische Listen-/Teilseitenwechsel pausieren ebenfalls.
-**Laenger als drei Sekunden gedrueckt halten** schaltet schon waehrend
+**Egal welchen Kontakt laenger als drei Sekunden gedrueckt halten** schaltet schon waehrend
 des Haltens zur Automatik zurueck; beim Loslassen wird nicht weitergeblaettert.
+Die Automatik behaelt unabhaengig von der letzten Tasterrichtung immer
+ihre bisherige Vorwaerts-Reihenfolge bei.
 Dann hat das Radar bei passenden empfangenen Zielen wieder Vorrang,
 ansonsten gilt der eingestellte automatische Seitenwechsel.
 Auch von einer sichtbaren ntfy-Seite blaettert ein kurzer Tastendruck weiter;

@@ -89,6 +89,56 @@ int main() {
   {
     Snapshot frame;
     frame.config.widgets.slots[0].station = 47800;
+    frame.targetCount = 1;
+    PageNavigation navigation;
+    navigation.presented(frame);
+    navigation.apply(frame, 0, false, 1);
+    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    navigation.apply(frame, 0, false, 1);
+    assert(displayPage(frame).kind == DisplayPageKind::Clouds);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    navigation.apply(frame, 12, false, 10);
+    assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    navigation.apply(frame, 0, false, UINT32_MAX-2);
+    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    frame.config.widgets.forecast = false;
+    frame.config.widgets.slots[0].station = 0;
+    navigation.apply(frame, 0, false, 1);
+    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    navigation.apply(frame, 0, true);
+    frame.notice.visible = true;
+    navigation.apply(frame, 1, false, 1);
+    assert(frame.manualPage == 0 && !frame.notice.visible);
+  }
+  for (int direction : {0, 1}) {
+    Snapshot frame;
+    frame.config.widgets.slots[0].station = 47800;
+    frame.elapsedMs = 0;
+    PageNavigation navigation;
+    navigation.presented(frame);
+    navigation.apply(frame, direction == 0 ? 1 : 0, false, direction == 1 ? 1 : 0);
+    PageButton buttons[2];
+    assert(buttons[direction].poll(true, 100) == PageButtonAction::None);
+    assert(buttons[direction].poll(true, 130) == PageButtonAction::None);
+    assert(buttons[1-direction].poll(false, 3101) == PageButtonAction::None);
+    assert(buttons[direction].poll(true, 3101) == PageButtonAction::Automatic);
+    navigation.apply(frame, 0, true);
+    assert(frame.manualPage == -1 && displayPage(frame).kind == DisplayPageKind::Widgets);
+    assert(buttons[direction].poll(false, 3200) == PageButtonAction::None);
+    assert(buttons[direction].poll(false, 3230) == PageButtonAction::None);
+    frame.elapsedMs = 30000;
+    navigation.apply(frame, 0, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    frame.elapsedMs = 60000;
+    navigation.apply(frame, 0, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Clouds);
+  }
+  {
+    Snapshot frame;
+    frame.config.widgets.slots[0].station = 47800;
     frame.sequence = 7;
     frame.elapsedMs = 30000;
     PageNavigation navigation;

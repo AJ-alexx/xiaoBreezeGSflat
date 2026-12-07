@@ -64,14 +64,14 @@ bool clockTime(const Snapshot& snapshot, int& hour, int& minute, char* date, siz
   return strftime(date, capacity, "%d.%m.%Y", &local) != 0;
 }
 
-void PageNavigation::apply(Snapshot& snapshot, uint32_t steps, bool automatic) {
+void PageNavigation::apply(Snapshot& snapshot, uint32_t steps, bool automatic, uint32_t reverseSteps) {
   if (automatic) {
     page_ = -1;
     noticeDismissed_ = false;
   }
   if (snapshot.notice.revision != dismissedNoticeRevision_)
     noticeDismissed_ = false;
-  if (steps) {
+  if (steps || reverseSteps) {
     if (snapshot.notice.visible) {
       dismissedNoticeRevision_ = snapshot.notice.revision;
       noticeDismissed_ = true;
@@ -79,7 +79,7 @@ void PageNavigation::apply(Snapshot& snapshot, uint32_t steps, bool automatic) {
     if (page_ < 0) page_ = shownPage_;
     const WidgetPage first = widgetPage(snapshot.config.widgets, 0, 0, snapshot.ognCount);
     const unsigned pages = first.kind == DisplayPageKind::Empty ? 2 : unsigned(first.pages+2);
-    page_ = int((unsigned(page_) + steps % pages) % pages);
+    page_ = int((unsigned(page_) % pages + steps % pages + pages - reverseSteps % pages) % pages);
   }
   if (noticeDismissed_) snapshot.notice.visible = false;
   snapshot.manualPage = page_;
