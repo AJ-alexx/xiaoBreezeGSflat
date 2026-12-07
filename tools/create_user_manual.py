@@ -85,7 +85,7 @@ def diagrams():
             ("KURZ VOR", ["Tippen + loslassen", "Naechste Seite", "Ansicht bleibt stehen"]),
             ("KURZ ZURUECK", ["Andere Richtung tippen", "Vorherige Seite", "Daten bleiben aktuell"]),
             ("> 3 SEKUNDEN", ["Beliebige Richtung halten", "Automatik startet", "Dann loslassen"]),
-        ], "Neue Piloten unterbrechen. Erneut kurz blaettern fixiert wieder deine Auswahl."),
+        ], "Nur neue Favoriten unterbrechen. Kurz blaettern fixiert wieder deine Auswahl."),
         ("bedienung-ntfy-senden", "Eine Nachricht vom Handy auf die Station", [
             ("1  Station einrichten", ["Server: https://ntfy.sh", "Thema: DEIN-THEMA", "ntfy speichern"]),
             ("2  In ntfy senden", ["Gleicher Server + Thema", "Nachrichtentext:", "0,5.dauer.Treffpunkt"]),
@@ -108,6 +108,59 @@ def diagrams():
                 draw.polygon([(x+381, 190), (x+372, 183), (x+372, 197)], fill="#174f78")
         draw.text((30, 323), note, font=small, fill="#142d45")
         image.save(SOURCE.parent / "images" / f"{name}.png")
+
+    image = PillowImage.new("RGB", (1200, 1200), "white")
+    draw = ImageDraw.Draw(image)
+    ink = "#142d45"
+    draw.text((30, 20), "Verdrahtung: XIAO ESP32-S3 und E-Paper V2", font=heading, fill=ink)
+    draw.text((40, 85), "E-Paper HAT", font=body, fill=ink)
+    draw.text((330, 85), "XIAO", font=body, fill=ink)
+    connections = [("VCC", "3V3"), ("GND", "GND"), ("CLK", "D0 / GPIO1"),
+                   ("DIN / MOSI", "D1 / GPIO2"), ("CS", "D3 / GPIO4"),
+                   ("DC", "D4 / GPIO5"), ("RST", "D5 / GPIO6"),
+                   ("BUSY", "D7 / GPIO44")]
+    for row, (signal, pin) in enumerate(connections):
+        y = 130+row*43
+        draw.text((40, y), signal, font=small, fill=ink)
+        draw.line((205, y+12, 305, y+12), fill=ink, width=3)
+        draw.text((330, y), pin, font=small, fill=ink)
+    for row, line in enumerate([
+        "Nur 3,3 V! Gemeinsame Masse.",
+        "Vor dem Verdrahten stromlos machen.",
+        "GPIO44 bleibt Display-BUSY.",
+        "GPIO43 ist kein Ersatz fuer BUSY.",
+        "GPIO3 beim Einschalten/Reset freilassen.",
+        "BOOT / GPIO0 ist nicht der Seiten-Taster.",
+        "Bestehende Funkverdrahtung bleibt gleich.",
+    ]):
+        draw.text((620, 130+row*43), line, font=small, fill=ink)
+    draw.line((30, 495, 1170, 495), fill=ink, width=2)
+    draw.text((30, 515), "Federnder (Ein)-Aus-(Ein)-Taster", font=heading, fill=ink)
+    for y, pin, contact in [(650, "D2 / GPIO3", "A: vorwaerts"),
+                            (820, "D6 / GPIO43", "B: rueckwaerts"),
+                            (990, "GND", "COM")]:
+        draw.text((40, y-15), pin, font=body, fill=ink)
+        draw.line((280, y, 950, y), fill=ink, width=3)
+        draw.ellipse((943, y-7, 957, y+7), fill="white", outline=ink, width=3)
+        draw.text((975, y-15), contact, font=small, fill=ink)
+    draw.rectangle((750, 805, 850, 835), fill="white", outline=ink, width=3)
+    draw.text((765, 842), "1 kOhm", font=small, fill=ink)
+    draw.text((730, 875), "erforderlich", font=small, fill=ink)
+    for x, y in [(450, 650), (610, 820)]:
+        draw.line((x, y, x, y-105), fill="#174f78", width=3)
+        draw.rectangle((x-12, y-75, x+12, y-35), fill="white", outline="#174f78", width=3)
+        draw.ellipse((x-5, y-5, x+5, y+5), fill=ink)
+        draw.text((x+22, y-100), "3V3", font=small, fill=ink)
+        draw.text((x+22, y-65), "10 kOhm", font=small, fill=ink)
+        draw.text((x+22, y-35), "optional", font=small, fill=ink)
+    for row, line in enumerate([
+        "COM mit Durchgangspruefer bestimmen; Anschlusslage nicht voraussetzen.",
+        "Mittelstellung: beide Kontakte offen. Interne Pull-ups sind aktiv.",
+        "GPIO43: externer Pull-up auf der GPIO-Seite des 1-kOhm-Widerstands.",
+        "Kurz: vor/zurueck + fixieren. Lang > 3 s: Automatik. Nur neue Favoriten unterbrechen.",
+    ]):
+        draw.text((30, 1040+row*36), line, font=small, fill=ink)
+    image.save(SOURCE.parent / "images" / "bedienung-verdrahtung.png")
 
 
 def main():

@@ -103,6 +103,8 @@ ReceptionChange ReceptionState::update(const Snapshot& snapshot) {
       radio[radioCount++] = id;
     }
     change.radio = change.radio || !seen;
+    change.favoriteRadio = change.favoriteRadio ||
+        (!seen && favoriteRank(snapshot.config, target) < FAVORITES);
   }
   for (int i = 0; i < snapshot.ognCount; ++i) {
     const int slot = snapshot.ognOrder[i];
@@ -149,7 +151,7 @@ void PageNavigation::apply(Snapshot& snapshot, uint32_t steps, bool automatic, u
   snapshot.priorityClock = active;
   const uint32_t interval = std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds))*1000;
   snapshot.priorityElapsedMs = snapshot.elapsedMs-priorityStartedMs_+priorityFirst_*interval;
-  if (reception.arrived() && !steps && !reverseSteps) page_ = -1;
+  if (reception.favoriteArrived() && !steps && !reverseSteps) page_ = -1;
   if (automatic) {
     page_ = -1;
     noticeDismissed_ = false;

@@ -170,9 +170,10 @@ class PageButton {
 };
 
 struct ReceptionChange {
-  bool changed = false, radio = false;
+  bool changed = false, radio = false, favoriteRadio = false;
   int ogn = -1;
   bool arrived() const { return radio || ogn >= 0; }
+  bool favoriteArrived() const { return favoriteRadio || ogn >= 0; }
 };
 
 class ReceptionState {

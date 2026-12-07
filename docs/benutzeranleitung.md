@@ -3,8 +3,11 @@
 [Bebilderte Anleitung als PDF herunterladen](benutzeranleitung.pdf).
 
 **Flugverkehr beobachten, Wetter ansehen, Lieblingspiloten verfolgen und
-eigene Nachrichten anzeigen.** Diese Anleitung zeigt nur die Bedienung
-der fertigen Station.
+eigene Nachrichten anzeigen.** Diese Anleitung zeigt die Bedienung
+der fertigen Station und die Anschlussuebersicht fuer Display und Seiten-Taster.
+
+**Stand: 0.7.5-flat.15.** Nur neu auftauchende Favoriten unterbrechen eine
+manuell fixierte Seite; die Verdrahtung bleibt unveraendert.
 
 Alle Bilder sind Beispiele, **keine aktuellen Flug- oder Wetterdaten**.
 Die Station ist **kein Kollisionswarner und keine Flugwetterberatung**.
@@ -71,13 +74,16 @@ Nach einem Neustart ist wieder Automatik aktiv.
 Die Automatik laeuft immer in derselben Reihenfolge, unabhaengig davon,
 in welche Richtung zuletzt manuell geblaettert wurde.
 
-**Neuer Pilot:** Auch eine manuell fixierte Uhr- oder andere Seite wird durch
-einen neu empfangenen Piloten bzw. neu sichtbaren OGN-Favoriten unterbrochen.
+**Neuer Favorit:** Auch eine manuell fixierte Uhr-, Widget- oder andere Seite wird durch
+einen neu empfangenen Funkfavoriten bzw. neu sichtbaren OGN-Favoriten unterbrochen.
 Das Radar bzw. dessen Favoritenkarte erscheint ohne Abwarten des Seitenintervalls;
 danach wechseln die aktiven Radar-/OGN-Seiten automatisch. Blaetterst du selbst
 wieder weg, bleibt deine Auswahl stehen. Neue Positionspakete desselben Piloten
 holen dich nicht zurueck. Erst ein neu hinzukommender oder nach Ablauf wieder
-sichtbarer Pilot unterbricht erneut. Gleichzeitiges manuelles Blaettern hat Vorrang.
+sichtbarer Favorit unterbricht erneut. Neue Funkpiloten ohne Favoriteneintrag
+unterbrechen deine manuell fixierte Seite nicht. In der Automatik bleibt das
+Verhalten unveraendert: Auch solche Piloten aktivieren den Radar-/OGN-Umlauf.
+Gleichzeitiges manuelles Blaettern hat Vorrang.
 Ohne neue Daten gelten Positionen noch bis zu drei Minuten als frisch.
 Danach geht es zum normalen Automatikumlauf zurueck, ausser du hast inzwischen
 wieder selbst eine Seite fixiert.
@@ -90,6 +96,21 @@ Langes Halten zeigt die bisherige Nachricht wieder, sofern sie noch laeuft.
 ist normal. In der manuellen Ansicht pausieren auch automatische Listenwechsel.
 
 ---
+
+### Anschlussuebersicht
+
+![E-Paper und Seiten-Taster mit optionalen 10-kOhm-Pull-ups](images/bedienung-verdrahtung.png)
+
+Vor dem Verdrahten stromlos machen. Ausschliesslich **3,3 V** und gemeinsame
+Masse verwenden. Der federnde **(Ein)-Aus-(Ein)-Taster** verbindet COM/GND
+wahlweise mit **D2/GPIO3** (vorwaerts) oder ueber **1 kOhm mit D6/GPIO43**
+(rueckwaerts). COM mit dem Durchgangspruefer bestimmen.
+Interne Pull-ups sind aktiv; vorhandene externe **10 kOhm nach 3,3 V**
+koennen bleiben. An GPIO43 muss der Pull-up auf der GPIO-Seite des
+1-kOhm-Serienwiderstands liegen. Der Serienwiderstand ist wegen der
+UART-Ausgaben beim Start erforderlich. GPIO3 beim Einschalten/Reset
+nicht gedrueckt halten. GPIO44 bleibt ausschliesslich Display-BUSY.
+Die neue Favoritenlogik erfordert keine anderen Anschluesse.
 
 ## 3. Radar und Lieblingspiloten
 

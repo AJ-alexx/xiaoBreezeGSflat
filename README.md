@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.14** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Firmware **0.7.5-flat.15** basiert auf **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
@@ -52,7 +52,7 @@ mit Vorwaerts-/Rueckwaertsblaettern ueber GPIO3/GPIO43 und Rueckkehr zur
 Automatik durch langes Halten beider Tasterrichtungen liegt direkt im
 Repository unter `firmware/usb/`. Neu sind OpenStreetMap-Hintergruende im
 Radar mit automatischem Massstab und auf den einzelnen OGN-Favoritenseiten,
-duenne Kartenlinien und kraeftige Pilotensymbole. Neu auftauchende Piloten
+duenne Kartenlinien und kraeftige Pilotensymbole. Neu auftauchende Favoriten
 unterbrechen auch eine manuelle Seite; danach kann wieder fest geblaettert werden.
 Enthalten sind die zusammengefassten,
 uebersichtlicheren Favoriten-/Widget-Editoren ohne sichtbare Einheiten-/
@@ -149,6 +149,8 @@ Fuer beide Blaetterrichtungen einen beidseitig federnden
 einem Durchgangspruefer bestimmen, nicht nach der Lage der Loetanschluesse.
 Vor dem Verdrahten die Versorgung trennen:
 
+![Verdrahtung von E-Paper und Seiten-Taster mit optionalen Pull-ups](docs/images/bedienung-verdrahtung.png)
+
 ```text
 D2 / GPIO3 --------------------- Kontakt A (vorwaerts)
 GND ---------------------------- COM
@@ -163,6 +165,8 @@ Niemals 5 V anschliessen. Der **1-kOhm-Serienwiderstand ist erforderlich**:
 GPIO43 sendet beim Start ROM-UART-Ausgaben und darf dabei nicht direkt
 auf Masse kurzgeschlossen werden. GPIO3 beim Einschalten/Reset freilassen.
 Ohne zweiten Kontakt funktioniert der bisherige Vorwaerts-Taster weiter.
+**Fuer 0.7.5-flat.15 ist keine Aenderung der Verdrahtung erforderlich.**
+Die Favoriten-Unterbrechung wird ausschliesslich per Software entschieden.
 
 Ein kurzer Druck blaettert beim Loslassen genau eine Seite weiter und
 haelt diese als Daueransicht fest; Kontakt B blaettert eine Seite zurueck.
@@ -179,13 +183,16 @@ Radar (falls Funkziele vorhanden) und die einzelnen frischen OGN-Favoritenkarten
 im eingestellten Seitenintervall. Ohne diese Ziele gilt der normale automatische
 Wechsel zwischen Widgets, Wetter/Wolken und Uhr.
 
-Ein **neu auftauchender Pilot** oder **neu sichtbarer OGN-Favorit** schaltet
+Ein **neu empfangener Funkfavorit** oder **neu sichtbarer OGN-Favorit** schaltet
 ohne Abwarten des Seitenintervalls auf das Radar bzw. dessen Favoritenkarte,
 auch von einer manuell fixierten Uhr- oder anderen Seite. Anschliessend gilt
 der automatische Radar-/OGN-Umlauf. Ein kurzer Tastendruck fixiert wieder
 die selbst gewaehlte Seite. Weitere Positionsmeldungen bereits sichtbarer
 Piloten unterbrechen diese Auswahl nicht; erst ein weiterer neu auftauchender
-Pilot oder ein nach Ablauf erneut sichtbarer Pilot loest wieder einen Wechsel aus.
+Favorit oder ein nach Ablauf erneut sichtbarer Favorit loest wieder einen Wechsel aus.
+Neue Funkpiloten ohne Favoriteneintrag unterbrechen eine manuell fixierte
+Widget-, Uhr- oder andere Seite nicht. Sie bleiben im Radar sichtbar und
+aktivieren in der Automatik weiterhin den Radar-/OGN-Umlauf.
 Gleichzeitiges manuelles Blaettern hat Vorrang. Verschwinden alle frischen Ziele,
 kehrt die Automatik zum normalen Seitenwechsel zurueck, sofern nicht inzwischen
 wieder manuell eine Seite fixiert wurde. Die dreiminuetige Gueltigkeit der

@@ -15,6 +15,7 @@ int main() {
     Snapshot frame;
     frame.config.widgets.forecast = false;
     frame.config.widgets.clock = true;
+    strcpy(frame.config.favorites[0].match, "FANET:ABC123");
     frame.elapsedMs = 17000;
     PageNavigation navigation;
     frame.manualPage = 0;
@@ -81,12 +82,58 @@ int main() {
   }
   {
     Snapshot frame;
+    frame.config.widgets.forecast = false;
+    frame.config.widgets.clock = true;
+    frame.config.widgets.slots[0].station = 47800;
+    strcpy(frame.config.favorites[0].match, "FANET:ABC123,FLARM:DEF456");
+    PageNavigation navigation;
+    frame.manualPage = 0;
+    navigation.presented(frame);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+    navigation.presented(frame);
+    frame.targetCount = 1;
+    strcpy(frame.targets[0].id, "000001");
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage >= 0 && displayPage(frame).kind == DisplayPageKind::Widgets);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    navigation.presented(frame);
+    frame.targetCount = 2;
+    strcpy(frame.targets[1].id, "000002");
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage >= 0 && displayPage(frame).kind == DisplayPageKind::Clock);
+    frame.targetCount = 3;
+    strcpy(frame.targets[2].id, "DEF456");
+    frame.targets[2].protocol = 1;
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage == -1 && displayPage(frame).kind == DisplayPageKind::Radar);
+    navigation.presented(frame);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+    navigation.presented(frame);
+    frame.targets[2].lat = 47.6;
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage >= 0 && displayPage(frame).kind == DisplayPageKind::Widgets);
+    frame.targetCount = 2;
+    navigation.apply(frame, 0, false);
+    frame.targetCount = 3;
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage == -1 && displayPage(frame).kind == DisplayPageKind::Radar);
+    navigation.apply(frame, 0, true);
+    frame.targetCount = 2;
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage == -1 && displayPage(frame).kind == DisplayPageKind::Radar);
+  }
+  {
+    Snapshot frame;
     ReceptionState reception;
     assert(!reception.update(frame).changed);
     frame.targetCount = 1;
     strcpy(frame.targets[0].sourceIds[0], "ABC123");
     auto change = reception.update(frame);
     assert(change.changed && change.radio);
+    assert(!change.favoriteArrived());
     assert(!reception.update(frame).changed);
     strcpy(frame.targets[0].sourceIds[1], "000002");
     change = reception.update(frame);
@@ -95,8 +142,11 @@ int main() {
     change = reception.update(frame);
     assert(change.changed && !change.radio);
     strcpy(frame.targets[0].sourceIds[1], "000003");
+    strcpy(frame.config.favorites[0].match, "FLARM:000003");
+    strcpy(frame.targets[0].id, "000003");
+    frame.targets[0].protocol = 1;
     change = reception.update(frame);
-    assert(change.changed && change.radio);
+    assert(change.changed && change.radio && change.favoriteArrived());
   }
   {
     Snapshot frame;
