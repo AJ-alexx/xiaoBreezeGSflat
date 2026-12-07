@@ -85,7 +85,7 @@ def diagrams():
             ("KURZ VOR", ["Tippen + loslassen", "Naechste Seite", "Ansicht bleibt stehen"]),
             ("KURZ ZURUECK", ["Andere Richtung tippen", "Vorherige Seite", "Daten bleiben aktuell"]),
             ("> 3 SEKUNDEN", ["Beliebige Richtung halten", "Automatik startet", "Dann loslassen"]),
-        ], "Automatik: immer dieselbe Reihenfolge, unabhaengig von der Tasterrichtung."),
+        ], "Neue Piloten unterbrechen. Erneut kurz blaettern fixiert wieder deine Auswahl."),
         ("bedienung-ntfy-senden", "Eine Nachricht vom Handy auf die Station", [
             ("1  Station einrichten", ["Server: https://ntfy.sh", "Thema: DEIN-THEMA", "ntfy speichern"]),
             ("2  In ntfy senden", ["Gleicher Server + Thema", "Nachrichtentext:", "0,5.dauer.Treffpunkt"]),

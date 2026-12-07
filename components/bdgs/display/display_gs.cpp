@@ -21,6 +21,7 @@
 #include "bd_radio.h"
 #include "bd_stats.h"
 #include "forecast.h"
+#include "maps.h"
 #include "widgets.h"
 #include "ogn.h"
 #include "esp_heap_caps.h"
@@ -222,6 +223,7 @@ static void runPanel(void*) {
     displayTick();
     if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) continue;
     if (!frame.config.enabled) {
+      if (mapsLock(frame, flat::Layout())) mapsUnlock();
       if (initialized && !faulted) {
         esp_pm_lock_acquire(awake);
         flat_epaper_sleep();
@@ -267,7 +269,9 @@ static void runPanel(void*) {
         background.dark != nextDarkBackground;
     if (initialized) {
       const bool locked = widgetsLock(frame);
+      const bool mapLocked = mapsLock(frame, layout);
       flat::renderDisplay(panel, frame, layout);
+      if (mapLocked) mapsUnlock();
       if (locked) widgetsUnlock();
       if (nextDarkBackground)
         for (size_t i = 0; i < 48000; ++i) pixels[i] = ~pixels[i];
@@ -400,6 +404,7 @@ void displayBegin(bool resetSettings) {
   ognConfigure(panelConfig.ogn, panelConfig.enabled);
   forecastBegin();
   widgetsBegin();
+  mapsBegin();
   panelQueue = xQueueCreate(1, sizeof(flat::Snapshot));
   if (!panelQueue || xTaskCreatePinnedToCore(runPanel, "epaper", 12288, nullptr, 1,
                                             &panelTaskHandle, 1) != pdPASS) {
@@ -680,6 +685,7 @@ void displayTick() {
   static flat::TrailHistory trails;
   static uint32_t lastPublish = 0, sequence = 0;
   static uint32_t lastNoticeState = 0;
+  static flat::ReceptionState reception;
   if (!panelQueue || !panelTaskHandle || otaUploadInProgress) return;
   const uint32_t now = millis();
   const uint32_t noticeState = ntfyDisplayState();
@@ -688,11 +694,6 @@ void displayTick() {
   portENTER_CRITICAL(&panelStatusMux);
   const bool buttonChanged = pageButtonSteps[0] || pageButtonSteps[1] || pageButtonAutomatic;
   portEXIT_CRITICAL(&panelStatusMux);
-  if (!changed && !buttonChanged && noticeState == lastNoticeState &&
-      now - lastPublish < flat::REFRESH_MS) {
-    xSemaphoreGive(panelConfigMutex);
-    return;
-  }
   bool identityChanged = snapshot.config.protocols != panelConfig.protocols;
   for (int i = 0; i < flat::FAVORITES; ++i)
     identityChanged = identityChanged ||
@@ -701,10 +702,8 @@ void displayTick() {
   snapshot.config = panelConfig;
   publishedRevision = panelConfigRevision;
   xSemaphoreGive(panelConfigMutex);
-  lastPublish = now;
-  lastNoticeState = noticeState;
   ntfyReadNotice(snapshot.notice);
-  snapshot.sequence = sequence++;
+  snapshot.sequence = sequence;
   snapshot.elapsedMs = now;
   snapshot.targetCount = snapshot.weatherCount = 0;
   snapshot.status = flat::StationStatus();
@@ -803,6 +802,12 @@ void displayTick() {
   flat::collectOgnFavorites(snapshot);
   flat::mergeDisplayTargets(snapshot);
   flat::filterDisplayTargets(snapshot);
+  const auto activity = reception.update(snapshot);
+  if (!changed && !buttonChanged && !activity.changed && noticeState == lastNoticeState &&
+      now-lastPublish < flat::REFRESH_MS) return;
+  lastPublish = now;
+  lastNoticeState = noticeState;
+  ++sequence;
   for (int i = 0; i < snapshot.targetCount; ++i)
     trails.update(snapshot.targets[i], now-snapshot.targets[i].ageMs, now);
   // Queue holds a single immutable latest snapshot; no Strings cross task boundaries.

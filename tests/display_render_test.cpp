@@ -18,6 +18,15 @@ static Pixels image(const flat::Snapshot& snapshot, flat::DisplayBackgroundState
   return pixels;
 }
 
+static std::array<uint8_t, flat::MAP_STRIDE*flat::MAP_HEIGHT> exampleMap() {
+  std::array<uint8_t, flat::MAP_STRIDE*flat::MAP_HEIGHT> map = {};
+  for (int y = 0; y < flat::MAP_HEIGHT; ++y)
+    for (int x = 0; x < flat::MAP_WIDTH; ++x)
+      if (x%85 == 0 || y%69 == 0 || (x+y)%173 == 0)
+        map[y*flat::MAP_STRIDE+x/8] |= 0x80 >> (x & 7);
+  return map;
+}
+
 static void checkBackground(flat::Snapshot snapshot) {
   snapshot.config.background = flat::DisplayBackground::White;
   const Pixels light = image(snapshot);
@@ -135,6 +144,11 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
   snapshot.ogn[0].available = snapshot.ogn[0].hasAltitude = true;
   snapshot.ogn[0].timestamp = snapshot.now-30;
   snapshot.ogn[0].altitude = 1524;
+  snapshot.ogn[0].lat = 47.51;
+  snapshot.ogn[0].lon = 11.23;
+  const auto map = exampleMap();
+  snapshot.map.pixels = map.data();
+  snapshot.map.view = flat::favoriteMap(snapshot.ogn[0].lat, snapshot.ogn[0].lon);
   flat::collectOgnFavorites(snapshot);
   {
     const Pixels pixels = image(snapshot);
@@ -143,10 +157,67 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
     for (uint8_t byte : pixels) output.put(static_cast<char>(~byte));
     assert(output.good());
   }
+  snapshot.ognCount = 0;
+  snapshot.targetCount = 2;
+  snapshot.elapsedMs = 0;
+  snapshot.targets[0].lat = 47.52;
+  snapshot.targets[0].lon = 11.25;
+  snapshot.targets[0].aircraft = 1;
+  strcpy(snapshot.targets[0].id, "ABC123");
+  strcpy(snapshot.targets[0].name, "Anna (Beispiel)");
+  snapshot.targets[1].lat = 47.49;
+  snapshot.targets[1].lon = 11.19;
+  snapshot.targets[1].airborne = false;
+  snapshot.targets[1].groundState = 1;
+  strcpy(snapshot.targets[1].id, "000002");
+  strcpy(snapshot.targets[1].name, "Zu Fuss (Beispiel)");
+  snapshot.map.view = flat::radarMap(snapshot.lat, snapshot.lon,
+                                   flat::makeLayout(snapshot, 0).rangeKm);
+  {
+    const Pixels pixels = image(snapshot);
+    std::ofstream output(directory+"/bedienung-radar.pbm", std::ios::binary);
+    output << "P4\n800 480\n";
+    for (uint8_t byte : pixels) output.put(static_cast<char>(~byte));
+    assert(output.good());
+  }
 }
 
 int main(int argc, char** argv) {
   checkPageBackground();
+  {
+    flat::Snapshot frame;
+    frame.config.widgets.forecast = false;
+    frame.now = 1800000000;
+    frame.config.ogn[0].enabled = true;
+    strcpy(frame.config.ogn[0].callsign, "FLRABC123");
+    frame.ogn[0].available = true;
+    frame.ogn[0].timestamp = frame.now;
+    frame.ogn[0].lat = 47.5;
+    frame.ogn[0].lon = 11.2;
+    flat::collectOgnFavorites(frame);
+    std::array<uint8_t, flat::MAP_STRIDE*flat::MAP_HEIGHT> map;
+    map.fill(0xff);
+    frame.map.pixels = map.data();
+    frame.map.view = flat::favoriteMap(47.5, 11.2);
+    const auto pixel = [](const Pixels& pixels, int x, int y) {
+      return (pixels[y*100+x/8] & (0x80 >> (x & 7))) != 0;
+    };
+    const auto rendered = image(frame);
+    assert(pixel(rendered, 114, 194) != pixel(rendered, 115, 194));
+    const auto point = flat::mapPixel(frame.map.view, 47.5, 11.2);
+    const int x = 14+int(lround(point.x)), y = 94+int(lround(point.y));
+    assert(pixel(rendered, x, y) != pixel(rendered, x, y+6));
+    assert(pixel(rendered, x, y+10) == pixel(rendered, x, y));
+    assert(pixel(rendered, x, y+16) != pixel(rendered, x, y));
+    checkBackground(frame);
+    frame.manualPage = 1;
+    frame.now += 181;
+    const auto stale = image(frame);
+    frame.ogn[0].lat = -23;
+    frame.ogn[0].lon = -45;
+    frame.ogn[0].altitude = 9999;
+    assert(image(frame) == stale);
+  }
   {
     flat::Snapshot clock;
     clock.config.widgets.forecast = false;

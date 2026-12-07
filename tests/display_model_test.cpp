@@ -15,6 +15,162 @@ int main() {
     Snapshot frame;
     frame.config.widgets.forecast = false;
     frame.config.widgets.clock = true;
+    frame.elapsedMs = 17000;
+    PageNavigation navigation;
+    frame.manualPage = 0;
+    navigation.presented(frame);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    navigation.presented(frame);
+    frame.targetCount = 1;
+    strcpy(frame.targets[0].id, "ABC123");
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage == -1 && displayPage(frame).kind == DisplayPageKind::Radar);
+    navigation.presented(frame);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    navigation.presented(frame);
+    frame.elapsedMs += 10000;
+    frame.targets[0].lat = 47.6;
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage >= 0 && displayPage(frame).kind == DisplayPageKind::Clock);
+    frame.config.ogn[2].enabled = true;
+    strcpy(frame.config.ogn[2].callsign, "FLR000002");
+    frame.ognCount = 1;
+    frame.ognOrder[0] = 2;
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage == -1 && displayPage(frame).kind == DisplayPageKind::Ogn);
+    assert(displayPage(frame).slots[0] == 2);
+    frame.elapsedMs += 30000;
+    navigation.apply(frame, 0, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    frame.elapsedMs += 30000;
+    navigation.apply(frame, 0, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    navigation.presented(frame);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    frame.ogn[2].timestamp += 10;
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage >= 0 && displayPage(frame).kind == DisplayPageKind::Clock);
+    navigation.apply(frame, 0, true);
+    frame.targetCount = frame.ognCount = 0;
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage == -1 && displayPage(frame).kind == DisplayPageKind::Clock);
+    frame.targetCount = 1;
+    navigation.apply(frame, 0, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    navigation.presented(frame);
+    navigation.apply(frame, 0, false, 1);
+    assert(frame.manualPage >= 0);
+    const int heldPage = frame.manualPage;
+    navigation.presented(frame);
+    frame.targetCount = 0;
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage == heldPage);
+    frame.targetCount = 1;
+    navigation.apply(frame, 0, false);
+    assert(frame.manualPage == -1 && displayPage(frame).kind == DisplayPageKind::Radar);
+    navigation.presented(frame);
+    frame.targetCount = 2;
+    strcpy(frame.targets[1].id, "000002");
+    navigation.apply(frame, 1, false);
+    assert(frame.manualPage >= 0 && displayPage(frame).kind == DisplayPageKind::Ogn);
+    navigation.apply(frame, 0, true);
+    assert(frame.manualPage == -1 && displayPage(frame).kind == DisplayPageKind::Radar);
+  }
+  {
+    Snapshot frame;
+    ReceptionState reception;
+    assert(!reception.update(frame).changed);
+    frame.targetCount = 1;
+    strcpy(frame.targets[0].sourceIds[0], "ABC123");
+    auto change = reception.update(frame);
+    assert(change.changed && change.radio);
+    assert(!reception.update(frame).changed);
+    strcpy(frame.targets[0].sourceIds[1], "000002");
+    change = reception.update(frame);
+    assert(change.changed && !change.radio);
+    frame.targets[0].sourceIds[0][0] = '\0';
+    change = reception.update(frame);
+    assert(change.changed && !change.radio);
+    strcpy(frame.targets[0].sourceIds[1], "000003");
+    change = reception.update(frame);
+    assert(change.changed && change.radio);
+  }
+  {
+    Snapshot frame;
+    frame.config.widgets.clock = true;
+    frame.config.widgets.slots[0].station = 47800;
+    for (int i : {0, 3}) {
+      frame.config.ogn[i].enabled = true;
+      strcpy(frame.config.ogn[i].callsign, i ? "FNT000003" : "FLRABC123");
+    }
+    frame.targetCount = 1;
+    frame.ognCount = 2;
+    frame.ognOrder[0] = 3;
+    frame.ognOrder[1] = 0;
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    frame.elapsedMs = 30000;
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn && displayPage(frame).slots[0] == 3);
+    frame.elapsedMs = 60000;
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn && displayPage(frame).slots[0] == 0);
+    frame.elapsedMs = 90000;
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    frame.targetCount = 0;
+    frame.elapsedMs = 0;
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn && displayPage(frame).slots[0] == 3);
+    PageNavigation navigation;
+    navigation.presented(frame);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    navigation.apply(frame, 0, false, 1);
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn && displayPage(frame).slots[0] == 3);
+    frame.ognCount = 0;
+    navigation.apply(frame, 0, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn && displayPage(frame).slots[0] == 3);
+    navigation.apply(frame, 0, true);
+    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+    frame.targetCount = 1;
+    for (uint32_t time = 0; time < 300000; time += 30000) {
+      frame.elapsedMs = time;
+      assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    }
+    navigation.presented(frame);
+    navigation.apply(frame, 1, false);
+    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+  }
+  {
+    for (double lon : {-180.0, -179.999, 0.0, 179.999, 180.0}) {
+      const auto map = favoriteMap(49.2, lon);
+      assert(map.valid);
+      const auto point = mapPixel(map, 49.2, lon);
+      assert(point.x >= 256 && point.x < 320 && point.y >= 176 && point.y < 240);
+    }
+    assert(!favoriteMap(90, 0).valid);
+    assert(!favoriteMap(NAN, 0).valid);
+    Snapshot frame;
+    frame.stationValid = true;
+    frame.lat = 68;
+    frame.lon = 179.95;
+    frame.targetCount = 1;
+    frame.targets[0].lat = 68.3;
+    frame.targets[0].lon = -179.9;
+    const auto layout = makeLayout(frame, 0);
+    const auto view = radarMap(frame.lat, frame.lon, layout.rangeKm);
+    assert(view.valid);
+    const auto mapPoint = mapPixel(view, frame.targets[0].lat, frame.targets[0].lon);
+    assert(std::abs(mapPoint.x+14-layout.points[0].x) < 0.51);
+    assert(std::abs(mapPoint.y+88-layout.points[0].y) < 0.51);
+    const auto center = mapPixel(view, frame.lat, frame.lon);
+    assert(std::abs(center.x-211) < 0.001 && std::abs(center.y-194) < 0.001);
+    const int dx = layout.points[0].x-225, dy = layout.points[0].y-282;
+    assert(dx*dx+dy*dy <= 140*140);
+  }
+  {
+    Snapshot frame;
+    frame.config.widgets.forecast = false;
+    frame.config.widgets.clock = true;
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
     frame.manualPage = 1;
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
@@ -27,7 +183,7 @@ int main() {
     frame.config.widgets.slots[0].station = 47800;
     frame.config.widgets.forecast = true;
     frame.ognCount = 1;
-    assert(widgetPage(frame.config.widgets, 0, 120000, 1).kind == DisplayPageKind::Clock);
+    assert(widgetPage(frame.config.widgets, 0, 120000, 1, true).kind == DisplayPageKind::Clock);
     frame.config.widgets.clock = false;
     for (uint32_t time = 0; time < 300000; time += 30000)
       assert(widgetPage(frame.config.widgets, 0, time, 1).kind != DisplayPageKind::Clock);
@@ -239,8 +395,10 @@ int main() {
       Snapshot frame;
       frame.config.widgets.forecast = forecast;
       frame.ognCount = 1;
+      frame.config.ogn[0].enabled = true;
+      strcpy(frame.config.ogn[0].callsign, "FLRABC123");
       frame.config.widgets.slots[0].station = 47800;
-      const int contentPages = widgetPage(frame.config.widgets, 0, 0, frame.ognCount).pages;
+      const int contentPages = widgetPage(frame.config.widgets, 0, 0, frame.ognCount, true).pages;
       for (int targets : {0, 1}) {
         frame.targetCount = targets;
         frame.manualPage = -1;

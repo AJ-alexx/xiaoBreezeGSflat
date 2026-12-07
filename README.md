@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.13** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Firmware **0.7.5-flat.14** basiert auf **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
@@ -50,7 +50,11 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 Das fertig gebaute [USB-Komplettimage](firmware/usb/xiao-flat-all-in-one.bin)
 mit Vorwaerts-/Rueckwaertsblaettern ueber GPIO3/GPIO43 und Rueckkehr zur
 Automatik durch langes Halten beider Tasterrichtungen liegt direkt im
-Repository unter `firmware/usb/`. Enthalten sind die zusammengefassten,
+Repository unter `firmware/usb/`. Neu sind OpenStreetMap-Hintergruende im
+Radar mit automatischem Massstab und auf den einzelnen OGN-Favoritenseiten,
+duenne Kartenlinien und kraeftige Pilotensymbole. Neu auftauchende Piloten
+unterbrechen auch eine manuelle Seite; danach kann wieder fest geblaettert werden.
+Enthalten sind die zusammengefassten,
 uebersichtlicheren Favoriten-/Widget-Editoren ohne sichtbare Einheiten-/
 Zeitzonenauswahl sowie Wolkenschichten ohne ungefaehre Hoehenangaben.
 Stationsuebersicht, Uhrseite, ntfy und die bisherigen Funktionen bleiben erhalten.
@@ -161,21 +165,36 @@ Ohne zweiten Kontakt funktioniert der bisherige Vorwaerts-Taster weiter.
 Ein kurzer Druck blaettert beim Loslassen genau eine Seite weiter und
 haelt diese als Daueransicht fest; Kontakt B blaettert eine Seite zurueck.
 Am Anfang und Ende wird umlaufend weitergeblaettert. Manuell sind das Radar auch ohne Ziele
-und alle konfigurierten Widget-, Wetter- und verfuegbaren OGN-Seiten
+und alle konfigurierten Widget-, Wetter- und OGN-Favoritenseiten
 erreichbar, auch waehrend Funkempfang. Die Daten werden weiter aktualisiert;
 automatische Listen-/Teilseitenwechsel pausieren ebenfalls.
 **Egal welchen Kontakt laenger als drei Sekunden gedrueckt halten** schaltet schon waehrend
 des Haltens zur Automatik zurueck; beim Loslassen wird nicht weitergeblaettert.
 Die Automatik behaelt unabhaengig von der letzten Tasterrichtung immer
 ihre bisherige Vorwaerts-Reihenfolge bei.
-Dann hat das Radar bei passenden empfangenen Zielen wieder Vorrang,
-ansonsten gilt der eingestellte automatische Seitenwechsel.
+Bei frischen passenden Funkzielen oder OGN-Favoriten wechseln ausschliesslich
+Radar (falls Funkziele vorhanden) und die einzelnen frischen OGN-Favoritenkarten
+im eingestellten Seitenintervall. Ohne diese Ziele gilt der normale automatische
+Wechsel zwischen Widgets, Wetter/Wolken und Uhr.
+
+Ein **neu auftauchender Pilot** oder **neu sichtbarer OGN-Favorit** schaltet
+ohne Abwarten des Seitenintervalls auf das Radar bzw. dessen Favoritenkarte,
+auch von einer manuell fixierten Uhr- oder anderen Seite. Anschliessend gilt
+der automatische Radar-/OGN-Umlauf. Ein kurzer Tastendruck fixiert wieder
+die selbst gewaehlte Seite. Weitere Positionsmeldungen bereits sichtbarer
+Piloten unterbrechen diese Auswahl nicht; erst ein weiterer neu auftauchender
+Pilot oder ein nach Ablauf erneut sichtbarer Pilot loest wieder einen Wechsel aus.
+Gleichzeitiges manuelles Blaettern hat Vorrang. Verschwinden alle frischen Ziele,
+kehrt die Automatik zum normalen Seitenwechsel zurueck, sofern nicht inzwischen
+wieder manuell eine Seite fixiert wurde. Die dreiminuetige Gueltigkeit der
+Positionen bleibt unveraendert; ein ausbleibendes einzelnes Paket beendet
+den Empfangsmodus nicht sofort.
 Auch von einer sichtbaren ntfy-Seite blaettert ein kurzer Tastendruck weiter;
 die aktuelle Nachricht bleibt danach ausgeblendet. Eine neue Nachricht
 oder die Rueckkehr zur Automatik zeigt ntfy wieder, sofern die Nachricht
 noch aktiv ist. Nach Neustart startet die
 Automatik; geaenderte Seitenkonfigurationen koennen die manuelle Auswahl
-aendern. Ohne angeschlossenen Taster bleibt die Automatik unveraendert.
+aendern. Auch ohne angeschlossenen Taster gilt die Radar-/OGN-Prioritaet.
 Das E-Paper braucht mehrere Sekunden pro Aktualisierung; Tastendruecke
 waehrend eines Refreshs werden fuer die naechste Ansicht gesammelt.
 
@@ -299,17 +318,33 @@ und funktioniert unabhaengig vom OGN-Uplink. Frische eigene Funkdaten haben
 Vorrang, auch wenn Displayfilter sie ausblenden. OGN-Ziele werden nicht in das
 Radar oder die Funk-/Weiterleitungstabellen eingespeist.
 
-Die separate OGN-Liste zeigt Name, Online-Symbol, **letzte gemeldete Hoehe in
-Metern MSL**, Meldungsalter und einen ausdruecklich gemeldeten Bodenstatus.
+Jeder frische OGN-Favorit hat eine eigene Karte mit hervorgehobener Position,
+Name, **letzter gemeldeter Hoehe in Metern MSL**, Meldungsalter, Koordinaten und
+ausdruecklich gemeldetem Flug-/Bodenstatus.
 Fehlende Hoehe bleibt `--`; ohne eindeutige Flugstatusmeldung erscheint
 **Flugstatus unbekannt**. Geschwindigkeit oder Steigen werden nicht zu einem
 Flug-/Bodenstatus umgedeutet. Ohne neue Positionsmeldung bleibt der Eintrag
 bis zu **drei Minuten ab Messzeit** sichtbar; dann verschwindet er. Nicht
-empfangene Favoriten und geschuetzte OGN-Identitaeten werden nicht angezeigt.
+empfangene Favoriten und geschuetzte OGN-Identitaeten erscheinen nicht im Automatikumlauf.
 Bei lokalen Piloten steht die Liste rechts unten, bei mehreren OGN-Favoriten
 in Dreiergruppen. Ein eingerichtetes Radar-Widget wechselt dort mit der Liste
-im eingestellten Seitenintervall; ohne lokale Piloten ist OGN eine eigene Seite
-im normalen Seitenwechsel. Ohne sichtbare OGN-Favoriten gibt es keine OGN-Seite.
+im eingestellten Seitenintervall. Der Hauptumlauf wechselt zwischen Radar und
+den einzelnen frischen OGN-Karten, nicht zwischen normalen Wetter-/Widgetseiten.
+Manuell bleiben alle konfigurierten Favoriten erreichbar; nach Ablauf werden
+alte Positionen und Hoehen ausgeblendet, statt sie als aktuell darzustellen.
+
+**Karten:** Das Radar passt den Kartenausschnitt an die Entfernung der Ziele
+und ihrer frischen Spuren an. OpenStreetMap-Kartenlinien werden duenn und
+aufgehellt gezeichnet, Piloten/Fussgaenger kraeftig mit hellem Freiraum.
+Karten benoetigen Internet und eine gueltige NTP-Uhrzeit. Es werden nur Kacheln
+der gerade angezeigten Seite geladen, mit HTTPS-Zertifikatspruefung,
+HTTP-Cachevorgaben und einem begrenzten PSRAM-Cache (maximal 64 Kacheln);
+dieser geht bei Neustart verloren. Kein Offline-Kartenversprechen.
+Lade-, Netzwerk- und Speicherfehler erscheinen im Display; Radarziele und
+OGN-Koordinaten bleiben ohne Kartenabruf nutzbar. Die oeffentlichen
+OpenStreetMap-Kachelserver sind ein externer Dienst ohne Verfuegbarkeitsgarantie.
+Kartendaten: OpenStreetMap-Mitwirkende, https://www.openstreetmap.org/copyright;
+Kacheln: https://tile.openstreetmap.org/.
 
 Format und Hoehenbezug folgen der
 [offiziellen OGN-Protokollbeschreibung](https://github.com/glidernet/ogn-aprs-protocol/blob/main/Publishing_to_OGN.md).

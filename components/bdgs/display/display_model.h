@@ -6,6 +6,7 @@
 #include "widget_model.h"
 #include "ntfy_model.h"
 #include "ogn_model.h"
+#include "map_model.h"
 
 namespace flat {
 
@@ -142,10 +143,13 @@ struct Snapshot {
   char updated[16] = "--:--:--";
   uint32_t sequence = 0;
   uint32_t elapsedMs = 0;
+  uint32_t priorityElapsedMs = 0;
+  bool priorityClock = false;
   int manualPage = -1;
   uint32_t manualElapsedMs = 0;
   int64_t now = 0;
   WidgetImage widgets[MAX_WIDGETS];
+  MapImage map;
   int targetCount = 0, weatherCount = 0;
   Target targets[MAX_TARGETS];
   Weather weather[MAX_WEATHER];
@@ -165,6 +169,20 @@ class PageButton {
   uint32_t changedAt_ = 0, pressedAt_ = 0;
 };
 
+struct ReceptionChange {
+  bool changed = false, radio = false;
+  int ogn = -1;
+  bool arrived() const { return radio || ogn >= 0; }
+};
+
+class ReceptionState {
+ public:
+  ReceptionChange update(const Snapshot& snapshot);
+ private:
+  uint32_t radio_[MAX_TARGETS*3] = {}, ogn_[FAVORITES] = {};
+  int radioCount_ = 0, ognCount_ = 0;
+};
+
 class PageNavigation {
  public:
   void apply(Snapshot& snapshot, uint32_t steps, bool automatic, uint32_t reverseSteps = 0);
@@ -174,6 +192,10 @@ class PageNavigation {
   uint32_t sequence_ = 0, elapsedMs_ = 0;
   uint32_t dismissedNoticeRevision_ = 0;
   bool noticeDismissed_ = false;
+  ReceptionState reception_;
+  uint32_t priorityStartedMs_ = 0;
+  int priorityFirst_ = 0;
+  bool priorityActive_ = false;
 };
 
 struct Point {

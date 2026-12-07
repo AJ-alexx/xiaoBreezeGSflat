@@ -1,10 +1,12 @@
 #include "widget_svg.h"
+#include <plutovg.h>
 
 #include <cassert>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 static std::string read(const std::string& path) {
   std::ifstream stream(path, std::ios::binary);
@@ -14,6 +16,29 @@ static std::string read(const std::string& path) {
 
 int main(int argc, char** argv) {
   assert(argc >= 2);
+  {
+    auto* surface = plutovg_surface_create(256, 256);
+    assert(surface);
+    auto* rgba = reinterpret_cast<uint32_t*>(plutovg_surface_get_data(surface));
+    std::fill(rgba, rgba+256*256, 0xffffffff);
+    for (int y = 50; y < 100; ++y)
+      for (int x = 50; x < 100; ++x) rgba[y*256+x] = 0xff000000;
+    std::string png;
+    assert(plutovg_surface_write_to_png_stream(surface, [](void* p, void* bytes, int size) {
+      static_cast<std::string*>(p)->append(static_cast<char*>(bytes), size);
+    }, &png));
+    plutovg_surface_destroy(surface);
+    uint8_t mono[8192];
+    char error[96] = {};
+    assert(flat::decodeMapTile(png.data(), png.size(), mono, error, sizeof(error)));
+    const auto ink = [&](int x, int y) { return mono[y*32+x/8] & (0x80 >> (x & 7)); };
+    assert(ink(50, 75) && ink(99, 75) && ink(75, 50));
+    assert(!ink(75, 75) && !ink(49, 75) && !ink(0, 0));
+    assert(!flat::decodeMapTile(png.data(), 30, mono, error, sizeof(error)));
+    png[18] = 2;
+    assert(!flat::decodeMapTile(png.data(), png.size(), mono, error, sizeof(error)));
+    assert(!flat::decodeMapTile(nullptr, 100, mono, error, sizeof(error)));
+  }
   const std::string fonts = argv[1];
   const auto regular = read(fonts+"/FlatWidgetSans-Regular.ttf");
   const auto bold = read(fonts+"/FlatWidgetSans-Bold.ttf");

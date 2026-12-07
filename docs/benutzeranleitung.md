@@ -57,16 +57,30 @@ Bei WLAN-Aenderungen gegebenenfalls neu verbinden.
 Der bisherige einzelne Seiten-Taster kann weiterhin vorwaerts blaettern.
 
 **Manueller Umlauf:** Radar, eingerichtete Widgetseiten, eingeschaltete
-Wetter-/Wolkenseiten, verfuegbare OGN-Favoriten, eingeschaltete Uhrseite,
+Wetter-/Wolkenseiten, alle eingerichteten OGN-Favoriten, eingeschaltete Uhrseite,
 zuletzt **Stationsuebersicht**. Danach wieder Radar.
-Nicht eingerichtete oder nicht verfuegbare Seiten werden ausgelassen.
+Nicht eingerichtete Seiten werden ausgelassen. Favoritenseiten ohne frische
+Position bleiben manuell erreichbar, zeigen aber keine alte Position als aktuell.
 
-**Automatik:** Passende Flugziele haben Vorrang mit dem Radar.
-Ohne passende Ziele wechseln die eingerichteten Seiten, normalerweise alle
-30 Sekunden. Die Stationsuebersicht erscheint **nur beim manuellen Blaettern**.
+**Automatik:** Bei frischen Funkzielen und/oder OGN-Favoriten wechseln nur
+Radar (falls Funkziele empfangen werden) und die einzelnen frischen
+Favoritenkarten. Ohne frische Ziele wechseln wieder die normalen eingerichteten
+Seiten, normalerweise alle 30 Sekunden.
+Die Stationsuebersicht erscheint **nur beim manuellen Blaettern**.
 Nach einem Neustart ist wieder Automatik aktiv.
 Die Automatik laeuft immer in derselben Reihenfolge, unabhaengig davon,
 in welche Richtung zuletzt manuell geblaettert wurde.
+
+**Neuer Pilot:** Auch eine manuell fixierte Uhr- oder andere Seite wird durch
+einen neu empfangenen Piloten bzw. neu sichtbaren OGN-Favoriten unterbrochen.
+Das Radar bzw. dessen Favoritenkarte erscheint ohne Abwarten des Seitenintervalls;
+danach wechseln die aktiven Radar-/OGN-Seiten automatisch. Blaetterst du selbst
+wieder weg, bleibt deine Auswahl stehen. Neue Positionspakete desselben Piloten
+holen dich nicht zurueck. Erst ein neu hinzukommender oder nach Ablauf wieder
+sichtbarer Pilot unterbricht erneut. Gleichzeitiges manuelles Blaettern hat Vorrang.
+Ohne neue Daten gelten Positionen noch bis zu drei Minuten als frisch.
+Danach geht es zum normalen Automatikumlauf zurueck, ausser du hast inzwischen
+wieder selbst eine Seite fixiert.
 
 **Bei einer ntfy-Nachricht:** Kurz druecken verlaesst den Text und blendet
 diese Nachricht aus. Eine neue Nachricht hat wieder Vorrang.
@@ -79,7 +93,9 @@ ist normal. In der manuellen Ansicht pausieren auch automatische Listenwechsel.
 
 ## 3. Radar und Lieblingspiloten
 
-![Radar mit Flugspuren, Pilotenliste und einem Wetter-Widget rechts unten](images/bedienung-radar.png)
+![Radar mit Karte, kraeftigen Zielsymbolen und Pilotenliste](images/bedienung-radar.png)
+
+*Beispieldaten und schematischer Kartenhintergrund, keine Live-Positionen.*
 
 *Beispiel: Norden oben, Bodenstation in der Mitte, Pilotenliste rechts.*
 
@@ -111,10 +127,25 @@ Beim Favoriten **OGN fuer diesen Piloten abfragen** einschalten und das
 exakte OGN-Rufzeichen eintragen, z. B. `FLRABC123`; dann **Display speichern**.
 Internet und gueltige Uhrzeit sind erforderlich.
 
-![OGN-Favorit mit Hoehe und Alter der letzten Position](images/bedienung-ogn.png)
+![OGN-Favoritenkarte mit Hoehe und Alter der letzten Position](images/bedienung-ogn.png)
 
-*Bildausschnitt: ohne eigenen Funkempfang separate OGN-Liste, kein eigenes Radarziel.
-Ohne frische Position entfaellt der Eintrag nach drei Minuten.*
+*Beispieldaten und schematischer Kartenhintergrund, keine Live-Position.*
+
+Jeder frische Favorit bekommt eine eigene Karte. Die letzte gemeldete Position
+ist kraeftig markiert; Hoehe, Alter und Koordinaten stehen daneben.
+Die Karte erfindet keine Flugrichtung. Nach drei Minuten ohne neue Position
+entfaellt der Favorit im Automatikumlauf. Manuell ist seine Seite weiterhin
+waehlbar, aber ohne alte Position oder Hoehe.
+
+Auch das Radar hat eine Karte: Der Massstab passt sich den Entfernungen der
+empfangenen Ziele und ihrer frischen Spuren an. Kartenlinien sind duenn und
+heller, Piloten und Fussgaenger kraeftig gezeichnet.
+OpenStreetMap-Kacheln werden nur fuer die gerade sichtbare Seite geladen.
+Der begrenzte PSRAM-Cache geht bei Neustart verloren; Offline-Karten sind nicht
+zugesichert. Bei fehlendem Internet oder Kartenfehlern erscheint ein Hinweis;
+Radar und gemeldete Koordinaten funktionieren weiterhin ohne Hintergrundkarte.
+Kartendaten: OpenStreetMap-Mitwirkende,
+https://www.openstreetmap.org/copyright.
 
 ---
 

@@ -4,6 +4,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -31,16 +32,26 @@ PageButtonAction PageButton::poll(bool pressed, uint32_t now) {
   return PageButtonAction::None;
 }
 
-WidgetPage displayPage(const Snapshot& snapshot) {
-  if (snapshot.manualPage < 0)
-    return widgetPage(snapshot.config.widgets, snapshot.targetCount,
-                      snapshot.elapsedMs, snapshot.ognCount);
+static int configuredOgn(const Snapshot& snapshot, int* order = nullptr) {
+  int count = 0;
+  for (int i = 0; i < FAVORITES; ++i) {
+    if (!snapshot.config.ogn[i].enabled ||
+        !validOgnCallsign(snapshot.config.ogn[i].callsign)) continue;
+    if (order) order[count] = i;
+    ++count;
+  }
+  return count;
+}
+
+static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
   const auto& config = snapshot.config.widgets;
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
-  WidgetPage page = widgetPage(config, 0, 0, snapshot.ognCount);
+  int order[FAVORITES];
+  const int ognCount = configuredOgn(snapshot, order);
+  WidgetPage page = widgetPage(config, 0, 0, ognCount, true);
   const int contentPages = page.kind == DisplayPageKind::Empty ? 0 : page.pages;
   const int pages = contentPages+2;
-  const int index = snapshot.manualPage % pages;
+  const int index = selected % pages;
   if (index == 0) {
     page = WidgetPage();
     page.kind = DisplayPageKind::Radar;
@@ -48,11 +59,70 @@ WidgetPage displayPage(const Snapshot& snapshot) {
     page = WidgetPage();
     page.kind = DisplayPageKind::Status;
   } else {
-    page = widgetPage(config, 0, uint32_t(index-1)*interval, snapshot.ognCount);
+    page = widgetPage(config, 0, uint32_t(index-1)*interval, ognCount, true);
+    if (page.kind == DisplayPageKind::Ogn) page.slots[0] = order[page.slots[0]];
   }
   page.index = index;
   page.pages = pages;
   return page;
+}
+
+WidgetPage displayPage(const Snapshot& snapshot) {
+  if (snapshot.manualPage >= 0) return manualDisplayPage(snapshot, snapshot.manualPage);
+  auto page = widgetPage(snapshot.config.widgets, snapshot.targetCount,
+                         snapshot.priorityClock ? snapshot.priorityElapsedMs : snapshot.elapsedMs,
+                         snapshot.ognCount);
+  if (page.kind == DisplayPageKind::Ogn)
+    page.slots[0] = snapshot.ognOrder[page.slots[0]];
+  return page;
+}
+
+ReceptionChange ReceptionState::update(const Snapshot& snapshot) {
+  ReceptionChange change;
+  uint32_t radio[MAX_TARGETS*3] = {}, ogn[FAVORITES] = {};
+  int radioCount = 0, ognCount = 0;
+  const auto contains = [](const uint32_t* keys, int count, uint32_t key) {
+    return std::find(keys, keys+count, key) != keys+count;
+  };
+  const auto key = [](int protocol, const char* id) {
+    return (uint32_t(protocol+1) << 24) | uint32_t(strtoul(id, nullptr, 16));
+  };
+  for (int i = 0; i < snapshot.targetCount; ++i) {
+    const auto& target = snapshot.targets[i];
+    bool seen = false, aliases = false;
+    for (int protocol = 0; protocol < 3; ++protocol) {
+      if (!target.sourceIds[protocol][0]) continue;
+      aliases = true;
+      const auto id = key(protocol, target.sourceIds[protocol]);
+      seen = seen || contains(radio_, radioCount_, id);
+      radio[radioCount++] = id;
+    }
+    if (!aliases) {
+      const auto id = key(target.protocol, target.identityId[0] ? target.identityId : target.id);
+      seen = contains(radio_, radioCount_, id);
+      radio[radioCount++] = id;
+    }
+    change.radio = change.radio || !seen;
+  }
+  for (int i = 0; i < snapshot.ognCount; ++i) {
+    const int slot = snapshot.ognOrder[i];
+    const char* callsign = snapshot.config.ogn[slot].callsign;
+    const int protocol = !strncmp(callsign, "FNT", 3) ? 0 : !strncmp(callsign, "FLR", 3) ? 1 :
+        !strncmp(callsign, "ICA", 3) ? 2 : 3;
+    const auto id = key(protocol, strlen(callsign) >= 3 ? callsign+3 : "");
+    if (!contains(ogn_, ognCount_, id) && change.ogn < 0) change.ogn = slot;
+    ogn[ognCount++] = id;
+  }
+  change.changed = radioCount != radioCount_ || ognCount != ognCount_;
+  for (int i = 0; i < radioCount; ++i)
+    change.changed = change.changed || !contains(radio_, radioCount_, radio[i]);
+  for (int i = 0; i < ognCount; ++i)
+    change.changed = change.changed || !contains(ogn_, ognCount_, ogn[i]);
+  std::copy(radio, radio+radioCount, radio_);
+  std::copy(ogn, ogn+ognCount, ogn_);
+  radioCount_ = radioCount;
+  ognCount_ = ognCount;
+  return change;
 }
 
 bool clockTime(const Snapshot& snapshot, int& hour, int& minute, char* date, size_t capacity) {
@@ -65,6 +135,21 @@ bool clockTime(const Snapshot& snapshot, int& hour, int& minute, char* date, siz
 }
 
 void PageNavigation::apply(Snapshot& snapshot, uint32_t steps, bool automatic, uint32_t reverseSteps) {
+  const auto reception = reception_.update(snapshot);
+  const bool active = snapshot.targetCount || snapshot.ognCount;
+  if (active && (reception.arrived() || automatic || !priorityActive_)) {
+    priorityStartedMs_ = snapshot.elapsedMs;
+    priorityFirst_ = 0;
+    if (!automatic && !reception.radio && reception.ogn >= 0) {
+      for (int i = 0; i < snapshot.ognCount; ++i)
+        if (snapshot.ognOrder[i] == reception.ogn) priorityFirst_ = i+(snapshot.targetCount ? 1 : 0);
+    }
+  }
+  priorityActive_ = active;
+  snapshot.priorityClock = active;
+  const uint32_t interval = std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds))*1000;
+  snapshot.priorityElapsedMs = snapshot.elapsedMs-priorityStartedMs_+priorityFirst_*interval;
+  if (reception.arrived() && !steps && !reverseSteps) page_ = -1;
   if (automatic) {
     page_ = -1;
     noticeDismissed_ = false;
@@ -77,7 +162,7 @@ void PageNavigation::apply(Snapshot& snapshot, uint32_t steps, bool automatic, u
       noticeDismissed_ = true;
     }
     if (page_ < 0) page_ = shownPage_;
-    const WidgetPage first = widgetPage(snapshot.config.widgets, 0, 0, snapshot.ognCount);
+    const WidgetPage first = widgetPage(snapshot.config.widgets, 0, 0, configuredOgn(snapshot), true);
     const unsigned pages = first.kind == DisplayPageKind::Empty ? 2 : unsigned(first.pages+2);
     page_ = int((unsigned(page_) % pages + steps % pages + pages - reverseSteps % pages) % pages);
   }
@@ -92,9 +177,16 @@ void PageNavigation::apply(Snapshot& snapshot, uint32_t steps, bool automatic, u
 void PageNavigation::presented(const Snapshot& snapshot) {
   if (snapshot.notice.visible) return;
   const WidgetPage page = displayPage(snapshot);
-  shownPage_ = snapshot.manualPage >= 0 ? page.index :
-      page.kind == DisplayPageKind::Radar || page.kind == DisplayPageKind::Empty ?
-      0 : page.index+1;
+  shownPage_ = 0;
+  if (snapshot.manualPage >= 0) shownPage_ = page.index;
+  else if (page.kind != DisplayPageKind::Radar && page.kind != DisplayPageKind::Empty) {
+    for (int i = 1; ; ++i) {
+      const auto candidate = manualDisplayPage(snapshot, i);
+      if (i >= candidate.pages-1) break;
+      if (candidate.kind == page.kind && candidate.slots[0] == page.slots[0] &&
+          candidate.forecastView == page.forecastView) { shownPage_ = i; break; }
+    }
+  }
   sequence_ = snapshot.sequence;
   elapsedMs_ = snapshot.manualPage >= 0 ? snapshot.manualElapsedMs : snapshot.elapsedMs;
 }
@@ -141,6 +233,8 @@ uint64_t displayPageKey(const Snapshot& snapshot, const Layout& layout) {
     key |= uint64_t(page.forecastView);
   } else if (page.kind == DisplayPageKind::Clouds) {
     key |= unsigned(cloudForecastDay(snapshot.forecast, snapshot.now));
+  } else if (page.kind == DisplayPageKind::Ogn) {
+    key |= unsigned(page.slots[0]+1);
   }
   return key;
 }
@@ -543,6 +637,14 @@ float niceRange(float km) {
 }
 
 Point projectPosition(const Snapshot& snapshot, double lat, double lon, float range) {
+  if (mapPosition(snapshot.lat, snapshot.lon) && mapPosition(lat, lon) && range > 0) {
+    const auto center = mapWorld(snapshot.lat, snapshot.lon, 0);
+    const auto target = mapWorld(lat, lon, 0);
+    double dx = target.x-center.x;
+    dx -= floor(dx/256+0.5)*256;
+    const double scale = MAP_CIRCUMFERENCE*cos(snapshot.lat*RAD)/256*RADIUS/(range*1000);
+    return Point(CENTER_X+int(lround(dx*scale)), CENTER_Y+int(lround((target.y-center.y)*scale)));
+  }
   const double dlon = (lon - snapshot.lon) * RAD;
   const double lat1 = snapshot.lat * RAD, lat2 = lat * RAD;
   const double bearing = atan2(sin(dlon) * cos(lat2),
@@ -576,20 +678,29 @@ bool clipRadarSegment(Point& start, Point& end) {
 Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRange) {
   Layout layout;
   const int count = snapshot.targetCount;
+  const auto radarDistance = [&](double lat, double lon) {
+    float distance = distanceKm(snapshot.lat, snapshot.lon, lat, lon);
+    if (mapPosition(snapshot.lat, snapshot.lon) && mapPosition(lat, lon)) {
+      const auto a = mapWorld(snapshot.lat, snapshot.lon, 0), b = mapWorld(lat, lon, 0);
+      double dx = b.x-a.x;
+      dx -= floor(dx/256+0.5)*256;
+      distance = std::max(distance, float(hypot(dx, b.y-a.y)*
+          MAP_CIRCUMFERENCE*cos(snapshot.lat*RAD)/256/1000));
+    }
+    return distance;
+  };
   float farthest = 0;
   for (int i = 0; i < count; ++i) {
     layout.order[i] = i;
     layout.favoriteRank[i] = favoriteRank(snapshot.config, snapshot.targets[i]);
     if (snapshot.stationValid) {
-      farthest = std::max(farthest, distanceKm(snapshot.lat, snapshot.lon,
-          snapshot.targets[i].lat, snapshot.targets[i].lon));
+      farthest = std::max(farthest, radarDistance(snapshot.targets[i].lat, snapshot.targets[i].lon));
       const Target& target = snapshot.targets[i];
       if (target.airborne) {
         for (int j = 0; j < target.trailCount; ++j) {
           if (target.trail[j].ageMs <= TRAIL_TTL_MS &&
               validPosition(target.trail[j].lat, target.trail[j].lon)) {
-            farthest = std::max(farthest, distanceKm(snapshot.lat, snapshot.lon,
-                target.trail[j].lat, target.trail[j].lon));
+            farthest = std::max(farthest, radarDistance(target.trail[j].lat, target.trail[j].lon));
           }
         }
       }
