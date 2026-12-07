@@ -171,8 +171,7 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
   snapshot.targets[1].groundState = 1;
   strcpy(snapshot.targets[1].id, "000002");
   strcpy(snapshot.targets[1].name, "Zu Fuss (Beispiel)");
-  snapshot.map.view = flat::radarMap(snapshot.lat, snapshot.lon,
-                                   flat::makeLayout(snapshot, 0).rangeKm);
+  snapshot.map = flat::MapImage();
   {
     const Pixels pixels = image(snapshot);
     std::ofstream output(directory+"/bedienung-radar.pbm", std::ios::binary);
@@ -184,6 +183,23 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
 
 int main(int argc, char** argv) {
   checkPageBackground();
+  {
+    flat::Snapshot frame;
+    frame.config.widgets.forecast = false;
+    frame.stationValid = true;
+    frame.lat = 47.5;
+    frame.lon = 11.2;
+    frame.targetCount = 1;
+    frame.targets[0].lat = 47.51;
+    frame.targets[0].lon = 11.21;
+    const auto radar = image(frame);
+    std::array<uint8_t, flat::MAP_STRIDE*flat::MAP_HEIGHT> map;
+    map.fill(0xff);
+    frame.map.pixels = map.data();
+    frame.map.view = flat::radarMap(frame.lat, frame.lon, 1);
+    strcpy(frame.map.error, "Karte wird geladen");
+    assert(image(frame) == radar);
+  }
   {
     flat::Snapshot frame;
     frame.config.widgets.forecast = false;

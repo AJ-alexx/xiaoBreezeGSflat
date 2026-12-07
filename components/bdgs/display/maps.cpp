@@ -39,6 +39,7 @@ uint8_t* front = nullptr;
 char statusText[96] = "Kartendienst startet";
 bool started = false;
 uint32_t useCounter = 0;
+uint32_t requestGeneration = 0;
 int64_t frontExpires = 0;
 uint32_t renderedAt = 0;
 
@@ -161,9 +162,9 @@ bool download(Tile& tile, std::string& body, Response& response, bool& unchanged
   return ok;
 }
 
-bool wanted(const flat::MapView& view) {
+bool wanted(const flat::MapView& view, uint32_t generation) {
   xSemaphoreTake(mutex, portMAX_DELAY);
-  const bool same = flat::sameMap(requested, view);
+  const bool same = generation == requestGeneration && flat::sameMap(requested, view);
   xSemaphoreGive(mutex);
   return same;
 }
@@ -217,20 +218,36 @@ Tile* tileFor(int zoom, int x, int y, char* error, size_t size) {
   return ok ? tile : nullptr;
 }
 
+void releaseTiles() {
+  for (auto& tile : cache) {
+    free(tile.pixels);
+    tile = Tile();
+  }
+  useCounter = 0;
+}
+
 void runMaps(void*) {
   xSemaphoreTake(mutex, portMAX_DELAY);
   started = true;
   statusText[0] = '\0';
   xSemaphoreGive(mutex);
   uint32_t failedAt = 0;
+  uint32_t cacheGeneration = 0;
   bool failed = false;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(1000));
     xSemaphoreTake(mutex, portMAX_DELAY);
     const auto view = requested;
+    const uint32_t generation = requestGeneration;
     const bool current = front && flat::sameMap(view, ready) &&
         (time(nullptr) < frontExpires || millis()-renderedAt < 60000);
     xSemaphoreGive(mutex);
+    if (!view.valid || generation != cacheGeneration) {
+      // Only this task owns tile buffers, including during HTTP and PNG decoding.
+      releaseTiles();
+      cacheGeneration = generation;
+      failed = false;
+    }
     if (!view.valid || current || (failed && millis()-failedAt < 300000)) continue;
     if (!wifiConnected || time(nullptr) <= 1700000000) continue;
     char error[96] = {};
@@ -246,8 +263,9 @@ void runMaps(void*) {
     for (int ty = firstY; ok && ty <= lastY; ++ty) {
       if (ty < 0 || ty >= (1 << view.zoom)) continue;
       for (int tx = firstX; ok && tx <= lastX; ++tx) {
-        if (!wanted(view)) { cancelled = true; break; }
+        if (!wanted(view, generation)) { cancelled = true; break; }
         Tile* tile = tileFor(view.zoom, tx, ty, error, sizeof(error));
+        if (!wanted(view, generation)) { cancelled = true; break; }
         if (!tile) { ok = false; break; }
         expires = std::min(expires, tile->expires);
         for (int y = 0; y < view.height; ++y) {
@@ -264,7 +282,8 @@ void runMaps(void*) {
       if (cancelled) break;
     }
     xSemaphoreTake(mutex, portMAX_DELAY);
-    if (ok && !cancelled && flat::sameMap(requested, view)) {
+    cancelled = cancelled || generation != requestGeneration || !flat::sameMap(requested, view);
+    if (ok && !cancelled) {
       free(front);
       front = output;
       output = nullptr;
@@ -272,10 +291,13 @@ void runMaps(void*) {
       frontExpires = expires;
       renderedAt = millis();
       statusText[0] = '\0';
-    } else if (!ok) snprintf(statusText, sizeof(statusText), "%s", error);
+    } else if (!ok && !cancelled) snprintf(statusText, sizeof(statusText), "%s", error);
     xSemaphoreGive(mutex);
     free(output);
-    if (!ok) {
+    if (cancelled) {
+      releaseTiles();
+      failed = false;
+    } else if (!ok) {
       failed = true;
       failedAt = millis();
       ESP_LOGW("maps", "%s; neuer Versuch in 5min", error);
@@ -292,21 +314,29 @@ void mapsBegin() {
   }
 }
 
-bool mapsLock(flat::Snapshot& snapshot, const flat::Layout& layout) {
+bool mapsLock(flat::Snapshot& snapshot, const flat::Layout&) {
   snapshot.map = flat::MapImage();
   if (!mutex) {
     snprintf(snapshot.map.error, sizeof(snapshot.map.error), "%s", statusText);
     return false;
   }
   xSemaphoreTake(mutex, portMAX_DELAY);
-  requested = flat::MapView();
+  flat::MapView next;
   const auto page = flat::displayPage(snapshot);
   if (snapshot.config.enabled && !snapshot.notice.visible) {
-    if (page.kind == flat::DisplayPageKind::Radar && snapshot.stationValid)
-      requested = flat::radarMap(snapshot.lat, snapshot.lon, layout.rangeKm);
-    else if (page.kind == flat::DisplayPageKind::Ogn &&
-             flat::ognFresh(snapshot.ogn[page.slots[0]], snapshot.now))
-      requested = flat::favoriteMap(snapshot.ogn[page.slots[0]].lat, snapshot.ogn[page.slots[0]].lon);
+    if (page.kind == flat::DisplayPageKind::Ogn &&
+        flat::ognFresh(snapshot.ogn[page.slots[0]], snapshot.now))
+      next = flat::favoriteMap(snapshot.ogn[page.slots[0]].lat, snapshot.ogn[page.slots[0]].lon);
+  }
+  if (!flat::sameMap(requested, next)) {
+    if (!next.valid && requested.valid) ++requestGeneration;
+    requested = next;
+    free(front);
+    front = nullptr;
+    ready = flat::MapView();
+    frontExpires = 0;
+    renderedAt = 0;
+    if (started) statusText[0] = '\0';
   }
   if (front && requested.valid && flat::sameMap(requested, ready)) {
     snapshot.map.pixels = front;

@@ -99,9 +99,9 @@ ist normal. In der manuellen Ansicht pausieren auch automatische Listenwechsel.
 
 ## 3. Radar und Lieblingspiloten
 
-![Radar mit Karte, kraeftigen Zielsymbolen und Pilotenliste](images/bedienung-radar.png)
+![Radar mit Entfernungskreisen, kraeftigen Zielsymbolen und Pilotenliste](images/bedienung-radar.png)
 
-*Beispieldaten und schematischer Kartenhintergrund, keine Live-Positionen.*
+*Beispieldaten, keine Live-Positionen. Das Radar hat keinen Kartenhintergrund.*
 
 *Beispiel: Norden oben, Bodenstation in der Mitte, Pilotenliste rechts.*
 
@@ -143,13 +143,16 @@ Die Karte erfindet keine Flugrichtung. Nach drei Minuten ohne neue Position
 entfaellt der Favorit im Automatikumlauf. Manuell ist seine Seite weiterhin
 waehlbar, aber ohne alte Position oder Hoehe.
 
-Auch das Radar hat eine Karte: Der Massstab passt sich den Entfernungen der
-empfangenen Ziele und ihrer frischen Spuren an. Kartenlinien sind duenn und
-heller, Piloten und Fussgaenger kraeftig gezeichnet.
-OpenStreetMap-Kacheln werden nur fuer die gerade sichtbare Seite geladen.
-Der begrenzte PSRAM-Cache geht bei Neustart verloren; Offline-Karten sind nicht
-zugesichert. Bei fehlendem Internet oder Kartenfehlern erscheint ein Hinweis;
-Radar und gemeldete Koordinaten funktionieren weiterhin ohne Hintergrundkarte.
+Das Radar zeigt Entfernungskreise, Ziele und Spuren ohne Kartenhintergrund.
+Sein automatischer Massstab funktioniert ohne Internet.
+OpenStreetMap-Kacheln werden nur fuer die gerade sichtbare OGN-Favoritenseite
+geladen. Beim Verlassen der Karte, bei einer Nachricht oder beim Abschalten
+des Displays wird das Kartenbild freigegeben. Die Kachelbilder werden beim
+naechsten Durchlauf des Kartendienstes (etwa eine Sekunde) freigegeben; ein
+laufender Kachelabruf wird vorher sicher beendet. Beim erneuten Oeffnen wird
+die Karte neu geladen; Offline-Karten sind nicht zugesichert.
+Bei fehlendem Internet oder Kartenfehlern erscheint auf der OGN-Seite ein
+Hinweis; gemeldete Koordinaten bleiben nutzbar.
 Kartendaten: OpenStreetMap-Mitwirkende,
 https://www.openstreetmap.org/copyright.
 

@@ -191,9 +191,7 @@ static void radar(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layou
     return;
   }
   constexpr int cx = 225, cy = 282, radius = 140;
-  mapBackground(g, snapshot.map, 14, 88);
-  fitText(g, 14, 70, snapshot.map.error[0] ? snapshot.map.error :
-          "KARTE | NORD OBEN | Ziele kraeftig markiert", 440);
+  fitText(g, 14, 70, "RADAR | NORD OBEN | Ziele kraeftig markiert", 440);
   for (int ring = 1; ring <= 4; ++ring) g.drawCircle(cx, cy, radius*ring/4, BLACK);
   for (int offset = -radius; offset <= radius; offset += 10) {
     g.drawPixel(cx+offset, cy, BLACK);
