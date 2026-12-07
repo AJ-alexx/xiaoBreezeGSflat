@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.15** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Firmware **0.7.5-flat.16** basiert auf **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
@@ -47,28 +47,30 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-**Quellstand:** Das Radar verwendet jetzt keinen Kartenhintergrund mehr.
+**Im USB-Komplettimage enthalten:** Das Radar verwendet keinen Kartenhintergrund mehr.
 Karten werden nur fuer sichtbare OGN-Favoritenseiten geladen und danach
-freigegeben. Diese Aenderung erfordert einen neuen Firmware-Build; das
-bereits eingecheckte USB-Komplettimage enthaelt sie noch nicht.
+freigegeben.
 
 Das fertig gebaute [USB-Komplettimage](firmware/usb/xiao-flat-all-in-one.bin)
 mit Vorwaerts-/Rueckwaertsblaettern ueber GPIO3/GPIO43 und Rueckkehr zur
 Automatik durch langes Halten beider Tasterrichtungen liegt direkt im
-Repository unter `firmware/usb/`. Neu sind OpenStreetMap-Hintergruende im
-Radar mit automatischem Massstab und auf den einzelnen OGN-Favoritenseiten,
-duenne Kartenlinien und kraeftige Pilotensymbole. Neu auftauchende Favoriten
-unterbrechen auch eine manuelle Seite; danach kann wieder fest geblaettert werden.
+Repository unter `firmware/usb/`. Das Radar behaelt seinen automatischen Massstab
+ohne Kartenhintergrund. Die einzelnen OGN-Favoritenseiten zeigen
+OpenStreetMap-Hintergruende mit duennen Kartenlinien und kraeftigen
+Pilotensymbolen; nicht mehr benoetigter Kartenspeicher wird freigegeben.
+Neu auftauchende Favoriten unterbrechen auch eine manuelle Seite; danach kann
+wieder fest geblaettert werden.
 Enthalten sind die zusammengefassten,
 uebersichtlicheren Favoriten-/Widget-Editoren ohne sichtbare Einheiten-/
 Zeitzonenauswahl sowie Wolkenschichten ohne ungefaehre Hoehenangaben.
 Stationsuebersicht, Uhrseite, ntfy und die bisherigen Funktionen bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.15** aus Quellcommit
-`58a6be959b9e689a60b13409270075519283696f` gebaut und ist noch nicht
-am Board getestet. Der Live-Abruf der OSM-Kacheln konnte in der Buildumgebung
-wegen fehlender DNS-Aufloesung nicht geprueft werden.
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.16** aus Quellcommit
+`65bb11a32c8d2860a352cae98e8027b3c7e5662a` gebaut und ist noch nicht
+am Board getestet. Der ntfy-Task hat fuer die unveraenderte
+Stack-Sicherheitspruefung mit 20 Prozent Reserve jetzt 9 statt 8 KiB Stack.
+Der Live-Abruf der OSM-Kacheln wurde mit diesem Image nicht geprueft.
 TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Stack-Budgets, Partitionsgroessen, Komplettimage und Pruefsumme wurden
@@ -170,7 +172,7 @@ Niemals 5 V anschliessen. Der **1-kOhm-Serienwiderstand ist erforderlich**:
 GPIO43 sendet beim Start ROM-UART-Ausgaben und darf dabei nicht direkt
 auf Masse kurzgeschlossen werden. GPIO3 beim Einschalten/Reset freilassen.
 Ohne zweiten Kontakt funktioniert der bisherige Vorwaerts-Taster weiter.
-**Fuer 0.7.5-flat.15 ist keine Aenderung der Verdrahtung erforderlich.**
+**Fuer 0.7.5-flat.16 ist keine Aenderung der Verdrahtung erforderlich.**
 Die Favoriten-Unterbrechung wird ausschliesslich per Software entschieden.
 
 Ein kurzer Druck blaettert beim Loslassen genau eine Seite weiter und
