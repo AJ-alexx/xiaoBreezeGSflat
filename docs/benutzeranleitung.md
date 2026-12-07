@@ -3,11 +3,11 @@
 [Bebilderte Anleitung als PDF herunterladen](benutzeranleitung.pdf).
 
 **Flugverkehr beobachten, Wetter ansehen, Lieblingspiloten verfolgen und
-eigene Nachrichten anzeigen.** Diese Anleitung zeigt die Bedienung
-der fertigen Station und die Anschlussuebersicht fuer Display und Seiten-Taster.
+eigene Nachrichten anzeigen.** Diese Anleitung zeigt nur die Bedienung
+der fertigen Station.
 
 **Stand: 0.7.5-flat.15.** Nur neu auftauchende Favoriten unterbrechen eine
-manuell fixierte Seite; die Verdrahtung bleibt unveraendert.
+manuell fixierte Seite.
 
 Alle Bilder sind Beispiele, **keine aktuellen Flug- oder Wetterdaten**.
 Die Station ist **kein Kollisionswarner und keine Flugwetterberatung**.
@@ -96,21 +96,6 @@ Langes Halten zeigt die bisherige Nachricht wieder, sofern sie noch laeuft.
 ist normal. In der manuellen Ansicht pausieren auch automatische Listenwechsel.
 
 ---
-
-### Anschlussuebersicht
-
-![E-Paper und Seiten-Taster mit optionalen 10-kOhm-Pull-ups](images/bedienung-verdrahtung.png)
-
-Vor dem Verdrahten stromlos machen. Ausschliesslich **3,3 V** und gemeinsame
-Masse verwenden. Der federnde **(Ein)-Aus-(Ein)-Taster** verbindet COM/GND
-wahlweise mit **D2/GPIO3** (vorwaerts) oder ueber **1 kOhm mit D6/GPIO43**
-(rueckwaerts). COM mit dem Durchgangspruefer bestimmen.
-Interne Pull-ups sind aktiv; vorhandene externe **10 kOhm nach 3,3 V**
-koennen bleiben. An GPIO43 muss der Pull-up auf der GPIO-Seite des
-1-kOhm-Serienwiderstands liegen. Der Serienwiderstand ist wegen der
-UART-Ausgaben beim Start erforderlich. GPIO3 beim Einschalten/Reset
-nicht gedrueckt halten. GPIO44 bleibt ausschliesslich Display-BUSY.
-Die neue Favoritenlogik erfordert keine anderen Anschluesse.
 
 ## 3. Radar und Lieblingspiloten
 
