@@ -60,9 +60,11 @@ Zeitzonenauswahl sowie Wolkenschichten ohne ungefaehre Hoehenangaben.
 Stationsuebersicht, Uhrseite, ntfy und die bisherigen Funktionen bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.13** aus Quellcommit
-`1982a029b1834e7b69d824643996772d0e6593fa` gebaut und ist noch nicht
-am Board getestet. TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.14** aus Quellcommit
+`e50512b285f283dd0acd9f71bc31bad528b5cacf` gebaut und ist noch nicht
+am Board getestet. Der Live-Abruf der OSM-Kacheln konnte in der Buildumgebung
+wegen fehlender DNS-Aufloesung nicht geprueft werden.
+TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Stack-Budgets, Partitionsgroessen, Komplettimage und Pruefsumme wurden
 geprueft. Fuer diesen PSRAM-Build fehlt weiterhin eine kalibrierte Messung
