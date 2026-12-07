@@ -47,6 +47,11 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
+**Quellstand:** Das Radar verwendet jetzt keinen Kartenhintergrund mehr.
+Karten werden nur fuer sichtbare OGN-Favoritenseiten geladen und danach
+freigegeben. Diese Aenderung erfordert einen neuen Firmware-Build; das
+bereits eingecheckte USB-Komplettimage enthaelt sie noch nicht.
+
 Das fertig gebaute [USB-Komplettimage](firmware/usb/xiao-flat-all-in-one.bin)
 mit Vorwaerts-/Rueckwaertsblaettern ueber GPIO3/GPIO43 und Rueckkehr zur
 Automatik durch langes Halten beider Tasterrichtungen liegt direkt im
@@ -342,13 +347,19 @@ den einzelnen frischen OGN-Karten, nicht zwischen normalen Wetter-/Widgetseiten.
 Manuell bleiben alle konfigurierten Favoriten erreichbar; nach Ablauf werden
 alte Positionen und Hoehen ausgeblendet, statt sie als aktuell darzustellen.
 
-**Karten:** Das Radar passt den Kartenausschnitt an die Entfernung der Ziele
-und ihrer frischen Spuren an. OpenStreetMap-Kartenlinien werden duenn und
-aufgehellt gezeichnet, Piloten/Fussgaenger kraeftig mit hellem Freiraum.
+**Radar und Karten:** Das Radar zeigt Ziele, Entfernungskreise und frische Spuren
+ohne Kartenhintergrund und ohne Kartenabrufe. Sein Massstab passt sich weiterhin
+automatisch an. Nur die OGN-Favoritenseiten verwenden OpenStreetMap-Karten;
+deren Kartenlinien werden duenn und aufgehellt gezeichnet.
 Karten benoetigen Internet und eine gueltige NTP-Uhrzeit. Es werden nur Kacheln
 der gerade angezeigten Seite geladen, mit HTTPS-Zertifikatspruefung,
-HTTP-Cachevorgaben und einem begrenzten PSRAM-Cache (maximal 64 Kacheln);
-dieser geht bei Neustart verloren. Kein Offline-Kartenversprechen.
+HTTP-Cachevorgaben und einem begrenzten PSRAM-Cache (maximal 64 Kacheln).
+Beim Wechsel auf eine Seite ohne Karte, bei einer eingeblendeten Nachricht
+oder beim Abschalten des Displays wird die fertige Kartenansicht freigegeben.
+Der Kartendienst gibt auch alle Kachelbilder frei, sobald ein laufender
+Kachelabruf sicher beendet ist, sonst beim naechsten Durchlauf (etwa eine Sekunde).
+Beim erneuten Oeffnen werden benoetigte Kacheln neu geladen.
+Kein Offline-Kartenversprechen.
 Lade-, Netzwerk- und Speicherfehler erscheinen im Display; Radarziele und
 OGN-Koordinaten bleiben ohne Kartenabruf nutzbar. Die oeffentlichen
 OpenStreetMap-Kachelserver sind ein externer Dienst ohne Verfuegbarkeitsgarantie.
