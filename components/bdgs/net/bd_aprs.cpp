@@ -142,6 +142,7 @@ void bd_aprs_drain(bool networkReady) {
     ESP_LOGW("aprs", "Outbound telemetry dropped: %lu", (unsigned long)losses);
     lastDropped = losses;
   }
+  if (networkReady && settings.sendAPRS && aprs.connected() && !aprs.ready()) return;
   Report item;
   // A slow socket gets at most one report per reception-service pass.
   for (size_t budget = 0; budget < CAPACITY && pop(item); ++budget) {

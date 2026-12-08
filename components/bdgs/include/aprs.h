@@ -49,6 +49,7 @@ public:
   void setStatusData(float pressure, float temp,float hum, float battVoltage,uint8_t battPercent);
   bool sendSystemStatus(const String& note = "");
   bool connected() const { return aprs_connected.load(); }
+  bool ready() const { return connected() && initOk == INIT_FULL; }
   void setAprsServer(String server, uint32_t port);
 
 private:

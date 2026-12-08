@@ -262,6 +262,15 @@ void queuedReports() {
   bd_aprs_drain(false);
   check(client.output.empty() && bd_aprs_dropped() == 14,
         "OTA or offline mode must not send telemetry");
+  aprs.initOk = Aprs::INIT_CONNECTED;
+  bd_aprs_name("ABCDEF", "login pending", 7);
+  bd_aprs_drain(true);
+  check(client.output.empty(), "telemetry must wait for APRS registration");
+  aprs.initOk = Aprs::INIT_FULL;
+  bd_aprs_drain(true);
+  check(client.output.find("login pending") != std::string::npos,
+        "registration must not silently discard queued telemetry");
+  client.output.clear();
   trackingData data{};
   data.noTrack = true;
   bd_aprs_tracking(data);

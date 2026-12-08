@@ -493,7 +493,7 @@ Bei Empfang kannst du zunaechst nur zwischen den verfuegbaren Pilotenseiten
 **Radar** und **OGN-Favoriten** vor- und zurueckblaettern und dort fixieren.
 Die OGN-Ansicht bleibt eine Liste, ohne Kartendownload.
 
-**Laenger als drei Sekunden halten:** den Zugang zu allen Seiten freigeben,
+**Ab drei Sekunden halten:** den Zugang zu allen Seiten freigeben,
 nicht die Automatik einschalten. Zunaechst bleibt die aktuelle Ansicht
 fixiert; danach kannst du auch Widgets, Wetter, Uhr und Stationsuebersicht
 auswaehlen. Beim Loslassen wird nicht zusaetzlich geblaettert.
@@ -533,7 +533,7 @@ Die **Stationsuebersicht** erreichst du ausschliesslich durch manuelles
 Weiterblaettern. Sie steht am Ende des Umlaufs; der naechste kurze Druck
 zeigt wieder das Radar. Auch ohne konfigurierte Wetter-, Widget- oder
 OGN-Seiten ist sie erreichbar. Bei laufendem Empfang vorher den Zugang
-mit mehr als drei Sekunden Tastendruck freigeben. In der Automatik erscheint sie niemals.
+mit mindestens drei Sekunden Tastendruck freigeben. In der Automatik erscheint sie niemals.
 
 Die Seite zeigt WLAN-Name, Verbindungszustand, Signalstaerke und IP-Adresse
 sowie Name, Zustand und IP des Stations-AP. Dazu kommen Firmware und
