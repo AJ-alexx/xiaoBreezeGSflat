@@ -10,6 +10,29 @@
 
 using namespace flat;
 
+static PageButtonAction tap(PageButton& button, uint32_t at) {
+  assert(button.poll(true, at) == PageButtonAction::None);
+  assert(button.poll(true, at+30) == PageButtonAction::None);
+  assert(button.poll(false, at+80) == PageButtonAction::None);
+  return button.poll(false, at+110);
+}
+
+static void configureOgn(Snapshot& frame) {
+  frame.now = 1800000000;
+  strcpy(frame.config.favorites[0].match, "FLARM:ABC123");
+  strcpy(frame.config.favorites[0].label, "Alex");
+  frame.config.ogn[0].enabled = true;
+  strcpy(frame.config.ogn[0].callsign, "FLRABC123");
+}
+
+static void receiveOgn(Snapshot& frame) {
+  frame.ogn[0].available = true;
+  frame.ogn[0].timestamp = frame.now;
+  frame.ogn[0].lat = 48;
+  frame.ogn[0].lon = 8;
+  collectOgnFavorites(frame);
+}
+
 int main() {
   {
     Snapshot frame;
@@ -66,12 +89,16 @@ int main() {
     assert(button.poll(false, 300) == PageButtonAction::None);
     assert(button.poll(true, 310) == PageButtonAction::None);
     assert(button.poll(false, 320) == PageButtonAction::None);
-    assert(button.poll(false, 350) == PageButtonAction::Next);
+    assert(button.poll(false, 350) == PageButtonAction::None);
+    assert(button.active());
     assert(button.poll(false, 400) == PageButtonAction::None);
+    assert(button.poll(false, 669) == PageButtonAction::None);
+    assert(button.poll(false, 670) == PageButtonAction::Next);
+    assert(!button.active());
     assert(button.poll(true, 1000) == PageButtonAction::None);
     assert(button.poll(true, 1030) == PageButtonAction::None);
     assert(button.poll(true, 4000) == PageButtonAction::None);
-    assert(button.poll(true, 4001) == PageButtonAction::Automatic);
+    assert(button.poll(true, 4001) == PageButtonAction::AllPages);
     assert(button.poll(true, 5000) == PageButtonAction::None);
     assert(button.poll(false, 5100) == PageButtonAction::None);
     assert(button.poll(false, 5130) == PageButtonAction::None);
@@ -79,12 +106,47 @@ int main() {
     assert(button.poll(true, 6000) == PageButtonAction::None);
     assert(button.poll(true, 6030) == PageButtonAction::None);
     assert(button.poll(false, 8999) == PageButtonAction::None);
-    assert(button.poll(false, 9029) == PageButtonAction::Next);
+    assert(button.poll(false, 9029) == PageButtonAction::None);
+    assert(button.poll(false, 9349) == PageButtonAction::Next);
+    assert(tap(button, 10000) == PageButtonAction::None);
+    assert(tap(button, 10200) == PageButtonAction::None);
+    assert(button.poll(false, 10629) == PageButtonAction::None);
+    assert(button.poll(false, 10630) == PageButtonAction::Previous);
+    assert(tap(button, 11000) == PageButtonAction::None);
+    assert(tap(button, 11200) == PageButtonAction::None);
+    assert(tap(button, 11400) == PageButtonAction::Automatic);
+    assert(button.poll(false, 12000) == PageButtonAction::None);
+    assert(!button.active());
+    // Holding the second click cancels the pending click sequence.
+    assert(tap(button, 13000) == PageButtonAction::None);
+    assert(button.poll(true, 13200) == PageButtonAction::None);
+    assert(button.poll(true, 13230) == PageButtonAction::None);
+    assert(button.poll(true, 16200) == PageButtonAction::None);
+    assert(button.poll(true, 16201) == PageButtonAction::AllPages);
+    assert(button.poll(false, 16300) == PageButtonAction::None);
+    assert(button.poll(false, 16330) == PageButtonAction::None);
+    assert(!button.active());
+    // Releasing at exactly three seconds is not a long press.
+    assert(button.poll(true, 17000) == PageButtonAction::None);
+    assert(button.poll(true, 17030) == PageButtonAction::None);
+    assert(button.poll(false, 20000) == PageButtonAction::None);
+    assert(button.poll(false, 20030) == PageButtonAction::None);
+    assert(button.poll(false, 20350) == PageButtonAction::Next);
+    PageButton release;
+    assert(release.poll(true, 100) == PageButtonAction::None);
+    assert(release.poll(true, 130) == PageButtonAction::None);
+    assert(release.poll(false, 3101) == PageButtonAction::None);
+    assert(release.poll(false, 3131) == PageButtonAction::AllPages);
+    assert(release.poll(false, 3500) == PageButtonAction::None);
     PageButton wrapped;
     assert(wrapped.poll(true, UINT32_MAX-99) == PageButtonAction::None);
     assert(wrapped.poll(true, UINT32_MAX-69) == PageButtonAction::None);
     assert(wrapped.poll(true, 2900) == PageButtonAction::None);
-    assert(wrapped.poll(true, 2901) == PageButtonAction::Automatic);
+    assert(wrapped.poll(true, 2901) == PageButtonAction::AllPages);
+    PageButton wrappedClicks;
+    assert(tap(wrappedClicks, UINT32_MAX-199) == PageButtonAction::None);
+    assert(wrappedClicks.poll(false, 229) == PageButtonAction::None);
+    assert(wrappedClicks.poll(false, 230) == PageButtonAction::Next);
   }
   {
     Snapshot frame;
@@ -94,81 +156,78 @@ int main() {
     PageNavigation navigation;
     assert(displayPage(frame).kind == DisplayPageKind::Forecast);
     navigation.presented(frame);
-    navigation.apply(frame, 1, false);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Clouds);
     navigation.presented(frame);
     frame.elapsedMs = 600000;
     frame.sequence = 60;
     frame.now = 1800000000;
-    navigation.apply(frame, 0, false);
+    navigation.apply(frame);
     assert(displayPage(frame).kind == DisplayPageKind::Clouds);
     assert(frame.sequence == 7 && frame.now == 1800000000 && frame.elapsedMs == 600000);
-    navigation.apply(frame, 1, false);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Status);
     navigation.presented(frame);
-    navigation.apply(frame, 1, false);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Radar && frame.targetCount == 0);
     navigation.presented(frame);
-    frame.targetCount = 1;
-    navigation.apply(frame, 1, false);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Widgets);
     assert(displayPage(frame).slots[0] == 0 && displayPage(frame).pages == 5);
-    navigation.apply(frame, 1, false);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Forecast);
     frame.elapsedMs = 900000;
-    navigation.apply(frame, 0, false);
+    navigation.apply(frame);
     assert(displayPage(frame).kind == DisplayPageKind::Forecast);
-    navigation.apply(frame, 0, true);
-    assert(frame.manualPage == -1 && displayPage(frame).kind == DisplayPageKind::Radar);
-    frame.targetCount = 0;
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
     frame.elapsedMs = 30000;
-    navigation.apply(frame, 0, true);
+    navigation.apply(frame, PageButtonAction::Automatic);
     assert(displayPage(frame).kind == DisplayPageKind::Forecast);
     navigation.presented(frame);
-    navigation.apply(frame, 6, false);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Clouds);
     frame.config.widgets.forecast = false;
     frame.config.widgets.slots[0].station = 0;
-    navigation.apply(frame, 1, false);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
     assert(displayPage(frame).pages == 2);
-    navigation.apply(frame, 0, true);
+    navigation.apply(frame, PageButtonAction::Automatic);
     assert(displayPage(frame).kind == DisplayPageKind::Empty);
   }
   {
     Snapshot frame;
     frame.config.widgets.slots[0].station = 47800;
-    frame.targetCount = 1;
     PageNavigation navigation;
     navigation.presented(frame);
     frame.notice.visible = true;
     frame.notice.revision = 7;
-    navigation.apply(frame, 0, false);
+    navigation.apply(frame);
     assert(frame.notice.visible);
     navigation.presented(frame);
-    navigation.apply(frame, 1, false);
-    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Widgets);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Forecast);
     navigation.presented(frame);
     frame.notice.visible = true;
-    navigation.apply(frame, 0, false);
+    navigation.apply(frame);
     assert(!frame.notice.visible);
-    navigation.apply(frame, 1, false);
-    assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
     // Alternating notifications must not reappear on their next visible interval.
     frame.notice.alternate = true;
     frame.notice.visible = false;
-    navigation.apply(frame, 0, false);
+    navigation.apply(frame);
     frame.notice.visible = true;
-    navigation.apply(frame, 0, false);
+    navigation.apply(frame);
     assert(!frame.notice.visible);
     frame.notice.revision = 8;
     frame.notice.visible = true;
-    navigation.apply(frame, 0, false);
+    navigation.apply(frame);
     assert(frame.notice.visible);
-    navigation.apply(frame, 1, false);
-    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Clouds);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Forecast);
     frame.notice.visible = true;
-    navigation.apply(frame, 0, true);
+    navigation.apply(frame, PageButtonAction::Automatic);
     assert(frame.notice.visible && frame.manualPage == -1);
   }
   {
@@ -176,12 +235,12 @@ int main() {
     frame.config.widgets.forecast = false;
     frame.notice.visible = true;
     PageNavigation navigation;
-    navigation.apply(frame, 1, false);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Status);
     frame.notice.visible = true;
-    navigation.apply(frame, 0, false);
+    navigation.apply(frame);
     assert(!frame.notice.visible);
-    navigation.apply(frame, 1, false);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
   }
   {
@@ -205,15 +264,201 @@ int main() {
         assert(displayPage(frame).kind == DisplayPageKind::Radar);
         assert(key != displayPageKey(frame, Layout()));
         PageNavigation navigation;
-        navigation.apply(frame, contentPages+1, false);
+        navigation.apply(frame, PageButtonAction::AllPages);
+        navigation.apply(frame, PageButtonAction::Previous);
         assert(displayPage(frame).kind == DisplayPageKind::Status);
         navigation.presented(frame);
-        navigation.apply(frame, 1, false);
+        navigation.apply(frame, PageButtonAction::Next);
         assert(displayPage(frame).kind == DisplayPageKind::Radar);
-        navigation.apply(frame, 0, true);
+        navigation.apply(frame, PageButtonAction::Automatic);
         assert(frame.manualPage == -1 && displayPage(frame).kind != DisplayPageKind::Status);
       }
     }
+  }
+  {
+    Snapshot frame;
+    configureOgn(frame);
+    frame.config.widgets.slots[0].station = 47800;
+    frame.config.widgets.clock = true;
+    PageNavigation navigation;
+    navigation.apply(frame);
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    navigation.presented(frame);
+    frame.targetCount = 1;
+    frame.elapsedMs = 10000;
+    navigation.apply(frame);
+    assert(frame.manualPage < 0 && displayPage(frame).kind == DisplayPageKind::Radar);
+    navigation.presented(frame);
+    // With only radio reception, neither widgets nor an empty OGN page is reachable.
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar && frame.manualPage == 0);
+    receiveOgn(frame);
+    navigation.apply(frame);
+    assert(frame.manualPage == 0);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    navigation.apply(frame, PageButtonAction::AllPages);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+    navigation.presented(frame);
+    frame.targetCount = 0;
+    frame.ogn[0].available = false;
+    collectOgnFavorites(frame);
+    navigation.apply(frame);
+    frame.targetCount = 2;
+    receiveOgn(frame);
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    navigation.presented(frame);
+    // Adding or expiring OGN reception must not shift a fixed clock to another page.
+    frame.ogn[0].available = false;
+    collectOgnFavorites(frame);
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    receiveOgn(frame);
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    navigation.apply(frame, PageButtonAction::Automatic);
+    assert(frame.manualPage < 0 && displayPage(frame).kind == DisplayPageKind::Radar);
+    frame.elapsedMs += 30000;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    frame.elapsedMs += 30000;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    frame.targetCount = 0;
+    frame.ogn[0].available = false;
+    collectOgnFavorites(frame);
+    frame.elapsedMs = 0;
+    navigation.apply(frame);
+    assert(frame.manualPage < 0 && displayPage(frame).kind == DisplayPageKind::Widgets);
+  }
+  {
+    Snapshot frame;
+    configureOgn(frame);
+    frame.config.widgets.forecast = false;
+    frame.config.widgets.clock = true;
+    PageNavigation navigation;
+    navigation.apply(frame);
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    navigation.presented(frame);
+    receiveOgn(frame);
+    navigation.apply(frame);
+    assert(frame.manualPage < 0 && displayPage(frame).kind == DisplayPageKind::Ogn);
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    navigation.apply(frame, PageButtonAction::AllPages);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    navigation.presented(frame);
+    frame.targetCount = 1;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    navigation.apply(frame, PageButtonAction::Automatic);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    frame.elapsedMs += 30000;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    frame.now += OGN_TTL_SECONDS;
+    collectOgnFavorites(frame);
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    frame.targetCount = 0;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    // Long-hold protection also survives a reception-free period.
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::AllPages);
+    navigation.presented(frame);
+    frame.targetCount = 1;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    navigation.apply(frame, PageButtonAction::Automatic);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+  }
+  {
+    Snapshot frame;
+    configureOgn(frame);
+    frame.config.widgets.slots[0].station = 47800;
+    frame.targetCount = 1;
+    PageNavigation navigation;
+    navigation.apply(frame);
+    navigation.presented(frame);
+    receiveOgn(frame);
+    navigation.apply(frame);
+    assert(frame.manualPage < 0 && displayPage(frame).kind == DisplayPageKind::Ogn);
+    navigation.presented(frame);
+    frame.targetCount = 0;
+    navigation.apply(frame);
+    frame.targetCount = 1;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    // Commands queued during a refresh retain their order.
+    navigation.apply(frame, PageButtonAction::AllPages);
+    navigation.apply(frame, PageButtonAction::Next);
+    navigation.apply(frame, PageButtonAction::Previous);
+    navigation.apply(frame, PageButtonAction::Automatic);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+  }
+  {
+    Snapshot frame;
+    configureOgn(frame);
+    receiveOgn(frame);
+    frame.config.widgets.slots[0].station = 47800;
+    frame.config.widgets.clock = true;
+    frame.targetCount = 3;
+    frame.manualPage = 1;
+    auto header = receptionHeader(frame);
+    assert(header.radarCount == 3 && !strcmp(header.ognNames, "Alex"));
+    frame.manualPage = 0;
+    header = receptionHeader(frame);
+    assert(!header.radarCount && !header.ognNames[0]);
+    frame.manualPage = 4;
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    header = receptionHeader(frame);
+    assert(header.radarCount == 3 && !header.ognNames[0]);
+    frame.manualPage = 5;
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    header = receptionHeader(frame);
+    assert(header.radarCount == 3 && !strcmp(header.ognNames, "Alex"));
+    frame.manualPage = 0;
+    frame.notice.visible = true;
+    header = receptionHeader(frame);
+    assert(header.radarCount == 3 && !strcmp(header.ognNames, "Alex"));
+    frame.notice.visible = false;
+    frame.manualPage = 1;
+    frame.config.favorites[0].label[0] = '\0';
+    header = receptionHeader(frame);
+    assert(!strcmp(header.ognNames, "FLARM:ABC123"));
+    strcpy(frame.config.favorites[2].label, "Ben");
+    frame.ognOrder[1] = 2;
+    frame.ognCount = 2;
+    header = receptionHeader(frame);
+    assert(!strcmp(header.ognNames, "FLARM:ABC123, Ben"));
+    frame.ognCount = 0;
+    frame.targetCount = 0;
+    header = receptionHeader(frame);
+    assert(!header.radarCount && !header.ognNames[0]);
   }
   for (uint16_t seconds : {10, 30, 120}) {
     WidgetSettings config;

@@ -18,6 +18,77 @@ static Pixels image(const flat::Snapshot& snapshot, flat::DisplayBackgroundState
   return pixels;
 }
 
+static bool sameArea(const Pixels& a, const Pixels& b, int x, int y, int width, int height) {
+  for (int row = y; row < y+height; ++row)
+    for (int column = x; column < x+width; ++column) {
+      const auto mask = 0x80 >> (column%8);
+      if ((a[row*100+column/8] & mask) != (b[row*100+column/8] & mask)) return false;
+    }
+  return true;
+}
+
+static void checkBackground(flat::Snapshot snapshot);
+
+static void checkReceptionHeaders() {
+  flat::Snapshot frame;
+  frame.config.widgets.slots[0].station = 47800;
+  frame.config.widgets.clock = true;
+  frame.config.ogn[0].enabled = true;
+  strcpy(frame.config.ogn[0].callsign, "FLRABC123");
+  strcpy(frame.config.favorites[0].match, "FLARM:ABC123");
+  strcpy(frame.config.favorites[0].label, "Alex");
+  frame.now = 1800000000;
+  frame.ogn[0].available = true;
+  frame.ogn[0].timestamp = frame.now;
+  for (int page : {1, 2, 3, 5, 6}) {
+    frame.manualPage = page;
+    frame.ognCount = frame.targetCount = 0;
+    const Pixels empty = image(frame);
+    frame.ognCount = 1;
+    const Pixels ogn = image(frame);
+    assert(!sameArea(empty, ogn, 0, 0, 800, 54));
+    strcpy(frame.config.favorites[0].label, "Ben");
+    const Pixels renamed = image(frame);
+    assert(!sameArea(ogn, renamed, 0, 0, 800, 54));
+    strcpy(frame.config.favorites[0].label, "Alex");
+    frame.targetCount = 2;
+    const Pixels both = image(frame);
+    assert(!sameArea(ogn, both, 0, 0, 800, 54));
+    frame.targetCount = 3;
+    assert(!sameArea(both, image(frame), 0, 0, 800, 54));
+    if (flat::displayPage(frame).kind != flat::DisplayPageKind::Status)
+      checkBackground(frame);
+    if (flat::displayPage(frame).kind == flat::DisplayPageKind::Widgets)
+      assert(sameArea(empty, both, 0, 54, 800, 410));
+    if (flat::displayPage(frame).kind == flat::DisplayPageKind::Clock) {
+      assert(sameArea(empty, both, 0, 0, 440, 480));
+      assert(sameArea(empty, both, 440, 140, 360, 340));
+    }
+  }
+  frame.manualPage = 0;
+  frame.targetCount = 1;
+  frame.ognCount = 0;
+  const Pixels radar = image(frame);
+  frame.ognCount = 1;
+  assert(sameArea(radar, image(frame), 0, 0, 800, 54));
+  frame.manualPage = 4;
+  assert(flat::displayPage(frame).kind == flat::DisplayPageKind::Ogn);
+  const Pixels ognPage = image(frame);
+  strcpy(frame.config.favorites[0].label, "Ben");
+  assert(sameArea(ognPage, image(frame), 0, 0, 800, 54));
+  frame.targetCount = 2;
+  assert(!sameArea(ognPage, image(frame), 0, 0, 800, 54));
+  frame.notice.visible = true;
+  strcpy(frame.notice.text, "Testnachricht");
+  frame.targetCount = frame.ognCount = 0;
+  const Pixels notice = image(frame);
+  frame.targetCount = frame.ognCount = 1;
+  const Pixels receivedNotice = image(frame);
+  assert(!sameArea(notice, receivedNotice, 300, 0, 500, 60));
+  assert(sameArea(notice, receivedNotice, 0, 61, 800, 419));
+  checkBackground(frame);
+}
+
 static void checkBackground(flat::Snapshot snapshot) {
   snapshot.config.background = flat::DisplayBackground::White;
   const Pixels light = image(snapshot);
@@ -106,6 +177,7 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
 
 int main(int argc, char** argv) {
   checkPageBackground();
+  checkReceptionHeaders();
   {
     flat::Snapshot clock;
     clock.config.widgets.forecast = false;
@@ -346,9 +418,9 @@ int main(int argc, char** argv) {
     const Pixels forecastWithReception = image(manual);
     assert(forecastWithReception != occupiedRadar);
     manual.targetCount = 0;
-    assert(image(manual) == forecastWithReception);
+    assert(sameArea(image(manual), forecastWithReception, 0, 54, 800, 410));
     manual.elapsedMs = 120000;
-    assert(image(manual) == forecastWithReception);
+    assert(sameArea(image(manual), forecastWithReception, 0, 54, 800, 410));
     manual.forecast.days[0].winds[1].speed += 25;
     assert(image(manual) != forecastWithReception);
     manual.notice.visible = true;
