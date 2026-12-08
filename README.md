@@ -11,7 +11,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Testfirmware **0.7.5-flat.18** basiert direkt auf dem
+Die native ESP-IDF-Firmware **0.7.5-flat.18 (Beta)** basiert direkt auf dem
 gesicherten Stand **flat.12** (`ffa757d55b51ba0d9981e29f88d1a6f51cdd8c87`)
 und **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
@@ -21,7 +21,9 @@ Wettervorhersage und Wolkenverteilung.
 **Die urspruenglichen Bodenstations-Firmwareupdates sind
 gesperrt**, damit keine Heltec-Firmware das XIAO ueberschreibt.
 
-**Status:** Software-Build und Tests ersetzen keinen Versuch am echten Board.
+**Status: Beta.** Die flat.18 wurde am Board ausprobiert und als funktionierend
+bestaetigt. Die getestete Firmwaredatei bleibt unveraendert. Das ist keine
+vollstaendige Hardwarefreigabe. Software-Build und Tests ersetzen keinen Versuch am eigenen Board.
 Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
@@ -48,7 +50,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.18](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Betaimage flat.18](firmware/usb/xiao-flat-all-in-one.bin)
 mit RAM-, TLS-/Light-Sleep-Korrektur, festem Hintergrund auch beim Teilrefresh
 und Wetterbericht, Wolkenverteilung, OGN-Favoriten mit Hoehenangabe,
 manueller GPIO3-Seitensteuerung auch bei ntfy sowie der nur manuell
@@ -58,16 +60,18 @@ unter `firmware/usb/`.
 Es basiert direkt auf dem gesicherten Stand **flat.12** und enthaelt die
 nachfolgend beschriebene Empfangs-/Tastersteuerung sowie OGN-/RADAR-Hinweise
 in der Kopfzeile. Der Funk-/FANET-Code bleibt unveraendert; keine Karten,
-weiteren Netzwerkabrufe oder neuen Tasks. Hauptzweig und Sicherungszweig
-behalten die Ausgangsversion. Die kompakten Widget-/Favoriten-Editoren
+weiteren Netzwerkabrufe oder neuen Tasks. `main` enthaelt diese Beta;
+`backup/ausgangsversion-2026-12-08` behaelt die Ausgangsversion flat.12.
+Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
 mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.18** aus Quellcommit
 `da30c14e56c3b366fb15c58118ee9e4fde332f92` im erfolgreichen
 [Firmware-Build](https://github.com/AJ-alexx/xiaoBreezeGSflat/actions/runs/48116379167)
-gebaut und ist noch nicht
-am Board getestet. TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
+gebaut und anschliessend am Board als funktionierend bestaetigt.
+Die Beta-Kennzeichnung aendert weder die BIN-Datei noch die eingebettete
+Versionsnummer. TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Stack-Budgets, Partitionsgroessen, Komplettimage und Pruefsumme wurden
 geprueft. Fuer diesen PSRAM-Build fehlt weiterhin eine kalibrierte Messung
