@@ -414,25 +414,7 @@ tr.detail td { padding: 0 16px 16px !important; background: var(--surface-2); wh
 
 /* --- forms ------------------------------------------------------------------- */
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 14px; }
-.settings-group { margin: 14px 0; border: 1px solid var(--border); border-radius: 10px; min-width: 0; }
-.settings-group > summary { padding: 14px; cursor: pointer; background: var(--surface-2); border-radius: 10px; }
-.settings-group[open] > summary { border-bottom: 1px solid var(--border); border-radius: 10px 10px 0 0; }
-.settings-count { display: inline-block; margin-left: 12px; color: var(--muted); font-size: 0.8rem; }
-.settings-content { padding: 14px; }
-.settings-entry { margin: 10px 0; border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
-.settings-entry > summary { display: flex; align-items: center; gap: 10px; padding: 12px; cursor: pointer; list-style: none; }
-.settings-entry > summary::-webkit-details-marker { display: none; }
-.settings-entry > summary::after { content: "+"; margin-left: auto; font-size: 1.4rem; color: var(--accent); }
-.settings-entry[open] { border-color: var(--accent); }
-.settings-entry[open] > summary { background: var(--accent-soft); border-bottom: 1px solid var(--border); }
-.settings-entry[open] > summary::after { content: "-"; }
-.settings-number { flex: 0 0 30px; text-align: center; padding: 5px 0; border-radius: 6px; background: var(--surface-2); font-weight: 700; }
-.settings-entry-title { display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
-.settings-entry-title small { color: var(--muted); font-size: 0.8rem; }
-.settings-entry-content { padding: 14px; }
-.settings-close { margin-top: 12px; }
-.display-actions { position: sticky; bottom: 0; padding: 10px 0; background: var(--surface); z-index: 2; }
-.settings-entry .form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.display-favorite { margin: 14px 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field.full { grid-column: 1 / -1; }
 .field > label, .field-label { font-size: 0.82rem; color: var(--muted); font-weight: 550; }

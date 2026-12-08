@@ -16,6 +16,6 @@ endfunction()
 
 add_subdirectory("${ROOT}/components/widget_svg" widget_svg)
 add_executable(widget_svg_test "${ROOT}/tests/widget_svg_test.cpp")
-target_link_libraries(widget_svg_test PRIVATE widget_svg plutovg)
+target_link_libraries(widget_svg_test PRIVATE widget_svg)
 target_compile_features(widget_svg_test PRIVATE cxx_std_17)
 target_compile_options(widget_svg_test PRIVATE -UNDEBUG)

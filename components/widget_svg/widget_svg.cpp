@@ -1,50 +1,11 @@
 #include "widget_svg.h"
 
 #include <lunasvg.h>
-#include <plutovg.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
 namespace flat {
-
-bool decodeMapTile(const void* png, size_t length, uint8_t* mono,
-                   char* error, size_t errorSize) {
-  const auto* bytes = static_cast<const uint8_t*>(png);
-  const uint8_t signature[] = {137, 80, 78, 71, 13, 10, 26, 10};
-  if (!png || !mono || length < 33 || length > 262144 ||
-      memcmp(bytes, signature, sizeof(signature)) || memcmp(bytes+12, "IHDR", 4) ||
-      bytes[16] || bytes[17] || bytes[18] != 1 || bytes[19] ||
-      bytes[20] || bytes[21] || bytes[22] != 1 || bytes[23]) {
-    snprintf(error, errorSize, "Kachel ist kein 256x256-PNG");
-    return false;
-  }
-  auto* surface = plutovg_surface_load_from_image_data(png, int(length));
-  if (!surface) {
-    snprintf(error, errorSize, "Karten-PNG konnte nicht dekodiert werden");
-    return false;
-  }
-  const auto* data = reinterpret_cast<const uint32_t*>(plutovg_surface_get_data(surface));
-  const int stride = plutovg_surface_get_stride(surface)/4;
-  const auto dark = [&](int x, int y) {
-    const uint32_t pixel = data[y*stride+x];
-    const unsigned alpha = pixel >> 24;
-    const unsigned gray = (77*((pixel >> 16) & 255)+150*((pixel >> 8) & 255)+
-                           29*(pixel & 255))/256+255-alpha;
-    return gray < 205;
-  };
-  memset(mono, 0, 8192);
-  for (int y = 0; y < 256; ++y) {
-    for (int x = 0; x < 256; ++x) {
-      if (!dark(x, y)) continue;
-      const bool interior = x && y && x < 255 && y < 255 &&
-          dark(x-1, y) && dark(x+1, y) && dark(x, y-1) && dark(x, y+1);
-      if (!interior) mono[y*32+x/8] |= 0x80 >> (x & 7);
-    }
-  }
-  plutovg_surface_destroy(surface);
-  return true;
-}
 
 bool prepareWidgetSvg(std::string& svg, char* error, size_t errorSize) {
   const auto fail = [&](const char* reason) {

@@ -62,35 +62,19 @@ static void ageText(char* out, size_t size, uint32_t ageMs) {
   else snprintf(out, size, "vor %lumin", static_cast<unsigned long>(ageMs / 60000));
 }
 
-static void boldLine(Adafruit_GFX& g, int x1, int y1, int x2, int y2) {
-  g.drawLine(x1, y1, x2, y2, BLACK);
-  g.drawLine(x1+1, y1, x2+1, y2, BLACK);
-  g.drawLine(x1, y1+1, x2, y2+1, BLACK);
-}
-
-static void mapBackground(Adafruit_GFX& g, const MapImage& map, int x, int y) {
-  if (!map.pixels) return;
-  for (int row = 0; row < map.view.height; ++row)
-    for (int column = 0; column < map.view.width; ++column)
-      if (((row+column) & 1) == 0 &&
-          (map.pixels[row*MAP_STRIDE+column/8] & (0x80 >> (column & 7))))
-        g.drawPixel(x+column, y+row, BLACK);
-}
-
 static void drawAircraft(Adafruit_GFX& g, int x, int y, uint8_t aircraft, float heading) {
   if (aircraft == 1) {
     g.fillCircle(x, y-3, 12, BLACK);
     g.fillRect(x-13, y-2, 27, 16, WHITE);
     g.fillCircle(x, y, 8, WHITE);
-    boldLine(g, x-11, y-2, x, y+10);
-    boldLine(g, x+11, y-2, x, y+10);
+    g.drawLine(x-11, y-2, x, y+10, BLACK);
+    g.drawLine(x+11, y-2, x, y+10, BLACK);
     g.fillCircle(x, y+8, 2, BLACK);
-    boldLine(g, x, y+10, x, y+14);
+    g.drawLine(x, y+10, x, y+14, BLACK);
   } else if (aircraft == 2) {
     g.drawTriangle(x, y-12, x-12, y+2, x+12, y+2, BLACK);
-    g.drawTriangle(x, y-10, x-10, y+1, x+10, y+1, BLACK);
-    boldLine(g, x, y-10, x, y+13);
-    boldLine(g, x-5, y+6, x+5, y+6);
+    g.drawLine(x, y-10, x, y+13, BLACK);
+    g.drawLine(x-5, y+6, x+5, y+6, BLACK);
   } else {
     const double a = (isfinite(heading) ? heading : 0) * 3.14159265358979323846 / 180;
     auto wingPoint = [&](int px, int py) -> Point {
@@ -100,9 +84,10 @@ static void drawAircraft(Adafruit_GFX& g, int x, int y, uint8_t aircraft, float 
     const Point nose = wingPoint(0, -13), tail = wingPoint(0, 12);
     const Point left = wingPoint(-12, 2), right = wingPoint(12, 2);
     const Point tl = wingPoint(-5, 10), tr = wingPoint(5, 10);
-    boldLine(g, nose.x, nose.y, tail.x, tail.y);
-    boldLine(g, left.x, left.y, right.x, right.y);
-    boldLine(g, tl.x, tl.y, tr.x, tr.y);
+    g.drawLine(nose.x, nose.y, tail.x, tail.y, BLACK);
+    g.drawLine(nose.x+1, nose.y, tail.x+1, tail.y, BLACK);
+    g.drawLine(left.x, left.y, right.x, right.y, BLACK);
+    g.drawLine(tl.x, tl.y, tr.x, tr.y, BLACK);
     if (aircraft == 6) {
       g.drawCircle(x, y, 9, BLACK);
     } else if (aircraft == 3) {
@@ -114,16 +99,16 @@ static void drawAircraft(Adafruit_GFX& g, int x, int y, uint8_t aircraft, float 
 }
 
 static void drawPedestrian(Adafruit_GFX& g, int x, int y) {
-  g.fillCircle(x+2, y-11, 4, BLACK);
-  boldLine(g, x+1, y-6, x-2, y+2);
-  boldLine(g, x+2, y-6, x-1, y+2);
-  boldLine(g, x, y-3, x-7, y);
-  boldLine(g, x-7, y, x-10, y-4);
-  boldLine(g, x+1, y-3, x+7, y+1);
-  boldLine(g, x+7, y+1, x+10, y-1);
-  boldLine(g, x-2, y+2, x-7, y+12);
-  boldLine(g, x-2, y+2, x+5, y+7);
-  boldLine(g, x+5, y+7, x+8, y+13);
+  g.fillCircle(x+2, y-11, 3, BLACK);
+  g.drawLine(x+1, y-6, x-2, y+2, BLACK);
+  g.drawLine(x+2, y-6, x-1, y+2, BLACK);
+  g.drawLine(x, y-3, x-7, y, BLACK);
+  g.drawLine(x-7, y, x-10, y-4, BLACK);
+  g.drawLine(x+1, y-3, x+7, y+1, BLACK);
+  g.drawLine(x+7, y+1, x+10, y-1, BLACK);
+  g.drawLine(x-2, y+2, x-7, y+12, BLACK);
+  g.drawLine(x-2, y+2, x+5, y+7, BLACK);
+  g.drawLine(x+5, y+7, x+8, y+13, BLACK);
 }
 
 static void weatherSummary(char* out, size_t size, const Weather& weather) {
@@ -191,7 +176,6 @@ static void radar(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layou
     return;
   }
   constexpr int cx = 225, cy = 282, radius = 140;
-  fitText(g, 14, 70, "RADAR | NORD OBEN | Ziele kraeftig markiert", 440);
   for (int ring = 1; ring <= 4; ++ring) g.drawCircle(cx, cy, radius*ring/4, BLACK);
   for (int offset = -radius; offset <= radius; offset += 10) {
     g.drawPixel(cx+offset, cy, BLACK);
@@ -203,28 +187,23 @@ static void radar(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layou
   smallText(g, cx+radius+12, cy-3, "O");
   char scale[40];
   snprintf(scale, sizeof(scale), "AUTOZOOM  RADIUS %.0f km", layout.rangeKm);
-  g.fillRect(14, 131, 438, 12, WHITE);
   smallText(g, 14, 134, scale);
   drawTrails(g, snapshot, layout);
   for (const RangeLabel& label : layout.ranges) {
     g.fillRect(label.rect.x, label.rect.y, label.rect.w, label.rect.h, WHITE);
     smallText(g, label.rect.x+4, label.rect.y+4, label.text, label.scale);
   }
-  g.fillCircle(cx, cy, 11, WHITE);
-  g.fillRect(cx-23, cy+11, 48, 10, WHITE);
   g.fillTriangle(cx, cy-7, cx-6, cy+5, cx+6, cy+5, BLACK);
   smallText(g, cx-21, cy+12, "Station");
 
   for (int i = 0; i < snapshot.targetCount; ++i) {
     const Point p = layout.points[i];
-    g.fillCircle(p.x, p.y, 18, WHITE);
     if (isPedestrian(snapshot.targets[i])) {
       drawPedestrian(g, p.x, p.y);
     } else if (snapshot.targets[i].airborne || snapshot.targets[i].aircraft != 0) {
       drawAircraft(g, p.x, p.y, snapshot.targets[i].aircraft, snapshot.targets[i].heading);
     } else {
-      g.fillRect(p.x-6, p.y-6, 13, 13, BLACK);
-      g.fillRect(p.x-3, p.y-3, 7, 7, WHITE);
+      g.drawRect(p.x-5, p.y-5, 11, 11, BLACK);
     }
   }
   int hiddenLabels = 0;
@@ -570,6 +549,7 @@ static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
   g.drawRoundRect(16, 116, 766, 44, 7, BLACK);
   titleText(g, 30, 146, "Modellbedeckung nach Wolkenschichten");
   const char* layers[] = {"hoch", "mittel", "tief"};
+  const char* heights[] = {"ab ca. 8 km", "ca. 3-8 km", "bis ca. 3 km"};
   for (int column = 0; column < 6; ++column) {
     const int x = 174+column*100;
     snprintf(line, sizeof(line), "%02d Uhr", FORECAST_CLOUD_HOURS[column]);
@@ -589,7 +569,8 @@ static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
       smallText(g, x+28, 389, clouds.source == ForecastSource::IconD2 ? "D2" : "EU");
   }
   for (int row = 0; row < 3; ++row) {
-    titleText(g, 18, 238+row*60, layers[row]);
+    titleText(g, 18, 230+row*60, layers[row]);
+    smallText(g, 18, 240+row*60, heights[row], 2);
   }
   titleText(g, 16, 422, "Bedeckung");
   for (int i = 0; i < 5; ++i) {
@@ -599,7 +580,7 @@ static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
     snprintf(line, sizeof(line), "%d%%", i*25);
     smallText(g, x+44, 408, line, 2);
   }
-  smallText(g, 16, 443, "Raster = Bedeckung | Modellschichten, keine gemessene Wolkenbasis");
+  smallText(g, 16, 443, "H\xc3\xb6hen: grobe Modellbereiche | Raster = Bedeckung, keine genaue Wolkenbasis");
 }
 
 static void extraForecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
@@ -936,86 +917,6 @@ static void ognList(Adafruit_GFX& g, const Snapshot& snapshot, bool compact) {
   }
 }
 
-static void ognMapPage(Adafruit_GFX& g, const Snapshot& snapshot, int index) {
-  const auto& favorite = snapshot.config.favorites[index];
-  const auto& position = snapshot.ogn[index];
-  const bool fresh = ognFresh(position, snapshot.now);
-  char line[96], age[20];
-  fitText(g, 14, 70, fresh ? "OGN-KARTE | letzte gemeldete Position" :
-          "Keine frische OGN-Position fuer diesen Favoriten", 510, 1);
-  g.drawRect(13, 93, 514, 354, BLACK);
-  if (fresh && snapshot.map.pixels) {
-    mapBackground(g, snapshot.map, 14, 94);
-    const auto point = mapPixel(snapshot.map.view, position.lat, position.lon);
-    const int x = 14+int(lround(point.x)), y = 94+int(lround(point.y));
-    if (point.x >= 18 && point.x < MAP_WIDTH-18 && point.y >= 18 && point.y < MAP_HEIGHT-18) {
-      g.fillCircle(x, y, 18, WHITE);
-      if (position.state == OgnFlightState::Ground) {
-        g.fillRect(x-9, y-9, 19, 19, BLACK);
-        g.fillRect(x-5, y-5, 11, 11, WHITE);
-      }
-      else {
-        g.fillCircle(x, y, 12, BLACK);
-        g.fillCircle(x, y, 8, WHITE);
-        g.fillCircle(x, y, 4, BLACK);
-      }
-      snprintf(line, sizeof(line), "%d", index+1);
-      g.fillRoundRect(x+14, y-27, 24, 20, 3, BLACK);
-      smallText(g, x+20, y-24, line, 2, WHITE);
-    }
-    g.fillRect(489, 101, 28, 24, WHITE);
-    smallText(g, 498, 108, "N", 2);
-    const double metres = MAP_CIRCUMFERENCE*cos(position.lat*3.14159265358979323846/180)/
-        double(256U << snapshot.map.view.zoom)*snapshot.map.view.step;
-    g.fillRect(23, 410, 143, 28, WHITE);
-    g.drawFastHLine(30, 419, 100, BLACK);
-    g.drawFastVLine(30, 415, 9, BLACK);
-    g.drawFastVLine(130, 415, 9, BLACK);
-    snprintf(line, sizeof(line), "%.1f km", metres/10);
-    smallText(g, 30, 427, line);
-  } else {
-    fitText(g, 34, 220, fresh ? snapshot.map.error : "Keine Position unter 3 Minuten verfuegbar", 470, 1);
-    smallText(g, 34, 242, "Es wird keine alte Position als aktuell angezeigt.");
-  }
-  if (snapshot.map.error[0] && snapshot.map.pixels)
-    fitText(g, 14, 450, snapshot.map.error, 510);
-  g.drawFastVLine(538, 63, 394, BLACK);
-  snprintf(line, sizeof(line), "%d  %.32s", index+1,
-           favorite.label[0] ? favorite.label : favorite.match);
-  fitText(g, 550, 72, line, 238, 2);
-  fitText(g, 550, 104, snapshot.config.ogn[index].callsign, 230);
-  const char* flight = !fresh ? "KEINE FRISCHEN DATEN" :
-      position.state == OgnFlightState::Flying ? "FLUG GEMELDET" :
-      position.state == OgnFlightState::Ground ? "BODEN GEMELDET" : "FLUGSTATUS UNBEKANNT";
-  g.fillRoundRect(550, 126, 234, 23, 3, BLACK);
-  smallText(g, 558, 134, flight, 1, WHITE);
-  smallText(g, 550, 164, "Gemeldete Hoehe MSL");
-  if (fresh && position.hasAltitude) snprintf(line, sizeof(line), "%.0f m", position.altitude);
-  else snprintf(line, sizeof(line), "--");
-  titleText(g, 550, 203, line, 18);
-  if (fresh) {
-    ageText(age, sizeof(age), uint32_t(std::max(int64_t(0), snapshot.now-position.timestamp))*1000);
-    snprintf(line, sizeof(line), "Position %s", age);
-    fitText(g, 550, 219, line, 235);
-    snprintf(line, sizeof(line), "%.4f / %.4f", position.lat, position.lon);
-    fitText(g, 550, 245, line, 235);
-  }
-  g.drawFastHLine(550, 274, 234, BLACK);
-  smallText(g, 550, 285, "WEITERE FAVORITEN");
-  int row = 0;
-  for (int i = 0; i < FAVORITES; ++i) {
-    if (i == index || !snapshot.config.ogn[i].enabled) continue;
-    const auto& other = snapshot.config.favorites[i];
-    snprintf(line, sizeof(line), "%d %.24s", i+1, other.label[0] ? other.label : other.match);
-    fitText(g, 550, 308+row*28, line, 230);
-    if (ognFresh(snapshot.ogn[i], snapshot.now))
-      ageText(age, sizeof(age), uint32_t(std::max(int64_t(0), snapshot.now-snapshot.ogn[i].timestamp))*1000);
-    else snprintf(age, sizeof(age), "keine frische Pos.");
-    smallText(g, 562, 319+row*28, age);
-    ++row;
-  }
-}
-
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
   const WidgetPage page = displayPage(snapshot);
   const bool radarPage = page.kind == DisplayPageKind::Radar;
@@ -1072,7 +973,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   } else if (page.kind == DisplayPageKind::Widgets) {
     widgetDashboard(g, snapshot, page);
   } else if (page.kind == DisplayPageKind::Ogn) {
-    ognMapPage(g, snapshot, page.slots[0]);
+    ognList(g, snapshot, false);
   } else if (page.kind == DisplayPageKind::Status) {
     statusDashboard(g, snapshot);
   } else {
@@ -1082,8 +983,9 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   g.drawFastHLine(0, 464, 800, BLACK);
   smallText(g, 14, 470, page.kind == DisplayPageKind::Status ?
       "Nur manuell | Kurz: weiter | >3s halten: Automatik | Signal = letztes Paket, kein Reichweitentest" :
-      page.kind == DisplayPageKind::Ogn || radarPage ?
-      "(c) OpenStreetMap-Mitwirkende | openstreetmap.org/copyright | Positionen max. 3min | Kein Kollisionswarner" :
+      page.kind == DisplayPageKind::Ogn ||
+      (radarPage && radarAuxIsOgn(snapshot)) ?
+      "OGN: letzte gemeldete Hoehe MSL, kein AGL | Ablauf 3min | Kein Kollisionswarner" :
       forecast || extra ?
       "DWD / Open-Meteo (CC BY 4.0) | Modelldaten, keine Flugwetterberatung" :
       "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");

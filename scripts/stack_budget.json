@@ -20,7 +20,6 @@
     "epaper": {},
     "forecast": {},
     "widgets": {},
-    "maps": {},
     "ntfy": {},
     "httpd": {
       "entry": "httpd_thread",
@@ -50,11 +49,11 @@
       ]
     },
     {
-      "_": "bd_net_run(): sensor updates, settings, forecast, widgets, maps and ntfy",
+      "_": "bd_net_run(): sensor updates, settings, forecast, widgets and ntfy",
       "in": "run_handed_over_call|^_Z11bd_net_call",
       "reaches": [
         "(?s)_FUN.*bdgs/ota/",
-        "(?s)bd_net_run<.*(runForecast|runWidgets|runNtfy|tileFor).*_FUN"
+        "(?s)bd_net_run<.*(runForecast|runWidgets|runNtfy).*_FUN"
       ]
     },
     {
@@ -187,8 +186,7 @@
     {
       "in": "components/(esp_http_client|tcp_transport)/",
       "reaches": [
-        "components/tcp_transport/",
-        "(?s)header\\(esp_http_client_event_t\\*\\).*bdgs/display/maps\\.cpp"
+        "components/tcp_transport/"
       ]
     },
     {

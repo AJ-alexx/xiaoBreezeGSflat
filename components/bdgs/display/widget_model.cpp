@@ -53,22 +53,9 @@ bool widgetUrl(const WidgetConfig& config, char* output, size_t capacity) {
   return length > 0 && static_cast<size_t>(length) < capacity;
 }
 
-WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs,
-                      int ognCount, bool manual) {
+WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs, int ognCount) {
   WidgetPage page;
-  const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
-  if (!manual && (targetCount || ognCount)) {
-    const int radar = targetCount ? 1 : 0;
-    page.pages = radar+ognCount;
-    page.index = (elapsedMs/interval) % page.pages;
-    if (radar && !page.index) page.kind = DisplayPageKind::Radar;
-    else {
-      page.kind = DisplayPageKind::Ogn;
-      page.slots[0] = page.index-radar;
-      page.count = 1;
-    }
-    return page;
-  }
+  if (targetCount) { page.kind = DisplayPageKind::Radar; return page; }
   int eligible[MAX_WIDGETS], count = 0;
   for (int i = 0; i < MAX_WIDGETS; ++i)
     if (config.slots[i].station) eligible[count++] = i;
@@ -77,8 +64,9 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   const int forecastPages = !config.forecast ? 0 :
       config.forecastView == ForecastView::Alternating ? 2 : 1;
   const int weatherPages = forecastPages + (config.forecast ? 1 : 0);
-  const int ognPages = ognCount;
+  const int ognPages = ognCount ? 1 : 0;
   page.pages = std::max(1, widgetPages + weatherPages + ognPages + (config.clock ? 1 : 0));
+  const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
   if (page.index < widgetPages) {
     page.kind = DisplayPageKind::Widgets;
@@ -88,8 +76,6 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
     page.kind = DisplayPageKind::Clock;
   } else if (page.index >= widgetPages+weatherPages && ognCount) {
     page.kind = DisplayPageKind::Ogn;
-    page.slots[0] = page.index-widgetPages-weatherPages;
-    page.count = 1;
   } else if (config.forecast) {
     const int index = page.index-widgetPages;
     if (index < forecastPages) {

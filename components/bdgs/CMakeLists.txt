@@ -39,7 +39,6 @@ idf_component_register(
         "display/ntfy_model.cpp"
         "display/ogn.cpp"
         "display/ogn_model.cpp"
-        "display/maps.cpp"
         "display/widgets.cpp"
         "ota/ota_gs.cpp"
         "ota/config_gs.cpp"
