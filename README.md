@@ -11,8 +11,8 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.18-newbeta** setzt auf der
-veroeffentlichten **flat.18** auf. Diese basiert direkt auf dem
+Die native ESP-IDF-Firmware **0.7.5-flat.18-neobeta** setzt auf
+**flat.18-newbeta** und der veroeffentlichten **flat.18** auf. Diese basiert direkt auf dem
 gesicherten Stand **flat.12** (`ffa757d55b51ba0d9981e29f88d1a6f51cdd8c87`)
 und **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
@@ -24,13 +24,31 @@ gesperrt**, damit keine Heltec-Firmware das XIAO ueberschreibt.
 
 **Status: neue, noch nicht am Board bestaetigte Beta.** Nur die unveraenderte
 flat.18 wurde zuvor am Board als funktionierend bestaetigt.
-`main` behaelt diesen Stand; die folgenden Aenderungen liegen nur auf `newbeta`.
+`main` behaelt diesen Stand; `newbeta` bleibt unveraendert. Die neue
+Speicherauslagerung liegt nur auf `neobeta`.
 Software-Build und Tests ersetzen keinen Versuch am eigenen Board.
 Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
 
-## newbeta: Empfang, Arbeitsteilung und Speicher
+## neobeta: Websocket-Puffer im PSRAM
+
+Die beiden Websocket-Ringpuffer mit je 16 KiB und der Ausgabepuffer mit
+8193 Bytes liegen jetzt gemeinsam in einem einmalig reservierten PSRAM-Block.
+Damit entfallen 40.961 Bytes statischer interner RAM-Belegung; fuer die
+Verwaltung bleiben wenige Zeiger intern. Ringkapazitaeten, maximale
+Nachrichtengroesse, Clientzahl und die Schutzgrenze von 16 KiB bleiben gleich.
+Task-Stacks, WLAN-Puffer und Funkverarbeitung werden nicht veraendert.
+
+Der Start meldet `Websocket buffers: 40961 bytes in PSRAM`. Fehlt der
+PSRAM-Block oder der Mutex, wird der Fehler protokolliert und der Webserver
+nicht als gestartet gemeldet. Es gibt keinen Rueckfall auf internen RAM.
+Ein Webserver-Neustart verwendet die bestehenden Puffer weiter.
+Der tatsaechliche Gewinn beim freien internen Heap und dessen groesstem Block
+muss am XIAO unter derselben Last verglichen werden; eine feste freie
+RAM-Menge oder Absturzfreiheit ist damit nicht zugesichert.
+
+## Von newbeta uebernommen: Empfang, Arbeitsteilung und Speicher
 
 - Die Funk-Task kopiert APRS-Telemetrie in einen festen Ring mit zwoelf
   Eintraegen ohne String-Allokationen. Nur der Netzwerkdienst formatiert und

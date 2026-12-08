@@ -64,11 +64,9 @@ struct WsClient {
   uint32_t stalledSinceMs;
 };
 
-static uint8_t s_reply_buf[kReplyBytes];
-static uint8_t s_event_buf[kEventBytes];
 // Replies come first: a command must not wait behind a backlog of live data, and
 // live data must not push out a reply.
-static Ring s_rings[2] = {{s_reply_buf, kReplyBytes, 0, 0}, {s_event_buf, kEventBytes, 0, 0}};
+static Ring s_rings[2] = {{nullptr, kReplyBytes, 0, 0}, {nullptr, kEventBytes, 0, 0}};
 static constexpr int kRingReply = 0;
 static constexpr int kRingEvent = 1;
 
@@ -80,7 +78,7 @@ static std::atomic<uint32_t> s_jobs_lost{0};
 static uint32_t s_dropped = 0;
 static uint32_t s_resyncs = 0;
 static uint32_t s_oversize = 0;
-static char s_frame[kMaxFrame + 1];  // HTTP server task only
+static char* s_frame = nullptr;  // HTTP server task only
 
 static void lock() { xSemaphoreTake(s_mutex, portMAX_DELAY); }
 static void unlock() { xSemaphoreGive(s_mutex); }
@@ -142,7 +140,7 @@ static size_t take_frame(int fd) {
   if (c && c->resync) {
     c->resync = false;
     s_resyncs++;
-    len = strlcpy(s_frame, "{\"resync\":true}", sizeof(s_frame));
+    len = strlcpy(s_frame, "{\"resync\":true}", kMaxFrame + 1);
   } else if (c && c->statusWanted) {
     c->statusWanted = false;
     status = true;
@@ -163,7 +161,7 @@ static size_t take_frame(int fd) {
   unlock();
   // Built when it goes out, so a client that lags behind gets the current state
   // instead of a backlog of old ones.
-  if (status) len = bd_ws_status_json(s_frame, sizeof(s_frame));
+  if (status) len = bd_ws_status_json(s_frame, kMaxFrame + 1);
   return len;
 }
 
@@ -273,9 +271,32 @@ static void schedule_job() {
   if (httpd_queue_work(s_server, send_pass, nullptr) != ESP_OK) s_job_queued_ms.store(0);
 }
 
-void bd_ws_out_begin(httpd_handle_t server) {
-  if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
+bool bd_ws_out_begin(httpd_handle_t server) {
+  if (!s_mutex) {
+    constexpr size_t bytes = kReplyBytes + kEventBytes + kMaxFrame + 1;
+    uint8_t* buffers = static_cast<uint8_t*>(
+        heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!buffers) {
+      ESP_LOGE(TAG, "Cannot allocate %u bytes of PSRAM for websocket buffers; free %u, largest block %u",
+               (unsigned)bytes,
+               (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
+               (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+      return false;
+    }
+    SemaphoreHandle_t mutex = xSemaphoreCreateMutex();
+    if (!mutex) {
+      heap_caps_free(buffers);
+      ESP_LOGE(TAG, "Cannot allocate websocket mutex");
+      return false;
+    }
+    s_rings[kRingReply].buf = buffers;
+    s_rings[kRingEvent].buf = buffers + kReplyBytes;
+    s_frame = reinterpret_cast<char*>(buffers + kReplyBytes + kEventBytes);
+    s_mutex = mutex;
+    ESP_LOGI(TAG, "Websocket buffers: %u bytes in PSRAM", (unsigned)bytes);
+  }
   s_server = server;
+  return true;
 }
 
 void bd_ws_out_add_client(int fd) {
