@@ -48,25 +48,35 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Komplettimage](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Testimage flat.18](firmware/usb/xiao-flat-all-in-one.bin)
 mit RAM-, TLS-/Light-Sleep-Korrektur, festem Hintergrund auch beim Teilrefresh
 und Wetterbericht, Wolkenverteilung, OGN-Favoriten mit Hoehenangabe,
 manueller GPIO3-Seitensteuerung auch bei ntfy sowie der nur manuell
 erreichbaren Stationsuebersicht sowie schaltbarer analoger/digitaler Uhrseite
 liegt auch direkt im Repository
 unter `firmware/usb/`.
-Es behaelt den Ein-Taster-Stand **flat.12** bei; ausschliesslich die
-Widget- und Favoriten-Editoren im Einstellungs-WLAN wurden aus der neueren
-Version uebernommen. Radar, OGN und die uebrige Firmwarelogik bleiben unveraendert.
+Es basiert direkt auf dem gesicherten Stand **flat.12** und enthaelt die
+nachfolgend beschriebene Empfangs-/Tastersteuerung sowie OGN-/RADAR-Hinweise
+in der Kopfzeile. Der Funk-/FANET-Code bleibt unveraendert; keine Karten,
+weiteren Netzwerkabrufe oder neuen Tasks. Hauptzweig und Sicherungszweig
+behalten die Ausgangsversion. Die kompakten Widget-/Favoriten-Editoren
+des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.12** aus Quellcommit
-`fc72769c4edcedf4458bd89d479239871faff193` gebaut und ist noch nicht
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.18** aus Quellcommit
+`da30c14e56c3b366fb15c58118ee9e4fde332f92` im erfolgreichen
+[Firmware-Build](https://github.com/AJ-alexx/xiaoBreezeGSflat/actions/runs/48116379167)
+gebaut und ist noch nicht
 am Board getestet. TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Stack-Budgets, Partitionsgroessen, Komplettimage und Pruefsumme wurden
 geprueft. Fuer diesen PSRAM-Build fehlt weiterhin eine kalibrierte Messung
 des internen Heaps am XIAO; das ist kein Nachweis fuer RAM-Sicherheit am Geraet.
+
+Vor dem Komplettflash die Einstellungen exportieren und anschliessend
+wieder importieren: Das Image ersetzt auch die Datenpartitionen.
+Danach Standort und aktivierten FANET-Empfang einschliesslich Displayfilter
+kontrollieren. Ein erfolgreicher Softwarebuild ersetzt keinen Empfangstest am Board.
 
 Die GitHub Action **XIAO ESP-IDF firmware** erzeugt das ZIP-Artefakt
 **xiao-flat-USB-firmware**. Daraus nur die Datei
