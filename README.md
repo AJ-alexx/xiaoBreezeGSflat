@@ -12,7 +12,8 @@ und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
 Die native ESP-IDF-Firmware **0.7.5-flat.18-neobeta** setzt auf
-**flat.18-newbeta** und der veroeffentlichten **flat.18** auf. Diese basiert direkt auf dem
+**flat.18-newbeta** und der veroeffentlichten **flat.18** auf.
+Diese basiert direkt auf dem
 gesicherten Stand **flat.12** (`ffa757d55b51ba0d9981e29f88d1a6f51cdd8c87`)
 und **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
@@ -104,34 +105,30 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Newbetaimage flat.18-newbeta](firmware/usb/xiao-flat-all-in-one.bin)
-mit RAM-, TLS-/Light-Sleep-Korrektur, festem Hintergrund auch beim Teilrefresh
-und Wetterbericht, Wolkenverteilung, OGN-Favoriten mit Hoehenangabe,
-manueller GPIO3-Seitensteuerung auch bei ntfy sowie der nur manuell
-erreichbaren Stationsuebersicht sowie schaltbarer analoger/digitaler Uhrseite
-liegt auch direkt im Repository
-unter `firmware/usb/`.
-Es setzt auf der veroeffentlichten **flat.18** auf und enthaelt die
-oben beschriebenen Entlastungen und die robustere Tastersteuerung sowie
-weiterhin OGN-/RADAR-Hinweise in der Kopfzeile. Nur die Weitergabe von
-Funkdaten an APRS wurde entkoppelt; Modemparameter und Empfangszeitfenster
-bleiben gleich. Keine neuen Kartenabrufe oder Tasks. `main` behaelt die
-bisherige flat.18; das neue Image und der neue Code liegen auf `newbeta`.
+Das fertig gebaute [USB-Neobetaimage flat.18-neobeta](firmware/usb/xiao-flat-all-in-one.bin)
+liegt direkt im Repository unter `firmware/usb/`. Es enthaelt alle oben
+beschriebenen Aenderungen aus **flat.18-newbeta** sowie die Auslagerung der
+Websocket-Puffer ins PSRAM. Displayseiten, Schriftgroessen, Ringkapazitaeten,
+Modemparameter und Empfangszeitfenster bleiben unveraendert.
+Keine neuen Kartenabrufe oder Tasks. `main` und `newbeta` bleiben
+unveraendert; dieses Image und der neue Code liegen auf `neobeta`.
 `backup/ausgangsversion-2026-12-08` behaelt die Ausgangsversion flat.12.
 Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.18-newbeta** aus Quellcommit
-`1b851a4e6f6150fafc75b1d2a09b7dc065c65bd8` lokal gebaut.
-Die automatische GitHub Action verlangt noch eine Freigabe. Fuer den lokalen
-Build wurden die festgelegten Originalbibliotheken ArduinoJson 7.4.3,
-RadioLib 8.0.0, LittleFS 1.23.4 und der festgeschriebene LunaSVG-Commit direkt
-von GitHub verwendet, da die Espressif-Komponentenregistry hier nicht
-erreichbar war. Es wurden keine Abhaengigkeitsversionen im Projekt geaendert.
-Die 42 Host-Tests, Web-JavaScript-Syntax, Stack-Budgets, Partitionsgroessen,
-8-MiB-Komplettimage, eingebettete Versionsnummer und Pruefsumme wurden
-geprueft. **newbeta ist noch nicht am Board bestaetigt.**
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.18-neobeta** aus Quellcommit
+`291c655` lokal gebaut.
+Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
+LittleFS 1.23.4 und der festgeschriebene LunaSVG-Commit kamen direkt von
+GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
+Auch der Python-Constraints-Server war nicht erreichbar; die Python-
+Buildwerkzeuge wurden ohne diesen externen Constraints-Abgleich installiert.
+Es wurden keine Firmware-Abhaengigkeitsversionen im Projekt geaendert.
+Die acht gezielten Host-Tests fuer Websocket-Puffer, Buildkonfiguration und
+Webkompatibilitaet, Stack-Budgets, Partitionsgroessen, 8-MiB-Komplettimage,
+eingebettete Versionsnummer und Pruefsumme wurden geprueft.
+**neobeta ist noch nicht am Board bestaetigt.**
 TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Fuer diesen PSRAM-Build fehlt weiterhin eine kalibrierte Messung
