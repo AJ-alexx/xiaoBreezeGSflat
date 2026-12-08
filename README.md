@@ -482,6 +482,9 @@ Die Widgets benoetigen
 zusaetzlich bis zu etwa 2,7 MB PSRAM fuer zwoelf Bildcaches. Beim ersten Build
 laedt CMake den festgelegten SVG-Renderer samt Untermodul aus GitHub.
 Der Build prueft ausserdem die Stackbudgets einschliesslich der Zusatz-Tasks.
+Der Kartendienst bleibt dabei in der Analyse der gemeinsamen HTTPS-Aufrufpfade
+enthalten. Fuer ntfy sind 9 KiB Stack vorgesehen, damit auch der konservativ
+ermittelte Bedarf von 6816 Bytes die geforderte Reserve von 20 Prozent behaelt.
 Die neue Heapbudget-Pruefung besitzt nur einen auf Heltec ohne PSRAM gemessenen
 Startverbrauch. Bei diesem XIAO mit PSRAM meldet sie deshalb ausdruecklich ein
 fehlendes kalibriertes Budget statt eine nicht zutreffende Speicherfreigabe.

@@ -383,6 +383,25 @@ int main() {
     frame.now += OGN_TTL_SECONDS;
     assert(!favoritePosition(frame, 0).available && !favoritePosition(frame, 1).available);
   }
+  {
+    Snapshot frame;
+    PageNavigation navigation;
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(frame.manualPage >= 0);
+    frame.targetCount = 1;
+    strcpy(frame.targets[0].id, "000001");
+    navigation.apply(frame);
+    assert(frame.manualPage < 0 && displayPage(frame).kind == DisplayPageKind::Radar);
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(frame.manualPage == 0);
+    frame.targetCount = 0;
+    navigation.apply(frame);
+    frame.targetCount = 1;
+    navigation.apply(frame);
+    assert(frame.manualPage == 0);
+  }
   for (uint16_t seconds : {10, 30, 120}) {
     WidgetSettings config;
     config.intervalSeconds = seconds;

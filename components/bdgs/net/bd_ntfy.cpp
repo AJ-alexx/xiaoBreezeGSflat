@@ -288,7 +288,7 @@ void ntfyBegin(bool resetSettings) {
     else ESP_LOGE("ntfy", "Invalid stored configuration; ntfy remains disabled");
   }
   storage.end();
-  if (xTaskCreate(runNtfy, "ntfy", 8192, nullptr, 1, nullptr) != pdPASS) {
+  if (xTaskCreate(runNtfy, "ntfy", 9216, nullptr, 1, nullptr) != pdPASS) {
     status("ntfy-Task konnte nicht gestartet werden");
     ESP_LOGE("ntfy", "Cannot start task");
   } else ready = true;
