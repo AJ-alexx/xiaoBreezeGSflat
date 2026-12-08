@@ -175,6 +175,17 @@ int main() {
     assert(button.poll(false, 7600) == PageButtonAction::None);
     assert(button.poll(false, 7630) == PageButtonAction::None);
     assert(button.poll(false, 7950) == PageButtonAction::Next);
+    // Contact bounce across the deadline must not split a double click.
+    assert(tap(button, 9000) == PageButtonAction::None);
+    assert(button.poll(true, 9420) == PageButtonAction::None);
+    assert(button.poll(false, 9425) == PageButtonAction::None);
+    assert(button.poll(false, 9430) == PageButtonAction::None);
+    assert(button.poll(true, 9440) == PageButtonAction::None);
+    assert(button.poll(true, 9470) == PageButtonAction::None);
+    assert(button.poll(false, 9520) == PageButtonAction::None);
+    assert(button.poll(false, 9550) == PageButtonAction::None);
+    assert(button.poll(false, 9870) == PageButtonAction::Previous);
+    assert(!button.active());
   }
   {
     Snapshot frame;
