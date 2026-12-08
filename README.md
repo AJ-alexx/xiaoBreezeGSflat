@@ -255,9 +255,11 @@ Alle Filter gelten gleichzeitig fuer Radar und Displayliste und aendern weder
 Funkempfang noch Weiterleitung oder die originalen WLAN-Tabellen.
 Keine ausgewaehlte Funkquelle oder Zielart bedeutet keine angezeigten Funkziele.
 
-Dort sind sechs
+Unter **Display / Favoriten** sind sechs
 geordnete Favoriten moeglich: `FANET:ABC123`, `FLARM:ABC123`, `ADSL:ABC123`,
 sechsstellige Hex-Adresse oder exakter empfangener Name, plus optionaler Alias.
+Die aufklappbare Uebersicht zeigt je Eintrag Namen, Adresse und OGN-Status
+sowie die Anzahl eingerichteter Favoriten. Jeweils ein Eintrag ist zum Bearbeiten offen.
 Mehrere Adressen desselben Piloten koennen in einem Feld kommagetrennt stehen,
 hoechstens eine Adresse pro Protokoll.
 Nur empfangene, aktuelle Favoriten werden oben festgehalten. Danach folgen
@@ -295,9 +297,14 @@ Dauerverbindung und keine exakte Position in diesem Moment.
 ## Wetterstation widgets
 
 Unter **Display / Wetterstation widgets** sind **zwoelf unabhaengige Eintraege**
-moeglich. Jeder hat seine eigene Stations-ID, Ansicht mit/ohne Verlauf und
+moeglich. Die aufklappbare Uebersicht zeigt Stations-ID, Darstellung, Zeitraum
+und die Anzahl eingerichteter Widgets; jeweils ein Eintrag ist zum Bearbeiten offen.
+Jeder hat seine eigene Stations-ID, Ansicht mit/ohne Verlauf und
 mit/ohne Windrose, Rueckschau
-(30-360 Minuten in 30er-Schritten), Einheit (km/h, kt, m/s) und IANA-Zeitzone.
+(30-360 Minuten in 30er-Schritten). Einheit und IANA-Zeitzone sind im vereinfachten
+Editor ausgeblendet; gespeicherte Werte bleiben erhalten, neue Eintraege verwenden
+km/h und `Europe/Berlin`. Schliessen klappt nur den Editor zu; **Display speichern**
+uebernimmt weiterhin alle Displayeinstellungen gemeinsam.
 Alle Widgets mit eingetragener ID erscheinen automatisch im Seitenwechsel;
 ein zusaetzlicher Seiten-Haken entfaellt. Alle IDs sind anfangs leer; Beispielstationen
 sind nicht fest in der Firmware hinterlegt. `47800` und `w47800` sind gleichwertig.

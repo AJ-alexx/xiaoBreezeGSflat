@@ -18,14 +18,16 @@ class DisplayWebTest(unittest.TestCase):
         script = r'''
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
+const inputHandlers = {};
+let closeSettings;
 const fields = {
   displayEnabled: { type: 'checkbox', checked: false },
   displayBackground: { value: 'white' },
   forecastView: { value: '2' },
   displayClock: { type: 'checkbox', checked: false },
   displayTitle: { value: 'Alpenblick' },
-  displayFavorites: {},
-  displayWidgets: {},
+  displayFavorites: { addEventListener: (_, callback) => { inputHandlers.favorites = callback; } },
+  displayWidgets: { addEventListener: (_, callback) => { inputHandlers.widgets = callback; } },
   widgetRadar: { value: '0' },
   widgetInterval: { value: '30' },
   widgetGrid: { type: 'checkbox', checked: false },
@@ -52,7 +54,12 @@ for (const name of ['displayFanet', 'displayFlarm', 'displayAdsl', 'displayParag
   fields[name] = { type: 'checkbox', checked: name !== 'displayFavoritesOnly' };
 }
 const messages = [], errors = [];
+const summaries = {};
 const context = {
+  document: { querySelectorAll: () => [
+    { addEventListener: (_, callback) => { closeSettings = callback; } },
+  ] },
+  setText: (key, text) => { summaries[key] = text; },
   TextEncoder, $: key => fields[key], connected: true,
   unlocked: () => true, openAuth: () => { throw Error('unexpected auth prompt'); },
   toast: message => errors.push(message),
@@ -62,13 +69,29 @@ const context = {
 };
 vm.createContext(context);
 vm.runInContext(SOURCE, context);
-const favoriteGroups = fields.displayFavorites.innerHTML.match(/<fieldset\b[\s\S]*?<\/fieldset>/g);
+const favoriteGroups = fields.displayFavorites.innerHTML.match(/<details\b[\s\S]*?<\/details>/g);
 assert.equal(favoriteGroups.length, 6);
 for (let i = 1; i <= 6; ++i) {
   assert(favoriteGroups[i - 1].includes(`id="displayFavorite${i}"`));
   assert(favoriteGroups[i - 1].includes(`id="displayOgn${i}" type="checkbox"`));
   assert(favoriteGroups[i - 1].includes(`id="displayOgnId${i}"`));
+  assert(favoriteGroups[i - 1].includes('name="display-favorite"'));
 }
+assert(!fields.displayWidgets.innerHTML.includes('<label for="widgetUnit'));
+assert(!fields.displayWidgets.innerHTML.includes('<label for="widgetTimezone'));
+assert(fields.displayWidgets.innerHTML.includes('id="widgetUnit1" type="hidden" value="0"'));
+assert(fields.displayWidgets.innerHTML.includes('name="display-widget"'));
+inputHandlers.favorites();
+assert.equal(summaries.favoriteTitle1, 'Pilot 1');
+assert.equal(summaries.displayFavoriteCount, '6 / 6 eingerichtet');
+assert.equal(summaries.displayWidgetCount, '0 / 12 eingerichtet');
+let focused = false;
+const entry = { open: true, querySelector: () => ({ focus: () => { focused = true; } }) };
+closeSettings({ target: { closest: () => ({ closest: () => entry }) } });
+assert.equal(entry.open, false);
+assert.equal(focused, true);
+assert.equal(fields.displayFavorite1.value, 'FANET:000001');
+assert.equal(messages.length, 0);
 assert(!fields.displayWidgets.innerHTML.includes('widgetPage'));
 save();
 assert.equal(messages.length, 1);
@@ -81,6 +104,8 @@ assert.equal(messages[0].forecastView, 2);
 assert.equal(messages[0].displayClock, false);
 assert.equal(messages[0].displayFavoritesOnly, false);
 assert.equal(messages[0].displayFanet, true);
+assert.equal(messages[0].widgetUnit1, 0);
+assert.equal(messages[0].widgetTimezone1, 'Europe/Berlin');
 assert(!('widgetPage1' in messages[0]));
 for (let i = 1; i <= 6; i++) {
   assert.equal(messages[0][`displayFavorite${i}`], `FANET:00000${i}`);
@@ -132,6 +157,11 @@ assert.equal(messages.length, 4);
 assert.equal(messages[3].widgetId12, 'w47800');
 assert.equal(messages[3].widgetRadar, 12);
 assert.equal(messages[3].widgetStyle12, 3);
+inputHandlers.widgets();
+assert.equal(summaries.widgetTitle12, 'Station w47800');
+assert.equal(summaries.widgetSummary12, 'Windrose · 120 Minuten');
+assert.equal(summaries.widgetRadarOption12, 'Widget 12 · Station w47800');
+assert.equal(summaries.displayWidgetCount, '1 / 12 eingerichtet');
 assert(Buffer.byteLength(JSON.stringify(messages[3])) < 8192);
 fields.widgetId12.value = 'https://other.invalid/widget/47800';
 save();
@@ -144,9 +174,12 @@ fields.widgetMinutes12.value = '31';
 save();
 assert.equal(messages.length, 4);
 fields.widgetMinutes12.value = '360';
+fields.widgetUnit12.value = '2';
 fields.widgetTimezone12.value = 'Etc/GMT+1';
 save();
 assert.equal(messages.length, 5);
+assert.equal(messages.at(-1).widgetUnit12, 2);
+assert.equal(messages.at(-1).widgetTimezone12, 'Etc/GMT+1');
 fields.displayBackground.value = 'black';
 for (const view of ['0', '1', '2']) {
   fields.forecastView.value = view;
@@ -171,9 +204,9 @@ fields.displayOgnId1.value = ' flrabc123 ';
 save();
 assert.equal(messages.at(-1).displayOgn1, true);
 assert.equal(messages.at(-1).displayOgnId1, 'FLRABC123');
-context.setText = () => {};
 vm.runInContext('onDisplayConfig('+JSON.stringify(messages.at(-1))+')', context);
 assert.equal(fields.displayOgn1.checked, true);
+assert.equal(summaries.favoriteSummary1, 'FANET:ABC123,FLARM:DEF456,ADSL:123456 · OGN aktiv');
 let count = messages.length;
 fields.displayOgnId1.value = 'FLRABC123/FLR000001';
 save();

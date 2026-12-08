@@ -535,14 +535,14 @@
           <label class="check"><input type="checkbox" id="displayOtherTargets"><span class="text">Sonstige Bodenziele</span></label>
         </div>
       </div>
-      <label class="check"><input type="checkbox" id="displayFavoritesOnly"><span class="text">Nur Favoriten anzeigen</span></label>
       <p class="hint">Alle Filter sind frei kombinierbar und aendern nur Radar und Displayliste,
         nicht den Funkempfang oder die Weiterleitung. Ohne passende Ziele folgen Internet-Widgets / Wetterbericht.</p>
       <p class="hint">Die Dreitagesvorhersage verwendet die gespeicherten Stationskoordinaten.
         Wetter und Bewoelkung stammen aus ICON-D2 / ICON-EU.
         Keine eigene Thermikberechnung, keine GAFOR- oder Flugwetterberatung.</p>
-      <details class="widget-settings">
-        <summary><strong>Wetterstation widgets</strong></summary>
+      <details class="settings-group" name="display-settings">
+        <summary><strong>Wetterstation widgets</strong><span id="displayWidgetCount" class="settings-count">0 / 12 eingerichtet</span></summary>
+        <div class="settings-content">
         <p class="hint">Bis zu zwoelf Original-Widgets von breezedude.de. Stations-ID z.B. 47800 oder w47800.
           Empfangene FANET-Wetterstationen bleiben im WLAN sichtbar, erscheinen aber nicht mehr auf dem E-Paper.</p>
         <label class="check"><input type="checkbox" id="displayRadarWeather"><span class="text">Widget im Radar aktivieren</span></label>
@@ -561,15 +561,24 @@
           Internet und NTP-Uhrzeit erforderlich; Abruf hoechstens einmal pro Minute je Widget.
           Farben werden fuer Schwarz-Weiss gerastert. Keine Mausfunktionen auf dem E-Paper.</p>
         <div id="displayWidgets"></div>
+        <button type="button" class="settings-close" data-close-settings>Widgets schliessen</button>
+        </div>
       </details>
-      <div id="displayFavorites"></div>
-      <p class="hint">Sechs Favoriten in dieser Reihenfolge: FANET:ABC123, FLARM:ABC123,
-        ADSL:ABC123, sechsstellige Hex-Adresse oder exakter empfangener Name.
-        Unterschiedliche Adressen desselben Piloten gemeinsam eintragen, z.B.
-        FANET:ABC123,FLARM:DEF456,ADSL:123456 (je eine Adresse pro Protokoll).
-        Gleiche Adressen werden automatisch zu einem Piloten zusammengefasst.
-        Ein optionaler Anzeigename ersetzt den Namen auf dem Display.</p>
-      <div class="btn-row"><button type="button" class="primary" id="saveDisplayBtn">Display speichern</button></div>
+      <details class="settings-group" name="display-settings">
+        <summary><strong>Favoriten</strong><span id="displayFavoriteCount" class="settings-count">0 / 6 eingerichtet</span></summary>
+        <div class="settings-content">
+          <label class="check"><input type="checkbox" id="displayFavoritesOnly"><span class="text">Nur Favoriten anzeigen</span></label>
+          <p class="hint">Einen Favoriten zum Bearbeiten oeffnen. Adresse: FANET:ABC123,
+            FLARM:ABC123, ADSL:ABC123, sechsstellige Hex-Adresse oder exakter empfangener Name.
+            Adressen desselben Piloten gemeinsam eintragen, z.B.
+            FANET:ABC123,FLARM:DEF456,ADSL:123456 (je eine Adresse pro Protokoll).
+            Gleiche Adressen werden automatisch zusammengefasst.
+            Ein optionaler Anzeigename ersetzt den Namen auf dem Display.</p>
+          <div id="displayFavorites"></div>
+          <button type="button" class="settings-close" data-close-settings>Favoriten schliessen</button>
+        </div>
+      </details>
+      <div class="btn-row display-actions"><button type="button" class="primary" id="saveDisplayBtn">Display speichern</button></div>
     </div>
 
     <div class="card">

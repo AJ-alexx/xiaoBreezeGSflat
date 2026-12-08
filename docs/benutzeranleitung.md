@@ -279,6 +279,11 @@ nicht abgeschaltet.
 
 ### Favoriten
 
+Oeffne unter **Display / Favoriten** den gewuenschten Eintrag. Die Uebersicht
+zeigt Namen, Adressen und den OGN-Schalterstatus; der Zaehler nennt die
+eingerichteten Favoriten. Es ist jeweils ein Eintrag zum Bearbeiten geoeffnet.
+**Eintrag schliessen** klappt ihn zu, ohne Aenderungen zu verwerfen.
+
 Es gibt **sechs geordnete Favoriten**. Trage in **Adresse / Name** einen
 empfangenen Namen oder eine Adresse ein, zum Beispiel `FANET:ABC123`.
 Ein optionaler **Anzeigename** wie `Anna` ersetzt den angezeigten Namen.
@@ -372,6 +377,8 @@ Wechsel zu Widgets oder Wetterbericht.
 Oeffne unter **Display** das Untermenue **Wetterstation widgets**.
 Es gibt **Widget 1 bis Widget 12**. Alle Eintraege sind voneinander unabhaengig;
 keine Beispielstation ist fest vorgegeben.
+Die Uebersicht zeigt Stations-ID, Darstellung und Zeitraum; der Zaehler nennt
+die eingerichteten Widgets. Zum Bearbeiten wird jeweils ein Eintrag aufgeklappt.
 
 ### Ein Widget ausfuellen
 
@@ -380,7 +387,7 @@ keine Beispielstation ist fest vorgegeben.
    `?id=w77800` die ID `77800`. Das ist nur ein Beispiel fuer die Schreibweise.
 3. Oeffne den gewuenschten Widget-Eintrag und trage die ID ein. Mit und ohne
    fuehrendes `w` ist moeglich.
-4. Stelle Darstellung, Zeitraum, Einheit und Zeitzone ein.
+4. Stelle Darstellung und Zeitraum ein.
 5. Klicke **Display speichern** und pruefe die Bestaetigung.
 
 Jeder Eintrag mit ausgefuellter Stations-ID erscheint automatisch im
@@ -393,8 +400,11 @@ entfernt das Widget; die Auswahl des Radar-Widgets ist davon unabhaengig.
 | **Breezedude-Stations-ID** | Gewuenschte Station; leer bedeutet unbenutzter Eintrag |
 | **Darstellung** | Windverlauf, Windverlauf mit Windrose, aktueller Wind ohne Verlauf oder Windrose ohne Verlauf |
 | **Zeitraum (Minuten)** | Rueckblick von 30 bis 360 Minuten in 30-Minuten-Schritten |
-| **Einheit** | km/h, Knoten oder m/s; fuer jeden Eintrag separat |
-| **IANA-Zeitzone** | Zeitzone der Widget-Uhrzeiten; fuer Deutschland normalerweise `Europe/Berlin` |
+
+Einheit und IANA-Zeitzone werden im vereinfachten Editor nicht angezeigt.
+Vorhandene Werte bleiben beim Speichern erhalten; neue Eintraege verwenden
+km/h und `Europe/Berlin`. **Eintrag schliessen** und **Widgets schliessen**
+klappen nur die Ansicht zu. Gespeichert wird weiterhin mit **Display speichern**.
 
 Verlauf und Windrose kannst du damit fuer jeden Eintrag unabhaengig ein- oder
 ausblenden. Ohne Verlauf bleiben die aktuellen Werte und gegebenenfalls die
