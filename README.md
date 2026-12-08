@@ -53,10 +53,13 @@ manueller GPIO3-Seitensteuerung auch bei ntfy sowie der nur manuell
 erreichbaren Stationsuebersicht sowie schaltbarer analoger/digitaler Uhrseite
 liegt auch direkt im Repository
 unter `firmware/usb/`.
+Es behaelt den Ein-Taster-Stand **flat.12** bei; ausschliesslich die
+Widget- und Favoriten-Editoren im Einstellungs-WLAN wurden aus der neueren
+Version uebernommen. Radar, OGN und die uebrige Firmwarelogik bleiben unveraendert.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
 mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.12** aus Quellcommit
-`b08d83e4f86a84494e98b6e485a30bd7c60b5572` gebaut und ist noch nicht
+`fc72769c4edcedf4458bd89d479239871faff193` gebaut und ist noch nicht
 am Board getestet. TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Stack-Budgets, Partitionsgroessen, Komplettimage und Pruefsumme wurden
