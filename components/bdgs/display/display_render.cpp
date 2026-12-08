@@ -45,7 +45,8 @@ static void titleText(Adafruit_GFX& g, int x, int baseline, const char* text,
   g.print(encoded);
 }
 
-static void fitText(Adafruit_GFX& g, int x, int y, const char* raw, int width, int scale = 1) {
+static void fitText(Adafruit_GFX& g, int x, int y, const char* raw, int width, int scale = 1,
+                    uint16_t color = BLACK) {
   char text[129];
   panelText(text, sizeof(text), raw, PanelEncoding::Fixed);
   const int limit = std::min(static_cast<int>(sizeof(text)-1), width / (6 * scale));
@@ -54,7 +55,26 @@ static void fitText(Adafruit_GFX& g, int x, int y, const char* raw, int width, i
     text[limit] = '\0';
     if (limit >= 3) memcpy(text + limit - 3, "...", 3);
   }
-  encodedSmallText(g, x, y, text, scale);
+  encodedSmallText(g, x, y, text, scale, color);
+}
+
+static void receptionBadge(Adafruit_GFX& g, int x, int y, int width,
+                            const char* source, const char* value, bool dark) {
+  const uint16_t ink = dark ? WHITE : BLACK, paper = dark ? BLACK : WHITE;
+  const int badgeWidth = int(strlen(source))*12+10;
+  g.fillRoundRect(x, y, badgeWidth, 20, 3, ink);
+  smallText(g, x+5, y+2, source, 2, paper);
+  fitText(g, x+badgeWidth+8, y+6, value, width-badgeWidth-8, 1, ink);
+}
+
+static void specialReceptionHeader(Adafruit_GFX& g, const ReceptionHeader& header, int x) {
+  if (header.ognNames[0])
+    receptionBadge(g, x, 8, 784-x, "OGN", header.ognNames, false);
+  if (header.radarCount) {
+    char count[24];
+    snprintf(count, sizeof(count), "%d Piloten", header.radarCount);
+    receptionBadge(g, x, 34, 784-x, "RADAR", count, false);
+  }
 }
 
 static void ageText(char* out, size_t size, uint32_t ageMs) {
@@ -879,6 +899,10 @@ static void ognList(Adafruit_GFX& g, const Snapshot& snapshot, bool compact) {
   const int x = compact ? 479 : 14, top = compact ? 300 : 72;
   const int width = compact ? 304 : 772;
   smallText(g, x, top, "OGN FAVORITEN | nur Internetempfang", 1);
+  if (!snapshot.ognCount) {
+    smallText(g, x, top+24, "Keine frischen OGN-Positionen");
+    return;
+  }
   const int first = compact ? int(radarAuxPage(snapshot))*3 : 0;
   const int end = std::min(snapshot.ognCount, first+(compact ? 3 : FAVORITES));
   for (int row = first; row < end; ++row) {
@@ -922,14 +946,17 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   const bool radarPage = page.kind == DisplayPageKind::Radar;
   const bool forecast = page.kind == DisplayPageKind::Forecast;
   const bool extra = page.kind == DisplayPageKind::Clouds;
+  const auto reception = receptionHeader(snapshot);
   g.setTextWrap(false);
   g.fillScreen(WHITE);
   if (snapshot.notice.visible) {
     noticePage(g, snapshot.notice);
+    specialReceptionHeader(g, reception, 300);
     return;
   }
   if (page.kind == DisplayPageKind::Clock) {
     clockPage(g, snapshot);
+    specialReceptionHeader(g, reception, 460);
     return;
   }
   g.fillRect(0, 0, 800, 54, BLACK);
@@ -945,8 +972,12 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   int16_t left, top;
   uint16_t width, height;
   g.getTextBounds(heading, 0, 0, &left, &top, &width, &height);
-  if (width <= 480) titleText(g, 16, 34, rawHeading, 12, WHITE);
+  if (reception.radarCount || reception.ognNames[0])
+    fitText(g, 16, 6, rawHeading, 488, 2, WHITE);
+  else if (width <= 480) titleText(g, 16, 34, rawHeading, 12, WHITE);
   else smallText(g, 16, 18, rawHeading, 2, WHITE);
+  if (reception.ognNames[0])
+    receptionBadge(g, 16, 29, 488, "OGN", reception.ognNames, true);
   char line[80];
   char station[16];
   panelText(station, sizeof(station), snapshot.station, PanelEncoding::Fixed);
@@ -957,7 +988,10 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   encodedSmallText(g, 526, 13, line, 1, WHITE);
   snprintf(line, sizeof(line), "Stand %s  |  %s", snapshot.updated,
            page.kind == DisplayPageKind::Status ? "MANUELL" : forecast || extra ? "Ortszeit" : "NORD OBEN");
-  smallText(g, 526, 33, line, 1, WHITE);
+  if (reception.radarCount) {
+    snprintf(line, sizeof(line), "%d Piloten", reception.radarCount);
+    receptionBadge(g, 526, 29, 258, "RADAR", line, true);
+  } else smallText(g, 526, 33, line, 1, WHITE);
   if (radarPage) {
     radar(g, snapshot, layout);
     pilotList(g, snapshot, layout);
@@ -982,7 +1016,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   }
   g.drawFastHLine(0, 464, 800, BLACK);
   smallText(g, 14, 470, page.kind == DisplayPageKind::Status ?
-      "Nur manuell | Kurz: weiter | >3s halten: Automatik | Signal = letztes Paket, kein Reichweitentest" :
+      "1x vor | 2x zurueck | 3x Automatik | >3s alle Seiten | Signal = letztes Paket, kein Reichweitentest" :
       page.kind == DisplayPageKind::Ogn ||
       (radarPage && radarAuxIsOgn(snapshot)) ?
       "OGN: letzte gemeldete Hoehe MSL, kein AGL | Ablauf 3min | Kein Kollisionswarner" :

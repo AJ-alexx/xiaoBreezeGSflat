@@ -142,6 +142,8 @@ struct Snapshot {
   char updated[16] = "--:--:--";
   uint32_t sequence = 0;
   uint32_t elapsedMs = 0;
+  uint32_t receptionElapsedMs = 0;
+  bool receptionClock = false;
   int manualPage = -1;
   uint32_t manualElapsedMs = 0;
   int64_t now = 0;
@@ -154,27 +156,39 @@ struct Snapshot {
   int ognCount = 0;
 };
 
-enum class PageButtonAction { None, Next, Automatic };
+enum class PageButtonAction { None, Next, Previous, Automatic, AllPages };
 
 class PageButton {
  public:
   PageButtonAction poll(bool pressed, uint32_t now);
-  bool active() const { return raw_ || pressed_; }
+  bool active() const { return raw_ || pressed_ || clicks_; }
  private:
   bool raw_ = false, pressed_ = false, longPress_ = false;
-  uint32_t changedAt_ = 0, pressedAt_ = 0;
+  unsigned clicks_ = 0;
+  uint32_t changedAt_ = 0, pressedAt_ = 0, releasedAt_ = 0;
 };
 
 class PageNavigation {
  public:
-  void apply(Snapshot& snapshot, uint32_t steps, bool automatic);
+  void apply(Snapshot& snapshot, PageButtonAction action = PageButtonAction::None);
   void presented(const Snapshot& snapshot);
  private:
   int page_ = -1, shownPage_ = 0;
   uint32_t sequence_ = 0, elapsedMs_ = 0;
   uint32_t dismissedNoticeRevision_ = 0;
   bool noticeDismissed_ = false;
+  bool radarReceived_ = false, ognReceived_ = false;
+  bool manualReception_ = false, allPages_ = false;
+  uint32_t receptionStartedMs_ = 0;
+  int receptionFirst_ = 0;
 };
+
+struct ReceptionHeader {
+  int radarCount = 0;
+  char ognNames[FAVORITES*50] = {};
+};
+
+ReceptionHeader receptionHeader(const Snapshot& snapshot);
 
 struct Point {
   int x, y;

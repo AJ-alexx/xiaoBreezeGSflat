@@ -11,7 +11,9 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.11** basiert auf **BreezedudeGS V0.7.5**
+Die native ESP-IDF-Testfirmware **0.7.5-flat.18** basiert direkt auf dem
+gesicherten Stand **flat.12** (`ffa757d55b51ba0d9981e29f88d1a6f51cdd8c87`)
+und **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
 Passwortschutz, Netzwerkfunktionen, Funkprotokolle, Statistiken, Repeater und
 Sensor-OTA-Gateway bleiben erhalten. Hinzu kommen Displayeinstellungen und
@@ -140,21 +142,34 @@ externe Spannung anlegen. GPIO3 ist ein ESP32-S3-Strapping-Pin: den Taster
 beim Einschalten oder Reset nicht gedrueckt halten. BOOT auf GPIO0 behaelt
 seine bisherigen Funktionen.
 
-Ein kurzer Druck blaettert beim Loslassen genau eine Seite weiter und
-haelt diese als Daueransicht fest. Manuell sind das Radar auch ohne Ziele
-und alle konfigurierten Widget-, Wetter- und verfuegbaren OGN-Seiten
-erreichbar, auch waehrend Funkempfang. Die Daten werden weiter aktualisiert;
-automatische Listen-/Teilseitenwechsel pausieren ebenfalls.
-**Laenger als drei Sekunden gedrueckt halten** schaltet schon waehrend
-des Haltens zur Automatik zurueck; beim Loslassen wird nicht weitergeblaettert.
-Dann hat das Radar bei passenden empfangenen Zielen wieder Vorrang,
-ansonsten gilt der eingestellte automatische Seitenwechsel.
+**Einmal kurz** blaettert eine Seite vorwaerts, **zweimal schnell** genau
+eine Seite rueckwaerts. Die ausgewaehlte Ansicht bleibt fixiert und wird
+weiter mit aktuellen Daten versorgt; automatische Listen-/Teilseitenwechsel
+pausieren. Fuer Mehrfachklicks muessen die kurzen Druecke innerhalb von
+350 ms folgen. Einfach- und Doppelklick warten dieses Erkennungsfenster ab.
+
+Neuer passender Radar- oder OGN-Favoritenempfang fuehrt automatisch zur
+Empfangsanzeige, auch von einer vorher fixierten Widget- oder Wetterseite.
+Bei Empfang umfasst der normale manuelle Umlauf nur die aktuell verfuegbaren
+Empfangsseiten: Radar und OGN-Favoritenliste. Manuelles Blaettern dort fixiert
+die Auswahl, ohne die anderen Seiten freizugeben.
+
+**Laenger als drei Sekunden halten** gibt alle Seiten frei und fixiert
+zunaechst die aktuelle Ansicht. Danach sind auch Widgets, Wetter, die
+optionale Uhr und die Stationsuebersicht erreichbar. Loslassen loest keinen
+zusaetzlichen Schritt aus. Die bewusste manuelle Auswahl waehrend Empfang
+bzw. die Freigabe bleibt vor weiterem Pilotenempfang geschuetzt, bis die
+Automatik wieder eingeschaltet wird.
+
+**Dreimal schnell** aktiviert die Automatik. Bei Empfang wechselt sie nur
+zwischen Radar und OGN-Favoritenansicht, sonst zwischen den konfigurierten
+Widget-, Wetter- und Uhrseiten. Nach einem Neustart startet die Automatik.
 Auch von einer sichtbaren ntfy-Seite blaettert ein kurzer Tastendruck weiter;
 die aktuelle Nachricht bleibt danach ausgeblendet. Eine neue Nachricht
 oder die Rueckkehr zur Automatik zeigt ntfy wieder, sofern die Nachricht
 noch aktiv ist. Nach Neustart startet die
 Automatik; geaenderte Seitenkonfigurationen koennen die manuelle Auswahl
-aendern. Ohne angeschlossenen Taster bleibt die Automatik unveraendert.
+aendern. Ohne angeschlossenen Taster bleibt die Automatik aktiv.
 Das E-Paper braucht mehrere Sekunden pro Aktualisierung; Tastendruecke
 waehrend eines Refreshs werden fuer die naechste Ansicht gesammelt.
 
@@ -177,13 +192,29 @@ als manuelle Daueransicht weiter aktualisiert.
 Unter **Settings / Display / Uhrseite anzeigen** laesst sich eine
 Uhrseite ein- oder ausblenden; danach **Display speichern** waehlen.
 Sie zeigt eine grosse analoge Uhr links sowie digitale Ortszeit (`HH:MM`)
-und Datum (`TT.MM.JJJJ`) rechts, ohne Kopf-/Fusszeile oder weitere Beschriftung.
+und Datum (`TT.MM.JJJJ`) rechts. Ohne Empfang bleibt die Ansicht unbeschriftet;
+bei Empfang erscheinen oben rechts die nachfolgend beschriebenen Hinweise.
 Aktiviert erscheint sie automatisch im Seitenumlauf und ist auch manuell
-erreichbar. Radar bei Flugzielen und ntfy behalten ihren Vorrang.
+erreichbar. In der Automatik haben Empfangsseiten und ntfy Vorrang.
 Die Uhr verwendet die Stationszeitzone mit Sommer-/Winterzeit und wird
 minutenweise aktualisiert; ohne gueltige Uhrzeit erscheinen Platzhalter
 und keine Zeiger. Bei bestehenden Einstellungen und nach einem frischen
 Flash ist die Uhrseite zunaechst aus, damit der bisherige Umlauf gleich bleibt.
+
+Auf anderen Seiten zeigen kontrastreiche Abzeichen in der Kopfzeile
+**OGN** mit den empfangenen Favoritennamen und **RADAR** mit der Zahl der
+angezeigten Funkziele. Der OGN-Hinweis entfaellt auf Radar und OGN-Liste,
+der RADAR-Hinweis auf dem Radar. Uhr und ntfy zeigen die Hinweise ebenfalls,
+ohne ihre Inhalte zu ueberdecken. Lange Namenslisten werden mit `...`
+gekuerzt; die OGN-Ansicht zeigt alle empfangenen Favoriten.
+Abgelaufene OGN-Positionen verschwinden unveraendert nach drei Minuten.
+
+Diese Testversion fuehrt keine Karten, weiteren Netzwerkabrufe oder neuen
+Tasks ein. Funkempfang, FANET-Dekoder, Funk-/Board-Pins, Zeitprofile,
+Netzwerkdienste, NVS-Formate und Partitionsaufteilung bleiben auf dem
+gesicherten Ausgangsstand. Fuer die stabile manuelle Seitenreihenfolge bleibt
+eine konfigurierte OGN-Seite erreichbar und zeigt ohne aktuelle Positionen
+ausdruecklich fehlenden Empfang.
 
 - Nordorientiertes Radar mit automatischem Reichweitenwechsel, benannten
   Gleitschirmen und Flugzeugsymbolen; rechts adaptive Pilotenliste mit Seitenwechsel.
@@ -289,8 +320,10 @@ bis zu **drei Minuten ab Messzeit** sichtbar; dann verschwindet er. Nicht
 empfangene Favoriten und geschuetzte OGN-Identitaeten werden nicht angezeigt.
 Bei lokalen Piloten steht die Liste rechts unten, bei mehreren OGN-Favoriten
 in Dreiergruppen. Ein eingerichtetes Radar-Widget wechselt dort mit der Liste
-im eingestellten Seitenintervall; ohne lokale Piloten ist OGN eine eigene Seite
-im normalen Seitenwechsel. Ohne sichtbare OGN-Favoriten gibt es keine OGN-Seite.
+im eingestellten Seitenintervall. In der Automatik erscheint die OGN-Liste
+als eigene Empfangsseite, gegebenenfalls im Wechsel mit dem Radar.
+Ohne sichtbare OGN-Favoriten entfaellt sie im automatischen Umlauf;
+eine konfigurierte OGN-Seite bleibt manuell mit Fehlend-Hinweis erreichbar.
 
 Format und Hoehenbezug folgen der
 [offiziellen OGN-Protokollbeschreibung](https://github.com/glidernet/ogn-aprs-protocol/blob/main/Publishing_to_OGN.md).
@@ -313,7 +346,8 @@ ein zusaetzlicher Seiten-Haken entfaellt. Alle IDs sind anfangs leer; Beispielst
 sind nicht fest in der Firmware hinterlegt. `47800` und `w47800` sind gleichwertig.
 
 Ein bestimmter Eintrag kann rechts unten im Radar stehen. Die Pilotenliste
-darueber blaettert, das Radar bleibt bei passenden Piloten dauerhaft sichtbar.
+darueber blaettert; in der Automatik wechselt das Radar gegebenenfalls mit
+der OGN-Favoritenansicht.
 Ohne angezeigte Piloten erscheinen alle eingetragenen Widgets einzeln nacheinander
 oder als Kacheln mit **bis zu vier Widgets je Seite**. Zwoelf Stationen ergeben
 damit zwoelf Einzel- oder drei Kachelseiten. Der Wetterseiten-Schalter aktiviert

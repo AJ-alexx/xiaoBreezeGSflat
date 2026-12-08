@@ -104,8 +104,7 @@ static uint32_t publishedRevision = 0;
 static constexpr gpio_num_t PAGE_BUTTON_PIN = GPIO_NUM_3;
 static TaskHandle_t pageButtonTask = nullptr;
 static bool pageButtonEvent = false;
-static uint32_t pageButtonSteps = 0;
-static bool pageButtonAutomatic = false;
+static QueueHandle_t pageButtonQueue = nullptr;
 
 static void IRAM_ATTR pageButtonIsr(void*) {
   gpio_intr_disable(PAGE_BUTTON_PIN);
@@ -119,6 +118,11 @@ static void IRAM_ATTR pageButtonIsr(void*) {
 
 void displayButtonStart(void* task) {
   if (!task || pageButtonTask) return;
+  pageButtonQueue = xQueueCreate(16, sizeof(flat::PageButtonAction));
+  if (!pageButtonQueue) {
+    ESP_LOGE("epaper", "Cannot allocate page button queue");
+    return;
+  }
   gpio_reset_pin(PAGE_BUTTON_PIN);
   gpio_config_t config = {};
   config.pin_bit_mask = 1ULL << PAGE_BUTTON_PIN;
@@ -145,6 +149,8 @@ void displayButtonStart(void* task) {
     gpio_isr_handler_remove(PAGE_BUTTON_PIN);
     gpio_wakeup_disable(PAGE_BUTTON_PIN);
     pageButtonTask = nullptr;
+    vQueueDelete(pageButtonQueue);
+    pageButtonQueue = nullptr;
     ESP_LOGE("epaper", "GPIO3 page button setup failed: %s", esp_err_to_name(err));
   }
 }
@@ -157,12 +163,10 @@ bool displayButtonPoll() {
   if (!pending) return false;
   const flat::PageButtonAction action = button.poll(gpio_get_level(PAGE_BUTTON_PIN) == 0,
                                                    millis());
+  if (action != flat::PageButtonAction::None &&
+      xQueueSend(pageButtonQueue, &action, 0) != pdTRUE)
+    ESP_LOGW("epaper", "Page button queue full; command not accepted");
   portENTER_CRITICAL(&panelStatusMux);
-  if (action == flat::PageButtonAction::Next) ++pageButtonSteps;
-  if (action == flat::PageButtonAction::Automatic) {
-    pageButtonAutomatic = true;
-    pageButtonSteps = 0;
-  }
   if (!button.active()) pageButtonEvent = false;
   portEXIT_CRITICAL(&panelStatusMux);
   if (!button.active()) {
@@ -187,6 +191,7 @@ static void runPanel(void*) {
   int64_t clockMinute = -1;
   flat::DisplayBackgroundState background;
   flat::PageNavigation navigation;
+  flat::ReceptionHeader lastHeader;
   uint32_t noticeRevision = 0;
   float range = 0;
   uint8_t* pixels = static_cast<uint8_t*>(
@@ -223,22 +228,29 @@ static void runPanel(void*) {
       continue;
     }
     if (faulted) continue;
-    portENTER_CRITICAL(&panelStatusMux);
-    const uint32_t steps = pageButtonSteps;
-    const bool automatic = pageButtonAutomatic;
-    pageButtonSteps = 0;
-    pageButtonAutomatic = false;
-    portEXIT_CRITICAL(&panelStatusMux);
-    navigation.apply(frame, steps, automatic);
+    const auto notice = frame.notice;
+    const uint32_t sequence = frame.sequence;
+    bool buttonChanged = false;
+    flat::PageButtonAction action;
+    while (pageButtonQueue && xQueueReceive(pageButtonQueue, &action, 0) == pdTRUE) {
+      frame.notice = notice;
+      frame.sequence = sequence;
+      navigation.apply(frame, action);
+      buttonChanged = true;
+    }
+    if (!buttonChanged) navigation.apply(frame);
+    const auto header = flat::receptionHeader(frame);
+    const bool headerChanged = header.radarCount != lastHeader.radarCount ||
+        strcmp(header.ognNames, lastHeader.ognNames);
     const uint32_t now = millis();
     if (noticeShown && frame.notice.visible && noticeRevision == frame.notice.revision &&
-        background.mode == frame.config.background &&
+        !headerChanged && background.mode == frame.config.background &&
         !background.staticRefreshDue(now)) continue;
     const bool clockVisible = !frame.notice.visible &&
         flat::displayPage(frame).kind == flat::DisplayPageKind::Clock;
     const int64_t minute = frame.now > 1700000000 ? frame.now/60 : 0;
     if (clockShown && clockVisible && clockMinute == minute &&
-        background.mode == frame.config.background &&
+        !headerChanged && background.mode == frame.config.background &&
         !background.staticRefreshDue(now)) continue;
     setPanelState(PanelState::Updating);
     esp_pm_lock_acquire(awake);
@@ -271,6 +283,7 @@ static void runPanel(void*) {
       noticeShown = frame.notice.visible;
       clockShown = clockVisible;
       clockMinute = minute;
+      lastHeader = header;
       noticeRevision = frame.notice.revision;
       setPanelState(PanelState::Ready);
     }
@@ -672,9 +685,7 @@ void displayTick() {
   const uint32_t noticeState = ntfyDisplayState();
   if (xSemaphoreTake(panelConfigMutex, 0) != pdTRUE) return;
   const bool changed = publishedRevision != panelConfigRevision;
-  portENTER_CRITICAL(&panelStatusMux);
-  const bool buttonChanged = pageButtonSteps || pageButtonAutomatic;
-  portEXIT_CRITICAL(&panelStatusMux);
+  const bool buttonChanged = pageButtonQueue && uxQueueMessagesWaiting(pageButtonQueue);
   if (!changed && !buttonChanged && noticeState == lastNoticeState &&
       now - lastPublish < flat::REFRESH_MS) {
     xSemaphoreGive(panelConfigMutex);
