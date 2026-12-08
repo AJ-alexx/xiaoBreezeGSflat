@@ -45,7 +45,8 @@ static void titleText(Adafruit_GFX& g, int x, int baseline, const char* text,
   g.print(encoded);
 }
 
-static void fitText(Adafruit_GFX& g, int x, int y, const char* raw, int width, int scale = 1) {
+static void fitText(Adafruit_GFX& g, int x, int y, const char* raw, int width, int scale = 1,
+                    uint16_t color = BLACK) {
   char text[129];
   panelText(text, sizeof(text), raw, PanelEncoding::Fixed);
   const int limit = std::min(static_cast<int>(sizeof(text)-1), width / (6 * scale));
@@ -54,7 +55,7 @@ static void fitText(Adafruit_GFX& g, int x, int y, const char* raw, int width, i
     text[limit] = '\0';
     if (limit >= 3) memcpy(text + limit - 3, "...", 3);
   }
-  encodedSmallText(g, x, y, text, scale);
+  encodedSmallText(g, x, y, text, scale, color);
 }
 
 static void ageText(char* out, size_t size, uint32_t ageMs) {
@@ -917,6 +918,88 @@ static void ognList(Adafruit_GFX& g, const Snapshot& snapshot, bool compact) {
   }
 }
 
+static void favoriteMapPage(Adafruit_GFX& g, const Snapshot& snapshot, int slot) {
+  const auto position = favoritePosition(snapshot, slot);
+  const auto& favorite = snapshot.config.favorites[slot];
+  char line[96], age[20];
+  smallText(g, 14, 70, "FAVORITENKARTE | NORD OBEN | letzte gemeldete Position");
+  g.drawRect(13, 93, MAP_WIDTH+2, MAP_HEIGHT+2, BLACK);
+  if (position.available && snapshot.map.pixels) {
+    for (int y = 0; y < snapshot.map.view.height; ++y)
+      for (int x = 0; x < snapshot.map.view.width; ++x)
+        if (snapshot.map.pixels[y*MAP_STRIDE+x/8] & (0x80 >> (x & 7)))
+          g.drawPixel(14+x, 94+y, BLACK);
+    const auto point = mapPixel(snapshot.map.view, position.lat, position.lon);
+    if (point.x >= 20 && point.x < MAP_WIDTH-20 &&
+        point.y >= 20 && point.y < MAP_HEIGHT-20) {
+      const int x = 14+int(lround(point.x)), y = 94+int(lround(point.y));
+      g.fillCircle(x, y, 20, WHITE);
+      g.drawCircle(x, y, 18, BLACK);
+      g.drawCircle(x, y, 17, BLACK);
+      if (position.target >= 0) {
+        const auto& target = snapshot.targets[position.target];
+        if (isPedestrian(target)) drawPedestrian(g, x, y);
+        else drawAircraft(g, x, y, target.aircraft, target.heading);
+      } else {
+        g.fillCircle(x, y, 11, BLACK);
+        g.fillCircle(x, y, 7, WHITE);
+        g.fillCircle(x, y, 4, BLACK);
+      }
+      g.fillRoundRect(x+20, y-27, 24, 20, 3, BLACK);
+      snprintf(line, sizeof(line), "%d", slot+1);
+      smallText(g, x+26, y-24, line, 2, WHITE);
+    }
+    const double metres = MAP_CIRCUMFERENCE*cos(position.lat*3.14159265358979323846/180)/
+        double(256U << snapshot.map.view.zoom)*snapshot.map.view.step;
+    g.fillRect(23, 410, 143, 28, WHITE);
+    g.drawFastHLine(30, 419, 100, BLACK);
+    g.drawFastVLine(30, 415, 9, BLACK);
+    g.drawFastVLine(130, 415, 9, BLACK);
+    snprintf(line, sizeof(line), "%.1f km", metres/10);
+    smallText(g, 30, 427, line);
+  } else {
+    fitText(g, 34, 220, position.available ?
+        (snapshot.map.error[0] ? snapshot.map.error : "Karte wird geladen") :
+        "Keine Position unter 3 Minuten verfuegbar", 470);
+    smallText(g, 34, 242, "Es wird keine alte Position als aktuell angezeigt.");
+  }
+  if (position.available && snapshot.map.pixels && snapshot.map.error[0])
+    fitText(g, 14, 450, snapshot.map.error, MAP_WIDTH);
+  g.drawFastVLine(538, 63, 394, BLACK);
+  snprintf(line, sizeof(line), "%d  %.32s", slot+1,
+           favorite.label[0] ? favorite.label : favorite.match);
+  fitText(g, 550, 72, line, 238, 2);
+  g.fillRoundRect(550, 108, 234, 30, 3, BLACK);
+  smallText(g, 560, 115, !position.available ? "KEIN EMPFANG" :
+            position.viaOgn ? "OGN | INTERNET" : "RADAR | FUNK", 2, WHITE);
+  smallText(g, 550, 156, "Gemeldete Hoehe MSL");
+  if (position.available && position.hasAltitude)
+    snprintf(line, sizeof(line), "%.0f m", position.altitude);
+  else snprintf(line, sizeof(line), "--");
+  titleText(g, 550, 196, line, 18);
+  if (position.available) {
+    ageText(age, sizeof(age), position.ageMs);
+    snprintf(line, sizeof(line), "Position %s", age);
+    smallText(g, 550, 220, line);
+    snprintf(line, sizeof(line), "%.4f / %.4f", position.lat, position.lon);
+    fitText(g, 550, 246, line, 234);
+    smallText(g, 550, 272, position.state == OgnFlightState::Flying ? "FLUG GEMELDET" :
+        position.state == OgnFlightState::Ground ? "BODEN GEMELDET" : "FLUGSTATUS UNBEKANNT");
+  }
+  g.drawFastHLine(550, 302, 234, BLACK);
+  smallText(g, 550, 316, "EMPFANGENE FAVORITEN");
+  int row = 0;
+  for (int i = 0; i < FAVORITES; ++i) {
+    const auto other = favoritePosition(snapshot, i);
+    if (!other.available) continue;
+    const auto& config = snapshot.config.favorites[i];
+    fitText(g, 550, 338+row*20, config.label[0] ? config.label : config.match, 166);
+    g.fillRect(720, 335+row*20, 64, 15, BLACK);
+    smallText(g, 724, 339+row*20, other.viaOgn ? "OGN" : "RADAR", 1, WHITE);
+    ++row;
+  }
+}
+
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
   const WidgetPage page = displayPage(snapshot);
   const bool radarPage = page.kind == DisplayPageKind::Radar;
@@ -936,6 +1019,10 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   const char* rawHeading = forecast ? "Wetterbericht" :
       page.kind == DisplayPageKind::Clouds ? "Wolkenverteilung" :
       page.kind == DisplayPageKind::Ogn ? "OGN Favoriten" :
+      page.kind == DisplayPageKind::Favorite ?
+          (snapshot.config.favorites[page.slots[0]].label[0] ?
+           snapshot.config.favorites[page.slots[0]].label :
+           snapshot.config.favorites[page.slots[0]].match) :
       page.kind == DisplayPageKind::Status ? "Stationsuebersicht" :
       snapshot.config.title[0] ? snapshot.config.title : snapshot.station;
   char heading[65];
@@ -945,15 +1032,22 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   int16_t left, top;
   uint16_t width, height;
   g.getTextBounds(heading, 0, 0, &left, &top, &width, &height);
-  if (width <= 480) titleText(g, 16, 34, rawHeading, 12, WHITE);
+  if (page.kind == DisplayPageKind::Favorite) {
+    fitText(g, 16, 18, rawHeading, 390, 2, WHITE);
+    const auto position = favoritePosition(snapshot, page.slots[0]);
+    g.fillRoundRect(418, 12, 86, 30, 4, WHITE);
+    smallText(g, 425, 19, !position.available ? "--" : position.viaOgn ? "OGN" : "RADAR", 2);
+  } else if (width <= 480) titleText(g, 16, 34, rawHeading, 12, WHITE);
   else smallText(g, 16, 18, rawHeading, 2, WHITE);
   char line[80];
   char station[16];
   panelText(station, sizeof(station), snapshot.station, PanelEncoding::Fixed);
   if (radarPage)
-    snprintf(line, sizeof(line), "%s  |  %d Ziele", station, snapshot.targetCount);
-  else snprintf(line, sizeof(line), "%s  |  Seite %d/%d", station,
-                page.index+1, page.pages);
+    snprintf(line, sizeof(line), "%d Ziele | Fav %d RADAR %d OGN", snapshot.targetCount,
+             receivedFavorites(snapshot, false), receivedFavorites(snapshot, true));
+  else snprintf(line, sizeof(line), "Seite %d/%d | Fav %d RADAR %d OGN",
+                page.index+1, page.pages,
+                receivedFavorites(snapshot, false), receivedFavorites(snapshot, true));
   encodedSmallText(g, 526, 13, line, 1, WHITE);
   snprintf(line, sizeof(line), "Stand %s  |  %s", snapshot.updated,
            page.kind == DisplayPageKind::Status ? "MANUELL" : forecast || extra ? "Ortszeit" : "NORD OBEN");
@@ -974,6 +1068,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
     widgetDashboard(g, snapshot, page);
   } else if (page.kind == DisplayPageKind::Ogn) {
     ognList(g, snapshot, false);
+  } else if (page.kind == DisplayPageKind::Favorite) {
+    favoriteMapPage(g, snapshot, page.slots[0]);
   } else if (page.kind == DisplayPageKind::Status) {
     statusDashboard(g, snapshot);
   } else {
@@ -982,7 +1078,9 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   }
   g.drawFastHLine(0, 464, 800, BLACK);
   smallText(g, 14, 470, page.kind == DisplayPageKind::Status ?
-      "Nur manuell | Kurz: weiter | >3s halten: Automatik | Signal = letztes Paket, kein Reichweitentest" :
+      "1x vor | 2x zurueck | 3x Automatik | >3s alle Seiten | Signal = letztes Paket, kein Reichweitentest" :
+      page.kind == DisplayPageKind::Favorite ?
+      "(c) OpenStreetMap-Mitwirkende | openstreetmap.org/copyright | Position max. 3min | Kein Kollisionswarner" :
       page.kind == DisplayPageKind::Ogn ||
       (radarPage && radarAuxIsOgn(snapshot)) ?
       "OGN: letzte gemeldete Hoehe MSL, kein AGL | Ablauf 3min | Kein Kollisionswarner" :

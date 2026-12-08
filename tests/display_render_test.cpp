@@ -18,6 +18,15 @@ static Pixels image(const flat::Snapshot& snapshot, flat::DisplayBackgroundState
   return pixels;
 }
 
+static bool sameArea(const Pixels& a, const Pixels& b, int x, int y, int width, int height) {
+  for (int row = y; row < y+height; ++row)
+    for (int column = x; column < x+width; ++column) {
+      const auto mask = 0x80 >> (column % 8);
+      if ((a[row*100+column/8] & mask) != (b[row*100+column/8] & mask)) return false;
+    }
+  return true;
+}
+
 static void checkBackground(flat::Snapshot snapshot) {
   snapshot.config.background = flat::DisplayBackground::White;
   const Pixels light = image(snapshot);
@@ -106,6 +115,48 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
 
 int main(int argc, char** argv) {
   checkPageBackground();
+  {
+    flat::Snapshot favorite;
+    favorite.config.widgets.forecast = false;
+    favorite.manualPage = 1;
+    favorite.now = 1800000000;
+    strcpy(favorite.config.favorites[0].match, "FANET:ABC123");
+    strcpy(favorite.config.favorites[0].label, "Alex");
+    favorite.config.ogn[0].enabled = true;
+    strcpy(favorite.config.ogn[0].callsign, "FNTABC123");
+    favorite.ogn[0].available = true;
+    favorite.ogn[0].timestamp = favorite.now;
+    favorite.ogn[0].lat = 48;
+    favorite.ogn[0].lon = 8;
+    flat::collectOgnFavorites(favorite);
+    std::array<uint8_t, flat::MAP_STRIDE*flat::MAP_HEIGHT> map = {};
+    for (int x = 0; x < flat::MAP_STRIDE; ++x) map[5*flat::MAP_STRIDE+x] = 0xff;
+    favorite.map.pixels = map.data();
+    favorite.map.view = flat::favoriteMap(48, 8);
+    const Pixels ogn = image(favorite);
+    const auto black = [&](const Pixels& pixels, int x, int y) {
+      return !(pixels[y*100+x/8] & (0x80 >> (x % 8)));
+    };
+    assert(black(ogn, 24, 99) && !black(ogn, 24, 100));
+    const auto point = flat::mapPixel(favorite.map.view, 48, 8);
+    assert(black(ogn, 14+int(lround(point.x)), 94+int(lround(point.y))));
+    checkBackground(favorite);
+    favorite.targetCount = 1;
+    strcpy(favorite.targets[0].id, "ABC123");
+    favorite.targets[0].lat = 48;
+    favorite.targets[0].lon = 8;
+    flat::collectOgnFavorites(favorite);
+    const Pixels radar = image(favorite);
+    assert(sameArea(ogn, radar, 16, 12, 390, 32));
+    assert(!sameArea(ogn, radar, 418, 12, 86, 30));
+    assert(!sameArea(ogn, radar, 526, 8, 270, 16));
+    favorite.targetCount = 0;
+    favorite.now += flat::OGN_TTL_SECONDS;
+    flat::collectOgnFavorites(favorite);
+    const Pixels stale = image(favorite);
+    assert(!black(stale, 24, 99));
+    assert(!black(stale, 14+int(lround(point.x)), 94+int(lround(point.y))));
+  }
   {
     flat::Snapshot clock;
     clock.config.widgets.forecast = false;

@@ -41,6 +41,6 @@ target_compile_definitions(lunasvg PRIVATE LUNASVG_BUILD LUNASVG_DISABLE_LOAD_SY
 target_compile_definitions(lunasvg PUBLIC LUNASVG_BUILD_STATIC)
 set_target_properties(lunasvg PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 target_link_libraries(lunasvg PRIVATE plutovg)
-target_link_libraries(${COMPONENT_LIB} PRIVATE lunasvg)
+target_link_libraries(${COMPONENT_LIB} PRIVATE lunasvg plutovg)
 target_add_binary_data(${COMPONENT_LIB} "fonts/FlatWidgetSans-Regular.ttf" BINARY)
 target_add_binary_data(${COMPONENT_LIB} "fonts/FlatWidgetSans-Bold.ttf" BINARY)

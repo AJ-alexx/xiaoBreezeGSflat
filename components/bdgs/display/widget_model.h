@@ -43,7 +43,7 @@ struct WidgetImage {
   char error[96] = {};
 };
 
-enum class DisplayPageKind { Radar, Widgets, Forecast, Clouds, Empty, Ogn, Status, Clock };
+enum class DisplayPageKind { Radar, Widgets, Forecast, Clouds, Empty, Ogn, Status, Clock, Favorite };
 struct WidgetPage {
   DisplayPageKind kind = DisplayPageKind::Empty;
   ForecastView forecastView = ForecastView::Periods;

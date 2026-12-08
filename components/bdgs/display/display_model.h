@@ -6,6 +6,7 @@
 #include "widget_model.h"
 #include "ntfy_model.h"
 #include "ogn_model.h"
+#include "map_model.h"
 
 namespace flat {
 
@@ -142,10 +143,13 @@ struct Snapshot {
   char updated[16] = "--:--:--";
   uint32_t sequence = 0;
   uint32_t elapsedMs = 0;
+  uint32_t receptionElapsedMs = 0;
+  bool receptionClock = false;
   int manualPage = -1;
   uint32_t manualElapsedMs = 0;
   int64_t now = 0;
   WidgetImage widgets[MAX_WIDGETS];
+  MapImage map;
   int targetCount = 0, weatherCount = 0;
   Target targets[MAX_TARGETS];
   Weather weather[MAX_WEATHER];
@@ -154,26 +158,43 @@ struct Snapshot {
   int ognCount = 0;
 };
 
-enum class PageButtonAction { None, Next, Automatic };
+struct FavoritePosition {
+  bool available = false, viaOgn = false, hasAltitude = false;
+  int target = -1;
+  double lat = 0, lon = 0;
+  float altitude = 0;
+  uint32_t ageMs = 0;
+  OgnFlightState state = OgnFlightState::Unknown;
+};
+
+FavoritePosition favoritePosition(const Snapshot& snapshot, int slot);
+int receivedFavorites(const Snapshot& snapshot, bool viaOgn);
+
+enum class PageButtonAction { None, Next, Previous, Automatic, AllPages };
 
 class PageButton {
  public:
   PageButtonAction poll(bool pressed, uint32_t now);
-  bool active() const { return raw_ || pressed_; }
+  bool active() const { return raw_ || pressed_ || clicks_; }
  private:
   bool raw_ = false, pressed_ = false, longPress_ = false;
-  uint32_t changedAt_ = 0, pressedAt_ = 0;
+  unsigned clicks_ = 0;
+  uint32_t changedAt_ = 0, pressedAt_ = 0, releasedAt_ = 0;
 };
 
 class PageNavigation {
  public:
-  void apply(Snapshot& snapshot, uint32_t steps, bool automatic);
+  void apply(Snapshot& snapshot, PageButtonAction action = PageButtonAction::None);
   void presented(const Snapshot& snapshot);
  private:
   int page_ = -1, shownPage_ = 0;
   uint32_t sequence_ = 0, elapsedMs_ = 0;
   uint32_t dismissedNoticeRevision_ = 0;
   bool noticeDismissed_ = false;
+  bool radarReceived_ = false, manualReception_ = false, allPages_ = false;
+  uint8_t favoritesReceived_ = 0;
+  uint32_t receptionStartedMs_ = 0;
+  int receptionFirst_ = 0;
 };
 
 struct Point {

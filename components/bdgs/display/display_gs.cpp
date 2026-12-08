@@ -23,6 +23,7 @@
 #include "forecast.h"
 #include "widgets.h"
 #include "ogn.h"
+#include "maps.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pm.h"
@@ -104,8 +105,7 @@ static uint32_t publishedRevision = 0;
 static constexpr gpio_num_t PAGE_BUTTON_PIN = GPIO_NUM_3;
 static TaskHandle_t pageButtonTask = nullptr;
 static bool pageButtonEvent = false;
-static uint32_t pageButtonSteps = 0;
-static bool pageButtonAutomatic = false;
+static QueueHandle_t pageButtonQueue = nullptr;
 
 static void IRAM_ATTR pageButtonIsr(void*) {
   gpio_intr_disable(PAGE_BUTTON_PIN);
@@ -119,6 +119,11 @@ static void IRAM_ATTR pageButtonIsr(void*) {
 
 void displayButtonStart(void* task) {
   if (!task || pageButtonTask) return;
+  pageButtonQueue = xQueueCreate(16, sizeof(flat::PageButtonAction));
+  if (!pageButtonQueue) {
+    ESP_LOGE("epaper", "Cannot allocate page button queue");
+    return;
+  }
   gpio_reset_pin(PAGE_BUTTON_PIN);
   gpio_config_t config = {};
   config.pin_bit_mask = 1ULL << PAGE_BUTTON_PIN;
@@ -145,6 +150,8 @@ void displayButtonStart(void* task) {
     gpio_isr_handler_remove(PAGE_BUTTON_PIN);
     gpio_wakeup_disable(PAGE_BUTTON_PIN);
     pageButtonTask = nullptr;
+    vQueueDelete(pageButtonQueue);
+    pageButtonQueue = nullptr;
     ESP_LOGE("epaper", "GPIO3 page button setup failed: %s", esp_err_to_name(err));
   }
 }
@@ -157,12 +164,10 @@ bool displayButtonPoll() {
   if (!pending) return false;
   const flat::PageButtonAction action = button.poll(gpio_get_level(PAGE_BUTTON_PIN) == 0,
                                                    millis());
+  if (action != flat::PageButtonAction::None &&
+      xQueueSend(pageButtonQueue, &action, 0) != pdTRUE)
+    ESP_LOGW("epaper", "Page button queue full; command not accepted");
   portENTER_CRITICAL(&panelStatusMux);
-  if (action == flat::PageButtonAction::Next) ++pageButtonSteps;
-  if (action == flat::PageButtonAction::Automatic) {
-    pageButtonAutomatic = true;
-    pageButtonSteps = 0;
-  }
   if (!button.active()) pageButtonEvent = false;
   portEXIT_CRITICAL(&panelStatusMux);
   if (!button.active()) {
@@ -209,6 +214,8 @@ static void runPanel(void*) {
     displayTick();
     if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) continue;
     if (!frame.config.enabled) {
+      const bool lockedMap = mapsLock(frame, flat::Layout());
+      if (lockedMap) mapsUnlock();
       if (initialized && !faulted) {
         esp_pm_lock_acquire(awake);
         flat_epaper_sleep();
@@ -223,13 +230,18 @@ static void runPanel(void*) {
       continue;
     }
     if (faulted) continue;
-    portENTER_CRITICAL(&panelStatusMux);
-    const uint32_t steps = pageButtonSteps;
-    const bool automatic = pageButtonAutomatic;
-    pageButtonSteps = 0;
-    pageButtonAutomatic = false;
-    portEXIT_CRITICAL(&panelStatusMux);
-    navigation.apply(frame, steps, automatic);
+    const auto notice = frame.notice;
+    const uint32_t sequence = frame.sequence;
+    navigation.apply(frame);
+    flat::PageButtonAction action;
+    while (pageButtonQueue && xQueueReceive(pageButtonQueue, &action, 0) == pdTRUE) {
+      frame.notice = notice;
+      frame.sequence = sequence;
+      navigation.apply(frame, action);
+    }
+    const flat::Layout layout = flat::makeLayout(frame, frame.sequence, range);
+    const bool mapLocked = mapsLock(frame, layout);
+    if (mapLocked) mapsUnlock();
     const uint32_t now = millis();
     if (noticeShown && frame.notice.visible && noticeRevision == frame.notice.revision &&
         background.mode == frame.config.background &&
@@ -245,7 +257,6 @@ static void runPanel(void*) {
     if (!initialized) {
       initialized = flat_epaper_init();
     }
-    const flat::Layout layout = flat::makeLayout(frame, frame.sequence, range);
     range = layout.rangeKm;
     const uint64_t currentPage = flat::displayPageKey(frame, layout);
     const bool nextDarkBackground = background.choose(frame.config.background, currentPage,
@@ -254,7 +265,9 @@ static void runPanel(void*) {
         background.dark != nextDarkBackground;
     if (initialized) {
       const bool locked = widgetsLock(frame);
+      const bool lockedMap = mapsLock(frame, layout);
       flat::renderDisplay(panel, frame, layout);
+      if (lockedMap) mapsUnlock();
       if (locked) widgetsUnlock();
       if (nextDarkBackground)
         for (size_t i = 0; i < 48000; ++i) pixels[i] = ~pixels[i];
@@ -278,6 +291,7 @@ static void runPanel(void*) {
 }
 
 void displayBegin(bool resetSettings) {
+  mapsBegin();
   panelConfigMutex = xSemaphoreCreateMutex();
   if (!panelConfigMutex) {
     Serial.println("E-Paper: cannot allocate configuration mutex.");
@@ -672,9 +686,7 @@ void displayTick() {
   const uint32_t noticeState = ntfyDisplayState();
   if (xSemaphoreTake(panelConfigMutex, 0) != pdTRUE) return;
   const bool changed = publishedRevision != panelConfigRevision;
-  portENTER_CRITICAL(&panelStatusMux);
-  const bool buttonChanged = pageButtonSteps || pageButtonAutomatic;
-  portEXIT_CRITICAL(&panelStatusMux);
+  const bool buttonChanged = pageButtonQueue && uxQueueMessagesWaiting(pageButtonQueue);
   if (!changed && !buttonChanged && noticeState == lastNoticeState &&
       now - lastPublish < flat::REFRESH_MS) {
     xSemaphoreGive(panelConfigMutex);
