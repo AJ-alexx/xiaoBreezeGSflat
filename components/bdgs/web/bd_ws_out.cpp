@@ -20,6 +20,7 @@
 #include "bd_state.h"
 #include "bd_web.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -358,7 +359,9 @@ int bd_ws_client_count() {
   return count;
 }
 
-bool bd_ws_heap_low() { return esp_get_free_heap_size() < kHeapFloor; }
+bool bd_ws_heap_low() {
+  return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < kHeapFloor;
+}
 
 void bd_ws_note_dropped() {
   if (!s_mutex) return;

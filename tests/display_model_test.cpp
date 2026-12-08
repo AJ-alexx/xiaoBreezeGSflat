@@ -97,8 +97,8 @@ int main() {
     assert(!button.active());
     assert(button.poll(true, 1000) == PageButtonAction::None);
     assert(button.poll(true, 1030) == PageButtonAction::None);
-    assert(button.poll(true, 4000) == PageButtonAction::None);
-    assert(button.poll(true, 4001) == PageButtonAction::AllPages);
+    assert(button.poll(true, 4000) == PageButtonAction::AllPages);
+    assert(button.poll(true, 4001) == PageButtonAction::None);
     assert(button.poll(true, 5000) == PageButtonAction::None);
     assert(button.poll(false, 5100) == PageButtonAction::None);
     assert(button.poll(false, 5130) == PageButtonAction::None);
@@ -121,17 +121,17 @@ int main() {
     assert(tap(button, 13000) == PageButtonAction::None);
     assert(button.poll(true, 13200) == PageButtonAction::None);
     assert(button.poll(true, 13230) == PageButtonAction::None);
-    assert(button.poll(true, 16200) == PageButtonAction::None);
-    assert(button.poll(true, 16201) == PageButtonAction::AllPages);
+    assert(button.poll(true, 16200) == PageButtonAction::AllPages);
+    assert(button.poll(true, 16201) == PageButtonAction::None);
     assert(button.poll(false, 16300) == PageButtonAction::None);
     assert(button.poll(false, 16330) == PageButtonAction::None);
     assert(!button.active());
-    // Releasing at exactly three seconds is not a long press.
+    // Exactly three seconds is a long press, including release debouncing.
     assert(button.poll(true, 17000) == PageButtonAction::None);
     assert(button.poll(true, 17030) == PageButtonAction::None);
     assert(button.poll(false, 20000) == PageButtonAction::None);
-    assert(button.poll(false, 20030) == PageButtonAction::None);
-    assert(button.poll(false, 20350) == PageButtonAction::Next);
+    assert(button.poll(false, 20030) == PageButtonAction::AllPages);
+    assert(button.poll(false, 20350) == PageButtonAction::None);
     PageButton release;
     assert(release.poll(true, 100) == PageButtonAction::None);
     assert(release.poll(true, 130) == PageButtonAction::None);
@@ -141,12 +141,40 @@ int main() {
     PageButton wrapped;
     assert(wrapped.poll(true, UINT32_MAX-99) == PageButtonAction::None);
     assert(wrapped.poll(true, UINT32_MAX-69) == PageButtonAction::None);
-    assert(wrapped.poll(true, 2900) == PageButtonAction::None);
-    assert(wrapped.poll(true, 2901) == PageButtonAction::AllPages);
+    assert(wrapped.poll(true, 2900) == PageButtonAction::AllPages);
+    assert(wrapped.poll(true, 2901) == PageButtonAction::None);
     PageButton wrappedClicks;
     assert(tap(wrappedClicks, UINT32_MAX-199) == PageButtonAction::None);
     assert(wrappedClicks.poll(false, 229) == PageButtonAction::None);
     assert(wrappedClicks.poll(false, 230) == PageButtonAction::Next);
+  }
+  {
+    // The following press starts at the deadline, before it is debounced.
+    PageButton button;
+    assert(tap(button, 100) == PageButtonAction::None);
+    assert(button.poll(true, 530) == PageButtonAction::None);
+    assert(button.poll(true, 560) == PageButtonAction::None);
+    assert(button.poll(false, 610) == PageButtonAction::None);
+    assert(button.poll(false, 640) == PageButtonAction::None);
+    assert(tap(button, 960) == PageButtonAction::Automatic);
+    assert(button.poll(false, 1500) == PageButtonAction::None);
+    assert(!button.active());
+    // Holding that second press must not emit the earlier single click.
+    assert(tap(button, 2000) == PageButtonAction::None);
+    assert(button.poll(true, 2430) == PageButtonAction::None);
+    assert(button.poll(true, 2460) == PageButtonAction::None);
+    assert(button.poll(true, 5429) == PageButtonAction::None);
+    assert(button.poll(true, 5430) == PageButtonAction::AllPages);
+    assert(button.poll(false, 5500) == PageButtonAction::None);
+    assert(button.poll(false, 5530) == PageButtonAction::None);
+    assert(button.poll(false, 6000) == PageButtonAction::None);
+    // A genuinely late press begins a separate gesture, not a double click.
+    assert(tap(button, 7000) == PageButtonAction::None);
+    assert(button.poll(true, 7500) == PageButtonAction::Next);
+    assert(button.poll(true, 7530) == PageButtonAction::None);
+    assert(button.poll(false, 7600) == PageButtonAction::None);
+    assert(button.poll(false, 7630) == PageButtonAction::None);
+    assert(button.poll(false, 7950) == PageButtonAction::Next);
   }
   {
     Snapshot frame;

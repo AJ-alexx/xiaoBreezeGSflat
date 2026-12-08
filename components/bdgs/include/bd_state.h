@@ -47,8 +47,6 @@ void update_aprs_settings();
 // The APRS client was written for a single-threaded loop(): its socket is now
 // touched by the net task (run) and by the radio task (sendTrackingData,
 // sendWeatherData), so every call goes through this lock.
-void aprs_lock();
-void aprs_unlock();
 
 // --- station data -----------------------------------------------------------
 extern uint32_t fanet_rx_count;

@@ -10,7 +10,9 @@
 namespace flat {
 PageButtonAction PageButton::poll(bool pressed, uint32_t now) {
   PageButtonAction action = PageButtonAction::None;
-  if (clicks_ && !raw_ && !pressed_ && now-releasedAt_ >= 350) {
+  // A new edge inside the window belongs to this gesture, even if its
+  // debounce finishes after the click deadline.
+  if (clicks_ && !raw_ && !pressed_ && pressed && now-releasedAt_ > 350) {
     action = clicks_ == 1 ? PageButtonAction::Next : PageButtonAction::Previous;
     clicks_ = 0;
   }
@@ -25,7 +27,7 @@ PageButtonAction PageButton::poll(bool pressed, uint32_t now) {
       longPress_ = false;
     } else if (!longPress_) {
       // Measure to the release edge, not the end of release debouncing.
-      if (changedAt_-pressedAt_ > 3000) {
+      if (changedAt_-pressedAt_ >= 3000) {
         clicks_ = 0;
         return PageButtonAction::AllPages;
       }
@@ -36,10 +38,14 @@ PageButtonAction PageButton::poll(bool pressed, uint32_t now) {
       }
     }
   }
-  if (pressed_ && raw_ && !longPress_ && now-pressedAt_ > 3000) {
+  if (pressed_ && raw_ && !longPress_ && now-pressedAt_ >= 3000) {
     longPress_ = true;
     clicks_ = 0;
     return PageButtonAction::AllPages;
+  }
+  if (clicks_ && !raw_ && !pressed_ && now-releasedAt_ >= 350) {
+    action = clicks_ == 1 ? PageButtonAction::Next : PageButtonAction::Previous;
+    clicks_ = 0;
   }
   return action;
 }

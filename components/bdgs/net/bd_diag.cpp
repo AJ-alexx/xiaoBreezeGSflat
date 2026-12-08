@@ -137,6 +137,18 @@ void bd_diag_begin() {
 
 String bd_diag_station_id() { return String(s_id); }
 
+void bd_diag_read_memory(JsonObject out) {
+  const uint32_t capabilities[] = {
+      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT};
+  const char* const names[] = {"internal", "psram"};
+  for (int i = 0; i < 2; ++i) {
+    JsonObject heap = out[names[i]].to<JsonObject>();
+    heap["free"] = (uint32_t)heap_caps_get_free_size(capabilities[i]);
+    heap["min_free"] = (uint32_t)heap_caps_get_minimum_free_size(capabilities[i]);
+    heap["largest"] = (uint32_t)heap_caps_get_largest_free_block(capabilities[i]);
+  }
+}
+
 void bd_diag_note_packet(uint8_t vid, uint16_t addr, uint8_t type, float rssi, float snr) {
   portENTER_CRITICAL(&s_mux);
   if (type == FANET_PCK_TYPE_WEATHER) s_weather_rx++;
@@ -320,6 +332,7 @@ static String build_report() {
 
   doc["heap"]["free"] = (uint32_t)esp_get_free_heap_size();
   doc["heap"]["min_free"] = (uint32_t)esp_get_minimum_free_heap_size();
+  bd_diag_read_memory(doc["heap"].as<JsonObject>());
 
   doc["battery"]["powered"] = battery;
   const float volts = battery ? getBatteryVoltage() : NAN;

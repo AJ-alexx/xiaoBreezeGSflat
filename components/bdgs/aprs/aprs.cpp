@@ -16,6 +16,9 @@ bool Aprs::begin(String user,String version){
     _version = version;
     _user = user;
     aprs_connected = false;
+    initOk = INIT_NONE;
+    incomingUsed_ = 0;
+    droppingLine_ = false;
     GPSOK = 0;
     tStatus = 0;
     if (client == NULL){ //if now client is set, we use the wifi-client
@@ -25,8 +28,12 @@ bool Aprs::begin(String user,String version){
 }
 
 void Aprs::end(void){
+    aprs_connected = false;
+    initOk = INIT_NONE;
     if(client){
         client->stop();
+        incomingUsed_ = 0;
+        droppingLine_ = false;
     }
 }
 
@@ -482,16 +489,21 @@ void Aprs::sendStatus(uint32_t tAct){
 }
 
 void Aprs::readClient(){
-  String line = "";
-  if (client->available()){
-    while (client->available()){
-        char c = client->read(); //read 1 character 
-        
-        line += c; //read 1 character
-        if (c == '\n'){
-            checkLine(line);
-            line = "";
-        }
+  for (int budget = 0; budget < 1024 && client->available(); ++budget) {
+    const int byte = client->read();
+    if (byte < 0) break;
+    if (byte == '\n') {
+      if (!droppingLine_) {
+        incoming_[incomingUsed_] = '\0';
+        checkLine(String(incoming_) + "\r\n");
+      }
+      incomingUsed_ = 0;
+      droppingLine_ = false;
+    } else if (byte != '\r' && !droppingLine_) {
+      if (!byte || incomingUsed_ == sizeof(incoming_)-1) {
+        droppingLine_ = true;
+        log_i("Discarding malformed/oversized APRS line");
+      } else incoming_[incomingUsed_++] = char(byte);
     }
   }
 }

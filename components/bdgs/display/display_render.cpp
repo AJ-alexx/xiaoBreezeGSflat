@@ -12,6 +12,21 @@
 
 namespace flat {
 
+uint64_t displayFrameSignature(const uint8_t* pixels, const Snapshot& snapshot) {
+  const bool timestamp = !snapshot.notice.visible &&
+      displayPage(snapshot).kind != DisplayPageKind::Clock &&
+      !receptionHeader(snapshot).radarCount;
+  uint64_t hash = 14695981039346656037ULL;
+  for (size_t i = 0; i < 48000; ++i) {
+    // "Stand" remains the time of the last real refresh, not its sole trigger.
+    const bool stamp = timestamp && i/100 >= 33 && i/100 < 41 &&
+        i%100 >= 70 && i%100 < 77;
+    hash ^= stamp ? 0 : pixels[i];
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
 static constexpr uint16_t BLACK = 0x0000, WHITE = 0xFFFF;
 static const uint8_t BAYER[4][4] = {
     {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
@@ -1016,7 +1031,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   }
   g.drawFastHLine(0, 464, 800, BLACK);
   smallText(g, 14, 470, page.kind == DisplayPageKind::Status ?
-      "1x vor | 2x zurueck | 3x Automatik | >3s alle Seiten | Signal = letztes Paket, kein Reichweitentest" :
+      "1x vor | 2x zurueck | 3x Automatik | 3s alle Seiten | Signal = letztes Paket, kein Reichweitentest" :
       page.kind == DisplayPageKind::Ogn ||
       (radarPage && radarAuxIsOgn(snapshot)) ?
       "OGN: letzte gemeldete Hoehe MSL, kein AGL | Ablauf 3min | Kein Kollisionswarner" :

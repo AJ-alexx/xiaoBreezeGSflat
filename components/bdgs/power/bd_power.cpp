@@ -10,6 +10,7 @@
 #include "bd_state.h"
 #include "bd_stats.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "esp_ota_ops.h"
 #include "esp_pm.h"
 #include "esp_sleep.h"
@@ -231,9 +232,9 @@ static void enterDeepSleepForSeconds(uint64_t sleepSeconds, const String& reason
 
   if (settings.sendAPRS && aprs.connected()) {
     String note = reason + " " + String((unsigned long)(sleepSeconds / 60ULL)) + "min";
-    aprs_lock();
-    bool sent = aprs.sendSystemStatus(note);
-    aprs_unlock();
+    bool sent = false;
+    const bool ran = bd_net_run([&]() { sent = aprs.sendSystemStatus(note); });
+    sent = ran && sent;
     if (!sent) ESP_LOGW(TAG, "APRS sleep status could not be sent");
   }
 
@@ -379,8 +380,10 @@ void bd_power_init() {
 // boot phase (first update check done) and then hourly, so stack sizes can be
 // set from measurements instead of guesses.
 static void log_stack_headroom() {
-  static const char* const kTasks[] = {"radio", "net", "httpd", "house", "tiT", "sys_evt", "wifi"};
-  char line[160];
+  static const char* const kTasks[] = {
+      "radio", "net", "httpd", "house", "epaper", "forecast", "widgets", "ntfy",
+      "tiT", "sys_evt", "wifi"};
+  char line[240];
   int len = snprintf(line, sizeof(line), "stack headroom:");
   for (const char* name : kTasks) {
     TaskHandle_t task = xTaskGetHandle(name);
@@ -389,6 +392,13 @@ static void log_stack_headroom() {
                     (unsigned)uxTaskGetStackHighWaterMark(task));
   }
   ESP_LOGI(TAG, "%s", line);
+  for (const uint32_t caps : {uint32_t(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                              uint32_t(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)})
+    ESP_LOGI(TAG, "%s heap: free=%u min=%u largest=%u",
+             caps & MALLOC_CAP_SPIRAM ? "PSRAM" : "internal",
+             (unsigned)heap_caps_get_free_size(caps),
+             (unsigned)heap_caps_get_minimum_free_size(caps),
+             (unsigned)heap_caps_get_largest_free_block(caps));
 }
 
 void bd_power_tick() {

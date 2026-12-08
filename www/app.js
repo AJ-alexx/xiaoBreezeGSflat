@@ -464,6 +464,12 @@ function ntpText(n) {
     + (n.rejected ? `, ${n.rejected} attempts discarded` : '');
 }
 
+function memoryText(heap) {
+  if (!heap) return '-';
+  return `${Math.round(heap.free / 1024)} kB free, lowest ${Math.round(heap.min_free / 1024)} kB`
+    + `, largest block ${Math.round(heap.largest / 1024)} kB`;
+}
+
 function renderDeviceInfo() {
   const i = state.info;
   if (!i) return;
@@ -486,6 +492,9 @@ function renderDeviceInfo() {
     ['Clock (NTP)', ntpText(s.ntp)],
     ['Free memory', s.heap ? `${Math.round(s.heap / 1024)} kB (lowest ${Math.round(s.heapMin / 1024)} kB)` : '-'],
     ['Largest free block', s.heapBlock ? `${Math.round(s.heapBlock / 1024)} kB` : '-'],
+    ['Internal RAM', memoryText(s.memory && s.memory.internal)],
+    ['PSRAM', memoryText(s.memory && s.memory.psram)],
+    ['APRS telemetry lost', s.aprsDropped ?? '-'],
     ['Live data lost', s.ws ? `${s.ws.dropped} messages, ${s.ws.resyncs} resyncs` : '-'],
     ['Power', s.sleep || '-'],
   ];

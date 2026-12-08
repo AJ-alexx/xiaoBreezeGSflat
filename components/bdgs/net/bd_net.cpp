@@ -1,8 +1,11 @@
 #include "bd_diag.h"
 #include "bd_net.h"
+#include "bd_aprs.h"
 #include "ogn.h"
 
 #include <ArduinoJson.h>
+#include <atomic>
+#include <utility>
 #include <HTTPClient.h>
 #include <lwip/netdb.h>
 #include <lwip/sockets.h>
@@ -66,6 +69,8 @@ static uint32_t s_scan_started_ms = 0;
 static uint32_t s_last_attempt_ms = 0;
 static int s_connect_errors = 0;
 static TaskHandle_t s_net_task = nullptr;
+static std::atomic<bool> s_aprs_config_pending{false};
+static bool s_ogn_active = false;
 static volatile bool s_blocking_connect = false;
 static volatile bool s_last_disconnect_auth_fail = false;
 static volatile bool s_last_disconnect_no_ap = false;
@@ -155,7 +160,11 @@ static const uint32_t INTERNET_WATCHDOG_MS = 5UL * 60UL * 1000UL;
 
 bool enqueue_forward_payload(const String& url, const String& payload) {
   if (payload.length() == 0) return false;
-  if (!s_forward_mutex) s_forward_mutex = xSemaphoreCreateMutex();
+  if (!s_forward_mutex) {
+    bd_diag_note_queue_dropped();
+    ESP_LOGE(TAG, "Forward queue unavailable");
+    return false;
+  }
 
   xSemaphoreTake(s_forward_mutex, portMAX_DELAY);
   // Drop the oldest item when the queue is full to keep the latest telemetry
@@ -194,7 +203,7 @@ static bool forward_queue_pop(ForwardQueueItem* out) {
   bool found = false;
   xSemaphoreTake(s_forward_mutex, portMAX_DELAY);
   if (s_forward_count > 0) {
-    *out = s_forward_queue[s_forward_head];
+    *out = std::move(s_forward_queue[s_forward_head]);
     s_forward_queue[s_forward_head] = ForwardQueueItem{};
     s_forward_head = (s_forward_head + 1) % FORWARD_QUEUE_CAPACITY;
     s_forward_count--;
@@ -206,12 +215,14 @@ static bool forward_queue_pop(ForwardQueueItem* out) {
 
 static void run_handed_over_call();
 static bool handed_over_call_waiting();
+static void service_reception();
 
 static void process_forward_queue() {
-  if (!bd_net_sta_connected()) return;
+  static uint32_t lastAttempt = 0, pauseMs = 0;
+  if (!bd_net_sta_connected() || (pauseMs && millis()-lastAttempt < pauseMs)) return;
 
   ForwardQueueItem item;
-  for (;;) {
+  do {
     // A sensor sends its packets in a burst, and the last of them can be the
     // update announcement it then waits 15 s for an answer to: the check for
     // it must not queue up behind the uploads of the packets before it. The
@@ -252,8 +263,9 @@ static void process_forward_queue() {
     s_last_forward_code = code;
     s_last_forward_ms = millis();
     http.end();
-    vTaskDelay(pdMS_TO_TICKS(20));
-  }
+    lastAttempt = millis();
+    pauseMs = ok ? 250 : 30000;
+  } while (false);
 }
 
 String getInternetConnectionStatus() { return s_internet_status; }
@@ -929,6 +941,28 @@ void bd_net_reevaluate() {
   if (s_net_task) xTaskNotifyGive(s_net_task);
 }
 
+void bd_net_aprs_reconfigure() {
+  s_aprs_config_pending = true;
+  bd_net_reevaluate();
+}
+
+static void service_reception() {
+  if (s_aprs_config_pending.exchange(false)) {
+    aprs.end();
+    settings_lock();
+    if (settings.sendAPRS) {
+      aprs.begin(settings.deviceName, fw_version);
+      aprs.setAprsServer(settings.aprsServer, settings.aprsPort);
+      aprs.setGPS(settings.latitude, settings.longitude, settings.elevation, 0.0, 0.0);
+    }
+    settings_unlock();
+  }
+  const bool ready = bd_net_sta_connected() && !otaUploadInProgress;
+  s_ogn_active = ognTick(ready);
+  if (settings.sendAPRS && !otaUploadInProgress) aprs.run(ready);
+  bd_aprs_drain(ready);
+}
+
 void bd_net_bulk_transfer(bool active) {
   static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
   // Called from the net, radio and web server tasks.
@@ -1086,6 +1120,7 @@ static void net_tick() {
     // net task for its own calls and gets it first.
     if (!ota_gs_busy()) {
       update_internet_status();
+      service_reception();
       bd_fwupdate_check(false);
     }
   }
@@ -1163,7 +1198,9 @@ static void net_task(void*) {
   uint32_t lastTickMs = 0;
   bool tickNow = true;
   for (;;) {
+    service_reception();
     run_handed_over_call();
+    service_reception();
 
     // The ceiling only paces the reconnect logic, so it is short while
     // disconnected and relaxed once online.
@@ -1171,16 +1208,21 @@ static void net_task(void*) {
     if (tickNow || millis() - lastTickMs >= ceilingMs) {
       lastTickMs = millis();
       net_tick();
+      service_reception();
       run_handed_over_call();
-      process_forward_queue();
-      run_handed_over_call();
+      service_reception();
       // A report (TLS, seconds) would hold up the next call of a running
       // sensor update; it is due again at the next tick.
       if (!ota_gs_busy()) bd_diag_tick();
+      service_reception();
       run_handed_over_call();
+      service_reception();
       ota_gs_preload_tick();
+      service_reception();
       run_handed_over_call();
     }
+    process_forward_queue();
+    service_reception();
 
     // While someone has the web UI open, wake for every beacon and stay out of
     // light sleep, like during a transfer: with the idle setting an answer can
@@ -1192,22 +1234,16 @@ static void net_task(void*) {
       bd_net_bulk_transfer(uiNow);
     }
 
-    // The OGN uplink: connect, log in, read what the server sends, status
-    // beacon. Twice a second while it is on.
-    uint32_t waitMs = ceilingMs;
-    if (settings.sendAPRS && !otaUploadInProgress) {
-      aprs_lock();
-      aprs.run(bd_net_sta_connected());
-      aprs_unlock();
-      waitMs = 500;
-    }
-
-    if (ognTick(bd_net_sta_connected() && !otaUploadInProgress)) waitMs = 500;
+    uint32_t waitMs = settings.sendAPRS || s_ogn_active ? 500 : ceilingMs;
+    xSemaphoreTake(s_forward_mutex, portMAX_DELAY);
+    if (s_forward_count && bd_net_sta_connected()) waitMs = 250;
+    xSemaphoreGive(s_forward_mutex);
 
     // Work arrives as a notification.
     const uint32_t sinceTickMs = millis() - lastTickMs;
     const uint32_t untilTickMs = sinceTickMs < ceilingMs ? ceilingMs - sinceTickMs : 0;
-    tickNow = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(waitMs < untilTickMs ? waitMs : untilTickMs)) > 0;
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(waitMs < untilTickMs ? waitMs : untilTickMs));
+    tickNow = false;
   }
 }
 
@@ -1251,6 +1287,11 @@ void bd_net_start() {
 
   s_call_done = xSemaphoreCreateBinary();
   s_call_callers = xSemaphoreCreateMutex();
+  s_forward_mutex = xSemaphoreCreateMutex();
+  if (!s_call_done || !s_call_callers || !s_forward_mutex) {
+    ESP_LOGE(TAG, "Cannot allocate network queues");
+    return;
+  }
   // Runs the HTTP client paths: forward queue, internet check, update check,
   // manifest JSON, web UI download, the firmware OTA itself and the calls
   // other tasks hand over (bd_net_call).

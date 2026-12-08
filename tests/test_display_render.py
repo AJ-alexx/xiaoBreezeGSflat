@@ -31,7 +31,9 @@ inline void delay(uint32_t) {}
                                source.index("if (!loaded)")]
             canvas = source[source.index("class PanelCanvas"):source.index("static flat::DisplayConfig")]
             render = source[source.index("const bool locked = widgetsLock(frame);"):
-                            source.index("faulted = !flat_epaper_present")]
+                            source.index("signature = flat::displayFrameSignature")]
+            render += source[source.index("if (nextDarkBackground)"):
+                             source.index("faulted = !flat_epaper_present")]
             background = source[source.index("const uint64_t currentPage ="):
                                 source.index("if (initialized) {", source.index("const uint64_t currentPage ="))]
             (directory / "panel_render.inc").write_text(legacy + """

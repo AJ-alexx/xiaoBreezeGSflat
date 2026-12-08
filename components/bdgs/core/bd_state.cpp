@@ -1,6 +1,7 @@
 #include "bd_state.h"
 
 #include <Preferences.h>
+#include "bd_net.h"
 
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -40,20 +41,10 @@ uint32_t fanet_rx_count = 0;
 // --- web UI verbosity -------------------------------------------------------
 bool ota_verbose_ws = false;
 
-static SemaphoreHandle_t s_aprs_mutex = nullptr;
-
 static void ensure_mutexes() {
   if (!s_settings_mutex) s_settings_mutex = xSemaphoreCreateRecursiveMutex();
   if (!s_store_mutex) s_store_mutex = xSemaphoreCreateRecursiveMutex();
-  if (!s_aprs_mutex) s_aprs_mutex = xSemaphoreCreateRecursiveMutex();
 }
-
-void aprs_lock() {
-  ensure_mutexes();
-  xSemaphoreTakeRecursive(s_aprs_mutex, portMAX_DELAY);
-}
-
-void aprs_unlock() { xSemaphoreGiveRecursive(s_aprs_mutex); }
 
 void settings_lock() {
   ensure_mutexes();
@@ -148,13 +139,7 @@ bool update_branch_allowed(const char* branch) {
 void onUpdateBranchChanged() { force_update_check = true; }
 
 void update_aprs_settings() {
-  if (settings.sendAPRS) {
-    aprs.begin(settings.deviceName, fw_version);
-    aprs.setAprsServer(settings.aprsServer, settings.aprsPort);
-    aprs.setGPS(settings.latitude, settings.longitude, settings.elevation, 0.0, 0.0);
-  } else {
-    aprs.end();
-  }
+  bd_net_aprs_reconfigure();
 }
 
 String getDeviceName(uint8_t vid, uint16_t fanet_id) {

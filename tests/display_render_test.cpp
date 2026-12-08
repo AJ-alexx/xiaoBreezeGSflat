@@ -18,6 +18,35 @@ static Pixels image(const flat::Snapshot& snapshot, flat::DisplayBackgroundState
   return pixels;
 }
 
+static void checkRefreshSignature() {
+  flat::Snapshot frame;
+  frame.config.widgets.forecast = false;
+  strcpy(frame.updated, "12:00:00");
+  const Pixels first = image(frame);
+  const uint64_t signature = flat::displayFrameSignature(first.data(), frame);
+  strcpy(frame.updated, "12:01:10");
+  const Pixels clockOnly = image(frame);
+  assert(first != clockOnly);
+  assert(signature == flat::displayFrameSignature(clockOnly.data(), frame));
+  strcpy(frame.station, "Changed");
+  const Pixels station = image(frame);
+  assert(signature != flat::displayFrameSignature(station.data(), frame));
+  frame.manualPage = 0;
+  frame.targetCount = 1;
+  strcpy(frame.targets[0].id, "ABCDEF");
+  const Pixels fresh = image(frame);
+  frame.targets[0].ageMs = 10000;
+  const Pixels older = image(frame);
+  assert(flat::displayFrameSignature(fresh.data(), frame) !=
+         flat::displayFrameSignature(older.data(), frame));
+  frame.manualPage = 1;
+  const Pixels one = image(frame);
+  frame.targetCount = 2;
+  const Pixels two = image(frame);
+  assert(flat::displayFrameSignature(one.data(), frame) !=
+         flat::displayFrameSignature(two.data(), frame));
+}
+
 static bool sameArea(const Pixels& a, const Pixels& b, int x, int y, int width, int height) {
   for (int row = y; row < y+height; ++row)
     for (int column = x; column < x+width; ++column) {
@@ -176,6 +205,7 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
 }
 
 int main(int argc, char** argv) {
+  checkRefreshSignature();
   checkPageBackground();
   checkReceptionHeaders();
   {

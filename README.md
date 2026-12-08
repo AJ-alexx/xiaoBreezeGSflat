@@ -11,7 +11,8 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.18 (Beta)** basiert direkt auf dem
+Die native ESP-IDF-Firmware **0.7.5-flat.18-newbeta** setzt auf der
+veroeffentlichten **flat.18** auf. Diese basiert direkt auf dem
 gesicherten Stand **flat.12** (`ffa757d55b51ba0d9981e29f88d1a6f51cdd8c87`)
 und **BreezedudeGS V0.7.5**
 (`f77df242e3c498f6623de4eb54af2fa484f45d65`). Dessen Weboberflaeche,
@@ -21,12 +22,47 @@ Wettervorhersage und Wolkenverteilung.
 **Die urspruenglichen Bodenstations-Firmwareupdates sind
 gesperrt**, damit keine Heltec-Firmware das XIAO ueberschreibt.
 
-**Status: Beta.** Die flat.18 wurde am Board ausprobiert und als funktionierend
-bestaetigt. Die getestete Firmwaredatei bleibt unveraendert. Das ist keine
-vollstaendige Hardwarefreigabe. Software-Build und Tests ersetzen keinen Versuch am eigenen Board.
+**Status: neue, noch nicht am Board bestaetigte Beta.** Nur die unveraenderte
+flat.18 wurde zuvor am Board als funktionierend bestaetigt.
+`main` behaelt diesen Stand; die folgenden Aenderungen liegen nur auf `newbeta`.
+Software-Build und Tests ersetzen keinen Versuch am eigenen Board.
 Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
+
+## newbeta: Empfang, Arbeitsteilung und Speicher
+
+- Die Funk-Task kopiert APRS-Telemetrie in einen festen Ring mit zwoelf
+  Eintraegen ohne String-Allokationen. Nur der Netzwerkdienst formatiert und
+  sendet sie. Bei Ueberlast entfaellt der aelteste Eintrag; nach 30 Sekunden,
+  bei Verbindungsverlust oder OTA werden wartende Meldungen verworfen.
+  Verluste werden im Log und als **APRS telemetry lost** im Webmenue sichtbar.
+  TCP-Schreibversuche enden nach insgesamt 250 ms, auch bei wiederholtem EAGAIN.
+- HTTP-Weiterleitung verarbeitet hoechstens eine Meldung pro Durchlauf,
+  mit mindestens 250 ms Abstand nach Erfolg und 30 Sekunden Pause nach Fehlern.
+  OGN/APRS werden zwischen laengeren Netzwerkaufgaben bedient. Benachrichtigungen
+  durch Funkpakete starten die periodischen Wartungsjobs nicht mehr vorzeitig.
+  Einzelne synchrone HTTP-/DNS-/Verbindungsversuche koennen den Netzwerkdienst
+  weiterhin bis zu ihrem Zeitlimit belegen, aber nicht mehr den APRS-Funkpfad.
+- Die Geraeteinfo zeigt freien Speicher, Minimum seit Start und groessten
+  freien Block fuer **internen RAM und PSRAM getrennt**. Der Websocket-Schutz
+  achtet auf internen RAM statt auf die durch PSRAM verdeckte Gesamtsumme.
+  Die Stackreserven von Display, Vorhersage, Widgets und ntfy erscheinen
+  zusaetzlich zu den Kerndiensten im seriellen Speicherprotokoll nach der
+  Startphase und stuendlich. Die Werte muessen unter Last am XIAO beobachtet
+  werden; eine garantierte RAM-Reserve ist damit nicht nachgewiesen.
+- Unveraenderte Displayinhalte werden nicht erneut uebertragen, nur weil sich
+  die Kopfzeilen-Uhrzeit geaendert hat. **Stand** bezeichnet den letzten
+  tatsaechlichen Bildaufbau. Sichtbare Datenalter, Ablaufen von Piloten,
+  Seitenwechsel, neue Nachrichten und periodische Reinigungsrefreshs bleiben
+  wirksam. Ein 64-Bit-Bildfingerabdruck benoetigt keinen zweiten Framebuffer.
+  Widget-Downloads und SVG-Berechnungen werden einzeln im Rundlauf mit Pausen
+  statt als zwoelffacher Aktualisierungsschub bearbeitet.
+
+Funk-Zeitfenster, Modemparameter, Schriftgroessen und die Empfangsautomatik
+zwischen Radar und OGN-Favoriten bleiben unveraendert. Diese Aenderungen sollen
+Blockierungen und Lastspitzen verringern; sie sind keine Zusage fuer mehr
+Funkreichweite oder ein Beleg fuer die Ursache eines konkreten Empfangsausfalls.
 
 ## Update auf 0.7.5
 
@@ -49,6 +85,9 @@ eine entsperrte Konfigurationssicherung exportieren und danach wiederherstellen.
 Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
+
+**newbeta im Aufbau:** Die eingecheckte USB-Datei ist vorlaeufig weiterhin
+das bisherige flat.18-Image. Erst das neue Build-Artefakt enthaelt newbeta.
 
 Das fertig gebaute [USB-Betaimage flat.18](firmware/usb/xiao-flat-all-in-one.bin)
 mit RAM-, TLS-/Light-Sleep-Korrektur, festem Hintergrund auch beim Teilrefresh
@@ -168,7 +207,7 @@ Bei Empfang umfasst der normale manuelle Umlauf nur die aktuell verfuegbaren
 Empfangsseiten: Radar und OGN-Favoritenliste. Manuelles Blaettern dort fixiert
 die Auswahl, ohne die anderen Seiten freizugeben.
 
-**Laenger als drei Sekunden halten** gibt alle Seiten frei und fixiert
+**Ab drei Sekunden halten** gibt alle Seiten frei und fixiert
 zunaechst die aktuelle Ansicht. Danach sind auch Widgets, Wetter, die
 optionale Uhr und die Stationsuebersicht erreichbar. Loslassen loest keinen
 zusaetzlichen Schritt aus. Die bewusste manuelle Auswahl waehrend Empfang
@@ -186,6 +225,10 @@ Automatik; geaenderte Seitenkonfigurationen koennen die manuelle Auswahl
 aendern. Ohne angeschlossenen Taster bleibt die Automatik aktiv.
 Das E-Paper braucht mehrere Sekunden pro Aktualisierung; Tastendruecke
 waehrend eines Refreshs werden fuer die naechste Ansicht gesammelt.
+Ein Folgedruck, der spaetestens nach 350 ms beginnt, bleibt Teil desselben
+Mehrfachklicks, auch wenn seine Entprellung erst danach endet. Ein gehaltener
+zweiter oder dritter Druck loest keinen vorzeitigen Einfach-/Doppelklick aus;
+ab 3000 ms gilt genau einmal der Langdruckbefehl.
 
 Die **Stationsuebersicht** ist die letzte Seite im manuellen Umlauf,
 direkt vor dem Radar, und erscheint **nie im automatischen Seitenwechsel**.

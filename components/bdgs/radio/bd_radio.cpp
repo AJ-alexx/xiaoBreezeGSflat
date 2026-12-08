@@ -8,6 +8,7 @@
 // The radio parameters, timings and decode order are unchanged.
 #include "bd_diag.h"
 #include "bd_radio.h"
+#include "bd_aprs.h"
 
 #include <sys/time.h>
 
@@ -1008,11 +1009,7 @@ static void flarm_process_raw(const uint8_t* raw) {
 
   if (publish) {
     bd_ws_broadcast(json);
-    if (!td.noTrack && aprs.connected()) {
-      aprs_lock();
-      aprs.sendTrackingData(&td);
-      aprs_unlock();
-    }
+    bd_aprs_tracking(td);
   }
 }
 
@@ -1132,11 +1129,7 @@ static void adsl_process_raw(const uint8_t* raw) {
 
   if (publish) {
     bd_ws_broadcast(json);
-    if (aprs.connected()) {
-      aprs_lock();
-      aprs.sendTrackingData(&td);
-      aprs_unlock();
-    }
+    bd_aprs_tracking(td);
   }
 }
 
@@ -1282,12 +1275,7 @@ void handle_fanet() {
           if (wifiConnected && settings.sendBreezedude) {
             send_wd_to_frontend(&forwardCopy);
           }
-          if (settings.sendAPRS && aprs.connected()) {
-            aprs_lock();
-            bool sent = aprs.sendWeatherData(&wd);
-            aprs_unlock();
-            if (!sent) ESP_LOGW(TAG, "APRS submit weather failed");
-          }
+          bd_aprs_weather(wd);
         }
       }
     } else {
@@ -1323,12 +1311,7 @@ void handle_fanet() {
     if (!name_is_dup) {
       int use = (slot >= 0) ? slot : free_slot;
       if (use >= 0) nameDedup[use] = {(uint8_t)header->vendor, (uint16_t)header->address, now_ms};
-      if (settings.sendAPRS && aprs.connected()) {
-        aprs_lock();
-        aprs.sendNameData(FANET2String(header->vendor, header->address), name,
-                          radio_phy->getSNR());
-        aprs_unlock();
-      }
+      bd_aprs_name(FANET2String(header->vendor, header->address), name, radio_phy->getSNR());
     }
   }
 
@@ -1375,11 +1358,7 @@ void handle_fanet() {
 
       if (publish) {
         bd_ws_broadcast(json);
-        if (aprs.connected()) {
-          aprs_lock();
-          aprs.sendTrackingData(&td);
-          aprs_unlock();
-        }
+        bd_aprs_tracking(td);
       }
     } else {
       bd_stats_decode_fail();
@@ -1404,11 +1383,8 @@ void handle_fanet() {
       // cannot tell apart, so both go to OGN, once a minute as the OGN
       // publishing guide asks for aircraft on the ground (section 9). Vehicles
       // and the other states stay off the feed.
-      if (td.state == state_Walking && ground_aprs_due(td.vid, td.fanet_id) && aprs.connected()) {
-        aprs_lock();
-        aprs.sendGroundTrackingData(&td);
-        aprs_unlock();
-      }
+      if (td.state == state_Walking && ground_aprs_due(td.vid, td.fanet_id))
+        bd_aprs_tracking(td, true);
     } else {
       bd_stats_decode_fail();
     }

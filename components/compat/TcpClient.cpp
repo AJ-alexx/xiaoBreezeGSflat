@@ -13,6 +13,7 @@
 static const char* TAG = "tcpclient";
 
 static constexpr uint32_t CONNECT_TIMEOUT_MS = 8000;
+static constexpr uint32_t WRITE_TIMEOUT_MS = 250;
 
 int WiFiClient::connect(const char* host, uint16_t port) {
   stop();
@@ -143,8 +144,14 @@ int WiFiClient::peek() {
 size_t WiFiClient::write(const uint8_t* buffer, size_t size) {
   if (fd_ < 0 || !buffer || size == 0) return 0;
   size_t sent = 0;
+  const uint32_t started = millis();
   while (sent < size) {
-    int n = send(fd_, buffer + sent, size - sent, 0);
+    if (millis() - started >= WRITE_TIMEOUT_MS) {
+      ESP_LOGW(TAG, "send deadline exceeded (%u/%u bytes)", (unsigned)sent, (unsigned)size);
+      stop();
+      break;
+    }
+    int n = send(fd_, buffer + sent, size - sent, MSG_DONTWAIT);
     if (n > 0) {
       sent += (size_t)n;
       continue;

@@ -7,6 +7,7 @@
 #include "time.h"
 #include "types.h"
 #include <TimeLib.h>
+#include <atomic>
 
 #define APRSSTATUSINTERVALL 300000ul
 
@@ -47,7 +48,7 @@ public:
   void setBattVoltage(float battVoltage);
   void setStatusData(float pressure, float temp,float hum, float battVoltage,uint8_t battPercent);
   bool sendSystemStatus(const String& note = "");
-  bool connected(){return aprs_connected;};
+  bool connected() const { return aprs_connected.load(); }
   void setAprsServer(String server, uint32_t port);
 
 private:
@@ -72,7 +73,7 @@ private:
     char aprs_server[90] = "";
     char aprsTag[7]= "OGNFNT";
     uint32_t aprs_port = 0; // default is 14580
-    bool aprs_connected = false;
+    std::atomic<bool> aprs_connected{false};
     Client *client;
     String _user;
     String _version;
@@ -92,6 +93,9 @@ private:
     uint8_t initOk;
     uint8_t GPSOK;
     bool AirMode = false;
+    char incoming_[512] = {};
+    size_t incomingUsed_ = 0;
+    bool droppingLine_ = false;
     const char *AprsIcon[16] = // Icons for various FLARM acftType's
     { "/z",  //  0 = ?
       "/'",  //  1 = (moto-)glider    (most frequent)

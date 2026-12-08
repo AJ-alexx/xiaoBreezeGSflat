@@ -192,6 +192,7 @@ static void runPanel(void*) {
   flat::DisplayBackgroundState background;
   flat::PageNavigation navigation;
   flat::ReceptionHeader lastHeader;
+  uint64_t lastSignature = 0;
   uint32_t noticeRevision = 0;
   float range = 0;
   uint8_t* pixels = static_cast<uint8_t*>(
@@ -259,6 +260,7 @@ static void runPanel(void*) {
     }
     const flat::Layout layout = flat::makeLayout(frame, frame.sequence, range);
     range = layout.rangeKm;
+    uint64_t signature = 0;
     const uint64_t currentPage = flat::displayPageKey(frame, layout);
     const bool nextDarkBackground = background.choose(frame.config.background, currentPage,
                                                        now);
@@ -268,6 +270,15 @@ static void runPanel(void*) {
       const bool locked = widgetsLock(frame);
       flat::renderDisplay(panel, frame, layout);
       if (locked) widgetsUnlock();
+      signature = flat::displayFrameSignature(pixels, frame);
+      if (background.shown && background.page == currentPage &&
+          background.mode == frame.config.background && signature == lastSignature &&
+          !background.staticRefreshDue(now)) {
+        esp_pm_lock_release(awake);
+        navigation.presented(frame);
+        setPanelState(PanelState::Ready);
+        continue;
+      }
       if (nextDarkBackground)
         for (size_t i = 0; i < 48000; ++i) pixels[i] = ~pixels[i];
       faulted = !flat_epaper_present(pixels, fullRefresh);
@@ -284,6 +295,7 @@ static void runPanel(void*) {
       clockShown = clockVisible;
       clockMinute = minute;
       lastHeader = header;
+      lastSignature = signature;
       noticeRevision = frame.notice.revision;
       setPanelState(PanelState::Ready);
     }
@@ -749,9 +761,7 @@ void displayTick() {
   status.batteryVoltage = getBatteryVoltage();
   status.noiseFloor = bd_radio_noise_floor();
   status.noiseAvailable = isfinite(status.noiseFloor);
-  aprs_lock();
   status.aprsConnected = aprs.connected();
-  aprs_unlock();
   BdReceptionSignal signal[3];
   bd_stats_read_signals(signal);
   for (int i = 0; i < 3; ++i) {

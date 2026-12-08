@@ -113,11 +113,13 @@ void runWidgets(void*) {
   xSemaphoreTake(mutex, portMAX_DELAY);
   startupError = nullptr;
   xSemaphoreGive(mutex);
+  int nextSlot = 0;
   for (;;) {
     flat::WidgetSettings settings;
     bool enabled = false;
     if (!displayWidgetSettings(settings, enabled)) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
-    for (int i = 0; i < flat::MAX_WIDGETS; ++i) {
+    for (int offset = 0; offset < flat::MAX_WIDGETS; ++offset) {
+      const int i = (nextSlot+offset) % flat::MAX_WIDGETS;
       const auto requested = settings.slots[i];
       const bool wanted = requested.station != 0;
       const uint32_t now = millis();
@@ -178,7 +180,10 @@ void runWidgets(void*) {
       xSemaphoreGive(mutex);
       if (!ok) ESP_LOGE("widgets", "Station %lu: %s",
                        static_cast<unsigned long>(requested.station), error);
-      vTaskDelay(pdMS_TO_TICKS(20));
+      // Spread SVG/TLS peaks across passes instead of refreshing twelve at once.
+      nextSlot = (i+1) % flat::MAX_WIDGETS;
+      vTaskDelay(pdMS_TO_TICKS(2000));
+      break;
     }
     vTaskDelay(pdMS_TO_TICKS(1000));
   }

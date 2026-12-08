@@ -17,6 +17,7 @@ idf_component_register(
         "radio/bd_night.cpp"
         "radio/fanet_sched.cpp"
         "net/bd_net.cpp"
+        "net/bd_aprs.cpp"
         "net/bd_ntfy.cpp"
         "net/bd_diag.cpp"
         "web/bd_http.cpp"

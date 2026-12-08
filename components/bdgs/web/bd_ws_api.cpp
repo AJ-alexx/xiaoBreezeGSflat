@@ -22,6 +22,7 @@
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
+#include "bd_aprs.h"
 #if CONFIG_HEAP_TASK_TRACKING
 #include "esp_heap_task_info.h"
 #endif
@@ -320,6 +321,8 @@ size_t bd_ws_status_json(char* out, size_t cap) {
     }
   }
   resp["heap"] = ESP.getFreeHeap();
+  bd_diag_read_memory(resp["memory"].to<JsonObject>());
+  resp["aprsDropped"] = bd_aprs_dropped();
   resp["heapMin"] = (uint32_t)esp_get_minimum_free_heap_size();
   resp["heapBlock"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
   resp["sleep"] = bd_power_state_text();
