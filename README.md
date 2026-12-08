@@ -86,34 +86,37 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-**newbeta im Aufbau:** Die eingecheckte USB-Datei ist vorlaeufig weiterhin
-das bisherige flat.18-Image. Erst das neue Build-Artefakt enthaelt newbeta.
-
-Das fertig gebaute [USB-Betaimage flat.18](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Newbetaimage flat.18-newbeta](firmware/usb/xiao-flat-all-in-one.bin)
 mit RAM-, TLS-/Light-Sleep-Korrektur, festem Hintergrund auch beim Teilrefresh
 und Wetterbericht, Wolkenverteilung, OGN-Favoriten mit Hoehenangabe,
 manueller GPIO3-Seitensteuerung auch bei ntfy sowie der nur manuell
 erreichbaren Stationsuebersicht sowie schaltbarer analoger/digitaler Uhrseite
 liegt auch direkt im Repository
 unter `firmware/usb/`.
-Es basiert direkt auf dem gesicherten Stand **flat.12** und enthaelt die
-nachfolgend beschriebene Empfangs-/Tastersteuerung sowie OGN-/RADAR-Hinweise
-in der Kopfzeile. Der Funk-/FANET-Code bleibt unveraendert; keine Karten,
-weiteren Netzwerkabrufe oder neuen Tasks. `main` enthaelt diese Beta;
+Es setzt auf der veroeffentlichten **flat.18** auf und enthaelt die
+oben beschriebenen Entlastungen und die robustere Tastersteuerung sowie
+weiterhin OGN-/RADAR-Hinweise in der Kopfzeile. Nur die Weitergabe von
+Funkdaten an APRS wurde entkoppelt; Modemparameter und Empfangszeitfenster
+bleiben gleich. Keine neuen Kartenabrufe oder Tasks. `main` behaelt die
+bisherige flat.18; das neue Image und der neue Code liegen auf `newbeta`.
 `backup/ausgangsversion-2026-12-08` behaelt die Ausgangsversion flat.12.
 Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.18** aus Quellcommit
-`da30c14e56c3b366fb15c58118ee9e4fde332f92` im erfolgreichen
-[Firmware-Build](https://github.com/AJ-alexx/xiaoBreezeGSflat/actions/runs/48116379167)
-gebaut und anschliessend am Board als funktionierend bestaetigt.
-Die Beta-Kennzeichnung aendert weder die BIN-Datei noch die eingebettete
-Versionsnummer. TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.18-newbeta** aus Quellcommit
+`1b851a4e6f6150fafc75b1d2a09b7dc065c65bd8` lokal gebaut.
+Die automatische GitHub Action verlangt noch eine Freigabe. Fuer den lokalen
+Build wurden die festgelegten Originalbibliotheken ArduinoJson 7.4.3,
+RadioLib 8.0.0, LittleFS 1.23.4 und der festgeschriebene LunaSVG-Commit direkt
+von GitHub verwendet, da die Espressif-Komponentenregistry hier nicht
+erreichbar war. Es wurden keine Abhaengigkeitsversionen im Projekt geaendert.
+Die 42 Host-Tests, Web-JavaScript-Syntax, Stack-Budgets, Partitionsgroessen,
+8-MiB-Komplettimage, eingebettete Versionsnummer und Pruefsumme wurden
+geprueft. **newbeta ist noch nicht am Board bestaetigt.**
+TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
-Stack-Budgets, Partitionsgroessen, Komplettimage und Pruefsumme wurden
-geprueft. Fuer diesen PSRAM-Build fehlt weiterhin eine kalibrierte Messung
+Fuer diesen PSRAM-Build fehlt weiterhin eine kalibrierte Messung
 des internen Heaps am XIAO; das ist kein Nachweis fuer RAM-Sicherheit am Geraet.
 
 Vor dem Komplettflash die Einstellungen exportieren und anschliessend
