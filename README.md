@@ -146,9 +146,10 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 Das fertig gebaute [USB-Neobetaimage flat.18-neobeta](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt alle oben
 beschriebenen Aenderungen aus **flat.18-newbeta** sowie die Auslagerung der
-Websocket-Puffer ins PSRAM. Displayseiten, Schriftgroessen, Ringkapazitaeten,
-Modemparameter und Empfangszeitfenster bleiben unveraendert.
-Keine neuen Kartenabrufe oder Tasks. `main` und `newbeta` bleiben
+Websocket-Puffer ins PSRAM und die oben beschriebenen RAM-sparenden Watchdogs.
+Die Wolkenschichtenseite zeigt nur tief/mittel/hoch ohne Hoehenangaben.
+Schriftgroessen, Ringkapazitaeten, Modemparameter und Empfangszeitfenster
+bleiben unveraendert. Keine neuen Kartenabrufe oder Tasks. `main` und `newbeta` bleiben
 unveraendert; dieses Image und der neue Code liegen auf `neobeta`.
 `backup/ausgangsversion-2026-12-08` behaelt die Ausgangsversion flat.12.
 Die kompakten Widget-/Favoriten-Editoren
@@ -156,16 +157,17 @@ des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
 mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.18-neobeta** aus Quellcommit
-`291c655` lokal gebaut.
+`dfd59d2` lokal gebaut.
 Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
 LittleFS 1.23.4 und der festgeschriebene LunaSVG-Commit kamen direkt von
 GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
 Auch der Python-Constraints-Server war nicht erreichbar; die Python-
 Buildwerkzeuge wurden ohne diesen externen Constraints-Abgleich installiert.
 Es wurden keine Firmware-Abhaengigkeitsversionen im Projekt geaendert.
-Die acht gezielten Host-Tests fuer Websocket-Puffer, Buildkonfiguration und
-Webkompatibilitaet, Stack-Budgets, Partitionsgroessen, 8-MiB-Komplettimage,
-eingebettete Versionsnummer und Pruefsumme wurden geprueft.
+Die 22 gezielten Host-Tests fuer Watchdogs, Funk-/APRS-Verhalten,
+Weiterleitung, Wolkenseiten und Buildkonfiguration wurden ausgefuehrt.
+Stack-Budgets, Partitionsgroessen, 8-MiB-Komplettimage, eingebettete
+Versionsnummer und Pruefsumme wurden ebenfalls geprueft.
 **neobeta ist noch nicht am Board bestaetigt.**
 TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
