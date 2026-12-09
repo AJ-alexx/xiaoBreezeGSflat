@@ -57,6 +57,7 @@ idf_component_register(
         esp_netif
         esp_partition
         esp_pm
+        esp_system
         esp_timer
         esp_wifi
         bblanchon__arduinojson

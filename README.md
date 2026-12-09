@@ -49,6 +49,44 @@ Der tatsaechliche Gewinn beim freien internen Heap und dessen groesstem Block
 muss am XIAO unter derselben Last verglichen werden; eine feste freie
 RAM-Menge oder Absturzfreiheit ist damit nicht zugesichert.
 
+## neobeta: RAM-sparende Watchdogs
+
+`radio`, `net` und `house` melden sich beim ESP32-Task-Watchdog an und
+bestaetigen ihren eigenen Fortschritt. Nach 120 Sekunden ohne Fortschritt
+folgt ein Watchdog-Neustart mit Task-/Resetursache im seriellen Log.
+Das laengere Zeitlimit beruecksichtigt die bestehenden HTTP-/TLS-Zeitlimits.
+Sensor-Updates bestaetigen abgeschlossene Funk-Warteabschnitte und geschriebene
+Downloadbloecke. Ein Aufrufer wartet weiter auf die separat ueberwachte
+Netzwerk-Task; ein gehaltenes BOOT-Tastenereignis gilt nicht als Stillstand.
+Normales Light Sleep, Funk-Nachtfenster und geplantes Deep Sleep bleiben erhalten.
+
+Die bestehende Funk-Task liest hoechstens alle 30 Sekunden den RX-Zustand des
+Moduls, ohne den Empfang neu zu starten. **Keine FANET-, FLARM- oder ADS-L-Pakete
+zu empfangen ist kein Fehler**; auch CRC-/Dekodierfehler allein loesen keinen
+Reset aus. Ausgewertet werden fehlgeschlagene Treiberbefehle/SPI-Zugriffe und
+ein zweimal bestaetigter unerwarteter Nicht-RX-Zustand. Zuerst wird RX
+wiederhergestellt, bei erneutem oder unvollstaendigem Fehler das Funkmodul
+neu initialisiert, erst danach neu gestartet. Wiederherstellungen haben
+mindestens 30 Sekunden Abstand; nach fuenf Minuten gesundem RX-Zustand beginnt
+die Eskalation wieder bei der ersten Stufe. Deaktivierter Empfang, Funk-Schlaf
+und Updates werden ausgenommen. Ursache und Stufen erscheinen im seriellen Log
+und im Webkonsolenprotokoll.
+
+Die Internetpruefung verwendet bei fehlender Breezedude-Antwort einen
+unabhaengigen HTTP-Endpunkt. Ein einzelner Serverausfall fuehrt damit nicht zum
+Internet-Neustart. Erst mehr als fuenf Minuten durchgehender Fehler beider
+Pruefungen bei bestehendem WLAN und zuvor funktionierendem Internet zaehlen.
+WLAN-Unterbrechungen, Updates und aktive SoftAP-Konfiguration unterbrechen
+dieses Fehlerfenster; die bestehende WLAN-Wiederverbindung bleibt erhalten.
+
+Es gibt keine neue Task, keinen neuen Stack und keinen Empfangs-Verlaufspuffer.
+Die Funkueberwachung benoetigt zwoelf Bytes Zustandswerte; dazu kommen die
+kleinen ESP-IDF-Watchdog-Eintraege fuer die drei bestehenden Tasks.
+Die Wolkenschichtenseite zeigt nur **tief**, **mittel**, **hoch**, ohne
+Hoehenangaben oder zusaetzlich gespeicherte Hoehenwerte.
+Hardwarefehler und tatsaechlicher RAM-Verbrauch muessen weiterhin am XIAO
+kontrolliert werden; Softwarepruefungen beweisen keine Absturzfreiheit.
+
 ## Von newbeta uebernommen: Empfang, Arbeitsteilung und Speicher
 
 - Die Funk-Task kopiert APRS-Telemetrie in einen festen Ring mit zwoelf

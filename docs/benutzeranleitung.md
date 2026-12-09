@@ -685,10 +685,8 @@ Die Graustufen werden auf dem Schwarzweißdisplay durch Punktmuster erzeugt.
 **?** mit Schraffur bedeutet fehlende Daten, nicht wolkenlos.
 `D2`/`EU` unter den Spalten benennt das jeweilige ICON-Modell.
 
-Als grobe Orientierung stehen die Modellbereiche an den Schichten:
-**tief: bis ca. 3 km**, **mittel: ca. 3-8 km**, **hoch: ab ca. 8 km**.
-Dies folgt der Open-Meteo-Einteilung, nicht einer Messung am Standort.
-Die Schichten sind keine punktgenauen Höhenbereiche. Das Raster behauptet
+Die Schichten sind nur mit **tief**, **mittel** und **hoch** beschriftet;
+Hoehenangaben werden weder angezeigt noch gespeichert. Das Raster behauptet
 weder optische Wolkendichte noch physische Schichtdicke; eine genaue
 Wolkenuntergrenze wird nicht erfunden. Es wird keine Thermikhöhe mehr angezeigt.
 

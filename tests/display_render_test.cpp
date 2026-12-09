@@ -480,6 +480,10 @@ int main(int argc, char** argv) {
   {
     snapshot.elapsedMs = 30000;
     const Pixels original = image(snapshot);
+    for (int row = 0; row < 3; ++row)
+      for (int y = 240+row*60; y < 260+row*60; ++y)
+        for (int x = 18; x < 162; ++x)
+          assert(original[y*100+x/8] & (0x80 >> (x%8)));
     flat::Snapshot changed = snapshot;
     {
       changed.forecast.days[0].clouds[0].cover[2] = 100;

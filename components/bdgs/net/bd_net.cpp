@@ -17,6 +17,7 @@
 #include "bd_power.h"
 #include "bd_state.h"
 #include "bd_web.h"
+#include "bd_watchdog.h"
 #include "esp_debug_helpers.h"
 #include "esp_event.h"
 #include "esp_log.h"
@@ -154,8 +155,9 @@ static SemaphoreHandle_t s_forward_mutex = nullptr;
 
 static String s_internet_status = "not avaliable";
 static uint32_t s_internet_last_check_ms = 0;
-static uint32_t s_internet_last_ok_ms = 0;
+static uint32_t s_internet_failed_since_ms = 0;
 static bool s_internet_ever_connected = false;
+static bool s_internet_primary_failed = false;
 static const uint32_t INTERNET_WATCHDOG_MS = 5UL * 60UL * 1000UL;
 
 bool enqueue_forward_payload(const String& url, const String& payload) {
@@ -270,7 +272,28 @@ static void process_forward_queue() {
 
 String getInternetConnectionStatus() { return s_internet_status; }
 
+static bool internet_probe(const char* url) {
+  HTTPClient http;
+  http.setTimeout(5000);
+  if (!http.begin(url)) {
+    ESP_LOGW(TAG, "cannot start internet probe: %s", url);
+    return false;
+  }
+  const int code = http.GET();
+  http.end();
+  return code > 0;
+}
+
 static void update_internet_status() {
+  if (!bd_net_sta_connected()) {
+    s_internet_status = "not avaliable";
+    s_internet_failed_since_ms = 0;
+    return;
+  }
+  if (ota_gs_busy() || otaUploadInProgress) {
+    s_internet_failed_since_ms = 0;
+    return;
+  }
   // A full HTTP request: keep it rare while the uplink works, frequent only
   // while it fails so the watchdog below still reacts within its window.
   const uint32_t interval_ms = (s_internet_status == "ok")
@@ -279,33 +302,44 @@ static void update_internet_status() {
   if (s_internet_last_check_ms != 0 && (millis() - s_internet_last_check_ms) <= interval_ms) return;
   s_internet_last_check_ms = millis();
 
-  if (!bd_net_sta_connected()) {
-    s_internet_status = "not avaliable";
-    return;
+  const bool primaryOk = internet_probe("http://fanet.breezedude.de/");
+  service_reception();
+  const bool online = primaryOk || internet_probe("http://connectivitycheck.gstatic.com/generate_204");
+  if (!primaryOk && !s_internet_primary_failed && online) {
+    ESP_LOGW(TAG, "Breezedude probe failed, independent internet probe works");
+    webconsole_print("Breezedude unavailable, internet works through independent probe");
+  } else if (primaryOk && s_internet_primary_failed) {
+    ESP_LOGI(TAG, "Breezedude internet probe works again");
+    webconsole_print("Breezedude internet probe works again");
   }
+  s_internet_primary_failed = !primaryOk;
 
-  HTTPClient http;
-  // Same modem-sleep latency as the uploads; a short timeout reads as
-  // "no internet" and feeds the reboot watchdog below.
-  http.setTimeout(5000);
-  http.begin("http://fanet.breezedude.de/");
-  int code = http.GET();
-  http.end();
-
-  if (code > 0) {
+  if (online) {
+    if (s_internet_failed_since_ms) {
+      ESP_LOGI(TAG, "internet connection recovered");
+      webconsole_print("Internet connection recovered");
+    }
     s_internet_status = "ok";
-    s_internet_last_ok_ms = millis();
+    s_internet_failed_since_ms = 0;
     s_internet_ever_connected = true;
     return;
   }
 
   s_internet_status = "not avaliable";
-  // Watchdog: if WiFi is up but the internet has been gone for >5 min after
-  // having worked before, the upstream router likely lost its uplink without
-  // dropping WiFi - reboot to recover.
-  if (s_internet_ever_connected && (millis() - s_internet_last_ok_ms) > INTERNET_WATCHDOG_MS) {
-    ESP_LOGE(TAG, "internet lost >5min while WiFi connected - rebooting");
-    webconsole_print("Internet lost for 5 min while WiFi is up - rebooting");
+  // Only continuous failures of both probes count, not time spent offline or in OTA.
+  if (!bd_net_sta_connected() || ota_gs_busy() || otaUploadInProgress || ap_client_count() > 0) {
+    s_internet_failed_since_ms = 0;
+    return;
+  }
+  const uint32_t now = millis();
+  if (!s_internet_failed_since_ms) {
+    s_internet_failed_since_ms = now | 1;
+    ESP_LOGW(TAG, "both internet probes failed while WiFi is connected");
+    webconsole_print("Both internet probes failed while WiFi is connected");
+  }
+  if (s_internet_ever_connected && ms_since(now, s_internet_failed_since_ms) > INTERNET_WATCHDOG_MS) {
+    ESP_LOGE(TAG, "both internet probes failed >5min while WiFi connected - rebooting");
+    webconsole_print("Both internet probes failed for 5 min while WiFi is up - rebooting");
     vTaskDelay(pdMS_TO_TICKS(200));
     esp_restart();
   }
@@ -961,6 +995,7 @@ static void service_reception() {
   s_ogn_active = ognTick(ready);
   if (settings.sendAPRS && !otaUploadInProgress) aprs.run(ready);
   bd_aprs_drain(ready);
+  bd_watchdog_feed();
 }
 
 void bd_net_bulk_transfer(bool active) {
@@ -1003,7 +1038,7 @@ static bool recover_offline_sta(uint32_t now) {
 
   // Somebody is on the SoftAP, most likely fixing the WiFi settings: restarting
   // the driver or the station would throw them out.
-  if (ap_client_count() > 0) return false;
+  if (ap_client_count() > 0 || ota_gs_busy() || otaUploadInProgress) return false;
 
   const uint32_t assoc = s_assoc_since_ms;
   if (assoc && ms_since(now, assoc) >= WIFI_NO_IP_TIMEOUT_MS) {
@@ -1046,6 +1081,10 @@ static void track_link_quality() {
 // --- task -------------------------------------------------------------------
 static void net_tick() {
   const bool connected = bd_net_sta_connected();
+  if (!connected || ota_gs_busy() || otaUploadInProgress) {
+    s_internet_failed_since_ms = 0;
+    if (!connected) s_internet_status = "not avaliable";
+  }
   const bool apWanted = ap_wanted(connected);
 
   if (restartAP) {
@@ -1135,13 +1174,25 @@ static uint8_t s_call_state = CALL_IDLE;
 static SemaphoreHandle_t s_call_done = nullptr;     // binary: the call returned
 static SemaphoreHandle_t s_call_callers = nullptr;  // one caller at a time
 
+static void wait_for_net_call(SemaphoreHandle_t semaphore) {
+  const bool watched = esp_task_wdt_status(nullptr) == ESP_OK;
+  while (xSemaphoreTake(semaphore, pdMS_TO_TICKS(1000)) != pdTRUE) {
+    portENTER_CRITICAL(&s_call_mux);
+    const bool running = s_call_state == CALL_RUNNING;
+    portEXIT_CRITICAL(&s_call_mux);
+    // Long downloads are watched by net itself. An idle/deadlocked caller
+    // holding the semaphore must not keep a blocked radio/house task alive.
+    if (watched && running) bd_watchdog_feed();
+  }
+}
+
 bool bd_net_call(void (*fn)(void*), void* arg, uint32_t startTimeoutMs) {
   if (!s_net_task || !s_call_done || !s_call_callers) return false;
   if (xTaskGetCurrentTaskHandle() == s_net_task) {
     fn(arg);
     return true;
   }
-  xSemaphoreTake(s_call_callers, portMAX_DELAY);
+  wait_for_net_call(s_call_callers);
   // These calls are waited for with the radio not receiving: wake for every
   // beacon while one is queued or running, the idle setting costs up to a
   // second per exchange. It also speeds up an upload the net task may be in
@@ -1164,7 +1215,7 @@ bool bd_net_call(void (*fn)(void*), void* arg, uint32_t startTimeoutMs) {
     if (withdrawn) {
       ran = false;
     } else {
-      xSemaphoreTake(s_call_done, portMAX_DELAY);
+      wait_for_net_call(s_call_done);
     }
   }
   bd_net_bulk_transfer(false);
@@ -1191,6 +1242,7 @@ static void run_handed_over_call() {
 }
 
 static void net_task(void*) {
+  bd_watchdog_subscribe();
   // Give the radio and the web server a moment before the first connect attempt
   // so a failing AP cannot delay the UI coming up.
   vTaskDelay(pdMS_TO_TICKS(500));
@@ -1295,6 +1347,7 @@ void bd_net_start() {
   // Runs the HTTP client paths: forward queue, internet check, update check,
   // manifest JSON, web UI download, the firmware OTA itself and the calls
   // other tasks hand over (bd_net_call).
-  xTaskCreate(net_task, "net", 9216, nullptr, 4, &s_net_task);
+  ESP_ERROR_CHECK(xTaskCreate(net_task, "net", 9216, nullptr, 4, &s_net_task) == pdPASS
+                      ? ESP_OK : ESP_ERR_NO_MEM);
   tcpip_callback(dns_start, nullptr);
 }

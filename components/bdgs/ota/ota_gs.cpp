@@ -19,6 +19,8 @@
 
 #include "helper.h"
 #include "bd_net.h"
+#include "bd_radio.h"
+#include "bd_watchdog.h"
 #include "bd_power.h"
 #include "bd_state.h"
 #include "bd_web.h"
@@ -624,19 +626,20 @@ static bool transmitPacket(const uint8_t* data, size_t len) {
   }
   const int64_t sentUs = esp_timer_get_time();
   receivedFlag = false;
-  radio_phy->startReceive();
+  if (bd_radio_start_receive() != RADIOLIB_ERR_NONE) return false;
   s_last_rx_start_us = (uint32_t)(esp_timer_get_time() - sentUs);
   return true;
 }
 
 static bool waitForPacket(uint8_t* packet, size_t& outLen, uint32_t timeoutMs) {
-  const uint32_t deadline = millis() + timeoutMs;
-  while(millis() < deadline) {
+  bd_watchdog_feed();
+  const uint32_t started = millis();
+  while(millis() - started < timeoutMs) {
     if(receivedFlag) {
       receivedFlag = false;
       int numBytes = radio_phy->getPacketLength();
       if(numBytes <= 0 || numBytes > 255) {
-        radio_phy->startReceive();
+        bd_radio_start_receive();
         continue;
       }
       int state = radio_phy->readData(packet, numBytes);
@@ -644,7 +647,7 @@ static bool waitForPacket(uint8_t* packet, size_t& outLen, uint32_t timeoutMs) {
         outLen = (size_t)numBytes;
         return true;
       }
-      radio_phy->startReceive();
+      bd_radio_start_receive();
     }
     delay(1);
   }
@@ -701,13 +704,15 @@ static bool parseOtaAck(const uint8_t* packet, size_t len, uint32_t nonce, OtaAc
 static bool waitForAck(uint32_t nonce, OtaAckInfo& info, uint32_t timeoutMs) {
   uint8_t packet[255] = {0};
   size_t len = 0;
-  while(waitForPacket(packet, len, timeoutMs)) {
+  const uint32_t started = millis();
+  for(;;) {
+    const uint32_t elapsed = millis() - started;
+    if(elapsed >= timeoutMs || !waitForPacket(packet, len, timeoutMs - elapsed)) return false;
     if(parseOtaAck(packet, len, nonce, info)) {
       return true;
     }
     len = 0;
   }
-  return false;
 }
 
 static bool sendStart(const OtaAnnouncement& ann, const OtaManifest& manifest) {
@@ -855,14 +860,19 @@ static bool downloadFirmwareImage(const OtaManifest& manifest, BdFwImage& image,
           break;
         }
         received += (size_t)got;
+        bd_watchdog_feed();
         stallDeadline = millis() + 15000UL;
         const uint8_t progress = manifest.imageSize ? (uint8_t)((received * 100u) / manifest.imageSize) : 100u;
         if(progress >= (uint8_t)(lastProgress + 25u) || received == manifest.imageSize) {
           lastProgress = progress;
           ota_status(String("OTA: preload ") + progress + "% (" + received + "/" + manifest.imageSize + " bytes)");
         }
+      } else if(got < 0 || (int32_t)(millis() - stallDeadline) >= 0) {
+        break;
+      } else {
+        delay(5);
       }
-    } else if(millis() > stallDeadline) {
+    } else if((int32_t)(millis() - stallDeadline) >= 0) {
       break;
     } else {
       delay(5);
@@ -1549,7 +1559,7 @@ bool ota_gs_hold(const hwInfoData& info) {
   ann.address = info.fanet_id;
   const bool sent = sendFanetAck(ann);
   receivedFlag = false;
-  radio_phy->startReceive();
+  bd_radio_start_receive();
   if(sent) {
     char deviceId[8];
     snprintf(deviceId, sizeof(deviceId), "%02X%04X", info.vid, info.fanet_id);

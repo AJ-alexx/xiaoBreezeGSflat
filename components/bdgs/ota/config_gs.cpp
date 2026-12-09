@@ -10,6 +10,8 @@
 
 #include "helper.h"
 #include "bd_net.h"
+#include "bd_radio.h"
+#include "bd_watchdog.h"
 
 // ESP-IDF port: receivedFlag is no longer a plain bool. The DIO1 line doubles
 // as the light-sleep wake source, which only works level triggered, so the flag
@@ -198,29 +200,30 @@ struct __attribute__((packed)) config_ota_ack_pkt_t {
 // Wait for device ACK after sending a config packet.
 // nonce=0 means accept any nonce (used when nonce is unknown).
 static bool waitForConfigAck(uint32_t nonce, uint8_t& outStatus, uint32_t timeoutMs) {
-  const uint32_t deadline = millis() + timeoutMs;
-  while(millis() < deadline) {
+  bd_watchdog_feed();
+  const uint32_t started = millis();
+  while(millis() - started < timeoutMs) {
     if(receivedFlag) {
       receivedFlag = false;
       int numBytes = radio_phy->getPacketLength();
       if(numBytes < (int)sizeof(config_ota_ack_pkt_t) || numBytes > 255) {
-        radio_phy->startReceive();
+        bd_radio_start_receive();
         continue;
       }
       uint8_t buf[255];
       int state = radio_phy->readData(buf, numBytes);
       if(state != RADIOLIB_ERR_NONE) {
-        radio_phy->startReceive();
+        bd_radio_start_receive();
         continue;
       }
       const config_ota_ack_pkt_t* ack = (const config_ota_ack_pkt_t*)buf;
       if(ack->magic0 != CONFIG_OTA_MAGIC0 || ack->magic1 != CONFIG_OTA_MAGIC1 ||
          ack->proto != CONFIG_OTA_PROTO   || ack->op != CONFIG_OTA_OP_ACK) {
-        radio_phy->startReceive();
+        bd_radio_start_receive();
         continue;
       }
       if(nonce != 0u && ack->nonce != nonce) {
-        radio_phy->startReceive();
+        bd_radio_start_receive();
         continue;
       }
       outStatus = ack->status;
@@ -258,8 +261,7 @@ static bool transmitConfigPacket(const uint8_t* payload, size_t payloadLen) {
   }
 
   receivedFlag = false;
-  radio_phy->startReceive();
-  return true;
+  return bd_radio_start_receive() == RADIOLIB_ERR_NONE;
 }
 
 // True when the device confirmed at least one config.

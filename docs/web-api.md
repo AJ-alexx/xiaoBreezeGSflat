@@ -214,8 +214,8 @@ The retained NVS byte preserves the existing settings layout.
 
 Thermal and visibility pages have been removed. The cloud page displays today
 before 12:00 local time and tomorrow from 12:00; it does not cycle forecast days.
-Approximate layer labels follow Open-Meteo: low up to 3 km, middle 3-8 km, high
-above 8 km. These are model bands, not measured cloud heights or cloud bases.
+Layer labels are low, middle and high, without displayed or stored heights.
+The shading represents cloud cover, not measured cloud heights or cloud bases.
 No additional persistent fields or NVS migration are required.
 `forecastStatus` reports complete cloud periods (of 18), as well as fetch/stale errors.
 

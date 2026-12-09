@@ -34,6 +34,7 @@
 #include "bd_stats.h"
 #include "bd_storage.h"
 #include "bd_web.h"
+#include "bd_watchdog.h"
 #include "display_gs.h"
 #include "config_gs.h"
 #include "driver/uart.h"
@@ -50,6 +51,19 @@
 #include "sdkconfig.h"
 
 static const char* TAG = "app";
+
+static void configure_task_watchdog() {
+  esp_task_wdt_config_t config = {};
+  config.timeout_ms = 120000;
+  config.trigger_panic = true;
+#if CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0
+  config.idle_core_mask |= 1U;
+#endif
+#if CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1
+  config.idle_core_mask |= 2U;
+#endif
+  ESP_ERROR_CHECK(esp_task_wdt_reconfigure(&config));
+}
 
 // --- boot banner ------------------------------------------------------------
 static void log_boot_banner() {
@@ -190,6 +204,7 @@ static void handle_serial_line(const String& line) {
 static TaskHandle_t s_house_task = nullptr;
 
 static void house_task(void*) {
+  bd_watchdog_subscribe();
   static char line[513];
   size_t lineLen = 0;
 
@@ -215,6 +230,7 @@ static void house_task(void*) {
     }
 
     bd_power_tick();
+    bd_watchdog_feed();
 
     // A button press arrives as a notification. Provisioning happens right
     // after flashing, while the boot grace period keeps the station awake
@@ -256,6 +272,7 @@ static void report_rolled_back_update() {
 #endif
 
 void bd_app_start(void) {
+  configure_task_watchdog();
   log_boot_banner();
   init_nvs();
   // Before anything else touches flash: a station updated from the Arduino
@@ -317,7 +334,8 @@ void bd_app_start(void) {
   update_aprs_settings();
   HEAP_STEP("config, ota");
 
-  xTaskCreate(house_task, "house", 6144, nullptr, 3, &s_house_task);
+  ESP_ERROR_CHECK(xTaskCreate(house_task, "house", 6144, nullptr, 3, &s_house_task) == pdPASS
+                      ? ESP_OK : ESP_ERR_NO_MEM);
   HEAP_STEP("house task");
 
   // A press opens the on-demand AP window (auto-off mode) - the way back into a

@@ -11,6 +11,7 @@
 #include "esp_mac.h"
 #include "esp_rom_sys.h"
 #include "esp_sleep.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -246,7 +247,10 @@ void bd_board_button_poll(void) {
   vTaskDelay(pdMS_TO_TICKS(30));  // debounce
   if (bd_board_button_pressed()) {
     if (s_button_cb) s_button_cb();
-    while (bd_board_button_pressed()) vTaskDelay(pdMS_TO_TICKS(50));
+    while (bd_board_button_pressed()) {
+      ESP_ERROR_CHECK(esp_task_wdt_reset());
+      vTaskDelay(pdMS_TO_TICKS(50));
+    }
   }
   vTaskDelay(pdMS_TO_TICKS(30));  // release bounce
   s_button_event = false;

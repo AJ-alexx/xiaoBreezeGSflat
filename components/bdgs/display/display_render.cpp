@@ -584,7 +584,6 @@ static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
   g.drawRoundRect(16, 116, 766, 44, 7, BLACK);
   titleText(g, 30, 146, "Modellbedeckung nach Wolkenschichten");
   const char* layers[] = {"hoch", "mittel", "tief"};
-  const char* heights[] = {"ab ca. 8 km", "ca. 3-8 km", "bis ca. 3 km"};
   for (int column = 0; column < 6; ++column) {
     const int x = 174+column*100;
     snprintf(line, sizeof(line), "%02d Uhr", FORECAST_CLOUD_HOURS[column]);
@@ -605,7 +604,6 @@ static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
   }
   for (int row = 0; row < 3; ++row) {
     titleText(g, 18, 230+row*60, layers[row]);
-    smallText(g, 18, 240+row*60, heights[row], 2);
   }
   titleText(g, 16, 422, "Bedeckung");
   for (int i = 0; i < 5; ++i) {
@@ -615,7 +613,7 @@ static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
     snprintf(line, sizeof(line), "%d%%", i*25);
     smallText(g, x+44, 408, line, 2);
   }
-  smallText(g, 16, 443, "H\xc3\xb6hen: grobe Modellbereiche | Raster = Bedeckung, keine genaue Wolkenbasis");
+  smallText(g, 16, 443, "Raster = Bedeckung, keine genaue Wolkenbasis");
 }
 
 static void extraForecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
