@@ -305,14 +305,21 @@ passen. Ohne passende Favoriten bleibt die Pilotenanzeige leer.
 
 ### OGN-Favoriten ohne eigenen Funkempfang
 
-**Neu in testneobeta:** Auf der OGN-Favoritenseite steht links eine geografische
+**Neu in testneobeta2:** Auf der OGN-Favoritenseite steht links eine geografische
 OpenStreetMap-Karte **direkt auf dem E-Paper**, rechts die Favoritenliste.
-Die Karte zeigt ca. 10 x 10 km, Nord oben, mit echten Ortsbeschriftungen
-(abhaengig von OSM und der Schwarz-Weiss-Lesbarkeit). Nummerierte Marker
-entsprechen den Listeneintraegen. Der eingerahmte Favorit ist der Mittelpunkt;
-bei mehreren frischen Favoriten wechselt dieser jede Minute OGN-Anzeigezeit;
-Radarphasen pausieren den Zaehler, damit kein Favorit uebersprungen wird. Weitere Piloten
-im Ausschnitt werden ebenfalls markiert. Seitenwechsel und Tasten bleiben gleich.
+Die Karte zeigt ca. 10 x 10 km, Nord oben: **nur duenne Strassenlinien und
+bis zu vier Ortsnamen**, bevorzugt groessere Orte. Keine Gebaeude,
+Sehenswuerdigkeiten, Flaechenmuster oder Strassennamen. Lange Ortsnamen
+werden gekuerzt, nicht unlesbar klein dargestellt. Schwarze Abzeichen mit
+weisser Nummer und weissem Freiraum heben Piloten von den Strassen ab.
+Ihre Nummer entspricht dem Namen rechts; Ortsnamen und Kartenhinweise
+koennen das Abzeichen nicht ueberdecken. Der eingerahmte Favorit ist der
+Mittelpunkt und liegt auch bei ueberlappenden Piloten **immer ganz oben**.
+Im eingestellten Seitenintervall folgen automatisch alle Radar-Listenunterseiten
+und jede frische OGN-Pilotenkarte. Weitere Piloten im Ausschnitt werden ebenfalls
+markiert. Mit kurzem/Doppelklick direkt aus der Automatik vor-/rueckwaerts
+blaettern und den gewaehlten Piloten fixieren; Dreifachklick startet wieder
+die Automatik.
 
 Internet, gueltige NTP-Uhrzeit und freier PSRAM sind erforderlich. Kacheln werden
 sparsam nachgeladen und im RAM zwischengespeichert, nicht pro Positionsmeldung.
@@ -322,7 +329,9 @@ steht dort keine erfundene Ersatzposition. Nach drei Minuten ohne neue
 OGN-Position bzw. bei geschuetzten Identitaeten verschwindet auch der Marker.
 Keine Karte jenseits der Web-Mercator-Grenze von ca. 85 Grad Breite.
 
-Kartenquelle: [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright).
+Kartenquelle: [OpenFreeMap](https://openfreemap.org/), aufbereitet nach
+[(c) OpenMapTiles](https://openmaptiles.org/), Daten der
+[OpenStreetMap-Mitwirkenden (ODbL)](https://www.openstreetmap.org/copyright).
 Der Dienst erhaelt die angeforderte Kartenregion und IP-Adresse, keine
 Rufzeichen. Nach einem Neustart muessen Kacheln neu geladen werden.
 Keine Navigations- oder Kollisionswarnfunktion. Dieser Teststand muss
@@ -514,8 +523,13 @@ Klicks. Ein Display-Refresh dauert zusaetzlich mehrere Sekunden.
 Beginnt passender Radar- oder OGN-Favoritenempfang, erscheint automatisch
 die entsprechende Empfangsseite, auch wenn vorher etwa ein Widget fixiert war.
 Bei Empfang kannst du zunaechst nur zwischen den verfuegbaren Pilotenseiten
-**Radar** und **OGN-Favoriten** vor- und zurueckblaettern und dort fixieren.
-Die OGN-Ansicht bleibt eine Liste, ohne Kartendownload.
+**Radar** (einschliesslich Listenunterseiten) und **jeder einzelnen
+OGN-Pilotenkarte** vor- und zurueckblaettern und dort fixieren, direkt aus
+der Automatik, ohne vorher lange zu druecken. Laufende Positionsmeldungen
+wechseln die Auswahl nicht. Entfaellt der Pilot, wird eine noch verfuegbare
+Empfangsseite angezeigt; ohne Empfang beginnt wieder der normale Umlauf.
+Die OGN-Favoritenseite zeigt links die vereinfachte geografische Karte und
+rechts die Liste; die kleine OGN-Anzeige im Radar bleibt eine Liste.
 
 **Ab drei Sekunden halten:** den Zugang zu allen Seiten freigeben,
 nicht die Automatik einschalten. Zunaechst bleibt die aktuelle Ansicht
@@ -525,7 +539,8 @@ Nach bewusstem Blaettern im Empfangsbereich bzw. der Freigabe bleibt deine
 manuelle Auswahl vor weiterem Pilotenempfang geschuetzt.
 
 **Dreimal schnell:** wieder Automatik einschalten. Dadurch endet der Schutz
-der manuellen Auswahl. Bei Empfang wechseln nur die Empfangsseiten; ohne
+der manuellen Auswahl. Bei Empfang wechseln alle Radar-Listenunterseiten
+und alle frischen OGN-Piloten zyklisch im eingestellten Seitenintervall; ohne
 empfangene Piloten wieder die konfigurierten Widget-, Wetter- und Uhrseiten.
 Nach einem Neustart startet ebenfalls die Automatik.
 
@@ -750,6 +765,14 @@ Weiterleitungsstationen ankamen. Du kannst Zeitfenster von 5, 15, 30 oder
 60 Minuten waehlen und die Paketliste aufklappen. **Reset** setzt die
 Auswertung zurueck, nicht deine Stationseinstellungen.
 
+Unter **Senders** stehen auch alle im Dashboard sichtbaren Piloten mit
+tatsaechlichem FANET-Empfang, nicht nur Wetter-/Firmwaregeraete.
+Empfang ueber mehrere Protokolle ergibt dieselbe FANET-Adresse nur einmal;
+reine FLARM-/ADS-L-/OGN-Adressen werden nicht als FANET ausgegeben.
+**No repeater statistics** bedeutet, dass die begrenzte Repeaterauswertung
+fuer diesen Sender keine Daten mehr hat; die FANET-Adresse bleibt sichtbar.
+Reset loescht diese Statistik, nicht die Dashboard-Piloten.
+
 **APRS / OGN console** zeigt Meldungen der entsprechenden Weiterleitung.
 Bei ausgeschalteter OGN-Freigabe erscheint dort nichts. **Clear** leert die
 Meldungsanzeige, schaltet aber keine Weiterleitung ab.
@@ -776,13 +799,32 @@ verwenden. Fehlermeldungen des Portals beachten.
 **Restart** startet die Station neu. Dabei wird die Verbindung
 voruebergehend unterbrochen; die gespeicherten Einstellungen bleiben bestehen.
 
-**Export configuration** sichert die Einstellungen einschliesslich
-Display, Favoriten, Widgets und ntfy. Fuer eine vollstaendige Sicherung
-zuerst entsperren. **Achtung: Die Sicherung enthaelt auch
-Passwoerter und den ntfy-Zugriffstoken.** Bewahre sie geschuetzt auf und veroeffentliche sie nicht.
+**Export configuration** liest die gespeicherten Einstellungen frisch vom
+Geraet und sichert System/Funk, WLAN, Display, alle sechs Favoriten samt
+OGN/Labels/Filtern, alle zwoelf Wetter-Widgets mit Ansicht/Einheit/
+Zeitraum/Zeitzone, Radar-/Seitenwechseloptionen, Uhrseite und ntfy.
+Zuerst entsperren; gesperrt wird keine unvollstaendige Sicherung ausgegeben.
+Ungespeicherte Formulareingaben vorher mit dem jeweils passenden Knopf
+speichern. **Achtung: Die Sicherung enthaelt auch
+WLAN-Passwoerter und ggf. den ntfy-Zugriffstoken.** Bewahre sie geschuetzt auf
+und veroeffentliche sie nicht. Das Web-Zugriffspasswort (auch dessen Hash),
+Anmeldesitzungen, Geraeteidentitaeten und empfangene Piloten/Caches sind
+absichtlich nicht Teil der Datei.
 Mit **Import configuration** waehlst du eine vorherige Sicherung aus.
-Ergebnis pruefen und gegebenenfalls mit dem wiederhergestellten WLAN
-neu verbinden.
+Fehlende Felder alter Sicherungen bleiben auf dem aktuellen Geraetestand
+(auch Uhr, OGN und Token). Unbekannte oder ungueltige Werte werden abgelehnt,
+bevor etwas geschrieben wird. Die vier vorhandenen Einstellungsgruppen
+werden nacheinander gespeichert, WLAN zuletzt. Erst nach bestaetigtem
+Speichern und Ruecklesen erscheint Erfolg. Bei Abbruch/Verbindungsverlust
+kann ein Teil bereits uebernommen sein; es gibt kein automatisches
+Zuruecksetzen. Ergebnis pruefen, ggf. neu mit dem wiederhergestellten WLAN
+verbinden und erneut importieren.
+
+**DHV-XC** ist in testneobeta2 noch nicht eingebaut. Gewuenscht sind bis zu
+drei frei einstellbare Vereine mit jeweils eigenen Displayseiten, sechs
+Fluegen pro Seite und echtem Datum pro Flug. Ohne bestaetigten oeffentlichen
+Vereinsfilter und Live-Datenvertrag werden keine leeren Einstellfelder oder
+scheinbaren Fluege angezeigt. [Stand der Recherche und offene Angaben](dhv-xc.md).
 
 Die **System console** zeigt Betriebs- und Fehlermeldungen. Die zusaetzlichen
 Detail-Schalter fuer den normalen Betrieb ausgeschaltet lassen; insbesondere

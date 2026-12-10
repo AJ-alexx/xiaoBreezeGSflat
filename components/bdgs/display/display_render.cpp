@@ -977,29 +977,47 @@ static void ognMap(Adafruit_GFX& g, const Snapshot& snapshot) {
   const bool ready = image.pixels && mapContains(image.view, position.lat, position.lon);
   if (ready) {
     g.drawBitmap(x, y, image.pixels, MAP_WIDTH, MAP_HEIGHT, BLACK);
-    for (int row = 0; row < snapshot.ognCount; ++row) {
-      const int i = snapshot.ognOrder[row];
-      const auto& p = snapshot.ogn[i];
-      if (!snapshot.config.ogn[i].enabled || !ognFresh(p, snapshot.now) ||
-          !mapContains(image.view, p.lat, p.lon, 12)) continue;
-      const auto pixel = mapPixel(image.view, p.lat, p.lon);
-      const int px = x+int(std::lround(pixel.x)), py = y+int(std::lround(pixel.y));
-      g.fillCircle(px, py, i == focus ? 10 : 8, WHITE);
-      g.drawCircle(px, py, i == focus ? 10 : 8, BLACK);
-      if (i == focus) {
-        g.drawFastHLine(px-14, py, 5, BLACK);
-        g.drawFastHLine(px+10, py, 5, BLACK);
-        g.drawFastVLine(px, py-14, 5, BLACK);
-        g.drawFastVLine(px, py+10, 5, BLACK);
+    if (image.places) {
+      for (int i = 0; i < image.places->count; ++i) {
+        const auto& p = image.places->items[i];
+        char name[96];
+        panelText(name, sizeof(name), p.name, PanelEncoding::Fixed);
+        const int width = std::min(int(strlen(name))*6, 144);
+        g.fillRect(x+p.x-width/2-3, y+p.y-6, width+6, 13, WHITE);
+        fitText(g, x+p.x-width/2, y+p.y-4, p.name, 144, 1);
       }
-      snprintf(line, sizeof(line), "%d", row+1);
-      smallText(g, px-2, py-3, line, 1);
     }
     g.fillRect(x+4, y+4, 132, 15, WHITE);
     smallText(g, x+9, y+8, "N | ca. 10 x 10 km", 1);
     g.fillRect(x+4, y+MAP_HEIGHT-22, 52, 18, WHITE);
     g.drawFastHLine(x+9, y+MAP_HEIGHT-9, MAP_WIDTH/10, BLACK);
     smallText(g, x+9, y+MAP_HEIGHT-19, "1 km", 1);
+    if (image.error[0]) {
+      g.fillRect(x+3, y+MAP_HEIGHT-48, MAP_WIDTH-6, 18, WHITE);
+      fitText(g, x+7, y+MAP_HEIGHT-44, image.error, MAP_WIDTH-14, 1);
+    }
+    // All map furniture goes below the pilots, including place labels and errors.
+    for (int pass = 0; pass < 2; ++pass) {
+      for (int row = 0; row < snapshot.ognCount; ++row) {
+        const int i = snapshot.ognOrder[row];
+        const auto& p = snapshot.ogn[i];
+        if ((i == focus) != (pass == 1)) continue;
+        if (!snapshot.config.ogn[i].enabled || !ognFresh(p, snapshot.now) ||
+            !mapContains(image.view, p.lat, p.lon, 16)) continue;
+        const auto pixel = mapPixel(image.view, p.lat, p.lon);
+        const int px = x+int(std::lround(pixel.x)), py = y+int(std::lround(pixel.y));
+        g.fillCircle(px, py, i == focus ? 14 : 12, WHITE);
+        g.fillCircle(px, py, i == focus ? 10 : 8, BLACK);
+        if (i == focus) {
+          g.drawFastHLine(px-14, py, 5, BLACK);
+          g.drawFastHLine(px+10, py, 5, BLACK);
+          g.drawFastVLine(px, py-14, 5, BLACK);
+          g.drawFastVLine(px, py+10, 5, BLACK);
+        }
+        snprintf(line, sizeof(line), "%d", row+1);
+        smallText(g, px-3, py-4, line, 1, WHITE);
+      }
+    }
   } else {
     smallText(g, x+12, y+100, "Geografische Karte noch nicht verfuegbar");
     snprintf(line, sizeof(line), "%.5f / %.5f", position.lat, position.lon);
@@ -1007,8 +1025,8 @@ static void ognMap(Adafruit_GFX& g, const Snapshot& snapshot) {
     smallText(g, x+12, y+150, "Internet / NTP / PSRAM erforderlich");
   }
   g.drawRect(x-1, y-1, MAP_WIDTH+2, MAP_HEIGHT+2, BLACK);
-  smallText(g, x, 452, "(c) OpenStreetMap-Mitwirkende | osm.org/copyright", 1);
-  if (image.error[0]) {
+  smallText(g, x, 452, "OpenFreeMap (c) OpenMapTiles / OpenStreetMap contributors", 1);
+  if (!ready && image.error[0]) {
     g.fillRect(x+3, y+MAP_HEIGHT-48, MAP_WIDTH-6, 18, WHITE);
     fitText(g, x+7, y+MAP_HEIGHT-44, image.error, MAP_WIDTH-14, 1);
   }

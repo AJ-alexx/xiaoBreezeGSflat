@@ -159,6 +159,7 @@ function send(obj) {
 
 function setConnected(value) {
   connected = value;
+  if (!value && backupWait) finishBackupRequest(new Error('Verbindung unterbrochen; Speicherung nicht vollstaendig bestaetigt.'));
   $('offline').classList.toggle('visible', !value);
 }
 
@@ -251,6 +252,8 @@ function requestResync() {
 }
 
 function handleMessage(data) {
+  const backupResponse = handleBackupResponse(data);
+  if (backupResponse && data.type !== 'config') return;
   if (data.hello) {
     if (data.hello.proto !== WEB_API_PROTO) location.reload();
     return;
@@ -1129,6 +1132,7 @@ function onWeather(w) {
   });
   state.weather.set(id, rec);
   renderWeather();
+  renderRepeatSources();
 }
 
 function onHwInfo(hi) {
@@ -1164,6 +1168,7 @@ function onHwInfo(hi) {
     });
   }
   renderWeather();
+  renderRepeatSources();
 }
 
 function onOtaHistory(h) {
@@ -1471,9 +1476,11 @@ function onTracking(t) {
   }
   state.tracking.set(id, {
     id,
-    name: t.name || '',
+    name: t.name || (prev && prev.name) || '',
     src,
     seen,
+    fanetSignal: src === 'FANET' ? { rssi: t.rssi, snr: t.snr, ts: heardMs / 1000 }
+      : prev && prev.fanetSignal,
     noTrack: !!t.notrack,
     acft: t.acft && t.acft !== '-' ? t.acft : '',
     state: trackState,
@@ -1491,6 +1498,7 @@ function onTracking(t) {
     lastSeen: t.tLastMsg > 1e9 ? t.tLastMsg * 1000 : Date.now(),
   });
   renderTracking();
+  renderRepeatSources();
 }
 
 function sourcePills(t) {
@@ -1544,6 +1552,7 @@ function expireRecords() {
     }
   });
   state.tracking.forEach((t, id) => { if (now - t.lastSeen > TRACKING_KEEP_MS) state.tracking.delete(id); });
+  renderRepeatSources();
 }
 
 // --------------------------------------------------------------- settings --
@@ -2055,7 +2064,8 @@ function onRepeatLive(live) {
 }
 
 function repeatVisible(e) {
-  return !HIDDEN_VENDORS.has(Number(e.vid));
+  return Number.isInteger(Number(e.vid)) && Number(e.vid) > 0 && Number(e.vid) <= 255 &&
+    Number.isInteger(Number(e.addr)) && Number(e.addr) > 0 && Number(e.addr) <= 65535;
 }
 
 function storeRepeatSource(s) {
@@ -2214,8 +2224,15 @@ function repeatShareCell(id, s) {
 }
 
 function renderRepeatSources() {
-  const sources = [...state.repeatSources.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const sources = toolFanetSources();
   setRows($('repeatSourceBody'), sources.length ? sources.map(([id, s]) => {
+    if (!s.statistics) {
+      return `<tr class="row static">${senderCell(id)}
+        <td data-label="Repeat rate"><span class="muted">No repeater statistics</span></td>
+        <td data-label="Direct signal">${signalText(s.rd, s.sd)}</td>
+        <td data-label="Repeated signal">-</td><td data-label="Delay">-</td>
+        <td data-label="Repeated by">-</td><td data-label="Last">${consoleTime(s.ts)}</td></tr>`;
+    }
     const repeated = s.both + s.repeated;
     const by = repeated ? repeaterCandidates(id).join(' or ') || 'unknown' : '-';
     return `<tr class="row static">${senderCell(id)}
@@ -2227,6 +2244,21 @@ function renderRepeatSources() {
       <td data-label="Last">${consoleTime(s.ts)}</td>
     </tr>`;
   }).join('') : '<tr class="empty-row"><td colspan="7">No FANET packet received since the last reset.</td></tr>');
+}
+
+function toolFanetSources() {
+  // The firmware's 16-entry repeater cache is not the dashboard's pilot list.
+  const sources = new Map([...state.repeatSources].map(([id, s]) => [id, { ...s, statistics: true }]));
+  const add = (id, signal, ts) => {
+    if (sources.has(id) || !/^[0-9A-F]{6}$/.test(id) || id.slice(0, 2) === '00' || id.slice(2) === '0000') return;
+    sources.set(id, { rd: signal && signal.rssi, sd: signal && signal.snr, ts, statistics: false });
+  };
+  state.weather.forEach((s, id) => add(id, s, s.lastSeen / 1000));
+  state.tracking.forEach((t, id) => {
+    // src is only the latest protocol, not the provenance of the merged ID.
+    if (t.seen && t.seen.FANET) add(id, t.fanetSignal, t.seen.FANET / 1000);
+  });
+  return [...sources].sort((a, b) => a[0].localeCompare(b[0]));
 }
 
 function renderRepeatEvents() {
@@ -2939,13 +2971,181 @@ $('rebootBtn').addEventListener('click', () => {
 });
 
 // ------------------------------------------------------- system: backup --
-$('exportBtn').addEventListener('click', () => {
-  const c = state.config;
-  if (!c) return toast('No configuration loaded yet', 'error');
-  const data = {};
-  SETTINGS_FIELDS.concat(UPDATE_FIELDS, WIFI_FIELDS, DISPLAY_FIELDS, NTFY_FIELDS)
-    .forEach((f) => { data[f] = c[f]; });
-  if (unlocked() && c.ntfyToken !== undefined) data.ntfyToken = c.ntfyToken;
+const BACKUP_FIELDS = [...SETTINGS_FIELDS, ...UPDATE_FIELDS, ...WIFI_FIELDS, ...DISPLAY_FIELDS,
+  ...NTFY_FIELDS, 'ntfyToken'];
+let backupWait = null, backupSequence = 0, backupBusy = false;
+
+function finishBackupRequest(error, data) {
+  const pending = backupWait;
+  if (!pending) return;
+  backupWait = null;
+  clearTimeout(pending.timer);
+  if (error) pending.reject(error); else pending.resolve(data);
+}
+
+function handleBackupResponse(data) {
+  if (!backupWait || data.requestId !== backupWait.id) return false;
+  if (data.error || data.ok === false) {
+    finishBackupRequest(new Error(data.error || 'Speicherung fehlgeschlagen.'));
+  } else if (backupWait.cmd === 'config' && data.type === 'config') {
+    finishBackupRequest(null, data);
+  } else if (data.type === 'save_result' && data.cmd === backupWait.cmd && data.ok === true) {
+    finishBackupRequest(null, data);
+  } else return false;
+  return true;
+}
+
+function backupRequest(payload) {
+  if (!connected || !unlocked()) return Promise.reject(new Error('Verbinden und Einstellungen entsperren.'));
+  if (backupWait) return Promise.reject(new Error('Sicherung beschaeftigt.'));
+  return new Promise((resolve, reject) => {
+    const id = backupSequence = (backupSequence % 2147483647)+1;
+    backupWait = { id, cmd: payload.cmd, resolve, reject,
+      timer: setTimeout(() => finishBackupRequest(new Error(
+        'Keine Speicherbestaetigung; Import ggf. teilweise angewendet. Verbindung und Firmware pruefen.')), 20000) };
+    send({ ...payload, requestId: id });
+  });
+}
+
+function backupData(config) {
+  const data = { _backupVersion: 1 };
+  for (const field of BACKUP_FIELDS) {
+    if (config[field] === undefined) throw new Error(`Vollstaendige Sicherung nicht verfuegbar: ${field}.`);
+    data[field] = config[field];
+  }
+  return data;
+}
+
+function backupPlan(data, current) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Keine Konfigurationsdatei.');
+  if (data._backupVersion !== undefined && data._backupVersion !== 1) throw new Error('Unbekannte Sicherungsversion.');
+  const provided = BACKUP_FIELDS.filter(f => Object.hasOwn(data, f));
+  if (!provided.length) throw new Error('Keine bekannten Einstellungen enthalten.');
+  for (const field of Object.keys(data)) {
+    if (field === '_backupVersion') continue;
+    if (/^widgetPage([1-9]|1[0-2])$/.test(field) && typeof data[field] === 'boolean') continue;
+    if (!BACKUP_FIELDS.includes(field)) throw new Error(`Unbekanntes Einstellungsfeld: ${field}.`);
+    if (typeof data[field] !== typeof current[field] || data[field] === null ||
+        (typeof data[field] === 'number' && !Number.isFinite(data[field]))) {
+      throw new Error(`Ungueltiger Wert fuer ${field}.`);
+    }
+  }
+  const merged = { ...current };
+  provided.forEach(f => { merged[f] = data[f]; });
+  const steps = [];
+  const has = fields => fields.some(f => provided.includes(f));
+  const text = (field, bytes, allowEmpty = true) => {
+    if (typeof merged[field] !== 'string' || (!allowEmpty && !merged[field]) ||
+        new TextEncoder().encode(merged[field]).length > bytes || /[\x00-\x1f\x7f]/.test(merged[field])) {
+      throw new Error(`Ungueltiger Text fuer ${field}.`);
+    }
+  };
+  const checkTypes = fields => fields.forEach(f => {
+    if (merged[f] === undefined || typeof merged[f] !== typeof current[f]) {
+      throw new Error(`Aktuelle Einstellung fehlt: ${f}.`);
+    }
+  });
+  if (has([...SETTINGS_FIELDS, ...UPDATE_FIELDS])) {
+    checkTypes([...SETTINGS_FIELDS, ...UPDATE_FIELDS]);
+    text('deviceName', 11, false);
+    text('aprsServer', 63, false);
+    if (!nameValid(merged.deviceName) || !Number.isFinite(merged.lat) || Math.abs(merged.lat) > 90 ||
+        !Number.isFinite(merged.lon) || Math.abs(merged.lon) > 180 ||
+        !Number.isInteger(merged.elevation) || Math.abs(merged.elevation) > 2147483647 ||
+        !Number.isInteger(merged.aprsPort) || merged.aprsPort < 1 || merged.aprsPort > 65535 ||
+        ![0, 1, 2].includes(merged.flarmDutyProfile) ||
+        !/^[a-z0-9]{1,7}$/.test(merged.updateBranch) || merged.updateBranch === 'alpha' ||
+        ![merged.sleepOffTime, merged.sleepOnTime].every(t => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t)) ||
+        merged.batteryPowered || merged.solarPowered || merged.sleepScheduleEnabled || merged.autoUpdate ||
+        (!setupComplete(merged.deviceName, merged.lat, merged.lon) &&
+          (merged.sendAPRS || merged.sendBreezedude || merged.receiveFlarm))) {
+      throw new Error('System-/Funk-/Standorteinstellungen ungueltig oder auf XIAO nicht unterstuetzt.');
+    }
+    steps.push(settingsPayload(Object.fromEntries(
+      [...SETTINGS_FIELDS, ...UPDATE_FIELDS].map(f => [f, merged[f]]))));
+  }
+  if (has(DISPLAY_FIELDS)) {
+    checkTypes(DISPLAY_FIELDS);
+    const display = displayPayload(merged);
+    for (let i = 1; i <= 12; ++i) {
+      const key = `widgetId${i}`;
+      if (display[key]) display[key] = String(Number(display[key].replace(/^[wW]/, '')));
+    }
+    for (let i = 1; i <= 6; ++i) {
+      const key = `displayFavorite${i}`;
+      if (display[key].includes(':')) {
+        const parts = display[key].split(',').map(p => p.trim().toUpperCase());
+        if (parts.some(p => !/^(FANET|FLARM|ADSL):[0-9A-F]{6}$/.test(p)) ||
+            new Set(parts.map(p => p.split(':')[0])).size !== parts.length) {
+          throw new Error(`Favorit ${i}: ungueltige Funkadressen.`);
+        }
+        display[key] = parts.join(',');
+      }
+      if (!display[key] && display[`displayLabel${i}`]) throw new Error(`Favorit ${i}: Adresse/Name fehlt.`);
+    }
+    steps.push(display);
+  }
+  if (has([...NTFY_FIELDS, 'ntfyToken'])) {
+    checkTypes(NTFY_FIELDS);
+    // Missing tokens in older backups preserve the current token, never clear it.
+    steps.push(ntfyPayload(merged));
+  }
+  if (has(WIFI_FIELDS)) {
+    checkTypes(WIFI_FIELDS);
+    WIFI_FIELDS.filter(f => typeof merged[f] === 'string').forEach(f => text(f, 63));
+    if (merged.keepAP && merged.apAutoOff) throw new Error('WLAN: Dauer-AP und AP-Abschaltung schliessen sich aus.');
+    steps.push(Object.fromEntries([['cmd', 'save_wifi'], ...WIFI_FIELDS.map(f => [f, merged[f]])]));
+  }
+  return steps;
+}
+
+async function restoreBackup(data) {
+  const current = await backupRequest({ cmd: 'config' });
+  const steps = backupPlan(data, current); // Validate every group before the first write.
+  let saved = 0;
+  try {
+    for (const step of steps) {
+      $('importStatus').textContent = `Speichern ${saved+1}/${steps.length}: ${step.cmd} …`;
+      await backupRequest(step); // WLAN is last; no command races its reconnect.
+      ++saved;
+    }
+    const verified = await backupRequest({ cmd: 'config' });
+    for (const step of steps) {
+      for (const [field, expected] of Object.entries(step)) {
+        if (!BACKUP_FIELDS.includes(field)) continue;
+        const actual = verified[field];
+        const same = typeof expected === 'number' && typeof actual === 'number'
+          ? Math.abs(expected-actual) <= Math.max(0.00001, Math.abs(expected)*1e-6) : actual === expected;
+        if (!same) throw new Error(`Ruecklesen stimmt nicht ueberein: ${field}.`);
+      }
+    }
+    $('importStatus').textContent = 'Alle enthaltenen Einstellungen in NVS gespeichert und zurueckgelesen.';
+    return verified;
+  } catch (error) {
+    throw new Error(`${saved}/${steps.length} Gruppen bestaetigt. ${error.message} Kein automatisches Zuruecksetzen.`);
+  }
+}
+
+async function runBackup(action) {
+  if (backupBusy) return;
+  if (!connected) return toast('Keine Verbindung zur Station.', 'error');
+  if (!unlocked()) return openAuth();
+  backupBusy = true;
+  $('exportBtn').disabled = $('importBtn').disabled = true;
+  try { await action(); }
+  catch (error) { $('importStatus').textContent = error.message; }
+  finally {
+    backupBusy = false;
+    $('exportBtn').disabled = false;
+    $('importBtn').disabled = !unlocked();
+    $('importFile').value = '';
+  }
+}
+
+$('exportBtn').addEventListener('click', () => runBackup(async () => {
+  const c = await backupRequest({ cmd: 'config' });
+  if (!unlocked()) throw new Error('Sicherung abgebrochen: Zugriff gesperrt.');
+  const data = backupData(c);
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   const stamp = new Date().toISOString().slice(0, 16).replace('T', '_').replace(/:/g, '-');
@@ -2955,53 +3155,23 @@ $('exportBtn').addEventListener('click', () => {
   a.click();
   a.remove();
   URL.revokeObjectURL(a.href);
-});
+  $('importStatus').textContent = 'Vollstaendige Sicherung exportiert. Datei enthaelt WLAN-Passwoerter und ggf. ntfy-Token: sicher aufbewahren.';
+}));
 
-$('importBtn').addEventListener('click', () => $('importFile').click());
-$('importFile').addEventListener('change', (event) => {
+$('importBtn').addEventListener('click', () => {
+  if (!unlocked()) return openAuth();
+  if (!backupBusy) $('importFile').click();
+});
+$('importFile').addEventListener('change', event => runBackup(async () => {
   const file = event.target.files[0];
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    let data;
-    try { data = JSON.parse(reader.result); } catch (e) {
-      $('importStatus').textContent = 'Not a valid configuration file.';
-      return;
-    }
-    if (!confirm('Write this configuration to the station? WiFi settings are applied immediately.')) return;
-    const settings = {};
-    SETTINGS_FIELDS.concat(UPDATE_FIELDS).forEach((f) => { if (data[f] !== undefined) settings[f] = data[f]; });
-    let ntfy = null;
-    if (NTFY_FIELDS.every(f => data[f] !== undefined)) {
-      try { ntfy = ntfyPayload(data); }
-      catch (error) { $('importStatus').textContent = error.message; return; }
-    }
-    if (data.displayEnabled !== undefined) {
-      if (data.displayBackground === undefined) data.displayBackground = 'white';
-      if (data.forecastView === undefined) data.forecastView = 2;
-      if (data.displayClock === undefined) data.displayClock = false;
-      for (let i = 1; i <= 6; ++i) {
-        if (data[`displayOgn${i}`] === undefined) data[`displayOgn${i}`] = false;
-        if (data[`displayOgnId${i}`] === undefined) data[`displayOgnId${i}`] = '';
-      }
-    }
-    send(settingsPayload(settings));
-    if (ntfy) send(ntfy);
-    if (DISPLAY_FIELDS.every((field) => data[field] !== undefined)) {
-      try { send(displayPayload(data)); }
-      catch (error) { $('importStatus').textContent = error.message; return; }
-    }
-    if (WIFI_FIELDS.some((f) => data[f] !== undefined)) {
-      const wifi = { cmd: 'save_wifi' };
-      WIFI_FIELDS.forEach((f) => { wifi[f] = data[f] !== undefined ? data[f] : (state.config || {})[f]; });
-      send(wifi);
-    }
-    $('importStatus').textContent = 'Configuration written.';
-    $('importFile').value = '';
-    setTimeout(() => send({ cmd: 'config' }), 600);
-  };
-  reader.readAsText(file);
-});
+  if (file.size > 65536) throw new Error('Sicherungsdatei groesser als 64 KiB.');
+  let data;
+  try { data = JSON.parse(await file.text()); }
+  catch (error) { throw new Error('Keine gueltige JSON-Konfigurationsdatei.'); }
+  if (!confirm('Enthaltene Einstellungen wiederherstellen? Fehlende Felder bleiben erhalten. WLAN wird zuletzt angewendet und kann die Verbindung trennen.')) return;
+  await restoreBackup(data);
+}));
 
 // --------------------------------------------------------------- consoles --
 const MAX_CONSOLE_LINES = 1000;

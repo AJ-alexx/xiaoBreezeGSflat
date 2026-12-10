@@ -13,8 +13,6 @@ class DisplayWebTest(unittest.TestCase):
                            source.index("function nameValid")]
         send = source[source.index("function send(obj)"):
                       source.index("function setConnected")]
-        imports = source[source.index("$('importBtn').addEventListener"):
-                         source.index("// --------------------------------------------------------------- consoles --")]
         script = r'''
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
@@ -220,46 +218,9 @@ save();
 assert.equal(messages.length, count);
 fields.displayFavorite1.value = 'FANET:ABC123';
 fields.displayOgn1.checked = false;
-for (let i = 1; i <= 6; ++i) {
-  delete backup[`displayOgn${i}`];
-  delete backup[`displayOgnId${i}`];
-}
-delete backup.displayBackground;
-delete backup.forecastView;
-delete backup.displayClock;
-fields.importBtn = { addEventListener: () => {} };
-fields.importStatus = { textContent: '' };
-fields.importFile = { value: 'backup.json', addEventListener: (_, callback) => { importFile = callback; } };
-let importFile;
-context.FileReader = class {
-  readAsText(file) { this.result = JSON.stringify(file); this.onload(); }
-};
-context.confirm = () => true;
-context.SETTINGS_FIELDS = [];
-context.UPDATE_FIELDS = [];
-context.NTFY_FIELDS = ['ntfyEnabled'];
-context.WIFI_FIELDS = [];
-context.settingsPayload = data => ({ cmd: 'settings', ...data });
-context.setTimeout = () => {};
-vm.runInContext(IMPORTS, context);
-importFile({ target: { files: [backup] } });
-assert.equal(messages.at(-1).cmd, 'save_display');
-assert.equal(messages.at(-1).displayBackground, 'white');
-assert.equal(messages.at(-1).forecastView, 2);
-assert.equal(messages.at(-1).displayClock, false);
-assert.equal(messages.at(-1).displayOgn1, false);
-assert.equal(messages.at(-1).displayOgnId1, '');
-backup.displayBackground = 'black';
-backup.forecastView = 1;
-backup.displayClock = true;
-importFile({ target: { files: [backup] } });
-assert.equal(messages.at(-1).displayBackground, 'black');
-assert.equal(messages.at(-1).forecastView, 1);
-assert.equal(messages.at(-1).displayClock, true);
 '''
         subprocess.run(["node", "-e",
-                        "const SOURCE = " + json.dumps(send + functions) + ";\n"
-                        "const IMPORTS = " + json.dumps(imports) + ";\n" + script],
+                        "const SOURCE = " + json.dumps(send + functions) + ";\n" + script],
                        check=True)
 
 

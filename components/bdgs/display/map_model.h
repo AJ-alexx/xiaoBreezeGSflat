@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdint.h>
+#include "map_vector.h"
 
 namespace flat {
 
@@ -17,6 +18,7 @@ struct MapView {
 };
 struct MapImage {
   const uint8_t* pixels = nullptr;
+  const MapPlaces* places = nullptr;
   MapView view;
   char error[96] = {};
 };

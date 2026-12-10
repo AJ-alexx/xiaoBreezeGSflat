@@ -23,6 +23,59 @@
 #pragma GCC diagnostic pop
 
 namespace flat {
+uint8_t* inflateMapGzip(const void* gzip, size_t length, size_t& outputSize) {
+  outputSize = 0;
+  const auto* bytes = static_cast<const uint8_t*>(gzip);
+  if (!bytes || length < 18 || length > 262144 ||
+      bytes[0] != 31 || bytes[1] != 139 || bytes[2] != 8 || (bytes[3] & 0xe2)) return nullptr;
+  size_t start = 10;
+  const size_t end = length-8;
+  if (bytes[3] & 4) {
+    if (start+2 > end) return nullptr;
+    const size_t extra = bytes[start] | (size_t(bytes[start+1]) << 8);
+    start += 2+extra;
+  }
+  for (int flag : {8, 16}) {
+    if (bytes[3] & flag) {
+      while (start < end && bytes[start]) ++start;
+      if (start >= end) return nullptr;
+      ++start;
+    }
+  }
+  if (start >= end) return nullptr;
+  const auto little = [&](size_t at) {
+    return uint32_t(bytes[at]) | (uint32_t(bytes[at+1]) << 8) |
+        (uint32_t(bytes[at+2]) << 16) | (uint32_t(bytes[at+3]) << 24);
+  };
+  const size_t expected = little(length-4);
+  if (expected > 524288) return nullptr;
+  auto* output = static_cast<uint8_t*>(STBI_MALLOC(expected ? expected : 1));
+  // stb's public inflate wrapper puts this several-KiB state on the task stack.
+  auto* decoder = static_cast<stbi__zbuf*>(STBI_MALLOC(sizeof(stbi__zbuf)));
+  if (!output || !decoder) {
+    STBI_FREE(output);
+    STBI_FREE(decoder);
+    return nullptr;
+  }
+  memset(decoder, 0, sizeof(*decoder));
+  decoder->zbuffer = const_cast<stbi_uc*>(bytes+start);
+  decoder->zbuffer_end = const_cast<stbi_uc*>(bytes+end);
+  bool ok = stbi__do_zlib(decoder, reinterpret_cast<char*>(output), int(expected), 0, 0) &&
+      size_t(decoder->zout-decoder->zout_start) == expected;
+  uint32_t crc = UINT32_MAX;
+  if (ok) {
+    for (size_t i = 0; i < expected; ++i) {
+      crc ^= output[i];
+      for (int bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ (0xedb88320U & (0U-(crc & 1)));
+    }
+    ok = ~crc == little(length-8);
+  }
+  STBI_FREE(decoder);
+  if (!ok) { STBI_FREE(output); return nullptr; }
+  outputSize = expected;
+  return output;
+}
+
 bool decodeMapTile(const void* png, size_t length, uint8_t* mono,
                    char* error, size_t errorSize) {
   const auto* bytes = static_cast<const uint8_t*>(png);

@@ -26,6 +26,7 @@ constexpr size_t MAX_BODY = 262144;
 struct Tile {
   int zoom = -1, x = 0, y = 0;
   uint8_t* pixels = nullptr;
+  flat::MapPlaces places;
   int64_t expires = 0, maxAge = 604800;
   uint32_t used = 0, checked = 0;
   char etag[128] = {}, modified[64] = {};
@@ -106,11 +107,11 @@ esp_err_t header(esp_http_client_event_t* event) {
 bool download(Tile& tile, uint8_t*& body, size_t& bodySize, Response& response,
               bool& unchanged, char* error, size_t size) {
   char url[128];
-  snprintf(url, sizeof(url), "https://tile.openstreetmap.org/%d/%d/%d.png",
+  snprintf(url, sizeof(url), "https://tiles.openfreemap.org/planet/latest/%d/%d/%d.pbf",
            tile.zoom, tile.x, tile.y);
   esp_http_client_config_t options = {};
   options.url = url;
-  options.user_agent = "xiaoBreezeGSflat/0.7.5-flat.19-testneobeta (+https://github.com/AJ-alexx/xiaoBreezeGSflat)";
+  options.user_agent = "xiaoBreezeGSflat/0.7.5-flat.20-testneobeta2 (+https://github.com/AJ-alexx/xiaoBreezeGSflat)";
   options.crt_bundle_attach = esp_crt_bundle_attach;
   options.timeout_ms = 3000;
   options.buffer_size = options.buffer_size_tx = 1024;
@@ -217,7 +218,7 @@ bool fetch(Tile& tile, uint32_t generation, char* error, size_t size) {
   if (ok && !unchanged) {
     pixels = static_cast<uint8_t*>(heap_caps_malloc(8192, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (!pixels) { ok = false; snprintf(error, size, "Kein PSRAM fuer Kartenkachel"); }
-    else ok = flat::decodeMapTile(body, length, pixels, error, size);
+    else ok = flat::decodeVectorMap(body, length, pixels, tile.places, error, size);
   }
   free(body);
   if (!ok) { free(pixels); return false; }
@@ -326,8 +327,9 @@ void mapsTick() {
       expires = std::min(expires, tile.expires);
     }
   }
+  constexpr size_t imageBytes = flat::MAP_STRIDE*flat::MAP_HEIGHT;
   auto* output = static_cast<uint8_t*>(heap_caps_calloc(
-      flat::MAP_STRIDE, flat::MAP_HEIGHT, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+      1, imageBytes+sizeof(flat::MapPlaces), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (!output) {
     xSemaphoreTake(mutex, portMAX_DELAY);
     state->failed = true;
@@ -346,6 +348,34 @@ void mapsTick() {
       if (tile && tile->pixels &&
           (tile->pixels[(sy & 255)*32+(sx & 255)/8] & (0x80 >> (sx & 7))))
         output[y*flat::MAP_STRIDE+x/8] |= 0x80 >> (x & 7);
+    }
+    auto& labels = *new (output+imageBytes) flat::MapPlaces();
+    for (int chosen = 0; chosen < flat::MAP_VIEW_PLACES; ++chosen) {
+      flat::MapPlace best;
+      best.rank = UINT16_MAX;
+      for (int ty = firstY; ty <= lastY; ++ty) {
+        for (int tx = firstX; tx <= lastX; ++tx) {
+          const auto* tile = tiles[ty-firstY][tx-firstX];
+          if (!tile) continue;
+          for (int i = 0; i < tile->places.count; ++i) {
+            auto p = tile->places.items[i];
+            if (p.rank >= best.rank) continue;
+            p.x = int16_t(std::lround((tx*256+p.x-view.left)/view.step));
+            p.y = int16_t(std::lround((ty*256+p.y-view.top)/view.step));
+            if (p.x < 76 || p.x >= flat::MAP_WIDTH-76 || p.y < 30 ||
+                p.y >= flat::MAP_HEIGHT-56) continue;
+            bool clash = false;
+            for (int j = 0; j < labels.count; ++j) {
+              const auto& other = labels.items[j];
+              if (!strcmp(p.name, other.name) ||
+                  (std::abs(p.x-other.x) < 152 && std::abs(p.y-other.y) < 28)) clash = true;
+            }
+            if (!clash) best = p;
+          }
+        }
+      }
+      if (best.rank == UINT16_MAX) break;
+      labels.items[labels.count++] = best;
     }
   }
   xSemaphoreTake(mutex, portMAX_DELAY);
@@ -373,6 +403,8 @@ bool mapsLock(flat::Snapshot& snapshot) {
   xSemaphoreTake(mutex, portMAX_DELAY);
   if (state && state->front && active() && flat::sameMap(state->requested, state->ready)) {
     snapshot.map.pixels = state->front;
+    snapshot.map.places = reinterpret_cast<const flat::MapPlaces*>(
+        state->front+flat::MAP_STRIDE*flat::MAP_HEIGHT);
     snapshot.map.view = state->ready;
   }
   const char* error = !state ? startupError :

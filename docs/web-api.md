@@ -56,7 +56,7 @@ Requests are `{"cmd":...}`:
 
 `save_display` accepts `displayClock` (boolean) to enable the analog/digital
 clock page in automatic and manual navigation. `config` and `display_config`
-include the saved flag. Missing flags in older requests/backups mean `false`;
+include the saved flag. Missing flags in older direct API requests mean `false`;
 non-boolean values are rejected. The flag is saved in display NVS v7;
 v1-v6 settings migrate with the clock disabled and all existing fields retained.
 
@@ -159,7 +159,8 @@ Display settings are included in configuration export/import.
 An enabled OGN entry requires both a favorite match and its exact callsign.
 For older API clients, omitting both OGN fields for an index defaults it to
 disabled; supplying only one or invalid types/identities fails the entire save.
-Old web backups default missing OGN fields to disabled/empty.
+The testneobeta2 web importer merges missing fields from the freshly read
+device configuration; older backups no longer disable existing OGN entries.
 
 OGN uses a separate read-only filtered APRS connection, independently of uplink.
 Only positions less than 180 seconds old by their UTC measurement timestamp
@@ -188,7 +189,8 @@ source labels are combined. No location/name heuristics are used for identity.
 Display NVS version 6 preserves version 1/2 favorites and filters, version 3
 widget settings, and version 4/5 background/page preferences. OGN starts
 disabled on migration. Versions 1-3 default to white background and three
-weather symbols per day. Importing older web backups uses the same defaults.
+weather symbols per day. This describes NVS migration, not web backup import:
+testneobeta2 imports preserve current values for absent fields.
 The protected save/config/export protocol adds:
 
 | Field | Type / values |
@@ -249,3 +251,35 @@ On the e-paper display, targets expire after three minutes without a new
 position, including favorites. Their flight trails contain only received
 positions from the last three minutes; gaps in that window are joined, while
 older points are removed. Original web-table retention is unchanged.
+
+## testneobeta2: zugeordnete Sicherungsbestaetigungen
+
+`config` akzeptiert optional eine positive 32-Bit-`requestId` und gibt sie
+unveraendert in seiner `type: "config"`-Antwort zurueck. Geheimnisse bleiben
+weiterhin an die vorhandene Entsperrung gebunden.
+
+`save_settings`, `save_display`, `save_ntfy` und `save_wifi` senden bei
+mitgegebener `requestId` zusaetzlich zur bisherigen Antwort:
+
+```json
+{"type":"save_result","cmd":"save_display","requestId":42,"ok":true}
+```
+
+`ok: true` erst nach erfolgreichem NVS-Commit. Bei Fehlern `ok: false` und
+`error`, einschliesslich gesperrtem Zugriff. System/WLAN melden fehlgeschlagene
+NVS-Schreibvorgaenge jetzt auch an alte Clients als Fehler statt Erfolg.
+Die WLAN-Bestaetigung wird vor dem angeforderten Netzwerkneustart verschickt;
+ihre Zustellung und die anschliessende Ruecklesung koennen trotzdem durch
+einen Verbindungswechsel scheitern.
+
+Der Browser exportiert ein flaches JSON mit `_backupVersion: 1` und allen
+konfigurierbaren Feldern der vier Gruppen, inkl. WLAN-Passwoertern und
+ntfy-Token. Nur entsperrt und aus einer frisch angeforderten vollstaendigen
+Konfiguration, nicht aus alten UI-Daten. Keine Passworthashes, Sitzungen,
+automatischen Portal-/Geraeteidentitaeten oder Laufzeitcaches.
+Die bisherigen flachen Sicherungen ohne Versionsfeld bleiben importierbar.
+Fehlende Felder bleiben erhalten, veraltete boolesche `widgetPage1..12` werden
+akzeptiert/ignoriert, andere unbekannte oder ungueltige Felder abgelehnt.
+Alle Gruppen vor dem ersten Schreiben pruefen, dann einzeln bestaetigt
+speichern, WLAN zuletzt und anschliessend Konfiguration vergleichen.
+Kein atomarer Gesamtimport und kein Erfolg ohne bestaetigte Ruecklesung.

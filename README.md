@@ -12,8 +12,9 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.19-testneobeta** setzt auf dem aktuellen
-**neobeta**-Stand `ef0e7af` (flat.18-neobeta) auf.
+Die native ESP-IDF-Firmware **0.7.5-flat.20-testneobeta2** setzt auf
+**testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
+**neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
 gesicherten Stand **flat.12** (`ffa757d55b51ba0d9981e29f88d1a6f51cdd8c87`)
 und **BreezedudeGS V0.7.5**
@@ -24,32 +25,47 @@ Wettervorhersage und Wolkenverteilung.
 **Die urspruenglichen Bodenstations-Firmwareupdates sind
 gesperrt**, damit keine Heltec-Firmware das XIAO ueberschreibt.
 
-**Status: neue, noch nicht am Board bestaetigte Beta.** Nur die unveraenderte
-flat.18 wurde zuvor am Board als funktionierend bestaetigt.
-`main`, `neobeta` und `newbeta` bleiben unveraendert. Die folgende
-Karten-Erweiterung liegt ausschliesslich auf **testneobeta**.
+**Status: neue, noch nicht am Board bestaetigte Beta.** Der Nutzer hat den
+Vorgaenger testneobeta auf seiner Hardware als funktionierend bestaetigt.
+Die Hardware ist nicht mit dieser Buildumgebung verbunden.
+`main`, `neobeta`, `newbeta` und `testneobeta` bleiben unveraendert.
+Die folgenden Aenderungen liegen ausschliesslich auf **testneobeta2**.
 Software-Build und Tests ersetzen keinen Versuch am eigenen Board.
 Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
 
-## testneobeta: OGN-Karte direkt auf dem E-Paper
+## testneobeta2: ruhige OGN-Karte direkt auf dem E-Paper
 
 Auf der bestehenden **OGN-Favoritenseite** erscheint links eine geografische
 Schwarz-Weiss-Karte, rechts bleiben alle frischen OGN-Favoriten als Liste.
 Es ist keine Browserkarte: Das XIAO zeichnet die Karte auf das 800x480-Panel.
-Die bisherigen Tasten, manuelles Fixieren und der automatische Wechsel mit
-dem Radar bleiben unveraendert; die kleine OGN-Liste im Radar bleibt ebenfalls.
+Die Tasten bleiben gleich; Vor-/Rueckwaertswechsel und Automatik umfassen
+jetzt jeden frischen OGN-Piloten und die vorhandenen Radar-Listenunterseiten.
+Die kleine OGN-Liste im Radar bleibt ebenfalls.
 
 - Ausschnitt **ca. 10 x 10 km**, quadratisch mit 352x352 Pixeln, Nord oben,
   1-km-Massstab. Web-Mercator wird mit dem Breitengrad skaliert, nicht auf das
   Display-Seitenverhaeltnis gestreckt. Ab ca. 85 Grad Breite keine Karte.
-- OpenStreetMap-Standardkacheln enthalten echte Ortsnamen, Strassen und Gewaesser.
-  Welche Orte beschriftet werden, bestimmt die OSM-Kartengestaltung; keine
-  Vollstaendigkeit und nicht jeder kleine Ortsname ist auf Schwarz-Weiss lesbar.
-- Nummerierte Pilotenmarker entsprechen den Zeilen rechts. Der Kartenmittelpunkt
-  folgt einem Favoriten; dieser wechselt bei mehreren Favoriten jede Minute
-  OGN-Anzeigezeit (Radarphasen pausieren diesen Zaehler).
+- Die bisherigen OSM-Standardraster lassen sich nicht gezielt auf Strassen
+  und wenige Orte reduzieren. Jetzt werden **OpenFreeMap-/OpenMapTiles-
+  Vektorkacheln aus OpenStreetMap-Daten** lokal vereinfacht: nur Strassen
+  (Autobahn bis Wohn-/Neben-/Servicestrasse) als duenne schwarze Linien,
+  keine Gebaeude, POI, Flaechennutzung, Bahnlinien, Fusswege oder Strassennamen.
+  Pro Ansicht hoechstens vier kollisionsarm angeordnete Ortsnamen in lesbarer
+  Festschrift; bevorzugt Staedte, dann groessere Orte, dann Doerfer nach
+  Quellenrang. Lange Namen werden mit `...` gekuerzt, nicht winzig skaliert.
+  Kein Anspruch auf vollstaendige Strassen-/Ortsabdeckung.
+- Schwarze nummerierte Pilotenabzeichen mit weisser Schrift und breitem
+  weissem Freiraum entsprechen den Zeilen rechts. Ortsnamen, Strassen,
+  Massstab und Fehlermeldungen werden **vor** den Piloten gezeichnet und
+  koennen deren Nummer nicht ueberdecken. Der Kartenmittelpunkt
+  folgt dem gewaehlten Favoriten. Dieser wird samt Nummer **zuletzt und damit
+  ueber allen anderen Piloten** gezeichnet, auch bei identischen Positionen.
+  Automatisch folgen alle Radar-Listenunterseiten und alle frischen
+  OGN-Piloten im konfigurierten Seitenintervall aufeinander.
+  Kurzer/Doppelklick waehlt vorwaerts/rueckwaerts und fixiert den Piloten;
+  weitere Positionspakete lassen die Auswahl bestehen.
   Weitere frische Favoriten im Ausschnitt werden ebenfalls markiert.
   Ein Rahmen rechts kennzeichnet den gewaehlten Favoriten.
 - Pilotbewegung wird aus den **bereits empfangenen** OGN-Positionen lokal
@@ -59,12 +75,18 @@ dem Radar bleiben unveraendert; die kleine OGN-Liste im Radar bleibt ebenfalls.
   nicht weiter eingezeichnet. Kein erfundener Mittelpunkt bei fehlendem Empfang.
   Die bestehende Bevorzugung lokalen Funkempfangs bleibt bestehen.
 
-Der Abruf verwendet `https://tile.openstreetmap.org/{z}/{x}/{y}.png`,
-mit Zertifikatspruefung und identifizierbarem User-Agent. OSM erhaelt dabei
-IP-Adresse und angeforderte Kartenregion, **keine Rufzeichen**. Es gelten
-[OSM-Kachelnutzungsregeln](https://operations.osmfoundation.org/policies/tiles/)
-und [OSM-Attribution/Lizenz](https://www.openstreetmap.org/copyright);
-die Attribution steht auch auf dem Panel. OSM bietet keinen Verfuegbarkeitsvertrag.
+Der Abruf verwendet
+`https://tiles.openfreemap.org/planet/latest/{z}/{x}/{y}.pbf`,
+mit Zertifikatspruefung und identifizierbarem User-Agent. Der Endpunkt entspricht
+dem [veroeffentlichten Servercode](https://github.com/hyperknot/openfreemap/blob/main/linux_host/linux_host_lib/nginx_config_gen.py)
+und der [dokumentierten Latest-Weiterleitung](https://github.com/hyperknot/openfreemap/issues/76).
+OpenFreeMap wird bereits von der vorhandenen Browser-Standortkarte verwendet.
+Der Dienst erhaelt IP-Adresse und angeforderte Kartenregion, **keine Rufzeichen**.
+Die [oeffentliche Instanz](https://openfreemap.org/) benoetigt keinen API-Key
+oder Account. Attribution: [OpenFreeMap](https://openfreemap.org/),
+[(c) OpenMapTiles](https://openmaptiles.org/) und
+[OpenStreetMap-Mitwirkende, ODbL](https://www.openstreetmap.org/copyright);
+sie steht auch auf dem Panel. Keine Verfuegbarkeitsgarantie.
 Keine Voraus-/Massenabrufe: nur die aktuell benoetigten maximal neun Kacheln.
 
 Der vorhandene Widget-Worker bearbeitet hoechstens **eine Kachel pro Durchlauf**,
@@ -79,18 +101,22 @@ Beim ersten Laden oder fehlendem PSRAM/Internet/NTP wird ein Hinweis statt
 einer leeren Radar-Ersatzgrafik angezeigt. Der erste Aufbau kann mehrere
 Seitenwechsel brauchen, besonders neben Wetter-Widgets.
 
-**RAM-Konzept:** bis zu 64 dekodierte 1-Bit-Kacheln (512 KiB) und ihre kleine
-Verwaltung liegen explizit im PSRAM, ebenso Kartenbild (15.488 Bytes), dessen
-kurzzeitiger Ersatz, Download und alle PNG-Dekoder-Allokationen. Einzelne
-PNG-Allokationen sind auf 512 KiB begrenzt; kein interner Speicher-Fallback.
+**RAM-Konzept:** bis zu 64 gerasterte 1-Bit-Strassenkacheln (512 KiB), je acht
+begrenzte Ortskandidaten und die Verwaltung liegen explizit im PSRAM.
+Ebenso Kartenbild mit Ortsauswahl (15.922 Bytes), dessen kurzzeitiger Ersatz,
+Download (maximal 256 KiB), Gzip-Ausgabe (maximal 512 KiB), Gzip-Zustand
+(4.076 Bytes) und MVT-Wertetabelle (65.536 Bytes). Kein interner Fallback.
+Keine Bibliothek fuer Vollkarten, Schriftkachel-Downloads oder neue Task:
+Der kleine Leser verarbeitet nur die OpenMapTiles-Layer `transportation`
+und `place`, begrenzt Werte/Geometrie und prueft Gzip-Laenge/CRC.
 HTTP-Caching (`Cache-Control`, `Expires`, `Age`, `ETag`, `Last-Modified`,
 bedingte Abrufe) wird ausgewertet, ohne Cachevorgabe gelten sieben Tage.
 `no-store` wird nicht gespeichert und als Fehler angezeigt. Der begrenzte
 LRU-Cache bleibt beim Seitenwechsel erhalten; nach Neustart ist er leer.
 Es gibt keinen Flash-Kachelcache und keine zusaetzlichen Flash-Schreibzyklen.
 
-Zusaetzlich wandern beide grossen Display-Snapshots, der Eintrag der
-FreeRTOS-Anzeigequeue und die Flugspurverwaltung ins PSRAM. Mit dem
+Bereits im Vorgaenger testneobeta wanderten beide grossen Display-Snapshots,
+der Eintrag der FreeRTOS-Anzeigequeue und die Flugspurverwaltung ins PSRAM. Mit dem
 ESP32-S3-Compiler gemessen: bisher **2 x 14.176 + 14.176 + 5.120 =
 47.648 Bytes (46,5 KiB)** interner Nutzspeicher fuer diese Bereiche.
 Der neue PSRAM-Block ist wegen der Kartendatenzeiger 48.080 Bytes gross.
@@ -123,20 +149,35 @@ Aus dem dynamischen internen Heap entfaellt die bisherige Anzeigequeue
 84 Bytes intern an. Allokatoraufwand, Startreihenfolge und Netzlast sind
 dabei nicht als freier Heap am Geraet gemessen.
 
-Der volle Kartenbestand benoetigt im PSRAM **554.840 Bytes Nutzspeicher**
-(15.064 Bytes Verwaltung + 64 x 8.192 Bytes Kacheln + 15.488 Bytes Ansicht),
+Der volle Kartenbestand benoetigt nun im PSRAM **583.434 Bytes Nutzspeicher**
+(43.224 Bytes Verwaltung/Ortskandidaten + 64 x 8.192 Bytes Kacheln +
+15.922 Bytes Ansicht), **28.594 Bytes mehr** als testneobeta,
 zusaetzlich zum 48.080-Byte-Displayblock und bestehenden Diensten.
 Beim Zusammensetzen existieren voruebergehend zwei Ansichten.
-Beim Dekodieren bleiben Download (bis 262.144 Bytes), neue 8.192-Byte-Kachel
-und Dekoderpuffer gleichzeitig bestehen. Im synthetischen 16-Bit-RGB-Beispiel
-belegte der Dekoder allein maximal 789.760 Bytes; die 512-KiB-Grenze gilt
-**pro Allokation, nicht als Gesamtbudget**. Freie PSRAM-Summe allein genuegt
+Beim Vektordekodieren koennen Download (262.144), neue Strassenkachel (8.192),
+Gzip-Ausgabe (524.288) und Wertetabelle (65.536) gleichzeitig bestehen:
+bis **860.160 Bytes zusaetzlicher Nutzspeicher**, nicht ein gemessener globaler
+Spitzenwert. Der Gzip-Zustand wird vor der Wertetabelle freigegeben.
+Der weiterhin getestete PNG-Fehlerpfadfix bleibt erhalten; Karten verwenden
+jetzt den begrenzten Gzip-/MVT-Pfad statt PNG.
+Freie PSRAM-Summe allein genuegt
 deshalb nicht: passende zusammenhaengende Bloecke und Fragmentierung zaehlen.
 TLS und HTTP-Verwaltung sind in diesen Nutzspeicherzahlen nicht enthalten.
 TLS-Puffer liegen gemaess XIAO-Konfiguration zwingend im PSRAM; Socket-/WLAN-
 und RTOS-Bedarf bleibt teilweise intern. Karten-HTTPS ist serialisiert,
-die anschliessende PNG-Berechnung kann aber mit dem naechsten Wetter-/ntfy-
-HTTPS-Auftrag ueberlappen. SVG und PNG laufen im selben Widget-Worker.
+die anschliessende Vektordekodierung kann aber mit dem naechsten Wetter-/ntfy-
+HTTPS-Auftrag ueberlappen. SVG und Kartendekodierung laufen im selben Widget-Worker.
+
+Direkter ELF-Vergleich mit dem vorhandenen testneobeta-Build:
+`.dram0.data` **28.700 -> 28.684**, `.dram0.bss` **85.080 -> 85.080 Bytes**.
+Also kein zusaetzliches statisches internes DRAM (16 Bytes weniger,
+keine bedeutsame Heap-Zusage). Snapshot und Displayblock bleiben laut
+Xtensa-Debuginformation **14.320 bzw. 48.080 Bytes** gross.
+Es gibt keine neue Task und keine geaenderte Stackgroesse.
+Die aktive OGN-Auswahl nutzt vorhandenes Snapshot-Padding (ein Byte);
+der Navigationszustand waechst von 36 auf 40 Bytes auf dem bestehenden Display-Taskstack.
+Die statische Stackpruefung berechnet dort 7.280 von 12.288 Bytes Bedarf,
+einschliesslich 512 Bytes Interrupt-/Kontextreserve; keine Laufzeit-Watermark.
 
 Das ist eine statische/Compiler-Messung, **keine gemessene zusaetzliche freie
 Heapmenge am Board**. HTTPS, kleine Verwaltungsobjekte und Synchronisation
@@ -151,6 +192,51 @@ und stuendlich enthaelt ausserdem Stack-Watermarks. Vor, waehrend und nach
 dem ersten Kartenaufbau sowie bei vollem Cache beobachten. Die Minima gelten
 seit Start, `largest` ist nur eine Momentaufnahme; das Stundenprotokoll allein
 misst keine kurzzeitige Fragmentierung waehrend eines Kacheldownloads.
+
+## testneobeta2: Tools und vollstaendige Sicherung
+
+**Tools / Senders** uebernimmt alle echten FANET-Adressen aus dem Dashboard,
+auch Piloten der Hersteller `11`/`66` und zusammengefasste FANET-/FLARM-/ADS-L-
+Datensaetze. Ursache der Luecken waren ein nur 16 Eintraege grosser
+Repeater-Statistikcache und ein faelschlich wiederverwendeter Wetter-Herstellerfilter.
+Die Browserliste vereinigt Statistikcache, Wetter/HW-Daten und Tracking mit
+belegtem FANET-Empfang; Hersteller-/Geraetetyp schraenken sie nicht mehr ein.
+ID-Normalisierung und Deduplizierung bleiben gemeinsam.
+Ein FLARM-/ADS-L-/OGN-only-Eintrag wird niemals zur FANET-Adresse erklaert.
+Fehlende Repeaterstatistik wird gekennzeichnet, keine Zaehler erfunden.
+
+**Export configuration** liest entsperrt die aktuelle Konfiguration direkt
+vom Geraet: System/Funk/Netzwerk, Displayhintergrund/-filter, alle sechs
+Favoriten samt OGN/Labels, alle zwoelf Wetter-Widgets mit Stil/Einheit/
+Zeitraum/Zeitzone, Radar-/Seitenoptionen, Uhrseite und ntfy samt Token.
+Nur gespeicherte Einstellungen, keine ungespeicherten Formulare oder
+empfangenen Daten. Die Datei enthaelt WLAN-Passwoerter und ggf. ntfy-Token:
+sicher verwahren. Das Web-Zugriffspasswort (auch dessen Hash), Sitzungen,
+automatische Geraeteidentitaeten und Caches werden absichtlich nicht exportiert.
+
+Importe bleiben mit den bisherigen flachen JSON-Sicherungen kompatibel.
+Fehlende Felder werden aus der frisch gelesenen Geraetekonfiguration ergaenzt,
+nicht mit weissen Hintergruenden/abgeschalteter Uhr/OGN oder leeren Tokens
+ueberschrieben. Unbekannte Felder und ungueltige Werte brechen vor dem ersten
+Schreiben ab; das wirkungslose alte `widgetPage1..12` bleibt akzeptiert.
+Gruppen werden einzeln mit zugeordneter NVS-Speicherbestaetigung geschrieben,
+WLAN zuletzt. Erfolg erst nach Ruecklesevergleich, nicht bereits nach
+Websocket-Versand. Nach Verbindungsabbruch kann der Import teilweise
+angewendet sein: neu verbinden/pruefen und ggf. erneut importieren.
+Keine atomare Transaktion ueber alle vier vorhandenen NVS-Gruppen.
+
+## DHV-XC: gepruefter Ansatz, noch nicht eingebaut
+
+Gewuenscht sind bis zu drei frei einstellbare Vereine, eigene E-Paper-Seiten
+mit sechs Fluegen, echtem Datum pro Flug und allen wichtigsten Flugdaten.
+Der letzte belegte Vereinstag soll vollstaendig erscheinen; bei weniger als
+sechs Fluegen wird nur bis zum Fuellen mit aelteren Vereinsfluegen ergaenzt.
+**Nicht implementiert**, weil Livevertrag/Vereinsfilter/Zeitzonen und
+Nutzungsfreigabe hier nicht verifiziert werden konnten; keine scheinbar
+funktionierenden Einstellfelder oder erfundenen Daten.
+Recherche, belegter oeffentlicher API-Ansatz und konkrete Voraussetzungen:
+[DHV-XC-Machbarkeit](docs/dhv-xc.md). Keine Zugangsdaten erforderlich/anfordern,
+solange der oeffentliche Weg nicht abschliessend geprueft ist.
 
 ## neobeta: Websocket-Puffer im PSRAM
 
@@ -236,8 +322,9 @@ kontrolliert werden; Softwarepruefungen beweisen keine Absturzfreiheit.
   Widget-Downloads und SVG-Berechnungen werden einzeln im Rundlauf mit Pausen
   statt als zwoelffacher Aktualisierungsschub bearbeitet.
 
-Funk-Zeitfenster, Modemparameter, Schriftgroessen und die Empfangsautomatik
-zwischen Radar und OGN-Favoriten bleiben unveraendert. Diese Aenderungen sollen
+Funk-Zeitfenster, Modemparameter und Schriftgroessen bleiben unveraendert.
+Die Empfangsautomatik umfasst jetzt alle Radar-Listen- und OGN-Pilotenunterseiten.
+Diese Aenderungen sollen
 Blockierungen und Lastspitzen verringern; sie sind keine Zusage fuer mehr
 Funkreichweite oder ein Beleg fuer die Ursache eines konkreten Empfangsausfalls.
 
@@ -263,7 +350,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.19-testneobeta](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Testimage flat.20-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt neobeta samt
 Websocket-PSRAM-Puffern und Watchdogs sowie die neue OGN-E-Paper-Karte und
 die oben beschriebene Auslagerung der Displaydaten ins PSRAM.
@@ -272,35 +359,40 @@ in diesem Image ebenfalls behoben.
 Die Wolkenschichtenseite zeigt nur tief/mittel/hoch ohne Hoehenangaben.
 Schriftgroessen, Ringkapazitaeten, Modemparameter und Empfangszeitfenster
 bleiben unveraendert. Kartenabrufe benutzen bestehende Tasks; es gibt keine neue
-Task und keinen zusaetzlichen Task-Stack. `main`, `neobeta` und `newbeta` bleiben
-unveraendert; dieses Image und der neue Code liegen nur auf `testneobeta`.
+Task und keinen zusaetzlichen Task-Stack. `main`, `neobeta`, `newbeta` und
+`testneobeta` bleiben unveraendert; dieses Image und der neue Code liegen nur auf `testneobeta2`.
 `backup/ausgangsversion-2026-12-08` behaelt die Ausgangsversion flat.12.
 Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.19-testneobeta** aus Quellcommit
-`7c79b5b` lokal gebaut.
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.20-testneobeta2** lokal gebaut.
 Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
 LittleFS 1.23.4 und der festgeschriebene LunaSVG-Commit kamen direkt von
 GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
 Auch der Python-Constraints-Server war nicht erreichbar; die Python-
 Buildwerkzeuge wurden ohne diesen externen Constraints-Abgleich installiert.
 Es wurden keine Firmware-Abhaengigkeitsversionen im Projekt geaendert.
-Alle **50 Host-Tests** einschliesslich Karten-Geometrie, Datumsgrenze, TTL/
+Alle **54 Host-Tests** einschliesslich Karten-Geometrie, Datumsgrenze, TTL/
 Privatsphaere, aller sechs Kartenfavoriten bei 30/60/120-s-Radarintervallen,
 Cache/304, begrenzten/fehlerhaften HTTP-Antworten, PSRAM-
-Fehlerpfaden, PNG-Dekodierung und der bisherigen Empfangs-/Displaylogik wurden
-ausgefuehrt. Karten-Lebenszyklus zusaetzlich mit Address-/UndefinedBehavior-
-Sanitizer geprueft; Web-JavaScript-Syntax geprueft.
+Fehlerpfaden, PNG-Dekodierung, Gzip/MVT-Strassen-/Ortsfilter, Pilotenkontrast
+und aktiver Zeichenreihenfolge bei Ueberlappung (beide Arrayreihenfolgen),
+Tools-Quellenvergleich, bestaetigtem Backup-Roundtrip und der bisherigen
+Empfangs-/Displaylogik wurden ausgefuehrt. Navigation prueft den vollstaendigen
+Radar-/Mehrpiloten-Autoumlauf, Vor-/Rueckwaertsfixierung, Lang-/Dreifachklick,
+Wegfall der Auswahl sowie den weiter erreichbaren Radar-Wettereinschub.
+Vektor-/Gzip-Fehlerpfade zusaetzlich mit Address-/UndefinedBehavior-Sanitizer
+geprueft; Web-JavaScript-Syntax geprueft. Tools im echten Browser mit
+synthetischem FANET/FLARM-Mischpiloten und FLARM-only-Eintrag kontrolliert.
 Stack-Budgets, Partitionsgroessen, 8-MiB-Komplettimage, eingebettete
 Versionsnummer und Pruefsumme wurden ebenfalls geprueft.
-Der dokumentierte OSM-Produktivendpunkt und seine Nutzungsregeln wurden
-abgeglichen; ein echter Kachelabruf aus dieser Buildumgebung war wegen
-fehlender DNS-Aufloesung fuer `tile.openstreetmap.org` nicht moeglich.
-HTTP-/PNG-Verarbeitung wurde mit Host-Fixtures getestet, nicht als
+Der OpenFreeMap-Endpunkt, OMT-Schema und Nutzung wurden anhand der
+oeffentlichen Originalquellen abgeglichen; ein echter Kachelabruf war wegen
+fehlender DNS-Aufloesung fuer `tiles.openfreemap.org` nicht moeglich.
+HTTP-/Gzip-/MVT-Verarbeitung wurde mit Host-Fixtures getestet, nicht als
 erfolgreicher Liveabruf ausgegeben.
-**testneobeta ist noch nicht am Board bestaetigt.**
+**testneobeta2 ist noch nicht am Board bestaetigt.**
 TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Fuer diesen PSRAM-Build fehlt weiterhin eine kalibrierte Messung
@@ -394,8 +486,11 @@ pausieren. Fuer Mehrfachklicks muessen die kurzen Druecke innerhalb von
 Neuer passender Radar- oder OGN-Favoritenempfang fuehrt automatisch zur
 Empfangsanzeige, auch von einer vorher fixierten Widget- oder Wetterseite.
 Bei Empfang umfasst der normale manuelle Umlauf nur die aktuell verfuegbaren
-Empfangsseiten: Radar und OGN-Favoritenliste. Manuelles Blaettern dort fixiert
-die Auswahl, ohne die anderen Seiten freizugeben.
+Empfangsseiten: alle Radar-Listenunterseiten und je eine Karte pro frischem
+OGN-Favoriten, auch rueckwaerts direkt aus der Automatik. Manuelles Blaettern
+fixiert die Auswahl, ohne die anderen Seiten freizugeben. Aktualisierte
+Positionspakete oder eine geaenderte Favoritenreihenfolge loesen diese
+Fixierung nicht; entfaellt der Pilot, folgt eine noch verfuegbare Empfangsseite.
 
 **Ab drei Sekunden halten** gibt alle Seiten frei und fixiert
 zunaechst die aktuelle Ansicht. Danach sind auch Widgets, Wetter, die
@@ -405,7 +500,8 @@ bzw. die Freigabe bleibt vor weiterem Pilotenempfang geschuetzt, bis die
 Automatik wieder eingeschaltet wird.
 
 **Dreimal schnell** aktiviert die Automatik. Bei Empfang wechselt sie nur
-zwischen Radar und OGN-Favoritenansicht, sonst zwischen den konfigurierten
+durch alle Radar-Listenunterseiten und OGN-Piloten im eingestellten
+Seitenintervall, sonst zwischen den konfigurierten
 Widget-, Wetter- und Uhrseiten. Nach einem Neustart startet die Automatik.
 Auch von einer sichtbaren ntfy-Seite blaettert ein kurzer Tastendruck weiter;
 die aktuelle Nachricht bleibt danach ausgeblendet. Eine neue Nachricht
@@ -456,9 +552,9 @@ ohne ihre Inhalte zu ueberdecken. Lange Namenslisten werden mit `...`
 gekuerzt; die OGN-Ansicht zeigt alle empfangenen Favoriten.
 Abgelaufene OGN-Positionen verschwinden unveraendert nach drei Minuten.
 
-Diese Testversion fuehrt keine Karten, weiteren Netzwerkabrufe oder neuen
-Tasks ein. Funkempfang, FANET-Dekoder, Funk-/Board-Pins, Zeitprofile,
-Netzwerkdienste, NVS-Formate und Partitionsaufteilung bleiben auf dem
+Die OGN-Karte verwendet den oben beschriebenen serialisierten Kachelabruf;
+es gibt keine neuen Tasks. Funkempfang, FANET-Dekoder, Funk-/Board-Pins,
+Funkzeitprofile, NVS-Formate und Partitionsaufteilung bleiben auf dem
 gesicherten Ausgangsstand. Fuer die stabile manuelle Seitenreihenfolge bleibt
 eine konfigurierte OGN-Seite erreichbar und zeigt ohne aktuelle Positionen
 ausdruecklich fehlenden Empfang.

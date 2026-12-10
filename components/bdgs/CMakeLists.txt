@@ -32,6 +32,7 @@ idf_component_register(
         "display/display_gs.cpp"
         "display/display_model.cpp"
         "display/maps.cpp"
+        "display/map_vector.cpp"
         "display/display_render.cpp"
         "display/panel_text.cpp"
         "display/forecast.cpp"

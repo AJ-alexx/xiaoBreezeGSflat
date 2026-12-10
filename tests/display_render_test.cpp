@@ -313,6 +313,50 @@ int main(int argc, char** argv) {
       ogn.map.pixels = map.data();
       ogn.map.view = flat::favoriteMap(50, 8);
       const Pixels marker = image(ogn);
+      const auto point = flat::mapPixel(ogn.map.view, 50, 8);
+      const int mx = 14+int(std::lround(point.x)), my = 94+int(std::lround(point.y));
+      flat::MapPlaces places;
+      places.count = 1;
+      places.items[0].x = int16_t(std::lround(point.x));
+      places.items[0].y = int16_t(std::lround(point.y));
+      strcpy(places.items[0].name, "Ort unter Pilot");
+      ogn.map.places = &places;
+      strcpy(ogn.map.error, "Letzter Kartenstand");
+      map.fill(0xff); // dark, dense roads must never swallow the pilot or its number
+      const Pixels dense = image(ogn);
+      assert(sameArea(marker, dense, mx-10, my-10, 21, 21));
+      const auto white = [&](int px, int py) {
+        return (dense[py*100+px/8] & (0x80 >> (px & 7))) != 0;
+      };
+      assert(white(mx+11, my+3)); // white halo separates the solid black badge
+      assert(!white(mx+7, my+3));
+      int numberInk = 0;
+      for (int dy = -4; dy < 4; ++dy)
+        for (int dx = -3; dx < 3; ++dx) numberInk += white(mx+dx, my+dy);
+      assert(numberInk >= 5 && numberInk < 30); // readable white number on black
+      checkBackground(ogn);
+      ogn.config.ogn[1] = ogn.config.ogn[0];
+      strcpy(ogn.config.ogn[1].callsign, "FLRDEF456");
+      ogn.ogn[1] = ogn.ogn[0];
+      flat::collectOgnFavorites(ogn);
+      for (bool reverse : {false, true}) {
+        ogn.ognOrder[0] = reverse ? 1 : 0;
+        ogn.ognOrder[1] = reverse ? 0 : 1;
+        for (int selected : {0, 1}) {
+          ogn.ognFavorite = selected;
+          const Pixels overlap = image(ogn);
+          ogn.ogn[1-selected].lon += 0.02;
+          const Pixels alone = image(ogn);
+          assert(sameArea(overlap, alone, mx-14, my-14, 29, 29));
+          ogn.ogn[1-selected].lon -= 0.02;
+        }
+      }
+      ogn.config.ogn[1].enabled = false;
+      ogn.ognFavorite = -1;
+      flat::collectOgnFavorites(ogn);
+      ogn.map.places = nullptr;
+      ogn.map.error[0] = '\0';
+      map.fill(0);
       ogn.ogn[0].lon += 0.01;
       const Pixels moved = image(ogn);
       assert(!sameArea(marker, moved, 20, 120, 330, 290));

@@ -241,6 +241,9 @@
     <div class="rt" id="repeatTimeline"></div>
 
     <div class="section-title">Senders</div>
+    <p class="hint">All FANET addresses from the dashboard, including pilots. Repeater statistics are
+      available only for senders still in the station's limited analysis cache.
+      FLARM / ADS-L-only addresses are not FANET addresses.</p>
     <div class="table-wrap flat">
       <table class="data">
         <thead><tr>
@@ -684,7 +687,11 @@
         <button id="rebootBtn">Restart</button>
       </div>
       <div class="section-title" style="margin-top:16px">Backup</div>
-      <p class="hint">The export contains all settings, passwords included.</p>
+      <p class="hint">Vollstaendige Sicherung nur entsperrt: System, WLAN, Display, alle Wetter-Widgets,
+        Favoriten/OGN, Uhr und ntfy. Enthaelt WLAN-Passwoerter und ggf. ntfy-Token: Datei sicher aufbewahren!
+        Das Web-Zugriffspasswort, Sitzungen und empfangene Daten werden nicht exportiert.
+        Alte Sicherungen aendern nur enthaltene Felder. Nach einer WLAN-Aenderung ggf. neu verbinden;
+        ohne Ruecklesebestaetigung wird kein vollstaendiger Erfolg gemeldet.</p>
       <input type="file" id="importFile" accept="application/json" hidden>
       <div class="btn-row">
         <button id="exportBtn">Export configuration</button>

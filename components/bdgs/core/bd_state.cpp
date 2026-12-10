@@ -102,21 +102,22 @@ void load_preferences() {
   settings_unlock();
 }
 
-void save_preferences() {
+bool save_preferences() {
   settings_lock();
   settings.autoUpdate = false;
   settings.batteryPowered = false;
   settings.solarPowered = false;
   settings.sleepScheduleEnabled = false;
-  preferences.begin("gs_config", false);
-  size_t written = preferences.putBytes("Settings", &settings, sizeof(settings));
-  if (preferences.isKey("apAutoOff")) preferences.remove("apAutoOff");
+  const bool opened = preferences.begin("gs_config", false);
+  size_t written = opened ? preferences.putBytes("Settings", &settings, sizeof(settings)) : 0;
+  if (written == sizeof(settings) && preferences.isKey("apAutoOff")) preferences.remove("apAutoOff");
   preferences.end();
   settings_unlock();
   if (written != sizeof(settings)) {
     ESP_LOGE(TAG, "saving settings failed (%u of %u bytes)", (unsigned)written,
              (unsigned)sizeof(settings));
   }
+  return written == sizeof(settings);
 }
 
 // Any channel name the backend may publish: 1-7 lowercase letters or digits.

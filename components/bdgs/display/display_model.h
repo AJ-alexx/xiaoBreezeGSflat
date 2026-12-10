@@ -145,6 +145,7 @@ struct Snapshot {
   uint32_t elapsedMs = 0;
   uint32_t receptionElapsedMs = 0;
   bool receptionClock = false;
+  int8_t ognFavorite = -1;
   int manualPage = -1;
   uint32_t manualElapsedMs = 0;
   int64_t now = 0;
@@ -176,6 +177,7 @@ class PageNavigation {
   void presented(const Snapshot& snapshot);
  private:
   int page_ = -1, shownPage_ = 0;
+  int8_t ognFavorite_ = -1, shownOgn_ = -1;
   uint32_t sequence_ = 0, elapsedMs_ = 0;
   uint32_t dismissedNoticeRevision_ = 0;
   bool noticeDismissed_ = false;
@@ -237,6 +239,7 @@ void collectReceptionTargets(Snapshot& snapshot);
 void filterDisplayTargets(Snapshot& snapshot);
 void collectOgnFavorites(Snapshot& snapshot);
 unsigned radarAuxPage(const Snapshot& snapshot);
+int radarPageCount(const Snapshot& snapshot);
 bool radarAuxIsOgn(const Snapshot& snapshot);
 Point projectPosition(const Snapshot& snapshot, double lat, double lon, float range);
 bool clipRadarSegment(Point& start, Point& end);

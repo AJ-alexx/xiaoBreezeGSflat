@@ -426,6 +426,17 @@ static void reply(int fd, JsonDocument& doc) {
   bd_ws_send(fd, output);
 }
 
+static void save_result(int fd, JsonDocument& request, bool ok, const char* error = nullptr) {
+  if (!request["requestId"].is<uint32_t>()) return;
+  JsonDocument response;
+  response["type"] = "save_result";
+  response["requestId"] = request["requestId"];
+  response["cmd"] = request["cmd"];
+  response["ok"] = ok;
+  if (error) response["error"] = error;
+  reply(fd, response);
+}
+
 // Commands that change something. While a password is set they need a session,
 // see core/bd_auth.cpp; reading stays open.
 static bool changes_something(const char* cmd) {
@@ -475,6 +486,7 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
   const char* token = doc["auth"] | "";
   const bool allowed = bd_auth_allowed(token);
   if (changes_something(cmd) && !allowed) {
+    save_result(fd, doc, false, "Locked - unlock to make changes");
     bd_ws_send(fd, "{\"error\":\"Locked - unlock to make changes\",\"locked\":true}");
     return;
   }
@@ -624,6 +636,7 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
   else if (strcmp(cmd, "config") == 0) {
     JsonDocument resp;
     resp["type"] = "config";
+    if (doc["requestId"].is<uint32_t>()) resp["requestId"] = doc["requestId"];
     settings_lock();
     resp["deviceName"] = settings.deviceName;
     resp["lon"] = settings.longitude;
@@ -675,6 +688,7 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
       ntfyReadSettings(response, true);
     }
     reply(fd, response);
+    save_result(fd, doc, error.isEmpty(), error.isEmpty() ? nullptr : error.c_str());
   }
 
   else if (strcmp(cmd, "save_display") == 0) {
@@ -683,12 +697,14 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
       JsonDocument response;
       response["error"] = error;
       reply(fd, response);
+      save_result(fd, doc, false, error.c_str());
     } else {
       JsonDocument response;
       response["type"] = "display_config";
       response["msg"] = "Displayeinstellungen gespeichert";
       displayReadSettings(response);
       reply(fd, response);
+      save_result(fd, doc, true);
     }
   }
 
@@ -737,7 +753,13 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     settings.ap_password[sizeof(settings.ap_password) - 1] = '\0';
     settings.keepAP = new_keepAP;
     settings_unlock();
-    save_preferences();
+    if (!save_preferences()) {
+      save_result(fd, doc, false, "WLAN-Einstellungen konnten nicht in NVS gespeichert werden.");
+      bd_ws_send(fd, "{\"error\":\"WLAN-Einstellungen konnten nicht in NVS gespeichert werden.\"}");
+      return;
+    }
+    // A changed WLAN can disconnect the browser. Confirm committed NVS first.
+    save_result(fd, doc, true);
 
     // Switching auto-off on starts a fresh window, so the AP does not vanish
     // the moment the setting is saved; any other change just re-runs the policy.
@@ -775,6 +797,7 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
   else if (strcmp(cmd, "save_settings") == 0) {
     if ((doc["batteryPowered"] | false) || (doc["solarPowered"] | false) ||
         (doc["sleepScheduleEnabled"] | false) || (doc["autoUpdate"] | false)) {
+      save_result(fd, doc, false, "XIAO: battery sensing / original firmware updates unsupported");
       bd_ws_send(fd, "{\"error\":\"XIAO: no battery sensing; original firmware updates are disabled. Use USB.\"}");
       return;
     }
@@ -834,7 +857,12 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     settings.updateBranch[sizeof(settings.updateBranch) - 1] = '\0';
     settings_unlock();
 
-    save_preferences();
+    if (!save_preferences()) {
+      save_result(fd, doc, false, "Einstellungen konnten nicht in NVS gespeichert werden.");
+      bd_ws_send(fd, "{\"error\":\"Einstellungen konnten nicht in NVS gespeichert werden.\"}");
+      return;
+    }
+    save_result(fd, doc, true);
 
     if (setupIncomplete) {
       bd_ws_send(fd,

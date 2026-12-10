@@ -33,7 +33,128 @@ static void receiveOgn(Snapshot& frame) {
   collectOgnFavorites(frame);
 }
 
+static void checkReceptionNavigation() {
+  Snapshot frame;
+  frame.now = 1800000000;
+  frame.config.widgets.clock = true;
+  for (int i = 0; i < 3; ++i) {
+    frame.config.ogn[i].enabled = true;
+    snprintf(frame.config.ogn[i].callsign, sizeof(frame.config.ogn[i].callsign), "FLRAAAAA%d", i);
+    frame.ogn[i].available = true;
+    frame.ogn[i].timestamp = frame.now;
+  }
+  frame.targetCount = 9;
+  for (int i = 0; i < frame.targetCount; ++i)
+    snprintf(frame.targets[i].id, sizeof(frame.targets[i].id), "%06X", unsigned(i+1)&0xffffffU);
+  collectOgnFavorites(frame);
+  PageNavigation navigation;
+  std::set<int> visited;
+  for (int step = 0; step < 12; ++step) {
+    frame.elapsedMs = step*30000;
+    frame.sequence = 999; // Fresh snapshots must not restart or skip reception subpages.
+    navigation.apply(frame);
+    const auto page = displayPage(frame);
+    if (step%6 < 3) {
+      assert(page.kind == DisplayPageKind::Radar);
+      const auto layout = makeLayout(frame, frame.sequence);
+      assert(layout.pages == radarPageCount(frame) && layout.page == step%6);
+      visited.insert(layout.page);
+    } else {
+      assert(page.kind == DisplayPageKind::Ogn && ognMapFavorite(frame) == step%6-3);
+      visited.insert(3+ognMapFavorite(frame));
+    }
+    navigation.presented(frame);
+  }
+  assert(visited.size() == 6);
+  frame.elapsedMs = 90000;
+  navigation.apply(frame);
+  navigation.presented(frame);
+  const uint64_t first = displayPageKey(frame, Layout());
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(ognMapFavorite(frame) == 1 && frame.manualPage >= 0);
+  assert(first != displayPageKey(frame, Layout()));
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(ognMapFavorite(frame) == 2);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(ognMapFavorite(frame) == 1);
+  frame.elapsedMs += 600000;
+  frame.sequence = 888;
+  navigation.apply(frame);
+  assert(ognMapFavorite(frame) == 1);
+  std::swap(frame.ognOrder[0], frame.ognOrder[1]);
+  navigation.apply(frame);
+  assert(ognMapFavorite(frame) == 1); // Identity, not an array offset.
+  frame.ogn[1].available = false; // Also the result of a hidden/privacy message.
+  collectOgnFavorites(frame);
+  navigation.apply(frame);
+  assert(ognMapFavorite(frame) == 0);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar);
+  assert(makeLayout(frame, frame.sequence).page == 2);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(makeLayout(frame, frame.sequence).page == 1);
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(makeLayout(frame, frame.sequence).page == 2);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::AllPages);
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(displayPage(frame).kind != DisplayPageKind::Radar);
+  assert(displayPage(frame).kind != DisplayPageKind::Ogn);
+  navigation.apply(frame, PageButtonAction::Automatic);
+  navigation.apply(frame, PageButtonAction::Previous); // A queued click after triple-click.
+  assert(displayPage(frame).kind == DisplayPageKind::Ogn && ognMapFavorite(frame) == 2);
+  frame.targetCount = 0;
+  navigation.apply(frame);
+  assert(ognMapFavorite(frame) == 2);
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(ognMapFavorite(frame) == 0);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(ognMapFavorite(frame) == 2);
+  frame.now += OGN_TTL_SECONDS;
+  collectOgnFavorites(frame);
+  navigation.apply(frame);
+  assert(frame.manualPage < 0 && displayPage(frame).kind != DisplayPageKind::Ogn);
+
+  {
+    Snapshot inset = frame;
+    inset.targetCount = 1;
+    inset.now = 1800000000;
+    inset.ogn[1].available = true;
+    inset.config.widgets.radarSlot = 1;
+    inset.config.widgets.slots[0].station = 47800;
+    collectOgnFavorites(inset);
+    PageNavigation insetNavigation;
+    std::set<unsigned> auxiliary;
+    for (int cycle = 0; cycle < 4; ++cycle) {
+      inset.elapsedMs = cycle*120000;
+      insetNavigation.apply(inset);
+      assert(displayPage(inset).kind == DisplayPageKind::Radar);
+      auxiliary.insert(radarAuxPage(inset));
+      insetNavigation.presented(inset);
+    }
+    assert(auxiliary.size() == 2); // OGN inset and weather both remain reachable.
+    const unsigned fixed = radarAuxPage(inset);
+    insetNavigation.apply(inset, PageButtonAction::Next);
+    insetNavigation.apply(inset, PageButtonAction::Previous);
+    assert(displayPage(inset).kind == DisplayPageKind::Radar && radarAuxPage(inset) == fixed);
+  }
+
+  for (int count = 0; count <= MAX_TARGETS; ++count) {
+    frame.targetCount = count;
+    for (int i = 0; i < FAVORITES; ++i) {
+      snprintf(frame.config.favorites[i].match, sizeof(frame.config.favorites[i].match),
+               "FANET:%06X", i+1);
+      for (int auxiliary : {0, 1}) {
+        frame.config.widgets.radarSlot = auxiliary;
+        frame.config.widgets.slots[0].station = 47800;
+        assert(radarPageCount(frame) == makeLayout(frame, 0).pages);
+      }
+    }
+  }
+}
+
 int main() {
+  checkReceptionNavigation();
   {
     Snapshot frame;
     frame.config.widgets.forecast = false;

@@ -12,7 +12,7 @@
 // --- configuration ----------------------------------------------------------
 extern Settings settings;
 void load_preferences();
-void save_preferences();
+bool save_preferences();
 
 // Guards the settings struct against concurrent access from the web, radio and
 // housekeeping tasks. Writers hold it; readers of single scalars do not bother.

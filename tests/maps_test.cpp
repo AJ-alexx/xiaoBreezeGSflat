@@ -66,7 +66,8 @@ static const char* esp_err_to_name(esp_err_t) { return "ESP_FAIL"; }
 static Client* esp_http_client_init(const esp_http_client_config_t* options) {
   assert(options->crt_bundle_attach && options->disable_auto_redirect);
   assert(options->timeout_ms == 3000 && options->buffer_size == 1024);
-  assert(std::string(options->url).find("https://tile.openstreetmap.org/") == 0);
+  assert(std::string(options->url).find("https://tiles.openfreemap.org/planet/latest/") == 0);
+  assert(std::string(options->url).find(".pbf") != std::string::npos);
   assert(std::string(options->user_agent).find("xiaoBreezeGSflat/") == 0);
   sent.clear();
   ++downloads;
@@ -114,7 +115,10 @@ static void trackedFree(void* memory) {
   if (memory) { assert(allocations.erase(memory) == 1); free(memory); }
 }
 namespace flat {
-bool decodeMapTile(const void*, size_t, uint8_t* mono, char* error, size_t size) {
+bool decodeVectorMap(const void*, size_t, uint8_t* mono, MapPlaces& places, char* error, size_t size) {
+  places.count = 1;
+  places.items[0].x = places.items[0].y = 128;
+  strcpy(places.items[0].name, "Testort");
   if (decodeOk) memset(mono, 0xff, 8192);
   else snprintf(error, size, "bad PNG");
   return decodeOk;
@@ -221,6 +225,26 @@ int main() {
   assert(downloads == networkBefore);
   ready();
   assert(receiveTicks > 0 && downloads == cleanups);
+  for (auto& tile : state->cache) tile.places.count = 0;
+  for (int i = 0; i < 6; ++i) {
+    const int wx = int(state->ready.left+(i%2 ? 262 : 90)*state->ready.step);
+    const int wy = int(state->ready.top+(80+i/2*80)*state->ready.step);
+    auto& tile = tileFor(state->ready.zoom, wx/256, wy/256);
+    auto& place = tile.places.items[tile.places.count++];
+    place.x = wx & 255;
+    place.y = wy & 255;
+    place.rank = i;
+    snprintf(place.name, sizeof(place.name), "Ort %d", i);
+  }
+  state->frontExpires = clockTime-1;
+  clockMs += 61000;
+  mapsRequest(s);
+  mapsTick();
+  assert(mapsLock(s));
+  assert(s.map.places && s.map.places->count == flat::MAP_VIEW_PLACES);
+  for (int i = 0; i < flat::MAP_VIEW_PLACES; ++i)
+    assert(s.map.places->items[i].rank == i);
+  mapsUnlock();
   const int initialDownloads = downloads;
   for (int i = 0; i < 15; ++i) mapsTick();
   assert(downloads == initialDownloads);
@@ -230,13 +254,14 @@ int main() {
   assert(flat::sameMap(view, state->requested));
   assert(mapsLock(s));
   assert(s.map.pixels && !s.map.error[0]);
+  assert(s.map.places && s.map.places->count <= flat::MAP_VIEW_PLACES);
   mapsUnlock();
   s.config.ogn[1].enabled = true;
   s.ogn[1] = s.ogn[0];
   s.ogn[1].lon = 9;
   s.ognOrder[1] = 1;
   s.ognCount = 2;
-  s.elapsedMs = 60000;
+  s.elapsedMs = 30000;
   assert(flat::ognMapFavorite(s) == 1);
   s.ogn[1].available = false;
   assert(flat::ognMapFavorite(s) == -1);
