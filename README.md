@@ -367,6 +367,8 @@ des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
 mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.20-testneobeta2** lokal gebaut.
+Quellstand des mitgelieferten Images: `b13f6cd7aa065cae20f3742b0fb0d0b877237010`;
+der folgende Publikationscommit enthaelt Image, Pruefsumme und diesen Verweis.
 Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
 LittleFS 1.23.4 und der festgeschriebene LunaSVG-Commit kamen direkt von
 GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
