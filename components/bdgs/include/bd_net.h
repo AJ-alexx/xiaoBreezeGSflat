@@ -20,6 +20,8 @@ void bd_net_start();
 // called then. Once started, the caller waits until fn has returned, so fn may
 // use the caller's variables.
 bool bd_net_call(void (*fn)(void*), void* arg, uint32_t startTimeoutMs);
+// Cooperatively drain OGN/APRS during bounded downloads; net-task callers only.
+void bd_net_receive_tick();
 
 template <typename F>
 bool bd_net_run(F&& f, uint32_t startTimeoutMs = 4000) {

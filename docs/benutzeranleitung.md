@@ -305,6 +305,29 @@ passen. Ohne passende Favoriten bleibt die Pilotenanzeige leer.
 
 ### OGN-Favoriten ohne eigenen Funkempfang
 
+**Neu in testneobeta:** Auf der OGN-Favoritenseite steht links eine geografische
+OpenStreetMap-Karte **direkt auf dem E-Paper**, rechts die Favoritenliste.
+Die Karte zeigt ca. 10 x 10 km, Nord oben, mit echten Ortsbeschriftungen
+(abhaengig von OSM und der Schwarz-Weiss-Lesbarkeit). Nummerierte Marker
+entsprechen den Listeneintraegen. Der eingerahmte Favorit ist der Mittelpunkt;
+bei mehreren frischen Favoriten wechselt dieser jede Minute. Weitere Piloten
+im Ausschnitt werden ebenfalls markiert. Seitenwechsel und Tasten bleiben gleich.
+
+Internet, gueltige NTP-Uhrzeit und freier PSRAM sind erforderlich. Kacheln werden
+sparsam nachgeladen und im RAM zwischengespeichert, nicht pro Positionsmeldung.
+Der erste Aufbau kann mehrere Seitenwechsel dauern. Bei Fehlern steht ein
+Hinweis auf der Karte; die Favoritenliste funktioniert weiter. Ohne Kartenabruf
+steht dort keine erfundene Ersatzposition. Nach drei Minuten ohne neue
+OGN-Position bzw. bei geschuetzten Identitaeten verschwindet auch der Marker.
+Keine Karte jenseits der Web-Mercator-Grenze von ca. 85 Grad Breite.
+
+Kartenquelle: [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright).
+Der Dienst erhaelt die angeforderte Kartenregion und IP-Adresse, keine
+Rufzeichen. Nach einem Neustart muessen Kacheln neu geladen werden.
+Keine Navigations- oder Kollisionswarnfunktion. Dieser Teststand muss
+noch am Board auf RAM-Reserven und Empfangsstabilitaet geprueft werden.
+Die vorhandene PDF-Ausgabe stammt noch vom neobeta-Stand ohne diese Erweiterung.
+
 Aktiviere direkt im Bereich des betreffenden Favoriten **OGN fuer diesen Piloten
 abfragen** und trage dessen **exaktes OGN-Rufzeichen** ein:
 `FNTABC123`, `FLRABC123`, `ICAABC123` oder `OGNABC123`. Die sechs Zeichen nach

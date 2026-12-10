@@ -11,8 +11,8 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.18-neobeta** setzt auf
-**flat.18-newbeta** und der veroeffentlichten **flat.18** auf.
+Die native ESP-IDF-Firmware **0.7.5-flat.19-testneobeta** setzt auf dem aktuellen
+**neobeta**-Stand `ef0e7af` (flat.18-neobeta) auf.
 Diese basiert direkt auf dem
 gesicherten Stand **flat.12** (`ffa757d55b51ba0d9981e29f88d1a6f51cdd8c87`)
 und **BreezedudeGS V0.7.5**
@@ -25,12 +25,87 @@ gesperrt**, damit keine Heltec-Firmware das XIAO ueberschreibt.
 
 **Status: neue, noch nicht am Board bestaetigte Beta.** Nur die unveraenderte
 flat.18 wurde zuvor am Board als funktionierend bestaetigt.
-`main` behaelt diesen Stand; `newbeta` bleibt unveraendert. Die neue
-Speicherauslagerung liegt nur auf `neobeta`.
+`main`, `neobeta` und `newbeta` bleiben unveraendert. Die folgende
+Karten-Erweiterung liegt ausschliesslich auf **testneobeta**.
 Software-Build und Tests ersetzen keinen Versuch am eigenen Board.
 Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
+
+## testneobeta: OGN-Karte direkt auf dem E-Paper
+
+Auf der bestehenden **OGN-Favoritenseite** erscheint links eine geografische
+Schwarz-Weiss-Karte, rechts bleiben alle frischen OGN-Favoriten als Liste.
+Es ist keine Browserkarte: Das XIAO zeichnet die Karte auf das 800x480-Panel.
+Die bisherigen Tasten, manuelles Fixieren und der automatische Wechsel mit
+dem Radar bleiben unveraendert; die kleine OGN-Liste im Radar bleibt ebenfalls.
+
+- Ausschnitt **ca. 10 x 10 km**, quadratisch mit 352x352 Pixeln, Nord oben,
+  1-km-Massstab. Web-Mercator wird mit dem Breitengrad skaliert, nicht auf das
+  Display-Seitenverhaeltnis gestreckt. Ab ca. 85 Grad Breite keine Karte.
+- OpenStreetMap-Standardkacheln enthalten echte Ortsnamen, Strassen und Gewaesser.
+  Welche Orte beschriftet werden, bestimmt die OSM-Kartengestaltung; keine
+  Vollstaendigkeit und nicht jeder kleine Ortsname ist auf Schwarz-Weiss lesbar.
+- Nummerierte Pilotenmarker entsprechen den Zeilen rechts. Der Kartenmittelpunkt
+  folgt einem Favoriten; dieser wechselt bei mehreren Favoriten jede Minute.
+  Weitere frische Favoriten im Ausschnitt werden ebenfalls markiert.
+  Ein Rahmen rechts kennzeichnet den gewaehlten Favoriten.
+- Pilotbewegung wird aus den **bereits empfangenen** OGN-Positionen lokal
+  gezeichnet. Neu zentriert wird erst ausserhalb der mittleren ca. 6 km.
+  Keine neue APRS-Abfrage, kein Download pro Positionspaket.
+- Gesperrte/geschuetzte und nach drei Minuten abgelaufene Positionen werden
+  nicht weiter eingezeichnet. Kein erfundener Mittelpunkt bei fehlendem Empfang.
+  Die bestehende Bevorzugung lokalen Funkempfangs bleibt bestehen.
+
+Der Abruf verwendet `https://tile.openstreetmap.org/{z}/{x}/{y}.png`,
+mit Zertifikatspruefung und identifizierbarem User-Agent. OSM erhaelt dabei
+IP-Adresse und angeforderte Kartenregion, **keine Rufzeichen**. Es gelten
+[OSM-Kachelnutzungsregeln](https://operations.osmfoundation.org/policies/tiles/)
+und [OSM-Attribution/Lizenz](https://www.openstreetmap.org/copyright);
+die Attribution steht auch auf dem Panel. OSM bietet keinen Verfuegbarkeitsvertrag.
+Keine Voraus-/Massenabrufe: nur die aktuell benoetigten maximal neun Kacheln.
+
+Der vorhandene Widget-Worker bearbeitet hoechstens **eine Kachel pro Durchlauf**,
+ohne neue Task oder neuen Task-Stack. HTTPS laeuft wie Widgets/Vorhersage ueber
+den serialisierten Netzwerkdienst. Zwischen den Karten-Datenbloecken werden
+OGN/APRS und der Netzwerk-Watchdog bedient. Neue Abrufe warten bei OTA.
+Ein Abruf hat 3 s Socket-Zeitlimit, 12 s Gesamtpruefung und 256 KiB Antwortlimit;
+DNS/TLS koennen trotzdem voruebergehend den Netzwerkdienst belegen.
+Nach Fehlern mindestens fuenf Minuten Pause; bereits geladene Karten bleiben
+gegebenenfalls mit Statushinweis sichtbar, niemals mit abgelaufenem Pilotmarker.
+Beim ersten Laden oder fehlendem PSRAM/Internet/NTP wird ein Hinweis statt
+einer leeren Radar-Ersatzgrafik angezeigt. Der erste Aufbau kann mehrere
+Seitenwechsel brauchen, besonders neben Wetter-Widgets.
+
+**RAM-Konzept:** bis zu 64 dekodierte 1-Bit-Kacheln (512 KiB) und ihre kleine
+Verwaltung liegen explizit im PSRAM, ebenso Kartenbild (15.488 Bytes), dessen
+kurzzeitiger Ersatz, Download und alle PNG-Dekoder-Allokationen. Einzelne
+PNG-Allokationen sind auf 512 KiB begrenzt; kein interner Speicher-Fallback.
+HTTP-Caching (`Cache-Control`, `Expires`, `Age`, `ETag`, `Last-Modified`,
+bedingte Abrufe) wird ausgewertet, ohne Cachevorgabe gelten sieben Tage.
+`no-store` wird nicht gespeichert und als Fehler angezeigt. Der begrenzte
+LRU-Cache bleibt beim Seitenwechsel erhalten; nach Neustart ist er leer.
+Es gibt keinen Flash-Kachelcache und keine zusaetzlichen Flash-Schreibzyklen.
+
+Zusaetzlich wandern beide grossen Display-Snapshots, der Eintrag der
+FreeRTOS-Anzeigequeue und die Flugspurverwaltung ins PSRAM. Mit dem
+ESP32-S3-Compiler gemessen: bisher **2 x 14.176 + 14.176 + 5.120 =
+47.648 Bytes (46,5 KiB)** interner Nutzspeicher fuer diese Bereiche.
+Der neue PSRAM-Block ist wegen der Kartendatenzeiger 48.080 Bytes gross.
+Kleine Queue-/Mutex-Kontrollbloecke und Zeiger bleiben intern; ein nichtblockierender
+Publikationsmutex verhindert gleichzeitiges Befuellen aus House-/Display-Task.
+Auch der bestehende 48.000-Byte-Panelpuffer hat nun keinen internen Fallback.
+Bei fehlendem PSRAM bleibt der Funk aktiv und der Fehler wird protokolliert.
+Task-Stacks, SPI-DMA, Funk- und WLAN-Puffer wurden **nicht** verschoben/verkleinert;
+die neobeta-Websocket-Auslagerung und Watchdogs bleiben erhalten.
+
+Das ist eine statische/Compiler-Messung, **keine gemessene zusaetzliche freie
+Heapmenge am Board**. HTTPS, kleine Verwaltungsobjekte und Synchronisation
+brauchen weiterhin internen Speicher. Weder null zusaetzlicher interner Bedarf
+noch absolute Stabilitaet oder stoerungsfreier Empfang werden zugesichert.
+Vor einem Dauereinsatz freien/minimalen/groessten internen Heap und PSRAM,
+Stack-Watermarks, APRS-Verluste und Funkempfang mit/ohne Karte unter gleicher
+Last vergleichen (sechs Favoriten, Bewegung, Offline/Reconnect, Widgets, OTA).
 
 ## neobeta: Websocket-Puffer im PSRAM
 
@@ -595,8 +670,9 @@ python -m unittest discover -s tests
 node --check www/app.js
 ```
 
-Der Bildspeicher benoetigt 48.000 Bytes. Wenn verfuegbar wird octales PSRAM
-benutzt; der Rueckfall auf internen RAM wird protokolliert. Funk, Display und
+Der Bildspeicher benoetigt 48.000 Bytes im octalen PSRAM, ohne internen Fallback.
+Display-Snapshots, Queue-Nutzdaten und Flugspuren liegen ebenfalls im PSRAM.
+Funk, Display und
 Vorhersageplanung, Widget-Rendering und ntfy besitzen getrennte Tasks; alle
 ausgehenden HTTP-/HTTPS-Abrufe laufen nacheinander im gemeinsamen Netzwerk-Task.
 Ein laufendes Sensor-Update verschiebt neue Abrufe dieser Zusatzdienste.

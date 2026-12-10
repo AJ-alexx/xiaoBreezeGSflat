@@ -998,6 +998,10 @@ static void service_reception() {
   bd_watchdog_feed();
 }
 
+void bd_net_receive_tick() {
+  if (xTaskGetCurrentTaskHandle() == s_net_task) service_reception();
+}
+
 void bd_net_bulk_transfer(bool active) {
   static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
   // Called from the net, radio and web server tasks.

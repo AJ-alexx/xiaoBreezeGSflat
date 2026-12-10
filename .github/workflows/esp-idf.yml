@@ -2,7 +2,7 @@ name: XIAO ESP-IDF firmware
 
 on:
   push:
-    branches: [main, esp-idf-display, newbeta, neobeta]
+    branches: [main, esp-idf-display, newbeta, neobeta, testneobeta]
   pull_request:
   workflow_dispatch:
     inputs:

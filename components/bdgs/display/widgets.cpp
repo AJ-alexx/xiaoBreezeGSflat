@@ -1,4 +1,5 @@
 #include "widgets.h"
+#include "maps.h"
 
 #include <string>
 #include <string.h>
@@ -102,19 +103,21 @@ bool download(const flat::WidgetConfig& config, std::string& svg, char* error, s
 }
 
 void runWidgets(void*) {
-  if (!flat::widgetFonts(regularStart, regularEnd-regularStart, boldStart, boldEnd-boldStart)) {
+  const bool fontsReady = flat::widgetFonts(regularStart, regularEnd-regularStart,
+                                           boldStart, boldEnd-boldStart);
+  if (!fontsReady) {
     xSemaphoreTake(mutex, portMAX_DELAY);
     startupError = "Widget-Schrift konnte nicht geladen werden";
     xSemaphoreGive(mutex);
     ESP_LOGE("widgets", "%s", startupError);
-    vTaskDelete(nullptr);
-    return;
   }
   xSemaphoreTake(mutex, portMAX_DELAY);
-  startupError = nullptr;
+  if (fontsReady) startupError = nullptr;
   xSemaphoreGive(mutex);
   int nextSlot = 0;
   for (;;) {
+    mapsTick();
+    if (!fontsReady) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
     flat::WidgetSettings settings;
     bool enabled = false;
     if (!displayWidgetSettings(settings, enabled)) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }

@@ -55,6 +55,8 @@ static flat::DisplayConfig loadConfig(const void* bytes, size_t size) {
 """ + canvas + """
 static bool widgetsLock(const flat::Snapshot&) { return false; }
 static void widgetsUnlock() {}
+static bool mapsLock(const flat::Snapshot&) { return false; }
+static void mapsUnlock() {}
 static void present(uint8_t* pixels, const flat::Snapshot& frame,
                     flat::DisplayBackgroundState* state = nullptr) {
   PanelCanvas panel(pixels);

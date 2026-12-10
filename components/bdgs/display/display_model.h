@@ -6,6 +6,7 @@
 #include "widget_model.h"
 #include "ntfy_model.h"
 #include "ogn_model.h"
+#include "map_model.h"
 
 namespace flat {
 
@@ -148,6 +149,7 @@ struct Snapshot {
   uint32_t manualElapsedMs = 0;
   int64_t now = 0;
   WidgetImage widgets[MAX_WIDGETS];
+  MapImage map;
   int targetCount = 0, weatherCount = 0;
   Target targets[MAX_TARGETS];
   Weather weather[MAX_WEATHER];
@@ -246,6 +248,7 @@ float distanceKm(double lat1, double lon1, double lat2, double lon2);
 float niceRange(float km);
 Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRange = 0);
 WidgetPage displayPage(const Snapshot& snapshot);
+int ognMapFavorite(const Snapshot& snapshot);
 bool clockTime(const Snapshot& snapshot, int& hour, int& minute, char* date, size_t capacity);
 uint64_t displayPageKey(const Snapshot& snapshot, const Layout& layout);
 

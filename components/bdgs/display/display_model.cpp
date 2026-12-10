@@ -98,6 +98,14 @@ WidgetPage displayPage(const Snapshot& snapshot) {
       snapshot.receptionElapsedMs : snapshot.elapsedMs);
 }
 
+int ognMapFavorite(const Snapshot& snapshot) {
+  if (!snapshot.ognCount) return -1;
+  const int row = (snapshot.elapsedMs/60000) % snapshot.ognCount;
+  const int index = snapshot.ognOrder[row];
+  return index >= 0 && index < FAVORITES && snapshot.config.ogn[index].enabled &&
+      ognFresh(snapshot.ogn[index], snapshot.now) ? index : -1;
+}
+
 static int manualPageIndex(const Snapshot& snapshot, const WidgetPage& page) {
   const int pages = manualDisplayPage(snapshot, 0).pages;
   for (int i = 0; i < pages; ++i) {

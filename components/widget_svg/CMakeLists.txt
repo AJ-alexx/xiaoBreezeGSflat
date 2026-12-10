@@ -1,4 +1,4 @@
-idf_component_register(SRCS "widget_svg.cpp" INCLUDE_DIRS ".")
+idf_component_register(SRCS "widget_svg.cpp" "map_png.cpp" INCLUDE_DIRS "." REQUIRES heap)
 if(CMAKE_BUILD_EARLY_EXPANSION)
     return()
 endif()
@@ -13,6 +13,7 @@ FetchContent_Declare(lunasvg
     SOURCE_SUBDIR esp-idf
 )
 FetchContent_MakeAvailable(lunasvg)
+target_include_directories(${COMPONENT_LIB} PRIVATE "${lunasvg_SOURCE_DIR}/plutovg/source")
 file(GLOB lunasvg_sources "${lunasvg_SOURCE_DIR}/source/*.cpp")
 file(GLOB plutovg_upstream_sources "${lunasvg_SOURCE_DIR}/plutovg/source/*.c")
 # Xtensa's uint32_t is unsigned long; PlutoVG's pixel API uses unsigned int.

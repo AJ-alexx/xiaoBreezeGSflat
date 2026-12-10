@@ -1,0 +1,90 @@
+import subprocess
+import tempfile
+import unittest
+import struct
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DISPLAY = ROOT / "components/bdgs/display"
+
+
+class MapTest(unittest.TestCase):
+    def test_projection_cache_privacy_and_bounded_downloads(self):
+        source = (DISPLAY / "maps.cpp").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            (directory / "maps_runtime.inc").write_text(source[source.index("namespace {"):])
+            binary = directory / "maps"
+            subprocess.run([
+                "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                "-I", str(directory), "-I", str(DISPLAY),
+                str(ROOT / "tests/maps_test.cpp"),
+                *[str(DISPLAY / name) for name in [
+                    "display_model.cpp", "forecast_model.cpp",
+                    "widget_model.cpp", "ogn_model.cpp"]],
+                "-o", str(binary),
+            ], check=True)
+            subprocess.run([str(binary)], check=True, timeout=15)
+
+    def test_png_labels_ink_transparency_and_malformed_images(self):
+        source = ROOT / "host-deps/LunaSVG/plutovg/source"
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            (directory / "esp_heap_caps.h").write_text("""
+#pragma once
+#include <cassert>
+#include <cstdlib>
+#include <map>
+constexpr int MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8BIT = 2;
+extern int allocationLimit, allocationCount;
+extern std::map<void*, size_t> pngAllocations;
+inline void* heap_caps_malloc(size_t size, int caps) {
+    assert(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (allocationCount++ == allocationLimit) return nullptr;
+    void* memory = malloc(size);
+    if (memory) pngAllocations[memory] = size;
+    return memory;
+}
+inline void* heap_caps_realloc(void* memory, size_t size, int caps) {
+    assert(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (allocationCount++ == allocationLimit) return nullptr;
+    if (memory) assert(pngAllocations.erase(memory) == 1);
+    void* result = realloc(memory, size);
+    assert(result);
+    pngAllocations[result] = size;
+    return result;
+}
+inline void heap_caps_free(void* memory) {
+    if (memory) assert(pngAllocations.erase(memory) == 1);
+    free(memory);
+}
+""")
+            def chunk(kind, data):
+                return (struct.pack(">I", len(data)) + kind + data +
+                        struct.pack(">I", zlib.crc32(kind + data)))
+            pixels = bytearray()
+            for y in range(256):
+                pixels.append(0)
+                for x in range(256):
+                    if 50 <= x < 100 and 50 <= y < 100:
+                        pixels.extend((0, 0, 0, 255))
+                    elif x < 20:
+                        pixels.extend((0, 0, 0, 0))
+                    else:
+                        pixels.extend((255, 255, 255, 255))
+            png = (b"\x89PNG\r\n\x1a\n" +
+                   chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 6, 0, 0, 0)) +
+                   chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+            fixture = directory / "tile.png"
+            fixture.write_bytes(png)
+            binary = directory / "png"
+            subprocess.run([
+                "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                "-DESP_PLATFORM", "-I", str(directory), "-I", str(source),
+                "-I", str(ROOT / "components/widget_svg"),
+                str(ROOT / "tests/map_png_test.cpp"),
+                str(ROOT / "components/widget_svg/map_png.cpp"),
+                "-o", str(binary),
+            ], check=True)
+            subprocess.run([str(binary), str(fixture)], check=True, timeout=10)

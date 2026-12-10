@@ -31,6 +31,7 @@ idf_component_register(
         "ota/bd_xiao_update.cpp"
         "display/display_gs.cpp"
         "display/display_model.cpp"
+        "display/maps.cpp"
         "display/display_render.cpp"
         "display/panel_text.cpp"
         "display/forecast.cpp"

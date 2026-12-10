@@ -909,8 +909,8 @@ static void widgetDashboard(Adafruit_GFX& g, const Snapshot& snapshot, const Wid
 }
 
 static void ognList(Adafruit_GFX& g, const Snapshot& snapshot, bool compact) {
-  const int x = compact ? 479 : 14, top = compact ? 300 : 72;
-  const int width = compact ? 304 : 772;
+  const int x = compact ? 479 : 388, top = compact ? 300 : 72;
+  const int width = compact ? 304 : 398;
   smallText(g, x, top, "OGN FAVORITEN | nur Internetempfang", 1);
   if (!snapshot.ognCount) {
     smallText(g, x, top+24, "Keine frischen OGN-Positionen");
@@ -931,8 +931,14 @@ static void ognList(Adafruit_GFX& g, const Snapshot& snapshot, bool compact) {
       if (position.state == OgnFlightState::Flying) g.drawLine(x+2, y+7, x+12, y+7, BLACK);
       else smallText(g, x+5, y+3, "?", 1);
     }
-    fitText(g, x+22, y, favorite.label[0] ? favorite.label : favorite.match,
-            compact ? 160 : 340, 2);
+    if (!compact) {
+      char number[16];
+      snprintf(number, sizeof(number), "%d", row+1);
+      smallText(g, x+18, y+3, number, 1);
+      if (index == ognMapFavorite(snapshot)) g.drawRect(x, y-3, width, 54, BLACK);
+    }
+    fitText(g, x+(compact ? 22 : 34), y, favorite.label[0] ? favorite.label : favorite.match,
+            compact ? 160 : 356, 2);
     char altitude[32], age[20], line[96];
     if (position.hasAltitude) snprintf(altitude, sizeof(altitude), "%.0f m", position.altitude);
     else snprintf(altitude, sizeof(altitude), "Hoehe --");
@@ -945,12 +951,66 @@ static void ognList(Adafruit_GFX& g, const Snapshot& snapshot, bool compact) {
     } else {
       snprintf(line, sizeof(line), "%s | %s | %s alt",
                snapshot.config.ogn[index].callsign, altitude, age);
-      smallText(g, x+370, y+3, line, 1);
+      smallText(g, x+22, y+20, line, 1);
     }
     const char* flight = position.state == OgnFlightState::Ground ? "Online | Boden gemeldet" :
         position.state == OgnFlightState::Flying ? "Online | Flug gemeldet" :
         "Online | Flugstatus unbekannt";
-    smallText(g, x+22, y+(compact ? 30 : 24), flight, 1);
+    smallText(g, x+22, y+(compact ? 30 : 34), flight, 1);
+  }
+}
+
+static void ognMap(Adafruit_GFX& g, const Snapshot& snapshot) {
+  const int x = 14, y = 94;
+  const int focus = ognMapFavorite(snapshot);
+  if (focus < 0) {
+    smallText(g, x, 150, "Keine frische OGN-Position");
+    smallText(g, x, 174, "Keine gespeicherte Pilotposition anzeigen.");
+    return;
+  }
+  const auto& position = snapshot.ogn[focus];
+  const auto& favorite = snapshot.config.favorites[focus];
+  char line[96];
+  snprintf(line, sizeof(line), "Karte: %s", favorite.label[0] ? favorite.label : favorite.match);
+  fitText(g, x, 72, line, MAP_WIDTH, 2);
+  const auto& image = snapshot.map;
+  const bool ready = image.pixels && mapContains(image.view, position.lat, position.lon);
+  if (ready) {
+    g.drawBitmap(x, y, image.pixels, MAP_WIDTH, MAP_HEIGHT, BLACK);
+    for (int row = 0; row < snapshot.ognCount; ++row) {
+      const int i = snapshot.ognOrder[row];
+      const auto& p = snapshot.ogn[i];
+      if (!snapshot.config.ogn[i].enabled || !ognFresh(p, snapshot.now) ||
+          !mapContains(image.view, p.lat, p.lon, 12)) continue;
+      const auto pixel = mapPixel(image.view, p.lat, p.lon);
+      const int px = x+int(std::lround(pixel.x)), py = y+int(std::lround(pixel.y));
+      g.fillCircle(px, py, i == focus ? 10 : 8, WHITE);
+      g.drawCircle(px, py, i == focus ? 10 : 8, BLACK);
+      if (i == focus) {
+        g.drawFastHLine(px-14, py, 5, BLACK);
+        g.drawFastHLine(px+10, py, 5, BLACK);
+        g.drawFastVLine(px, py-14, 5, BLACK);
+        g.drawFastVLine(px, py+10, 5, BLACK);
+      }
+      snprintf(line, sizeof(line), "%d", row+1);
+      smallText(g, px-2, py-3, line, 1);
+    }
+    g.fillRect(x+4, y+4, 132, 15, WHITE);
+    smallText(g, x+9, y+8, "N | ca. 10 x 10 km", 1);
+    g.fillRect(x+4, y+MAP_HEIGHT-22, 52, 18, WHITE);
+    g.drawFastHLine(x+9, y+MAP_HEIGHT-9, MAP_WIDTH/10, BLACK);
+    smallText(g, x+9, y+MAP_HEIGHT-19, "1 km", 1);
+  } else {
+    smallText(g, x+12, y+100, "Geografische Karte noch nicht verfuegbar");
+    snprintf(line, sizeof(line), "%.5f / %.5f", position.lat, position.lon);
+    smallText(g, x+12, y+124, line);
+    smallText(g, x+12, y+150, "Internet / NTP / PSRAM erforderlich");
+  }
+  g.drawRect(x-1, y-1, MAP_WIDTH+2, MAP_HEIGHT+2, BLACK);
+  smallText(g, x, 452, "(c) OpenStreetMap | openstreetmap.org/copyright", 1);
+  if (image.error[0]) {
+    g.fillRect(x+3, y+MAP_HEIGHT-48, MAP_WIDTH-6, 18, WHITE);
+    fitText(g, x+7, y+MAP_HEIGHT-44, image.error, MAP_WIDTH-14, 1);
   }
 }
 
@@ -1020,6 +1080,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   } else if (page.kind == DisplayPageKind::Widgets) {
     widgetDashboard(g, snapshot, page);
   } else if (page.kind == DisplayPageKind::Ogn) {
+    ognMap(g, snapshot);
     ognList(g, snapshot, false);
   } else if (page.kind == DisplayPageKind::Status) {
     statusDashboard(g, snapshot);

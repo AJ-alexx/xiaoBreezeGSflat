@@ -306,6 +306,23 @@ int main(int argc, char** argv) {
     const Pixels online = image(ogn);
     assert(ogn.ognCount == 1 && online != empty);
     checkBackground(ogn);
+    {
+      std::array<uint8_t, flat::MAP_STRIDE*flat::MAP_HEIGHT> map = {};
+      ogn.ogn[0].lat = 50;
+      ogn.ogn[0].lon = 8;
+      ogn.map.pixels = map.data();
+      ogn.map.view = flat::favoriteMap(50, 8);
+      const Pixels marker = image(ogn);
+      ogn.ogn[0].lon += 0.01;
+      const Pixels moved = image(ogn);
+      assert(!sameArea(marker, moved, 20, 120, 330, 290));
+      ogn.ogn[0].available = false;
+      const Pixels hidden = image(ogn);
+      ogn.ogn[0].lon += 0.01;
+      assert(sameArea(hidden, image(ogn), 20, 120, 330, 290));
+      ogn.ogn[0].available = true;
+      ogn.map = flat::MapImage();
+    }
     ogn.ogn[0].altitude = 0;
     assert(image(ogn) != online);
     ogn.ogn[0].hasAltitude = false;

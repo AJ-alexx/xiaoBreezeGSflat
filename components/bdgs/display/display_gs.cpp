@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <ctype.h>
 #include <math.h>
+#include <new>
 #include <string.h>
 #include <time.h>
 #include <type_traits>
@@ -23,6 +24,7 @@
 #include "forecast.h"
 #include "widgets.h"
 #include "ogn.h"
+#include "maps.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pm.h"
@@ -93,6 +95,15 @@ class PanelCanvas : public Adafruit_GFX {
   uint8_t* pixels_;
 };
 static flat::DisplayConfig panelConfig;
+struct PanelMemory {
+  flat::Snapshot frame, publish;
+  flat::TrailHistory trails;
+  uint8_t queued[sizeof(flat::Snapshot)];
+};
+static PanelMemory* panelMemory = nullptr;
+static StaticQueue_t panelQueueControl;
+static StaticSemaphore_t panelPublishControl;
+static SemaphoreHandle_t panelPublishMutex = nullptr;
 static SemaphoreHandle_t panelConfigMutex = nullptr;
 static QueueHandle_t panelQueue = nullptr;
 static TaskHandle_t panelTaskHandle = nullptr;
@@ -184,7 +195,7 @@ static void setPanelState(PanelState state) {
 }
 
 static void runPanel(void*) {
-  static flat::Snapshot frame;
+  flat::Snapshot& frame = panelMemory->frame;
   bool initialized = false, faulted = false;
   bool noticeShown = false;
   bool clockShown = false;
@@ -197,10 +208,6 @@ static void runPanel(void*) {
   float range = 0;
   uint8_t* pixels = static_cast<uint8_t*>(
       heap_caps_malloc(48000, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  if (!pixels) {
-    ESP_LOGW("epaper", "No PSRAM framebuffer; allocating 48000 bytes of internal RAM");
-    pixels = static_cast<uint8_t*>(heap_caps_malloc(48000, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-  }
   esp_pm_lock_handle_t awake = nullptr;
   if (!pixels || esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "epaper", &awake) != ESP_OK) {
     ESP_LOGE("epaper", "Cannot allocate framebuffer or power-management lock");
@@ -215,6 +222,7 @@ static void runPanel(void*) {
     displayTick();
     if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) continue;
     if (!frame.config.enabled) {
+      mapsRequest(frame);
       if (initialized && !faulted) {
         esp_pm_lock_acquire(awake);
         flat_epaper_sleep();
@@ -240,6 +248,7 @@ static void runPanel(void*) {
       buttonChanged = true;
     }
     if (!buttonChanged) navigation.apply(frame);
+    mapsRequest(frame);
     const auto header = flat::receptionHeader(frame);
     const bool headerChanged = header.radarCount != lastHeader.radarCount ||
         strcmp(header.ognNames, lastHeader.ognNames);
@@ -268,7 +277,9 @@ static void runPanel(void*) {
         background.dark != nextDarkBackground;
     if (initialized) {
       const bool locked = widgetsLock(frame);
+      const bool mapLocked = mapsLock(frame);
       flat::renderDisplay(panel, frame, layout);
+      if (mapLocked) mapsUnlock();
       if (locked) widgetsUnlock();
       signature = flat::displayFrameSignature(pixels, frame);
       if (background.shown && background.page == currentPage &&
@@ -410,9 +421,20 @@ void displayBegin(bool resetSettings) {
   }
   storage.end();
   ognConfigure(panelConfig.ogn, panelConfig.enabled);
+  void* memory = heap_caps_malloc(sizeof(PanelMemory), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!memory) {
+    ESP_LOGE("epaper", "No PSRAM for display snapshots/queue; radio remains active");
+    setPanelState(PanelState::Error);
+    return;
+  }
+  panelMemory = new(memory) PanelMemory();
+  panelPublishMutex = xSemaphoreCreateMutexStatic(&panelPublishControl);
+  panelQueue = xQueueCreateStatic(1, sizeof(flat::Snapshot), panelMemory->queued, &panelQueueControl);
+  ESP_LOGI("epaper", "Display snapshots/queue/trails: %u bytes in PSRAM (no internal fallback)",
+           unsigned(sizeof(PanelMemory)));
   forecastBegin();
+  mapsBegin();
   widgetsBegin();
-  panelQueue = xQueueCreate(1, sizeof(flat::Snapshot));
   if (!panelQueue || xTaskCreatePinnedToCore(runPanel, "epaper", 12288, nullptr, 1,
                                             &panelTaskHandle, 1) != pdPASS) {
     Serial.println("E-Paper: insufficient RAM for queue/task. Radio remains active.");
@@ -688,11 +710,15 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
 }
 
 void displayTick() {
-  static flat::Snapshot snapshot;
-  static flat::TrailHistory trails;
   static uint32_t lastPublish = 0, sequence = 0;
   static uint32_t lastNoticeState = 0;
   if (!panelQueue || !panelTaskHandle || otaUploadInProgress) return;
+  if (xSemaphoreTake(panelPublishMutex, 0) != pdTRUE) return;
+  struct PublishGuard {
+    ~PublishGuard() { xSemaphoreGive(panelPublishMutex); }
+  } guard;
+  flat::Snapshot& snapshot = panelMemory->publish;
+  flat::TrailHistory& trails = panelMemory->trails;
   const uint32_t now = millis();
   const uint32_t noticeState = ntfyDisplayState();
   if (xSemaphoreTake(panelConfigMutex, 0) != pdTRUE) return;

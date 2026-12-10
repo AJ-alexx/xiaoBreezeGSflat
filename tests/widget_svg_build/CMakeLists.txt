@@ -6,7 +6,8 @@ add_library(idf_common INTERFACE)
 link_libraries(idf_common)
 
 function(idf_component_register)
-    add_library(widget_svg STATIC "${ROOT}/components/widget_svg/widget_svg.cpp")
+    add_library(widget_svg STATIC "${ROOT}/components/widget_svg/widget_svg.cpp"
+                                 "${ROOT}/components/widget_svg/map_png.cpp")
     target_include_directories(widget_svg PUBLIC "${ROOT}/components/widget_svg")
     set(COMPONENT_LIB widget_svg PARENT_SCOPE)
 endfunction()
