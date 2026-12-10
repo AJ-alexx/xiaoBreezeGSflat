@@ -101,6 +101,43 @@ Bei fehlendem PSRAM bleibt der Funk aktiv und der Fehler wird protokolliert.
 Task-Stacks, SPI-DMA, Funk- und WLAN-Puffer wurden **nicht** verschoben/verkleinert;
 die neobeta-Websocket-Auslagerung und Watchdogs bleiben erhalten.
 
+Die unabhaengige RAM-Pruefung hat einen Fehler bei Speichermangel im
+PNG-Dekoder nachgewiesen und behoben: Dessen optionale Kanal-/Bittiefenkonvertierung
+konnte ihren Eingabepuffer verlieren (im synthetischen 16-Bit-RGB-Test
+524.288 Bytes). Karten werden nun in nativer Kanalzahl und Bittiefe dekodiert
+und direkt monochrom ausgewertet, ohne diese Konvertierungsallokationen.
+Regressionstests erzwingen jeden Allokationsfehler fuer RGBA, Graustufen und
+16-Bit-RGB; zusaetzliche ASan-/UBSan-Pruefungen decken Cachewechsel und
+PNG-Fehlerpfade ab. Das ist **keine ESP32-Laufzeitmessung**.
+
+Die **47.648 Bytes sind ausgelagerte Brutto-Nutzbereiche**, keine Nettoersparnis.
+Ein isolierter Vergleich der mit denselben ESP32-S3-/IDF-Einstellungen
+kompilierten neobeta-Objekte und ihrer Verlinkung ergibt:
+`.dram0.data` 57.036 -> 28.700 Bytes und `.dram0.bss` 89.416 -> 85.080 Bytes,
+also **32.672 Bytes weniger statisches internes DRAM**. Dieser Vergleich
+verwendet unveraenderte gemeinsame Buildbibliotheken, keinen separaten
+vollstaendigen neobeta-Build. Unter anderem kommen 600 Bytes Typnamenverwaltung,
+zwei statische 84-Byte-RTOS-Kontrollbloecke und kleine Zeiger hinzu.
+Aus dem dynamischen internen Heap entfaellt die bisherige Anzeigequeue
+(14.176 Bytes Nutzdaten + 84 Bytes Kontrolle); der neue Kartenmutex fordert
+84 Bytes intern an. Allokatoraufwand, Startreihenfolge und Netzlast sind
+dabei nicht als freier Heap am Geraet gemessen.
+
+Der volle Kartenbestand benoetigt im PSRAM **554.840 Bytes Nutzspeicher**
+(15.064 Bytes Verwaltung + 64 x 8.192 Bytes Kacheln + 15.488 Bytes Ansicht),
+zusaetzlich zum 48.080-Byte-Displayblock und bestehenden Diensten.
+Beim Zusammensetzen existieren voruebergehend zwei Ansichten.
+Beim Dekodieren bleiben Download (bis 262.144 Bytes), neue 8.192-Byte-Kachel
+und Dekoderpuffer gleichzeitig bestehen. Im synthetischen 16-Bit-RGB-Beispiel
+belegte der Dekoder allein maximal 789.760 Bytes; die 512-KiB-Grenze gilt
+**pro Allokation, nicht als Gesamtbudget**. Freie PSRAM-Summe allein genuegt
+deshalb nicht: passende zusammenhaengende Bloecke und Fragmentierung zaehlen.
+TLS und HTTP-Verwaltung sind in diesen Nutzspeicherzahlen nicht enthalten.
+TLS-Puffer liegen gemaess XIAO-Konfiguration zwingend im PSRAM; Socket-/WLAN-
+und RTOS-Bedarf bleibt teilweise intern. Karten-HTTPS ist serialisiert,
+die anschliessende PNG-Berechnung kann aber mit dem naechsten Wetter-/ntfy-
+HTTPS-Auftrag ueberlappen. SVG und PNG laufen im selben Widget-Worker.
+
 Das ist eine statische/Compiler-Messung, **keine gemessene zusaetzliche freie
 Heapmenge am Board**. HTTPS, kleine Verwaltungsobjekte und Synchronisation
 brauchen weiterhin internen Speicher. Weder null zusaetzlicher interner Bedarf
@@ -108,6 +145,12 @@ noch absolute Stabilitaet oder stoerungsfreier Empfang werden zugesichert.
 Vor einem Dauereinsatz freien/minimalen/groessten internen Heap und PSRAM,
 Stack-Watermarks, APRS-Verluste und Funkempfang mit/ohne Karte unter gleicher
 Last vergleichen (sechs Favoriten, Bewegung, Offline/Reconnect, Widgets, OTA).
+Die Geraeteinfo liefert dafuer `free`, `min_free` und `largest` getrennt
+fuer `internal` und `psram`; das serielle Speicherprotokoll nach der Startphase
+und stuendlich enthaelt ausserdem Stack-Watermarks. Vor, waehrend und nach
+dem ersten Kartenaufbau sowie bei vollem Cache beobachten. Die Minima gelten
+seit Start, `largest` ist nur eine Momentaufnahme; das Stundenprotokoll allein
+misst keine kurzzeitige Fragmentierung waehrend eines Kacheldownloads.
 
 ## neobeta: Websocket-Puffer im PSRAM
 

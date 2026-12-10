@@ -35,15 +35,27 @@ bool decodeMapTile(const void* png, size_t length, uint8_t* mono,
     return false;
   }
   int width = 0, height = 0, channels = 0;
-  auto* pixels = stbi_load_from_memory(bytes, int(length), &width, &height, &channels, 4);
-  if (!pixels || width != 256 || height != 256) {
+  // Keep the native depth/channels: stb's optional conversion leaks its input
+  // when the conversion allocation fails in the pinned decoder version.
+  const bool sixteen = bytes[24] == 16;
+  void* pixels = sixteen ?
+      static_cast<void*>(stbi_load_16_from_memory(bytes, int(length), &width, &height, &channels, 0)) :
+      static_cast<void*>(stbi_load_from_memory(bytes, int(length), &width, &height, &channels, 0));
+  if (!pixels || width != 256 || height != 256 || channels < 1 || channels > 4) {
     stbi_image_free(pixels);
     snprintf(error, errorSize, "Karten-PNG ungueltig / PSRAM fehlt");
     return false;
   }
   const auto gray = [&](int x, int y) {
-    const uint8_t* p = pixels+(y*256+x)*4;
-    return (77*p[0]+150*p[1]+29*p[2])/256*p[3]/255+255-p[3];
+    const size_t base = size_t(y*256+x)*channels;
+    const auto component = [&](int offset) {
+      return sixteen ? static_cast<const stbi_us*>(pixels)[base+offset] >> 8 :
+          int(static_cast<const stbi_uc*>(pixels)[base+offset]);
+    };
+    const int r = component(0), g = channels >= 3 ? component(1) : r;
+    const int b = channels >= 3 ? component(2) : r;
+    const int alpha = channels == 2 || channels == 4 ? component(channels-1) : 255;
+    return (77*r+150*g+29*b)/256*alpha/255+255-alpha;
   };
   memset(mono, 0, 8192);
   for (int y = 0; y < 256; ++y) {

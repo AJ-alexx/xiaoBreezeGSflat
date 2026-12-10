@@ -78,6 +78,17 @@ inline void heap_caps_free(void* memory) {
                    chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
             fixture = directory / "tile.png"
             fixture.write_bytes(png)
+            grayscale = directory / "gray.png"
+            grayscale.write_bytes(
+                b"\x89PNG\r\n\x1a\n" +
+                chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 0, 0, 0, 0)) +
+                chunk(b"IDAT", zlib.compress((b"\0"+b"\x40"*256)*256)) + chunk(b"IEND", b""))
+            rgb16 = directory / "rgb16.png"
+            rgb16.write_bytes(
+                b"\x89PNG\r\n\x1a\n" +
+                chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 16, 2, 0, 0, 0)) +
+                chunk(b"IDAT", zlib.compress((b"\0"+b"\x40\x80"*256*3)*256)) +
+                chunk(b"IEND", b""))
             binary = directory / "png"
             subprocess.run([
                 "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
@@ -87,4 +98,5 @@ inline void heap_caps_free(void* memory) {
                 str(ROOT / "components/widget_svg/map_png.cpp"),
                 "-o", str(binary),
             ], check=True)
-            subprocess.run([str(binary), str(fixture)], check=True, timeout=10)
+            subprocess.run([str(binary), str(fixture), str(grayscale), str(rgb16)],
+                           check=True, timeout=10)
