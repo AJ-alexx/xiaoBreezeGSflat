@@ -267,6 +267,8 @@ Das fertig gebaute [USB-Testimage flat.19-testneobeta](firmware/usb/xiao-flat-al
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt neobeta samt
 Websocket-PSRAM-Puffern und Watchdogs sowie die neue OGN-E-Paper-Karte und
 die oben beschriebene Auslagerung der Displaydaten ins PSRAM.
+Die unabhaengig gefundene PNG-Konvertierungsleckage bei Speichermangel ist
+in diesem Image ebenfalls behoben.
 Die Wolkenschichtenseite zeigt nur tief/mittel/hoch ohne Hoehenangaben.
 Schriftgroessen, Ringkapazitaeten, Modemparameter und Empfangszeitfenster
 bleiben unveraendert. Kartenabrufe benutzen bestehende Tasks; es gibt keine neue
@@ -278,7 +280,7 @@ des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
 mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.19-testneobeta** aus Quellcommit
-`e457a9c` lokal gebaut.
+`7c79b5b` lokal gebaut.
 Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
 LittleFS 1.23.4 und der festgeschriebene LunaSVG-Commit kamen direkt von
 GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
