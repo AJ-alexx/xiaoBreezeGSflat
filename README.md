@@ -272,10 +272,14 @@ die Antwort (hoechstens 131.072 Bytes) und die JSON-Auswertung im PSRAM, ohne
 Ausweichen in den internen Speicher. Im Test gegen einen lokalen Server waren
 das auf dem Pruefrechner rund 40 kB zugleich; TLS, WLAN und die
 Zerstueckelung des Speichers am Geraet sind darin nicht enthalten.
-Statische Stackpruefung dieses Builds (Bedarf von Groesse, in Klammern
-flat.20): Display 7.312 von 12.288 (7.280), Webserver 5.472 von 7.168
-(5.440), Netzwerk 7.104 von 9.216 (7.104), Widget-Dienst hoechstens 16.160
-von 24.576 (16.144); alle mit 20 % Reserve bestanden. Nach jedem Abruf
+Statische Stackpruefung der ausgelieferten Programmdatei (Bedarf von Groesse,
+in Klammern das Buildprotokoll von flat.20): Display 7.312 von 12.288 (7.280),
+Webserver 5.472 von 7.168 (5.440), Netzwerk 7.104 von 9.216 (7.104),
+Widget-Dienst 16.160 von 24.576 (16.144); alle mit 20 % Reserve bestanden.
+Das Pruefwerkzeug liefert fuer dieselbe Datei von Lauf zu Lauf leicht
+schwankende Werte; genannt ist jeweils der hoechste aus zehn Laeufen. Nur der
+Displaywert war in allen Laeufen gleich (+32 Bytes gegenueber flat.20), die
+uebrigen kleinen Unterschiede sind kein gesicherter Mehrbedarf. Nach jedem Abruf
 schreibt die Station Anfragen, Antwortgroesse und den internen Heap
 vorher/nachher samt Tiefststand ins serielle Protokoll.
 
@@ -414,8 +418,9 @@ des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
 mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.21-testneobeta2** lokal gebaut.
-Quellstand des mitgelieferten Images: der Commit unmittelbar vor dem
-Publikationscommit, der Image und Pruefsumme enthaelt (flat.20: `b13f6cd`).
+Quellstand des mitgelieferten Images: Commit `a44b54b` (flat.20: `b13f6cd`);
+der folgende Publikationscommit enthaelt nur Image, Pruefsumme und diese
+Angaben.
 Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
 LittleFS 1.23.4 und der festgeschriebene LunaSVG-Commit kamen direkt von
 GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
