@@ -2,6 +2,7 @@
 
 **Bedienung und Einstellungen:** [Benutzeranleitung mit Beispielbildern](docs/benutzeranleitung.md).
 Auch als [PDF zum Herunterladen](docs/benutzeranleitung.pdf) verfuegbar.
+Die PDF zeigt noch neobeta; die neue OGN-Karte ist in der Markdown-Anleitung beschrieben.
 Sie erklaert ausschliesslich das WLAN-Menue und die Displayanzeigen,
 ohne Anschlussplaene oder Programmierhinweise.
 
@@ -218,32 +219,41 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Neobetaimage flat.18-neobeta](firmware/usb/xiao-flat-all-in-one.bin)
-liegt direkt im Repository unter `firmware/usb/`. Es enthaelt alle oben
-beschriebenen Aenderungen aus **flat.18-newbeta** sowie die Auslagerung der
-Websocket-Puffer ins PSRAM und die oben beschriebenen RAM-sparenden Watchdogs.
+Das fertig gebaute [USB-Testimage flat.19-testneobeta](firmware/usb/xiao-flat-all-in-one.bin)
+liegt direkt im Repository unter `firmware/usb/`. Es enthaelt neobeta samt
+Websocket-PSRAM-Puffern und Watchdogs sowie die neue OGN-E-Paper-Karte und
+die oben beschriebene Auslagerung der Displaydaten ins PSRAM.
 Die Wolkenschichtenseite zeigt nur tief/mittel/hoch ohne Hoehenangaben.
 Schriftgroessen, Ringkapazitaeten, Modemparameter und Empfangszeitfenster
-bleiben unveraendert. Keine neuen Kartenabrufe oder Tasks. `main` und `newbeta` bleiben
-unveraendert; dieses Image und der neue Code liegen auf `neobeta`.
+bleiben unveraendert. Kartenabrufe benutzen bestehende Tasks; es gibt keine neue
+Task und keinen zusaetzlichen Task-Stack. `main`, `neobeta` und `newbeta` bleiben
+unveraendert; dieses Image und der neue Code liegen nur auf `testneobeta`.
 `backup/ausgangsversion-2026-12-08` behaelt die Ausgangsversion flat.12.
 Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.18-neobeta** aus Quellcommit
-`dfd59d2` lokal gebaut.
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.19-testneobeta** aus Quellcommit
+`bdba9c4` lokal gebaut.
 Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
 LittleFS 1.23.4 und der festgeschriebene LunaSVG-Commit kamen direkt von
 GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
 Auch der Python-Constraints-Server war nicht erreichbar; die Python-
 Buildwerkzeuge wurden ohne diesen externen Constraints-Abgleich installiert.
 Es wurden keine Firmware-Abhaengigkeitsversionen im Projekt geaendert.
-Die 22 gezielten Host-Tests fuer Watchdogs, Funk-/APRS-Verhalten,
-Weiterleitung, Wolkenseiten und Buildkonfiguration wurden ausgefuehrt.
+Alle **50 Host-Tests** einschliesslich Karten-Geometrie, Datumsgrenze, TTL/
+Privatsphaere, Cache/304, begrenzten/fehlerhaften HTTP-Antworten, PSRAM-
+Fehlerpfaden, PNG-Dekodierung und der bisherigen Empfangs-/Displaylogik wurden
+ausgefuehrt. Karten-Lebenszyklus zusaetzlich mit Address-/UndefinedBehavior-
+Sanitizer geprueft; Web-JavaScript-Syntax geprueft.
 Stack-Budgets, Partitionsgroessen, 8-MiB-Komplettimage, eingebettete
 Versionsnummer und Pruefsumme wurden ebenfalls geprueft.
-**neobeta ist noch nicht am Board bestaetigt.**
+Der dokumentierte OSM-Produktivendpunkt und seine Nutzungsregeln wurden
+abgeglichen; ein echter Kachelabruf aus dieser Buildumgebung war wegen
+fehlender DNS-Aufloesung fuer `tile.openstreetmap.org` nicht moeglich.
+HTTP-/PNG-Verarbeitung wurde mit Host-Fixtures getestet, nicht als
+erfolgreicher Liveabruf ausgegeben.
+**testneobeta ist noch nicht am Board bestaetigt.**
 TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Fuer diesen PSRAM-Build fehlt weiterhin eine kalibrierte Messung
