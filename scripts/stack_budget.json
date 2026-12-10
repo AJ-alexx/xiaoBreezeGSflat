@@ -49,11 +49,12 @@
       ]
     },
     {
-      "_": "bd_net_run(): sensor updates, settings, forecast, widgets, OGN tiles and ntfy",
+      "_": "bd_net_run(): sensor updates, settings, forecast, widgets, OGN tiles, DHV-XC and ntfy",
       "in": "run_handed_over_call|^_Z11bd_net_call",
       "reaches": [
         "(?s)_FUN.*bdgs/ota/",
-        "(?s)bd_net_run<.*(runForecast|runWidgets|runNtfy|fetch).*_FUN"
+        "(?s)bd_net_run<.*(runForecast|runWidgets|runNtfy|fetch).*_FUN",
+        "dhvNetRequest"
       ]
     },
     {

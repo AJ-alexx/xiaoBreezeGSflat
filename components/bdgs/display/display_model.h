@@ -7,6 +7,7 @@
 #include "ntfy_model.h"
 #include "ogn_model.h"
 #include "map_model.h"
+#include "dhv_model.h"
 
 namespace flat {
 
@@ -151,6 +152,7 @@ struct Snapshot {
   int64_t now = 0;
   WidgetImage widgets[MAX_WIDGETS];
   MapImage map;
+  DhvView dhv;
   int targetCount = 0, weatherCount = 0;
   Target targets[MAX_TARGETS];
   Weather weather[MAX_WEATHER];

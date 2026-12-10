@@ -1,6 +1,7 @@
 # Benutzeranleitung
 
-[Diese Anleitung als PDF herunterladen](benutzeranleitung.pdf).
+[Diese Anleitung als PDF herunterladen](benutzeranleitung.pdf)
+(aelterer Stand: ohne OGN-Karte, vollstaendige Sicherung und DHV-XC).
 
 Diese Anleitung erklaert die Bedienung, die Einstellungen im WLAN-Menue und die
 Anzeigen auf dem Bildschirm. Die englischen Menuebezeichnungen stehen jeweils
@@ -22,6 +23,7 @@ frei von Flugverkehr ist.
 - [Bis zu zwoelf Wetterstation-Widgets einrichten](#bis-zu-zwoelf-wetterstation-widgets-einrichten)
 - [Seitenwechsel ohne angezeigte Piloten](#seitenwechsel-ohne-angezeigte-piloten)
 - [Wetterbericht lesen](#wetterbericht-lesen)
+- [DHV-XC: Fluege des eigenen Vereins](#dhv-xc-fluege-des-eigenen-vereins)
 - [Weitere WLAN-Funktionen](#weitere-wlan-funktionen)
 - [Haeufige Fragen](#haeufige-fragen)
 
@@ -737,6 +739,73 @@ ntfy-Nachrichten behalten ihren bisherigen Vorrang.
 Alle Werte stammen aus offenen Modelldaten, nicht aus DWD-Flugwetterberichten,
 XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
 
+## DHV-XC: Fluege des eigenen Vereins
+
+**Neu in flat.21-testneobeta2 und noch nicht am Geraet erprobt.** Die Station
+fragt die oeffentliche Flugliste des DHV-XC so ab wie das offizielle
+DHV-Widget fuer Vereinshomepages. Eine Anmeldung ist dafuer nicht vorgesehen.
+
+### Einrichten
+
+Im WLAN-Menue unter **Settings** die Karte **DHV-XC** oeffnen. Dort gibt es
+**Mein Verein 1** und **Mein Verein 2**. Ein Verein genuegt; den zweiten
+einfach leer lassen:
+
+- **Vereins-ID:** die Nummer des Vereins im DHV-XC, eine ganze Zahl.
+  Das ist der Wert `club` des offiziellen DHV-Widgets
+  (`<dhv-flights club="...">`). Leer bedeutet: kein Verein.
+- **Anzeigename (optional):** nur eine Beschriftung, bis DHV-XC den
+  Vereinsnamen geliefert hat. Der Name waehlt keinen Verein aus.
+
+**Es gibt keine Suche nach dem Vereinsnamen.** Kennst du die Nummer nicht,
+schau im Seitenquelltext einer Vereinsseite mit DHV-Widget nach oder frage
+den Verein bzw. den DHV.
+
+Mit **DHV-XC speichern** uebernehmen. Unter jedem Verein steht danach der
+Status, zum Beispiel
+`Verein laut DHV-XC: ... | 7 Fluege am 12.07.2026 | Stand 12.07. 18:00`.
+**Stimmt der dort genannte Vereinsname nicht, ist die ID falsch.** Stimmt
+er, vergleiche Flugtag und Fluege einmal mit der DHV-XC-Seite deines Vereins;
+erst dann ist die ID wirklich geprueft.
+Der erste Abruf folgt kurz nach dem Speichern, danach alle 30 Minuten,
+solange Display, Internet und Uhrzeit vorhanden sind.
+
+### Die Seiten auf dem Display
+
+![Beispiel mit erfundenen Testdaten: sechs Fluege eines Vereins](images/bedienung-dhv-xc.png)
+
+*Layoutbeispiel mit erfundenen Testdaten, keine echten Fluege.*
+
+- Oben stehen der Vereinsname, der letzte Flugtag mit Anzahl der Fluege und
+  rechts `Flugseite 1/2`, bei zwei Vereinen zusaetzlich `Verein 1/2`.
+- Jede Seite zeigt **sechs Fluege**. Gezeigt wird der letzte Tag, an dem der
+  Verein geflogen ist, mit **hoechstens zwoelf Fluegen** auf ein oder zwei
+  Seiten. Gab es mehr, steht dort `beste 12 von mehr`: Es sind die zwoelf
+  Fluege mit den meisten XC-Punkten.
+- Hat dieser Tag weniger als sechs Fluege, fuellen **aeltere Fluege desselben
+  Vereins** die Seite auf sechs auf. Darum steht bei jedem Flug sein eigenes
+  Datum. Bei sieben bis zwoelf Fluegen kommen keine aelteren dazu.
+- Reihenfolge: neuester Tag zuerst, innerhalb eines Tages die meisten
+  XC-Punkte zuerst.
+- Je Flug zwei Zeilen: links Pilot und Startplatz, daneben XC-Punkte und
+  Datum, XC-Strecke und Start-/Landezeit, XC-Schnitt und Flugdauer.
+- `n.v.` bedeutet: DHV-XC hat diesen Wert nicht geliefert.
+- **XC-Schnitt\*** in km/h ist von der Station berechnet: XC-Strecke geteilt
+  durch die gesamte Flugdauer. Das ist keine tatsaechliche Fluggeschwindigkeit
+  und nicht die Geschwindigkeit der DHV-XC-Wertung.
+- Die Uhrzeiten erscheinen so, wie DHV-XC sie liefert.
+
+Ein schwarzer Balken unter der Kopfzeile nennt Probleme: Der letzte Abruf ist
+fehlgeschlagen (die Seite zeigt dann den aelteren Stand) oder DHV-XC hat
+keinen Vereinsnamen geliefert.
+
+Die Vereinsseiten laufen im normalen Seitenwechsel mit, **solange keine
+Piloten empfangen werden**. Bei Empfang wechseln weiterhin nur Radar und
+OGN; die Vereinsseiten erreichst du dann, indem du die Taste laenger als
+3 Sekunden haeltst und danach blaetterst.
+
+Mehr zu Quelle, Grenzen und offenen Punkten: [DHV-XC](dhv-xc.md).
+
 ## Weitere WLAN-Funktionen
 
 ### Dashboard: empfangene Daten ansehen
@@ -802,7 +871,8 @@ voruebergehend unterbrochen; die gespeicherten Einstellungen bleiben bestehen.
 **Export configuration** liest die gespeicherten Einstellungen frisch vom
 Geraet und sichert System/Funk, WLAN, Display, alle sechs Favoriten samt
 OGN/Labels/Filtern, alle zwoelf Wetter-Widgets mit Ansicht/Einheit/
-Zeitraum/Zeitzone, Radar-/Seitenwechseloptionen, Uhrseite und ntfy.
+Zeitraum/Zeitzone, Radar-/Seitenwechseloptionen, Uhrseite, die beiden
+DHV-XC-Vereine und ntfy.
 Zuerst entsperren; gesperrt wird keine unvollstaendige Sicherung ausgegeben.
 Ungespeicherte Formulareingaben vorher mit dem jeweils passenden Knopf
 speichern. **Achtung: Die Sicherung enthaelt auch
@@ -813,18 +883,12 @@ absichtlich nicht Teil der Datei.
 Mit **Import configuration** waehlst du eine vorherige Sicherung aus.
 Fehlende Felder alter Sicherungen bleiben auf dem aktuellen Geraetestand
 (auch Uhr, OGN und Token). Unbekannte oder ungueltige Werte werden abgelehnt,
-bevor etwas geschrieben wird. Die vier vorhandenen Einstellungsgruppen
+bevor etwas geschrieben wird. Die fuenf Einstellungsgruppen
 werden nacheinander gespeichert, WLAN zuletzt. Erst nach bestaetigtem
 Speichern und Ruecklesen erscheint Erfolg. Bei Abbruch/Verbindungsverlust
 kann ein Teil bereits uebernommen sein; es gibt kein automatisches
 Zuruecksetzen. Ergebnis pruefen, ggf. neu mit dem wiederhergestellten WLAN
 verbinden und erneut importieren.
-
-**DHV-XC** ist in testneobeta2 noch nicht eingebaut. Gewuenscht sind bis zu
-drei frei einstellbare Vereine mit jeweils eigenen Displayseiten, sechs
-Fluegen pro Seite und echtem Datum pro Flug. Ohne bestaetigten oeffentlichen
-Vereinsfilter und Live-Datenvertrag werden keine leeren Einstellfelder oder
-scheinbaren Fluege angezeigt. [Stand der Recherche und offene Angaben](dhv-xc.md).
 
 Die **System console** zeigt Betriebs- und Fehlermeldungen. Die zusaetzlichen
 Detail-Schalter fuer den normalen Betrieb ausgeschaltet lassen; insbesondere

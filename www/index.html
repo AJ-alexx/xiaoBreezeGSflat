@@ -587,6 +587,25 @@
     </div>
 
     <div class="card">
+      <div class="card-head"><h2>DHV-XC</h2></div>
+      <p class="hint">Mein Verein: ein oder zwei Vereine. Je Verein zeigt das E-Paper auf eigenen Seiten die
+        Fluege des letzten Flugtags aus dem DHV-XC, sechs Fluege pro Seite und hoechstens zwoelf
+        (bei mehr: die zwoelf mit den meisten XC-Punkten); bei weniger als sechs
+        wird mit aelteren Fluegen desselben Vereins aufgefuellt. Die Seiten erscheinen im Seitenwechsel
+        ohne Empfang und nach dem Freigeben aller Seiten (Taste laenger als 3 Sekunden).</p>
+      <p class="hint">Es gibt keine Vereinssuche nach Namen. Bitte die <strong>Vereins-ID</strong> eintragen:
+        die Zahl, die der Verein im offiziellen DHV-Widget verwendet
+        (<code>&lt;dhv-flights club="..."&gt;</code>). Die Station fragt damit denselben oeffentlichen
+        Dienst ab wie dieses Widget, ohne Anmeldung. Welcher Verein zu einer ID gehoert, zeigt erst die
+        Antwort: der von DHV-XC gelieferte Vereinsname steht unten im Status und auf dem Display.
+        Bitte Namen und Fluege einmal mit der DHV-XC-Seite des Vereins vergleichen; erst dann ist die ID geprueft.
+        Nennt die Antwort mehrere Vereine, wird sie verworfen. Abruf alle 30 Minuten bei aktivem Display,
+        Internet und NTP-Uhrzeit.</p>
+      <div id="dhvClubs"></div>
+      <div class="btn-row display-actions"><button type="button" class="primary" id="saveDhvBtn">DHV-XC speichern</button></div>
+    </div>
+
+    <div class="card">
       <div class="card-head"><h2>Limit access</h2></div>
       <p class="hint" id="accessState"></p>
       <div class="btn-row" id="removePasswordRow" hidden>
@@ -688,7 +707,7 @@
       </div>
       <div class="section-title" style="margin-top:16px">Backup</div>
       <p class="hint">Vollstaendige Sicherung nur entsperrt: System, WLAN, Display, alle Wetter-Widgets,
-        Favoriten/OGN, Uhr und ntfy. Enthaelt WLAN-Passwoerter und ggf. ntfy-Token: Datei sicher aufbewahren!
+        Favoriten/OGN, Uhr, DHV-XC-Vereins-IDs und ntfy. Enthaelt WLAN-Passwoerter und ggf. ntfy-Token: Datei sicher aufbewahren!
         Das Web-Zugriffspasswort, Sitzungen und empfangene Daten werden nicht exportiert.
         Alte Sicherungen aendern nur enthaltene Felder. Nach einer WLAN-Aenderung ggf. neu verbinden;
         ohne Ruecklesebestaetigung wird kein vollstaendiger Erfolg gemeldet.</p>

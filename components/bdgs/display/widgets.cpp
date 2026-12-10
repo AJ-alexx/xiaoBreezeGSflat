@@ -1,5 +1,6 @@
 #include "widgets.h"
 #include "maps.h"
+#include "dhv.h"
 
 #include <string>
 #include <string.h>
@@ -117,6 +118,7 @@ void runWidgets(void*) {
   int nextSlot = 0;
   for (;;) {
     mapsTick();
+    dhvTick();
     if (!fontsReady) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
     flat::WidgetSettings settings;
     bool enabled = false;

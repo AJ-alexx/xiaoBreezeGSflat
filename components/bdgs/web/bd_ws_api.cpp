@@ -17,6 +17,7 @@
 #include "bd_repeat.h"
 #include "bd_state.h"
 #include "display_gs.h"
+#include "dhv.h"
 #include "bd_storage.h"
 #include "bd_web.h"
 #include "esp_chip_info.h"
@@ -443,7 +444,7 @@ static bool changes_something(const char* cmd) {
   static const char* const kCommands[] = {
       "save_settings", "save_wifi",         "wifi_scan",         "check_update",     "reboot",
       "repeat_reset",  "set_ota_verbose",   "set_flarm_verbose", "set_adsl_verbose", "set_password",
-      "diag_claim", "save_display", "save_ntfy"};
+      "diag_claim", "save_display", "save_ntfy", "save_dhv"};
   for (const char* c : kCommands) {
     if (strcmp(cmd, c) == 0) return true;
   }
@@ -673,6 +674,7 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     settings_unlock();
     resp["authRequired"] = bd_auth_required();
     displayReadSettings(resp);
+    dhvReadSettings(resp);
     ntfyReadSettings(resp, allowed);
     reply(fd, resp);
     bd_ws_send(fd, bd_fwupdate_channels_json());
@@ -706,6 +708,28 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
       reply(fd, response);
       save_result(fd, doc, true);
     }
+  }
+
+  else if (strcmp(cmd, "save_dhv") == 0) {
+    char error[128] = {};
+    JsonDocument response;
+    const bool saved = dhvSaveSettings(doc.as<JsonVariantConst>(), error, sizeof(error));
+    if (!saved) response["error"] = error;
+    else {
+      response["type"] = "dhv_config";
+      response["msg"] = "DHV-XC-Einstellungen gespeichert";
+      dhvReadSettings(response);
+    }
+    reply(fd, response);
+    save_result(fd, doc, saved, saved ? nullptr : error);
+  }
+
+  // Read-only: what the station knows about the configured clubs.
+  else if (strcmp(cmd, "dhv_status") == 0) {
+    JsonDocument response;
+    response["type"] = "dhv_status";
+    dhvReadStatus(response);
+    reply(fd, response);
   }
 
   else if (strcmp(cmd, "repeat_reset") == 0) {

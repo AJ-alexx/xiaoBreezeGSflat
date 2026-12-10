@@ -153,8 +153,99 @@ static void checkReceptionNavigation() {
   }
 }
 
+static void checkDhvPages() {
+  Snapshot frame;
+  frame.config.widgets.forecast = false;
+  frame.config.widgets.slots[0].station = 47800;
+  frame.dhv.pages[0] = 2;  // two pages for the first club,
+  frame.dhv.pages[1] = 1;  // one for the second
+  // Without reception every club page takes its turn in the automatic rotation.
+  std::set<uint64_t> keys;
+  for (int step = 0; step < 8; ++step) {
+    frame.elapsedMs = step*30000;
+    const auto page = displayPage(frame);
+    assert(page.pages == 4 && page.index == step%4);
+    if (step%4 == 0) assert(page.kind == DisplayPageKind::Widgets);
+    else {
+      int club = -1, sub = -1;
+      assert(page.kind == DisplayPageKind::Dhv && page.dhv == step%4-1);
+      assert(dhvLocate(frame.dhv, page.dhv, club, sub));
+      assert(club == (step%4 == 3 ? 1 : 0) && sub == (step%4 == 2 ? 1 : 0));
+    }
+    keys.insert(displayPageKey(frame, Layout()));
+  }
+  assert(keys.size() == 4);
+  frame.config.widgets.clock = true;
+  frame.elapsedMs = 4*30000;
+  assert(displayPage(frame).kind == DisplayPageKind::Clock && displayPage(frame).pages == 5);
+  frame.config.widgets.clock = false;
+  frame.config.widgets.slots[0].station = 0;
+  frame.elapsedMs = 0;
+  assert(displayPage(frame).kind == DisplayPageKind::Dhv && displayPage(frame).pages == 3);
+
+  // Reception keeps its own rotation: radar and OGN only, never club flights.
+  frame.config.widgets.slots[0].station = 47800;
+  configureOgn(frame);
+  receiveOgn(frame);
+  frame.targetCount = 1;
+  strcpy(frame.targets[0].id, "ABCDEF");
+  PageNavigation navigation;
+  for (int step = 0; step < 12; ++step) {
+    frame.elapsedMs = step*30000;
+    navigation.apply(frame);
+    const auto kind = displayPage(frame).kind;
+    assert(kind == DisplayPageKind::Radar || kind == DisplayPageKind::Ogn);
+    navigation.presented(frame);
+  }
+  for (int step = 0; step < 8; ++step) {
+    navigation.apply(frame, PageButtonAction::Next);
+    const auto kind = displayPage(frame).kind;
+    assert(kind == DisplayPageKind::Radar || kind == DisplayPageKind::Ogn);
+    navigation.presented(frame);
+  }
+  // After releasing all pages each club page is reachable exactly once per round,
+  // forwards and backwards, and a fresh snapshot does not move the selection.
+  navigation.apply(frame, PageButtonAction::AllPages);
+  navigation.presented(frame);
+  const int pages = displayPage(frame).pages;
+  assert(pages == 7);  // radar, widget, OGN, three club pages, status
+  for (const auto action : {PageButtonAction::Next, PageButtonAction::Previous}) {
+    int clubPages[3] = {}, others = 0;
+    for (int step = 0; step < pages; ++step) {
+      navigation.apply(frame, action);
+      const auto page = displayPage(frame);
+      if (page.kind == DisplayPageKind::Dhv) {
+        ++clubPages[page.dhv];
+        const int selected = page.dhv;
+        frame.elapsedMs += 600000;
+        navigation.apply(frame);
+        assert(displayPage(frame).kind == DisplayPageKind::Dhv && displayPage(frame).dhv == selected);
+      } else ++others;
+      navigation.presented(frame);
+    }
+    assert(clubPages[0] == 1 && clubPages[1] == 1 && clubPages[2] == 1 && others == pages-3);
+  }
+  // A club page that disappears leaves a valid page selected.
+  while (displayPage(frame).kind != DisplayPageKind::Dhv || displayPage(frame).dhv != 2) {
+    navigation.apply(frame, PageButtonAction::Next);
+    navigation.presented(frame);
+  }
+  frame.dhv.pages[0] = 1;
+  frame.dhv.pages[1] = 0;
+  navigation.apply(frame);
+  const auto remaining = displayPage(frame);
+  assert(remaining.pages == pages-2 && remaining.index < remaining.pages);
+  int club = 0, sub = 0;
+  assert(remaining.kind != DisplayPageKind::Dhv || dhvLocate(frame.dhv, remaining.dhv, club, sub));
+  // Automatic mode returns to the reception rotation.
+  navigation.apply(frame, PageButtonAction::Automatic);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar ||
+         displayPage(frame).kind == DisplayPageKind::Ogn);
+}
+
 int main() {
   checkReceptionNavigation();
+  checkDhvPages();
   {
     Snapshot frame;
     frame.config.widgets.forecast = false;

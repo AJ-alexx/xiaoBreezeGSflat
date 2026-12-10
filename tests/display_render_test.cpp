@@ -1,5 +1,6 @@
 #include "display_render.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstring>
@@ -204,8 +205,187 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
   }
 }
 
+// Dark pixels in a rectangle of a white-background frame.
+static int ink(const Pixels& pixels, int x, int y, int width, int height) {
+  int count = 0;
+  for (int row = y; row < y+height; ++row)
+    for (int column = x; column < x+width; ++column)
+      count += !(pixels[row*100+column/8] & (0x80 >> (column%8)));
+  return count;
+}
+
+// Invented fixture flights; nothing here is a DHV-XC value.
+static void fixtureFlights(flat::DhvClub& club, const char* date, int count, int points) {
+  for (int i = 0; i < count; ++i) {
+    flat::DhvFlight& flight = club.flights[club.count];
+    flight.id = 1000+club.count;
+    strcpy(flight.date, date);
+    strcpy(flight.start, "11:42");
+    strcpy(flight.landing, "16:05");
+    snprintf(flight.pilot, sizeof(flight.pilot), "Beispielpilot %d", club.count+1);
+    strcpy(flight.place, "Beispielberg");
+    flight.points = points-i*7.25f;
+    flight.km = 102.3f-i*5;
+    flight.duration = 15829-i*600;
+    flight.hasPoints = flight.hasKm = flight.hasDuration = true;
+    ++club.count;
+  }
+  club.latest = 0;
+  while (club.latest < club.count && !strcmp(club.flights[club.latest].date, club.flights[0].date))
+    ++club.latest;
+  club.truncated = club.latest > flat::DHV_DAY_FLIGHTS;
+  if (club.truncated) club.latest = flat::DHV_DAY_FLIGHTS;
+  club.shown = club.latest >= 6 ? club.latest : std::min<int>(club.count, 6);
+}
+
+static void checkDhvPages(const char* examples) {
+  flat::Snapshot frame;
+  frame.config.widgets.forecast = false;
+  strcpy(frame.station, "BEISPIEL");
+  strcpy(frame.updated, "BEISPIEL");
+  std::tm stamp = {};
+  stamp.tm_year = 126;
+  stamp.tm_mon = 6;
+  stamp.tm_mday = 12;
+  stamp.tm_hour = 18;
+  frame.now = timegm(&stamp);
+  static flat::DhvClub list, older, none;
+  list = flat::DhvClub();
+  strcpy(list.name, "Beispielverein (Testdaten) e.V.");
+  fixtureFlights(list, "2026-07-12", 12, 150);
+  assert(list.shown == 12 && flat::dhvPages(list.shown) == 2 && !list.truncated);
+  auto& view = frame.dhv.clubs[0];
+  view.data = &list;
+  view.id = "123";
+  view.fetched = frame.now;
+  frame.dhv.pages[0] = 2;
+  const auto rows = [](const Pixels& pixels) {
+    int count = 0;
+    // Every flight row starts with a rule across the panel and holds two text lines.
+    for (int row = 0; row < 6; ++row)
+      count += ink(pixels, 0, 130+row*55, 800, 1) == 800 && ink(pixels, 50, 131+row*55, 740, 50) > 400;
+    return count;
+  };
+  // Twelve flights of one day: six on each of the two pages, each with all its columns.
+  Pixels pages[2];
+  for (int page = 0; page < 2; ++page) {
+    frame.elapsedMs = page*30000;
+    assert(flat::displayPage(frame).kind == flat::DisplayPageKind::Dhv);
+    pages[page] = image(frame);
+    assert(rows(pages[page]) == 6);
+    for (int row = 0; row < 6; ++row)
+      for (int column : {56, 396, 530, 682})
+        for (int line : {6, 28}) assert(ink(pages[page], column, 130+row*55+line, 100, 16) > 40);
+    // No text reaches into the footer or the panel's right edge.
+    assert(!ink(pages[page], 0, 461, 800, 3) && !ink(pages[page], 794, 60, 6, 44));
+    for (int row = 0; row < 6; ++row) assert(!ink(pages[page], 794, 131+row*55, 6, 54));
+    if (examples) {
+      std::ofstream output(std::string(examples)+"/bedienung-dhv-xc-"+char('1'+page)+".pbm",
+                           std::ios::binary);
+      output << "P4\n800 480\n";
+      for (uint8_t byte : pages[page]) output.put(static_cast<char>(~byte));
+      assert(output.good());
+    }
+  }
+  assert(pages[0] != pages[1]);
+  assert(flat::displayFrameSignature(pages[0].data(), frame) !=
+         flat::displayFrameSignature(pages[1].data(), frame));
+  frame.elapsedMs = 0;
+  checkBackground(frame);
+  // A day with more than twelve flights says that these are its best twelve.
+  list.truncated = true;
+  const Pixels selection = image(frame);
+  assert(rows(selection) == 6 && !sameArea(selection, pages[0], 0, 84, 470, 18));
+  assert(sameArea(selection, pages[0], 0, 130, 800, 330));
+  list.truncated = false;
+  // Seven flights: the second page holds the seventh alone, and no older flight.
+  // A list that shrank after the snapshot was taken shows its last page, not garbage.
+  frame.elapsedMs = 30000;
+  list.shown = list.latest = 7;
+  assert(rows(image(frame)) == 1);
+  list.shown = list.latest = 3;
+  assert(rows(image(frame)) == 3);
+  list.shown = list.latest = 12;
+  frame.elapsedMs = 0;
+
+  // Missing values and the longest names stay inside their columns.
+  flat::DhvFlight& sparse = list.flights[0];
+  const flat::DhvFlight complete = sparse;
+  sparse.hasPoints = sparse.hasKm = sparse.hasDuration = false;
+  sparse.landing[0] = '\0';
+  assert(image(frame) != pages[0] && rows(image(frame)) == 6);
+  sparse = complete;
+  strcpy(sparse.pilot, "Maximiliane-Alexandra von Beispielhausen");
+  strcpy(sparse.place, "Startplatz mit einem sehr langen Namen 1");
+  assert(strlen(sparse.pilot) == 40 && strlen(sparse.place) == 40);
+  const Pixels longNames = image(frame);
+  assert(ink(longNames, 56, 136, 330, 40) > 300 && !ink(longNames, 386, 131, 10, 50));
+  sparse = complete;
+
+  // Fewer than six flights on the newest day: older ones fill the single page.
+  older = flat::DhvClub();
+  strcpy(older.name, list.name);
+  fixtureFlights(older, "2027-01-02", 2, 40);
+  fixtureFlights(older, "2026-12-30", 3, 90);
+  fixtureFlights(older, "2026-06-28", 5, 70);
+  older.latest = 2;
+  older.shown = 6;
+  view.data = &older;
+  frame.dhv.pages[0] = 1;
+  const Pixels topped = image(frame);
+  assert(rows(topped) == 6 && flat::displayPage(frame).pages == 1);
+  older.shown = 4;  // only four flights exist at all: no invented rows
+  assert(rows(image(frame)) == 4);
+  older.shown = 6;
+
+  // Two clubs: the second club's page names its position.
+  frame.dhv.pages[1] = 1;
+  frame.dhv.clubs[1].data = &older;
+  frame.dhv.clubs[1].id = "456";
+  const Pixels firstOfTwo = image(frame);
+  if (examples) {
+    std::ofstream output(std::string(examples)+"/bedienung-dhv-xc-aeltere.pbm", std::ios::binary);
+    output << "P4\n800 480\n";
+    for (uint8_t byte : firstOfTwo) output.put(static_cast<char>(~byte));
+    assert(output.good());
+  }
+  assert(!sameArea(firstOfTwo, topped, 480, 84, 316, 18));
+  frame.elapsedMs = 30000;
+  assert(flat::displayPage(frame).dhv == 1 && !sameArea(image(frame), firstOfTwo, 480, 84, 316, 18));
+  frame.elapsedMs = 0;
+  frame.dhv.pages[1] = 0;
+
+  // Stale data keeps its date and shows the failure in an inverted bar.
+  assert(ink(topped, 0, 104, 800, 12) < 2000);
+  view.error = "DHV-XC HTTP 503: HTTP-Fehler";
+  const Pixels stale = image(frame);
+  assert(ink(stale, 0, 104, 800, 12) > 7000 && rows(stale) == 6);
+  view.error = "";
+  older.name[0] = '\0';  // the service named no club: said so, own label shown
+  view.label = "Mein Verein";
+  const Pixels unnamed = image(frame);
+  assert(ink(unnamed, 0, 104, 800, 12) > 7000 && !sameArea(unnamed, topped, 0, 58, 500, 26));
+  strcpy(older.name, list.name);
+
+  // No list yet, an error, or an ID without flights: a readable message, no rows.
+  view.data = nullptr;
+  view.loading = true;
+  const Pixels loading = image(frame);
+  assert(!rows(loading) && ink(loading, 0, 58, 800, 400) > 1500);
+  view.loading = false;
+  view.error = "DHV-XC: Liste nennt mehrere Vereine - Vereins-ID pruefen";
+  const Pixels refused = image(frame);
+  assert(refused != loading && !rows(refused) && ink(refused, 0, 180, 800, 60) > 1500);
+  view.error = "";
+  none = flat::DhvClub();
+  view.data = &none;
+  const Pixels empty = image(frame);
+  assert(empty != refused && !rows(empty) && ink(empty, 0, 180, 800, 60) > 1500);
+}
+
 int main(int argc, char** argv) {
   checkRefreshSignature();
+  checkDhvPages(argc > 1 ? argv[1] : nullptr);
   checkPageBackground();
   checkReceptionHeaders();
   {

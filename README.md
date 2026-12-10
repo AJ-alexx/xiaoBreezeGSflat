@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.20-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.21-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -208,7 +208,8 @@ Fehlende Repeaterstatistik wird gekennzeichnet, keine Zaehler erfunden.
 **Export configuration** liest entsperrt die aktuelle Konfiguration direkt
 vom Geraet: System/Funk/Netzwerk, Displayhintergrund/-filter, alle sechs
 Favoriten samt OGN/Labels, alle zwoelf Wetter-Widgets mit Stil/Einheit/
-Zeitraum/Zeitzone, Radar-/Seitenoptionen, Uhrseite und ntfy samt Token.
+Zeitraum/Zeitzone, Radar-/Seitenoptionen, Uhrseite, die beiden
+DHV-XC-Vereine (seit flat.21) und ntfy samt Token.
 Nur gespeicherte Einstellungen, keine ungespeicherten Formulare oder
 empfangenen Daten. Die Datei enthaelt WLAN-Passwoerter und ggf. ntfy-Token:
 sicher verwahren. Das Web-Zugriffspasswort (auch dessen Hash), Sitzungen,
@@ -223,20 +224,66 @@ Gruppen werden einzeln mit zugeordneter NVS-Speicherbestaetigung geschrieben,
 WLAN zuletzt. Erfolg erst nach Ruecklesevergleich, nicht bereits nach
 Websocket-Versand. Nach Verbindungsabbruch kann der Import teilweise
 angewendet sein: neu verbinden/pruefen und ggf. erneut importieren.
-Keine atomare Transaktion ueber alle vier vorhandenen NVS-Gruppen.
+Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
 
-## DHV-XC: gepruefter Ansatz, noch nicht eingebaut
+## flat.21: DHV-XC-Vereinsfluege und zwei Kartenkorrekturen
 
-Gewuenscht sind bis zu drei frei einstellbare Vereine, eigene E-Paper-Seiten
-mit sechs Fluegen, echtem Datum pro Flug und allen wichtigsten Flugdaten.
-Der letzte belegte Vereinstag soll vollstaendig erscheinen; bei weniger als
-sechs Fluegen wird nur bis zum Fuellen mit aelteren Vereinsfluegen ergaenzt.
-**Nicht implementiert**, weil Livevertrag/Vereinsfilter/Zeitzonen und
-Nutzungsfreigabe hier nicht verifiziert werden konnten; keine scheinbar
-funktionierenden Einstellfelder oder erfundenen Daten.
-Recherche, belegter oeffentlicher API-Ansatz und konkrete Voraussetzungen:
-[DHV-XC-Machbarkeit](docs/dhv-xc.md). Keine Zugangsdaten erforderlich/anfordern,
-solange der oeffentliche Weg nicht abschliessend geprueft ist.
+**DHV-XC ist eingebaut, aber weder gegen den echten Dienst noch am Geraet
+getestet.** Aus der Buildumgebung ist kein DHV-Server erreichbar. Grundlage
+ist die offizielle DHV-Web-Komponente `@dhvde/widgets` 1.1.4 (MIT): Die
+Station stellt dieselbe oeffentliche Anfrage ohne Anmeldung
+(`https://api.dhv.de/xc//fli/flights` mit `navpars` und `clubid`).
+
+- WLAN-Menue, **Settings / DHV-XC**: **Mein Verein 1** und **Mein Verein 2**,
+  je eine **Vereins-ID** (ganze Zahl, das `club`-Attribut des DHV-Widgets) und
+  ein optionaler Anzeigename. Ein Verein allein genuegt. **Keine Namenssuche,
+  keine fest eingebaute ID.**
+- Je Verein eigene E-Paper-Seiten mit sechs Fluegen: der letzte Tag mit
+  Fluegen, **hoechstens zwoelf** (zwei Seiten). Gab es mehr, erscheinen die
+  zwoelf mit den meisten XC-Punkten und die Seite sagt `beste 12 von mehr`.
+  Bei weniger als sechs wird mit aelteren Fluegen auf sechs aufgefuellt.
+  Jeder Flug traegt sein Datum; Tage absteigend, darin Punkte absteigend.
+- Je Flug: Pilot, Startplatz, XC-Punkte, XC-km, XC-Schnitt, Start-/Landezeit,
+  Flugdauer; fehlende Werte als `n.v.`. Der **XC-Schnitt** ist von der Station
+  berechnet (XC-km geteilt durch Flugdauer), keine Fluggeschwindigkeit; das
+  Geschwindigkeitsfeld des Dienstes wird mangels belegter Einheit nicht benutzt.
+- Der vom Dienst gelieferte Vereinsname steht im Status und auf der Seite,
+  damit sich die ID pruefen laesst. Eine Antwort, die mehrere Vereine nennt,
+  wird verworfen. Nach einem Fehler bleibt die letzte Liste mit Fehlertext.
+- Die Seiten laufen ohne Empfang im Seitenwechsel mit und nach dem Freigeben
+  aller Seiten; **bei Empfang wechseln weiterhin nur Radar und OGN**.
+- Die vier Felder gehoeren zur Sicherung, mit eigener Speichergruppe und
+  Bestaetigung erst nach dem NVS-Schreiben.
+
+Die fuer den 1. Bamberger Gleitschirm Club e.V. genannte Nummer `12852`
+stammt aus einer KI-Auskunft und ist **unbestaetigt**; sie ist nirgends im
+Programm hinterlegt. Der ebenfalls genannte Parameter `numidaddress` kommt in
+der offiziellen Komponente nicht vor und wird nicht gesendet.
+Quelle, Feldbedeutungen, Grenzen und offene Punkte: [DHV-XC](docs/dhv-xc.md).
+
+**Speicher** (aus der Programmdatei gegenueber dem neu gebauten Vorgaenger
+`17c59f5`, keine Messung am Geraet): `.dram0.data` **28.684 -> 28.684**,
+`.dram0.bss` **85.080 -> 85.088 Bytes** (zwei Zeiger). Keine neue Task, keine
+geaenderte Stackgroesse. Dauerhaft im PSRAM kommt **ein Block von 3.864 Bytes**
+fuer Einstellungen und beide Fluglisten hinzu; der Display-Datenblock waechst
+von 48.080 auf 48.296 Bytes, der Snapshot von 14.320 auf 14.392.
+Waehrend eines Abrufs liegen voruebergehend eine zweite Liste (1.740 Bytes),
+die Antwort (hoechstens 131.072 Bytes) und die JSON-Auswertung im PSRAM, ohne
+Ausweichen in den internen Speicher. Im Test gegen einen lokalen Server waren
+das auf dem Pruefrechner rund 40 kB zugleich; TLS, WLAN und die
+Zerstueckelung des Speichers am Geraet sind darin nicht enthalten.
+Statische Stackpruefung dieses Builds (Bedarf von Groesse, in Klammern
+flat.20): Display 7.312 von 12.288 (7.280), Webserver 5.472 von 7.168
+(5.440), Netzwerk 7.104 von 9.216 (7.104), Widget-Dienst hoechstens 16.160
+von 24.576 (16.144); alle mit 20 % Reserve bestanden. Nach jedem Abruf
+schreibt die Station Anfragen, Antwortgroesse und den internen Heap
+vorher/nachher samt Tiefststand ins serielle Protokoll.
+
+**Zwei Kartenfehler aus der Nachpruefung sind behoben:** Ein fehlgeschlagenes
+Aktualisieren einer Kachel loeschte deren Ortsnamen, waehrend die Strassen im
+Cache blieben; bestaetigte der Server die Kachel danach als unveraendert,
+blieb sie ohne Namen. Ausserdem lief die Auswahl der Ortsnamen versehentlich
+fuer jede der 352 Bildzeilen statt einmal.
 
 ## neobeta: Websocket-Puffer im PSRAM
 
@@ -350,7 +397,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.20-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Testimage flat.21-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt neobeta samt
 Websocket-PSRAM-Puffern und Watchdogs sowie die neue OGN-E-Paper-Karte und
 die oben beschriebene Auslagerung der Displaydaten ins PSRAM.
@@ -366,16 +413,19 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.20-testneobeta2** lokal gebaut.
-Quellstand des mitgelieferten Images: `b13f6cd7aa065cae20f3742b0fb0d0b877237010`;
-der folgende Publikationscommit enthaelt Image, Pruefsumme und diesen Verweis.
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.21-testneobeta2** lokal gebaut.
+Quellstand des mitgelieferten Images: der Commit unmittelbar vor dem
+Publikationscommit, der Image und Pruefsumme enthaelt (flat.20: `b13f6cd`).
 Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
 LittleFS 1.23.4 und der festgeschriebene LunaSVG-Commit kamen direkt von
 GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
 Auch der Python-Constraints-Server war nicht erreichbar; die Python-
 Buildwerkzeuge wurden ohne diesen externen Constraints-Abgleich installiert.
 Es wurden keine Firmware-Abhaengigkeitsversionen im Projekt geaendert.
-Alle **54 Host-Tests** einschliesslich Karten-Geometrie, Datumsgrenze, TTL/
+Alle **60 Host-Tests** einschliesslich der sechs neuen DHV-XC-Tests (Anfrage,
+Feldbedeutung, Vereinsschutz, Auffuellen, Zwoelfergrenze, Cache/Fehler/NVS,
+Webformular sowie der unveraenderte Abrufteil ueber echte HTTP-Verbindungen
+gegen einen lokalen Test-Server), Karten-Geometrie, Datumsgrenze, TTL/
 Privatsphaere, aller sechs Kartenfavoriten bei 30/60/120-s-Radarintervallen,
 Cache/304, begrenzten/fehlerhaften HTTP-Antworten, PSRAM-
 Fehlerpfaden, PNG-Dekodierung, Gzip/MVT-Strassen-/Ortsfilter, Pilotenkontrast
@@ -384,8 +434,8 @@ Tools-Quellenvergleich, bestaetigtem Backup-Roundtrip und der bisherigen
 Empfangs-/Displaylogik wurden ausgefuehrt. Navigation prueft den vollstaendigen
 Radar-/Mehrpiloten-Autoumlauf, Vor-/Rueckwaertsfixierung, Lang-/Dreifachklick,
 Wegfall der Auswahl sowie den weiter erreichbaren Radar-Wettereinschub.
-Vektor-/Gzip-Fehlerpfade zusaetzlich mit Address-/UndefinedBehavior-Sanitizer
-geprueft; Web-JavaScript-Syntax geprueft. Tools im echten Browser mit
+Vektor-/Gzip-Fehlerpfade, die DHV-XC-Tests und die Displaytests zusaetzlich
+mit Address-/UndefinedBehavior-Sanitizer geprueft; Web-JavaScript-Syntax geprueft. Tools im echten Browser mit
 synthetischem FANET/FLARM-Mischpiloten und FLARM-only-Eintrag kontrolliert.
 Stack-Budgets, Partitionsgroessen, 8-MiB-Komplettimage, eingebettete
 Versionsnummer und Pruefsumme wurden ebenfalls geprueft.
@@ -394,6 +444,8 @@ oeffentlichen Originalquellen abgeglichen; ein echter Kachelabruf war wegen
 fehlender DNS-Aufloesung fuer `tiles.openfreemap.org` nicht moeglich.
 HTTP-/Gzip-/MVT-Verarbeitung wurde mit Host-Fixtures getestet, nicht als
 erfolgreicher Liveabruf ausgegeben.
+Fuer DHV-XC gilt dasselbe: `api.dhv.de` war nicht erreichbar, geprueft wurde
+gegen einen lokalen Test-Server mit erfundenen Fluegen, nicht gegen den Dienst.
 **testneobeta2 ist noch nicht am Board bestaetigt.**
 TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.

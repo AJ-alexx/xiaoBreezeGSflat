@@ -1032,6 +1032,141 @@ static void ognMap(Adafruit_GFX& g, const Snapshot& snapshot) {
   }
 }
 
+// Up to 64 columns of double-size text per line; breaks at a space where possible.
+static void wrappedText(Adafruit_GFX& g, int x, int y, const char* raw) {
+  char text[200];
+  panelText(text, sizeof(text), raw, PanelEncoding::Fixed);
+  const char* at = text;
+  for (int row = 0; row < 3 && *at; ++row) {
+    size_t count = strlen(at);
+    if (count > 64) {
+      count = 64;
+      while (count > 32 && at[count] != ' ') --count;
+    }
+    char line[65];
+    memcpy(line, at, count);
+    line[count] = '\0';
+    encodedSmallText(g, x, y+row*24, line, 2);
+    at += count;
+    while (*at == ' ') ++at;
+  }
+}
+
+static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage& page) {
+  int index = 0, sub = 0;
+  if (!dhvLocate(snapshot.dhv, page.dhv, index, sub)) {
+    smallText(g, 14, 150, "Kein DHV-XC-Verein eingerichtet", 2);
+    return;
+  }
+  const DhvClubView& club = snapshot.dhv.clubs[index];
+  const DhvClub* list = club.data;
+  int clubs = 0, ordinal = 0;
+  for (int i = 0; i < DHV_CLUBS; ++i) {
+    if (!snapshot.dhv.pages[i]) continue;
+    ++clubs;
+    if (i <= index) ordinal = clubs;
+  }
+  // The name the service delivered identifies the club; the own name is a stand-in.
+  const bool named = list && list->name[0];
+  char line[160], encoded[96];
+  if (named) snprintf(line, sizeof(line), "%s", list->name);
+  else if (club.label[0]) snprintf(line, sizeof(line), "%s", club.label);
+  else snprintf(line, sizeof(line), "Vereins-ID %s", club.id);
+  panelText(encoded, sizeof(encoded), line, PanelEncoding::Latin1);
+  g.setFont(&FlatSansBold12pt);
+  g.setTextSize(1);
+  int16_t left, top;
+  uint16_t width, height;
+  g.getTextBounds(encoded, 0, 0, &left, &top, &width, &height);
+  if (width <= 776) titleText(g, 12, 79, line);
+  else fitText(g, 12, 62, line, 776, 2);
+
+  const int pages = dhvPages(list ? list->shown : 0);
+  sub = std::min(sub, pages-1);
+  if (clubs > 1) snprintf(line, sizeof(line), "Verein %d/%d | Flugseite %d/%d", ordinal, clubs, sub+1, pages);
+  else snprintf(line, sizeof(line), "Flugseite %d/%d", sub+1, pages);
+  smallText(g, 788-int(strlen(line))*12, 86, line, 2);
+
+  char stand[24] = "";
+  struct tm local;
+  const time_t fetched = club.fetched;
+  if (list && localtime_r(&fetched, &local)) strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
+  const char* warning = club.error[0] ? club.error :
+      list && list->count && !named ? "Vereinsname von DHV-XC nicht geliefert - Zuordnung nur ueber die ID" : "";
+  if (!list) {
+    smallText(g, 12, 86, club.loading ? "Flugliste wird geladen" : "Noch keine Flugliste", 2);
+    snprintf(line, sizeof(line), "Vereins-ID %s", club.id);
+    smallText(g, 12, 150, line, 2);
+    wrappedText(g, 12, 186, club.error[0] ? club.error :
+                "Internet, NTP-Uhrzeit und aktives Display erforderlich.");
+    return;
+  }
+  char date[12];
+  if (!list->count) snprintf(line, sizeof(line), "Keine Fluege gefunden");
+  else {
+    dhvDate(list->flights[0].date, date, sizeof(date));
+    // The day had more than twelve flights: said here, where the count stands.
+    if (list->truncated) snprintf(line, sizeof(line), "Flugtag %s: beste 12 von mehr", date);
+    else snprintf(line, sizeof(line), "%s%s: %u %s%s", list->shown > list->latest ? "" : "Flugtag ",
+                  date, unsigned(list->latest), list->latest == 1 ? "Flug" : "Fluege",
+                  list->shown > list->latest ? " + aeltere" : "");
+  }
+  smallText(g, 12, 86, line, 2);
+  if (warning[0]) {
+    g.fillRect(0, 104, 800, 12, BLACK);
+    snprintf(line, sizeof(line), "Stand %s | %s", stand, warning);
+    fitText(g, 12, 106, line, 776, 1, WHITE);
+  } else {
+    snprintf(line, sizeof(line), "Vereins-ID %s | Stand %s | Abruf alle 30 min | hoechstens 12 Fluege des Tages",
+             club.id, stand);
+    smallText(g, 12, 106, line, 1);
+  }
+  if (!list->count) {
+    wrappedText(g, 12, 186, "Fuer diese Vereins-ID liefert DHV-XC keine oeffentlichen Fluege. "
+                "Vereins-ID in den WLAN-Einstellungen pruefen.");
+    return;
+  }
+  smallText(g, 56, 119, "Pilot / Startplatz", 1);
+  smallText(g, 396, 119, "XC-Punkte / Datum", 1);
+  smallText(g, 530, 119, "XC-km / Start-Landung", 1);
+  smallText(g, 682, 119, "XC-Schnitt* / Dauer", 1);
+  // Names beyond the double-size column shrink instead of being cut off.
+  const auto name = [&](int y, const char* text) {
+    panelText(encoded, sizeof(encoded), text[0] ? text : "n.v.", PanelEncoding::Fixed);
+    const bool large = strlen(encoded) <= 27;
+    encodedSmallText(g, 56, y+(large ? 0 : 4), encoded, large ? 2 : 1);
+  };
+  const int first = sub*DHV_PAGE_FLIGHTS;
+  for (int row = 0; row < DHV_PAGE_FLIGHTS && first+row < list->shown; ++row) {
+    const DhvFlight& flight = list->flights[first+row];
+    const int y = 130+row*55;
+    g.drawFastHLine(0, y, 800, BLACK);
+    snprintf(line, sizeof(line), "%d", first+row+1);
+    smallText(g, 12, y+6, line, 2);
+    name(y+6, flight.pilot);
+    name(y+28, flight.place);
+    if (flight.hasPoints) snprintf(line, sizeof(line), "%.2f", flight.points);
+    else snprintf(line, sizeof(line), "n.v.");
+    smallText(g, 396, y+6, line, 2);
+    dhvDate(flight.date, date, sizeof(date));
+    smallText(g, 396, y+28, date, 2);
+    if (flight.hasKm) snprintf(line, sizeof(line), "%.1f km", flight.km);
+    else snprintf(line, sizeof(line), "n.v.");
+    smallText(g, 530, y+6, line, 2);
+    snprintf(line, sizeof(line), "%s-%s", flight.start[0] ? flight.start : "n.v.",
+             flight.landing[0] ? flight.landing : "n.v.");
+    smallText(g, 530, y+28, line, 2);
+    float speed = 0;
+    if (dhvAverageSpeed(flight, speed))
+      snprintf(line, sizeof(line), speed < 99.95f ? "%.1f km/h" : "%.0f km/h", speed);
+    else snprintf(line, sizeof(line), "n.v.");
+    smallText(g, 682, y+6, line, 2);
+    if (flight.hasDuration) dhvDuration(flight.duration, line, sizeof(line));
+    else snprintf(line, sizeof(line), "n.v.");
+    smallText(g, 682, y+28, line, 2);
+  }
+}
+
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
   const WidgetPage page = displayPage(snapshot);
   const bool radarPage = page.kind == DisplayPageKind::Radar;
@@ -1054,6 +1189,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   const char* rawHeading = forecast ? "Wetterbericht" :
       page.kind == DisplayPageKind::Clouds ? "Wolkenverteilung" :
       page.kind == DisplayPageKind::Ogn ? "OGN Favoriten" :
+      page.kind == DisplayPageKind::Dhv ? "DHV-XC | Mein Verein" :
       page.kind == DisplayPageKind::Status ? "Stationsuebersicht" :
       snapshot.config.title[0] ? snapshot.config.title : snapshot.station;
   char heading[65];
@@ -1078,7 +1214,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
                 page.index+1, page.pages);
   encodedSmallText(g, 526, 13, line, 1, WHITE);
   snprintf(line, sizeof(line), "Stand %s  |  %s", snapshot.updated,
-           page.kind == DisplayPageKind::Status ? "MANUELL" : forecast || extra ? "Ortszeit" : "NORD OBEN");
+           page.kind == DisplayPageKind::Status ? "MANUELL" :
+           page.kind == DisplayPageKind::Dhv ? "DHV-XC" : forecast || extra ? "Ortszeit" : "NORD OBEN");
   if (reception.radarCount) {
     snprintf(line, sizeof(line), "%d Piloten", reception.radarCount);
     receptionBadge(g, 526, 29, 258, "RADAR", line, true);
@@ -1100,6 +1237,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   } else if (page.kind == DisplayPageKind::Ogn) {
     ognMap(g, snapshot);
     ognList(g, snapshot, false);
+  } else if (page.kind == DisplayPageKind::Dhv) {
+    dhvPage(g, snapshot, page);
   } else if (page.kind == DisplayPageKind::Status) {
     statusDashboard(g, snapshot);
   } else {
@@ -1114,6 +1253,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
       "OGN: letzte gemeldete Hoehe MSL, kein AGL | Ablauf 3min | Kein Kollisionswarner" :
       forecast || extra ?
       "DWD / Open-Meteo (CC BY 4.0) | Modelldaten, keine Flugwetterberatung" :
+      page.kind == DisplayPageKind::Dhv ?
+      "Quelle: DHV-XC (api.dhv.de) | * XC-Schnitt = XC-km / Flugdauer, berechnet; keine Fluggeschwindigkeit | Zeiten wie geliefert" :
       "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");
 }
 

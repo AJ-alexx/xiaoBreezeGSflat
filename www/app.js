@@ -272,6 +272,8 @@ function handleMessage(data) {
   if (data.type === 'config') return onConfig(data);
   if (data.type === 'display_config') return onDisplayConfig(data);
   if (data.type === 'ntfy_config') return onNtfyConfig(data);
+  if (data.type === 'dhv_config') return onDhvConfig(data);
+  if (data.type === 'dhv_status') return onDhvStatus(data);
   if (data.repeat) return onRepeatLive(data.repeat);
   if (Array.isArray(data.weather)) return data.weather.forEach(onWeather);
   if (Array.isArray(data.tracking)) return data.tracking.forEach(onTracking);
@@ -298,6 +300,7 @@ setInterval(() => {
 }, 1000);
 
 setInterval(() => send({ cmd: 'status' }), 2000);
+setInterval(() => { if (connected) send({ cmd: 'dhv_status' }); }, 30000);
 setInterval(() => {
   if (connected) fetchSnapshot('stats').then((snap) => onStats(snap.stats)).catch(() => {});
 }, 60000);
@@ -1826,6 +1829,79 @@ function setupComplete(name, lat, lon) {
     Math.abs(lat - 47) > 1e-5 && Math.abs(lon - 12) > 1e-5;
 }
 
+// ---------------------------------------------------------------- DHV-XC --
+const DHV_CLUBS = 2;
+const DHV_FIELDS = Array.from({ length: DHV_CLUBS }, (_, i) => [`dhvClub${i + 1}`, `dhvLabel${i + 1}`]).flat();
+let dhvPending = null;
+$('dhvClubs').innerHTML = Array.from({ length: DHV_CLUBS }, (_, i) => `
+  <div class="section-title">Mein Verein ${i + 1}</div>
+  <div class="form-grid">
+    <div class="field"><label for="dhvClub${i + 1}">Vereins-ID</label>
+      <input type="text" id="dhvClub${i + 1}" maxlength="10" placeholder="Leer = kein Verein" autocomplete="off">
+      <small>Ganze Zahl (club-Attribut des DHV-Widgets). Wird unveraendert als Vereinsfilter gesendet.</small></div>
+    <div class="field"><label for="dhvLabel${i + 1}">Anzeigename (optional)</label>
+      <input type="text" id="dhvLabel${i + 1}" maxlength="48" autocomplete="off">
+      <small>Nur Beschriftung, solange DHV-XC keinen Vereinsnamen geliefert hat. Waehlt keinen Verein aus.</small></div>
+  </div>
+  <p class="hint" id="dhvStatus${i + 1}"></p>`).join('');
+
+function dhvDirty() {
+  return !!state.config && DHV_FIELDS.some(f =>
+    state.config[f] !== undefined && readField(f).trim() !== state.config[f]);
+}
+
+function dhvPayload(source) {
+  const data = { cmd: 'save_dhv' };
+  const encoder = new TextEncoder();
+  const ids = new Set();
+  for (let i = 1; i <= DHV_CLUBS; ++i) {
+    const id = String(source ? source[`dhvClub${i}`] : readField(`dhvClub${i}`)).trim();
+    const label = String(source ? source[`dhvLabel${i}`] : readField(`dhvLabel${i}`)).trim();
+    if (id && !/^-?[1-9][0-9]{0,8}$/.test(id)) {
+      throw new Error(`DHV-XC, Mein Verein ${i}: Vereins-ID muss eine ganze Zahl sein.`);
+    }
+    if (encoder.encode(label).length > 48 || /[\x00-\x1f\x7f]/.test(label) || (label && !id)) {
+      throw new Error(`DHV-XC, Mein Verein ${i}: Anzeigename max. 48 Bytes und nur mit Vereins-ID.`);
+    }
+    if (id && ids.has(id)) throw new Error('DHV-XC: dieselbe Vereins-ID ist doppelt eingetragen.');
+    ids.add(id);
+    data[`dhvClub${i}`] = id;
+    data[`dhvLabel${i}`] = label;
+  }
+  return data;
+}
+
+function onDhvStatus(data) {
+  for (let i = 1; i <= DHV_CLUBS; ++i) {
+    if (data[`dhvStatus${i}`] !== undefined) setText(`dhvStatus${i}`, data[`dhvStatus${i}`]);
+  }
+}
+
+function onDhvConfig(data) {
+  if (!state.config) state.config = {};
+  DHV_FIELDS.forEach((field) => {
+    if (data[field] === undefined) return;
+    // Keep what was typed after the save was sent.
+    if (!dhvPending || readField(field).trim() === dhvPending[field]) writeField(field, data[field]);
+    state.config[field] = data[field];
+  });
+  dhvPending = null;
+  onDhvStatus(data);
+  if (data.msg) toast(data.msg);
+}
+
+$('saveDhvBtn').addEventListener('click', () => {
+  if (!connected) return toast('Keine Verbindung zur Station.', 'error');
+  if (!unlocked()) return openAuth();
+  try {
+    dhvPending = dhvPayload();
+    send(dhvPending);
+  } catch (error) {
+    dhvPending = null;
+    toast(error.message, 'error');
+  }
+});
+
 function onConfig(c) {
   // Do not overwrite what the user is editing - judged against the previous
   // configuration, before this one replaces it (none yet = nothing edited).
@@ -1833,6 +1909,7 @@ function onConfig(c) {
   const keepWifi = wifiDirty();
   const keepDisplay = displayDirty();
   const keepNtfy = ntfyDirty();
+  const keepDhv = dhvDirty();
   // Without a session the station does not send the WiFi passwords.
   ['sta_password', 'ap_password'].forEach((f) => { if (c[f] === undefined) c[f] = ''; });
   state.config = c;
@@ -1848,6 +1925,8 @@ function onConfig(c) {
   if (!keepDisplay) DISPLAY_FIELDS.forEach((f) => writeField(f, c[f]));
   updateDisplaySummaries();
   if (!keepNtfy) writeNtfyConfig(c);
+  if (!keepDhv) DHV_FIELDS.forEach((f) => writeField(f, c[f]));
+  onDhvStatus(c);
   setText('ntfyStatus', c.ntfyStatus || '');
   setText('displayStatus', c.displayStatus || '');
   setText('forecastStatus', c.forecastStatus || '');
@@ -2972,7 +3051,7 @@ $('rebootBtn').addEventListener('click', () => {
 
 // ------------------------------------------------------- system: backup --
 const BACKUP_FIELDS = [...SETTINGS_FIELDS, ...UPDATE_FIELDS, ...WIFI_FIELDS, ...DISPLAY_FIELDS,
-  ...NTFY_FIELDS, 'ntfyToken'];
+  ...DHV_FIELDS, ...NTFY_FIELDS, 'ntfyToken'];
 let backupWait = null, backupSequence = 0, backupBusy = false;
 
 function finishBackupRequest(error, data) {
@@ -3084,6 +3163,10 @@ function backupPlan(data, current) {
       if (!display[key] && display[`displayLabel${i}`]) throw new Error(`Favorit ${i}: Adresse/Name fehlt.`);
     }
     steps.push(display);
+  }
+  if (has(DHV_FIELDS)) {
+    checkTypes(DHV_FIELDS);
+    steps.push(dhvPayload(merged));
   }
   if (has([...NTFY_FIELDS, 'ntfyToken'])) {
     checkTypes(NTFY_FIELDS);

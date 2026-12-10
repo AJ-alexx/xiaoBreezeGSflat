@@ -120,7 +120,10 @@ bool decodeVectorMap(const void*, size_t, uint8_t* mono, MapPlaces& places, char
   places.items[0].x = places.items[0].y = 128;
   strcpy(places.items[0].name, "Testort");
   if (decodeOk) memset(mono, 0xff, 8192);
-  else snprintf(error, size, "bad PNG");
+  else {
+    places.count = 0;  // like the real decoder on failure
+    snprintf(error, size, "bad PNG");
+  }
   return decodeOk;
 }
 }
@@ -354,6 +357,24 @@ int main() {
   }
   assert(downloads > before && !state->rebuilding);
   assert(sent["If-None-Match"] == "\"one\"");
+  reset();
+
+  // A failed refresh keeps the cached tile, so it must keep that tile's labels too.
+  s = favorite();
+  headers = {{"Cache-Control", "max-age=0"}, {"ETag", "\"one\""}};
+  mapsRequest(s);
+  ready();
+  int labelled = 0, kept = 0;
+  for (auto& tile : state->cache) labelled += tile.pixels && tile.places.count == 1;
+  assert(labelled > 0);
+  decodeOk = false;
+  clockMs += 61000;
+  mapsRequest(s);
+  mapsTick();
+  assert(state->failed);
+  for (auto& tile : state->cache)
+    kept += tile.pixels && tile.places.count == 1 && !strcmp(tile.places.items[0].name, "Testort");
+  assert(kept == labelled);
   reset();
 
   s = favorite();

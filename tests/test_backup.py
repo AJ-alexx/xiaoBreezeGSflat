@@ -83,15 +83,24 @@ async function main() {
   for (let i=1;i<=12;++i) Object.assign(c, {
     [`widgetId${i}`]:String(47000+i),[`widgetStyle${i}`]:i%4,[`widgetUnit${i}`]:i%3,
     [`widgetMinutes${i}`]:360,[`widgetTimezone${i}`]:'Europe/Berlin'});
+  // Example club IDs only; no club is built into the firmware.
+  Object.assign(c, {dhvClub1:'12852',dhvLabel1:'Mein Verein',dhvClub2:'-77',dhvLabel2:''});
   server = structuredClone(c);
   state.config = structuredClone(c);
   const backup = backupData(c);
   assert(!('auth' in backup) && !('tracking' in backup) && !('passHash' in backup));
   assert.equal(backup.widgetId12, '47012');
   assert.equal(backup.displayLabel6, 'Pilot 6');
+  assert.equal(backup.dhvClub1, '12852');
+  assert.equal(backup.dhvClub2, '-77');
+  assert(!('dhvClub3' in backup));
+  // A station that cannot report its club settings must not export "no clubs".
+  const unavailable = structuredClone(c);
+  delete unavailable.dhvClub1;
+  assert.throws(() => backupData(unavailable), /dhvClub1/);
   // Full roundtrip includes every persistent public configuration field.
   await restoreBackup(JSON.parse(JSON.stringify(backup)));
-  assert.deepEqual(savedGroups,['save_settings','save_display','save_ntfy','save_wifi']);
+  assert.deepEqual(savedGroups,['save_settings','save_display','save_dhv','save_ntfy','save_wifi']);
   assert($('importStatus').textContent.includes('NVS gespeichert und zurueckgelesen'));
   server = structuredClone(disk); // reboot, then read the configuration again
   for (const key of BACKUP_FIELDS) assert.equal(server[key],c[key],key);
@@ -108,6 +117,15 @@ async function main() {
   assert.equal(server.widgetId12,'47012');
   assert.equal(server.widgetId1,'47800');
   assert.equal(server.displayFavorite1,'FANET:ABC123');
+  assert.equal(server.dhvClub1,'12852'); // backups from before DHV-XC keep the clubs
+  savedGroups.length=0;
+  await restoreBackup({dhvClub2:' 5 ',dhvLabel2:'Zweiter'});
+  assert.deepEqual(savedGroups,['save_dhv']);
+  assert.deepEqual([server.dhvClub1,server.dhvLabel1,server.dhvClub2,server.dhvLabel2],
+    ['12852','Mein Verein','5','Zweiter']);
+  // One club alone is a complete configuration; the second can be switched off again.
+  await restoreBackup({dhvClub2:'',dhvLabel2:''});
+  assert.deepEqual([server.dhvClub1,server.dhvClub2,server.dhvLabel2],['12852','','']);
   await restoreBackup({ntfyTopic:'other-test'});
   assert.equal(server.ntfyToken,'test-only-token');
   await restoreBackup({ntfyToken:''});
@@ -115,7 +133,9 @@ async function main() {
   const before = savedGroups.length;
   for (const invalid of [{displayClock:'true'},{displayClock:true,widgetMinutes12:31},
       {unknown:1},{_backupVersion:999,displayClock:true},[],null,{widgetId1:null},
-      {flarmDutyProfile:4},{sta_password:'x'.repeat(64)}]) {
+      {flarmDutyProfile:4},{sta_password:'x'.repeat(64)},{dhvClub1:'Gleitschirmclub'},
+      {dhvClub1:12852},{dhvClub1:'12852&x=1'},{dhvClub2:'',dhvLabel2:'Name ohne ID'},
+      {dhvClub2:'12852'},{dhvClub3:'7'},{dhvLabel1:'x'.repeat(49)}]) {
     await assert.rejects(restoreBackup(invalid));
     assert.equal(savedGroups.length,before,'validate all groups before any write');
   }

@@ -25,6 +25,7 @@
 #include "widgets.h"
 #include "ogn.h"
 #include "maps.h"
+#include "dhv.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pm.h"
@@ -278,7 +279,9 @@ static void runPanel(void*) {
     if (initialized) {
       const bool locked = widgetsLock(frame);
       const bool mapLocked = mapsLock(frame);
+      const bool dhvLocked = dhvLock(frame);
       flat::renderDisplay(panel, frame, layout);
+      if (dhvLocked) dhvUnlock();
       if (mapLocked) mapsUnlock();
       if (locked) widgetsUnlock();
       signature = flat::displayFrameSignature(pixels, frame);
@@ -314,6 +317,7 @@ static void runPanel(void*) {
 }
 
 void displayBegin(bool resetSettings) {
+  dhvBegin(resetSettings);
   panelConfigMutex = xSemaphoreCreateMutex();
   if (!panelConfigMutex) {
     Serial.println("E-Paper: cannot allocate configuration mutex.");
@@ -835,6 +839,7 @@ void displayTick() {
   flat::collectReceptionTargets(snapshot);
   ognRead(snapshot.ogn, nullptr, 0, snapshot.config.ogn);
   flat::collectOgnFavorites(snapshot);
+  dhvRead(snapshot.dhv);
   flat::mergeDisplayTargets(snapshot);
   flat::filterDisplayTargets(snapshot);
   for (int i = 0; i < snapshot.targetCount; ++i)

@@ -1,3 +1,4 @@
+import os
 import subprocess
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ class DisplayModelTest(unittest.TestCase):
             executable = Path(directory) / "display_model_test"
             subprocess.run(
                 ["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                 *os.environ.get("DISPLAY_TEST_CXXFLAGS", "").split(),
                  "-I", str(ROOT / "components/bdgs/display"),
                  str(ROOT / "tests/display_model_test.cpp"),
                  str(ROOT / "components/bdgs/display/display_model.cpp"),

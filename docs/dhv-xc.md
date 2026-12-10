@@ -1,84 +1,281 @@
-# DHV-XC: Machbarkeit und noch offene Freigabe
+# DHV-XC: Vereinsfluege auf dem E-Paper
 
-Recherche vom 10.12.2026. **Keine DHV-XC-Funktion in flat.20-testneobeta2.**
-Keine Passwoerter, Tokens, Cookies oder privaten Flugdaten abgefragt/gespeichert.
+Stand flat.21-testneobeta2, 10.12.2026.
 
-## Gewuenschtes Ergebnis
+**Eingebaut, aber nicht live und nicht am Geraet getestet.** Die Firmware
+spricht den Dienst so an, wie es die offizielle Web-Komponente des DHV tut.
+Aus der Buildumgebung war kein DHV-Server erreichbar (der dortige Namensdienst
+loest nur wenige Entwicklerdomains auf; das ist keine Stoerung des DHV).
+Es gibt deshalb **keine einzige echte Antwort**, gegen die geprueft wurde.
+Geprueft wurde stattdessen gegen einen **lokalen Test-Server**, der Anfragen
+in der Form des offiziellen Widgets mit erfundenen Beispielfluegen beantwortet
+(siehe [Pruefung](#pruefung-mit-lokalem-test-server)).
 
-Im WLAN-Einstellbereich ein Abschnitt **DHV-XC / Mein Verein** mit bis zu
-drei frei waehlbaren, standardmaessig leeren Vereinen. Beispiel des Nutzers:
-**1. Bamberger Gleitschirm Club e. V.**, Ausgangsseite
-<https://de.dhv-xc.de/flights>. Keine fest verdrahtete Vereins-ID.
+## Was die Firmware macht
 
-Je Verein eigene 800x480-Schwarzweiss-Displayseiten mit **sechs Fluegen pro
-Seite** als Ziel, gut sichtbarem Vereinsnamen, Flugdatum und Seitenstand.
-Die Daten eines Flugs bleiben zusammen: Pilot, Ort, XC-Punkte, XC-Strecke km,
-km/h, Start-/Landezeit und Dauer. Alle Fluege des juengsten tatsaechlich
-belegten Vereinstages vollstaendig paginieren (6/7/12/13 -> 1/2/2/3 Seiten).
-Bei weniger als sechs Fluegen nur die benoetigten aelteren Vereinsfluege
-nachladen; keine Begrenzung auf den aktuellen Monat oder das aktuelle Jahr.
-Dann Datum **pro Flug**, nicht ein irrefuehrendes gemeinsames Tagesdatum.
-Tage absteigend, innerhalb eines Tages XC-Punkte absteigend und stabiler
-Gleichstandsentscheid. Keine Vermischung mit anderen Vereinen/globalen Fluegen.
-Sechs lesbare Zeilengruppen sind ein Ziel, **kein hier verifiziertes Layout**.
+- **Ein oder zwei Vereine**, im WLAN-Menue unter **Settings / DHV-XC** als
+  **Mein Verein 1** und **Mein Verein 2**. Nichts ist fest eingebaut, beide
+  sind anfangs leer; ein Verein allein genuegt, der zweite bleibt einfach leer.
+- Je Verein eigene Displayseiten mit **sechs Fluegen pro Seite**.
+- Gezeigt wird der **letzte Tag, an dem der Verein Fluege hat** (nicht
+  zwingend heute), mit **hoechstens zwoelf Fluegen**: 6 Fluege ergeben eine
+  Seite, 7 bis 12 zwei. Zwei Vereine ergeben also hoechstens vier Flugseiten.
+- Hatte der Tag **mehr als zwoelf Fluege**, erscheinen die **zwoelf mit den
+  meisten XC-Punkten**. Die Seite sagt das (`beste 12 von mehr`), der Status
+  im WLAN-Menue ebenfalls. Der Tag wird dann nicht als vollstaendig ausgegeben.
+- Hat der Tag **weniger als sechs** Fluege, wird die eine Seite mit **aelteren
+  Fluegen desselben Vereins** auf sechs aufgefuellt. Bei 7 bis 12 Fluegen
+  kommen keine aelteren dazu. Gibt es insgesamt weniger als sechs, bleiben
+  Zeilen leer; es wird nichts erfunden.
+- Reihenfolge: Tage absteigend, innerhalb eines Tages XC-Punkte absteigend.
+  **Jeder Flug traegt sein eigenes Datum.**
+- Je Flug: Pilot, Startplatz, XC-Punkte, XC-Strecke in km, XC-Schnitt in
+  km/h, Start- und Landezeit, Flugdauer. Fehlt ein Wert in der Antwort,
+  steht `n.v.` da.
+- Kopf der Seite: Vereinsname, Flugtag mit Anzahl, bei zwei Vereinen
+  `Verein 1/2`, dazu `Flugseite 1/2`, Vereins-ID und Stand des Abrufs.
+- Die Seiten laufen im Seitenwechsel **ohne Empfang** mit und sind nach dem
+  Freigeben aller Seiten (Taste laenger als 3 Sekunden) per Taster erreichbar.
+  Der Umlauf bei Empfang bleibt unveraendert: nur Radar und OGN.
+- Die Weboberflaeche zeigt keine Flugliste, nur Einstellung und Status.
 
-## Oeffentlich belegte Anhaltspunkte
+## Einrichten: Vereins-ID statt Vereinsname
 
-- Die [offizielle DHV-XC-Beschreibung](https://www.dhv.de/wettbewerb/dhv-xc/)
-  beschreibt das Flugbuch und Vereinswertungen.
-- Die [offiziellen Releaseinformationen](https://de.dhv-xc.de/info/lavora-con-noi)
-  nennen den Klick auf Vereine in Vereinswertungen als Weg zu deren Flugliste.
-  Sie unterscheiden ausserdem private, nur fuer den Piloten sichtbare Fluege.
-- Oeffentlich indexierte Vereins-Fluglisten verwenden `clubde[]` und
-  `l-clubde[]`. Das belegt einen Vereinsfilter, **nicht** die korrekte ID des
-  Bamberger Vereins und auch nicht dessen aktuelle API-Semantik.
-- Der oeffentliche Client [DACHS](https://github.com/KaiWissel/DACHS)
-  referenziert in `config.mjs` und `utils/url-helper.mjs`
-  `https://en.dhv-xc.de/api/fli/flights`, Datumsgrenzen `d0`/`d1` und
-  `navpars` mit `start`, `limit` und Sortierung nach `FlightDate`/
-  `BestTaskPoints`. `index.mjs` wertet `meta.totalCount` und `data` aus.
-  Dies ist ein **belegter Clientvertrag**, keine hier erfolgreich empfangene
-  aktuelle API-Antwort.
-- Auch [xccat](https://github.com/abbbi/xccat) verwendet diesen Endpunkt
-  ohne Login, mit Tagesparameter `d`. Die aelteren Clients unterscheiden sich
-  teilweise in Feldschreibung/Antwortschema. Ungepruefte Uebernahme waere
-  deshalb nicht zuverlaessig.
+**Es gibt keine Vereinssuche nach Namen.** Die offizielle Schnittstelle
+kennt nur einen Filter nach Nummer; ein Dienst, der einen Vereinsnamen sicher
+in diese Nummer aufloest, ist nicht belegt. Deshalb heisst das Feld
+**Vereins-ID** und nimmt nur eine ganze Zahl. Der optionale **Anzeigename**
+ist reine Beschriftung und waehlt keinen Verein aus.
 
-Direktversuche mit `curl`, Webabruf und Browser auf
-`https://de.dhv-xc.de/flights` sowie `curl` auf den belegten englischen
-API-Endpunkt scheiterten hier an **DNS / ERR_NAME_NOT_RESOLVED**,
-nicht an einem nachgewiesenen Loginzwang. Es wurde weder ein Verein
-identifiziert noch ein letzter Flugtag verifiziert.
+Die Vereins-ID ist der Wert des Attributs `club` der offiziellen
+DHV-Komponente, z.B. `<dhv-flights club="123">` auf einer Vereinshomepage.
+Wer sie nicht kennt, findet sie im Seitenquelltext einer Vereinsseite, die
+das DHV-Widget einbindet, oder fragt den Verein bzw. den DHV.
 
-## Was fuer eine tragfaehige Umsetzung noch fehlt
+**Die ID pruefen:** eintragen, **DHV-XC speichern**, abwarten. Der Status
+unter dem Feld und die Displayseite nennen dann den Vereinsnamen, den
+DHV-XC selbst geliefert hat (`Verein laut DHV-XC: ...`). Passt er nicht,
+ist die ID falsch. Passt er, bitte zusaetzlich Flugtag und Fluege einmal mit
+der DHV-XC-Seite des Vereins vergleichen: Der Name in der Antwort ist ein
+starker Hinweis, aber fuer sich allein kein Beweis, dass die Nummer genau
+diesen Verein filtert. Nennt die Antwort mehr als einen Verein, verwirft die
+Station sie vollstaendig und meldet `Liste nennt mehrere Vereine`.
 
-1. Einen **oeffentlichen, bereits auf den gewuenschten Verein gefilterten
-   Link** im eigenen Browser kopieren. Der reine Vereinsname und die
-   allgemeine Flugliste reichen fuer eine bestaetigte ID nicht.
-2. Sobald Zugriff moeglich ist: Vereinsfilter direkt am API-Endpunkt
-   verifizieren, serverseitig absteigend nach Flugdatum den letzten
-   belegten Tag bestimmen, dessen Gesamttrefferzahl/Pagination kontrollieren.
-   Nie auf globale Fluege zurueckfallen, wenn der Filter leer/ungueltig ist.
-3. Feldbedeutungen und Einheiten pruefen, besonders XC-Kilometer vs. geflogene
-   Strecke und Geschwindigkeit. Start/Landung/Datumsgrenzen samt Quellzeitzone
-   pruefen; bei fehlender Geschwindigkeit `n.v.` statt erfundener km/h.
-4. DHV-Nutzungsbedingungen/Betreiberfreigabe fuer einen sparsamen
-   automatischen Abruf pruefen. Oeffentliche Lesbarkeit allein belegt
-   keine dokumentierte, dauerhaft freigegebene Integrations-API.
-5. Danach begrenzte Antwort-/Flugmengen, Cachealter und Fehlerdarstellung
-   festlegen: grosse Listen/JSON/HTTP ausschliesslich PSRAM, keine neue Task,
-   vorhandener serialisierter Netzwerkdienst und **ein** Displayframebuffer.
-   Falls ein Ressourcenlimit alle Fluege eines Tages verhindert, das offen
-   entscheiden/anzeigen, nicht still die erste API-Seite abschneiden.
-   Sechserlayout und Mehrvereins-/Monats-/Jahres-/Pagingfaelle dann wirklich
-   rendern und testen.
+### Hinweis zur ID des 1. Bamberger Gleitschirm Club e.V.
+
+Fuer diesen Verein wurden `12852` und der URL-Parameter
+`numidaddress=-12852` genannt. Beides stammt aus der Auskunft eines
+KI-Assistenten und ist **unbestaetigt**:
+
+- `numidaddress` kommt weder in der offiziellen Komponente noch in einem der
+  unten genannten oeffentlichen Clients vor. Die Firmware sendet ihn nicht.
+- Ob `12852` die `club`-ID dieses Vereins ist, laesst sich nur wie oben
+  beschrieben am Geraet feststellen. Bis dahin ist es eine Vermutung.
+- In den hier erreichbaren oeffentlichen Quellen (GitHub-Codesuche, npm,
+  Websuche, auch nach der Vereinsseite) war keine ID des Vereins zu finden.
+  Eine in zwei GitHub-Projekten stehende `2` ist nur die Position in einer
+  alphabetischen Vereinsliste und keine DHV-XC-ID.
+
+## Belegte Grundlage
+
+Paket [`@dhvde/widgets`](https://www.npmjs.com/package/@dhvde/widgets),
+Version **1.1.4** vom 16.02.2026, Autor laut Paket „Deutscher Gleitschirm-
+und Drachenflugverband e.V.“, Lizenz **MIT**. Beschreibung: „Widget
+(WebComponent) to list DHV XC flights on club or pilot websites“.
+Gelesen wurden README und Quelltext aus dem Archiv der npm-Registry
+(SHA-1 `a3b758f126d9e01e59417ecd775326ca87d36550`, SHA-256
+`71fec9dfa583f62adfa7bc1a1a8b208bcfe10baf599a351a21ade1eb29182cbe`).
+Das Paket wurde nicht installiert, nicht ausgefuehrt und ist kein Teil der
+Firmware; es wurde kein Code daraus uebernommen.
+
+| Aus der Komponente | Wert |
+|---|---|
+| Adresse | `https://api.dhv.de/xc` + `/` + `/fli/flights`, einfacher GET |
+| Anmeldung | keine: keine Kopfzeilen, Cookies oder Token |
+| Vereinsfilter | Attribut `club` („Filter nach ID des Clubs“) wird zu `clubid=<Zahl>` |
+| Sortierung/Blaettern | `navpars={"start":0,"sort":[FlightDate absteigend, BestTaskPoints absteigend],"limit":n}` |
+| Antwort | `success`, `data[]` |
+| Pilot | `FirstName` + `LastName` |
+| Ort | `TakeoffWaypointName`, ersatzweise `TakeoffLocation` |
+| XC-Strecke | `BestTaskDistance` in **Metern** (die Komponente teilt durch 1000) |
+| XC-Punkte | `BestTaskPoints` |
+| Flugdauer | `FlightDuration` in **Sekunden** (die Komponente rechnet in Stunden um) |
+| Datum/Startzeit | `FlightStartTime`, von der Komponente ohne Zeitzonenangabe gelesen |
+| Vereinsname | `ClubName` |
+
+Bis Version 1.1.2 lautete die Adresse `https://dhv-xc.de/api/fli/flights`;
+der Umzug kam mit 1.1.3 im Januar 2026.
+
+Ergaenzend, weil die Komponente sie nicht auswertet, aus oeffentlichen
+Programmen fuer denselben Dienst unter der frueheren Adresse:
+
+- `meta.totalCount` als Gesamtzahl:
+  [KaiWissel/DACHS](https://github.com/KaiWissel/DACHS) (`28e45eb`).
+- `FlightEndTime` im selben Format wie `FlightStartTime`: DACHS und
+  [nomeata/colibri-funcup-2024](https://github.com/nomeata/colibri-funcup-2024) (`7bc5765`).
+- Gespeicherte echte Antworten in
+  [rappakos/flugbetrieb-metzingen](https://github.com/rappakos/flugbetrieb-metzingen)
+  (`4002940`): `FlightDate` als `JJJJ-MM-TT`, `FlightStartTime` als
+  `JJJJ-MM-TT HH:MM:SS`, Dauern und Strecken als kleine ganze Zahlen passend
+  zu Sekunden und Metern, Zahlen als JSON-Zeichenketten.
+
+## Was nicht belegt ist und wie die Firmware damit umgeht
+
+| Offen | Umgang |
+|---|---|
+| Echte heutige Antwort von `api.dhv.de` | nicht pruefbar; jede Abweichung fuehrt zu einer sichtbaren Fehlermeldung statt zu Fluegen |
+| Welche ID zu welchem Verein gehoert | der gelieferte Vereinsname wird angezeigt; gemischte Listen werden verworfen |
+| Ob ein Antwortfeld die Vereins-ID wiederholt | wird nicht verwendet und nicht verglichen |
+| Einheit von `BestTaskSpeed` | **das Feld wird nicht benutzt** |
+| Ob der Dienst wirklich nach Punkten sortiert | bei mehr als zwoelf Fluegen wird die Reihenfolge der Antwort geprueft; stimmt sie nicht, gibt es eine Fehlermeldung statt beliebiger zwoelf |
+| Zeitzone von Start-/Landezeit | Uhrzeiten erscheinen unveraendert, keine Umrechnung |
+| Ob `limit=13` angenommen wird | liefert der Dienst weniger, wird hinter der wirklich gelieferten Anzahl weitergelesen |
+| Nutzungsbedingungen fuer automatische Abrufe | nicht gefunden; die Station fragt sparsam und gibt sich im User-Agent zu erkennen |
+
+Die Spalte heisst deshalb **XC-Schnitt** und ist ein vom Geraet berechneter
+Wert: **XC-Strecke geteilt durch die gesamte Flugdauer**, auf der Seite mit
+`*` und Fusszeile gekennzeichnet. Das ist **keine tatsaechliche
+Fluggeschwindigkeit** und auch nicht die Geschwindigkeit der DHV-XC-Wertung,
+die sich auf die Aufgabe statt auf den ganzen Flug beziehen kann. Bei Fluegen
+unter einer Minute oder fehlenden Werten steht `n.v.`.
+
+Zu den **Uhrzeiten**: In den gespeicherten Antworten liegen Starts deutscher
+Fluege zwischen 13 und 20 Uhr neben `UtcOffset` 1 oder 2. Das spricht fuer
+Ortszeit am Startplatz, ist aber vom Betreiber nicht dokumentiert.
+
+## Schutz vor falschen Fluegen
+
+- Nennen die Fluege einer Antwort unterschiedliche Vereine oder ist die Liste
+  nicht nach Datum sortiert, wird der ganze Abruf verworfen.
+- Ein Abruf gilt nur vollstaendig. Scheitert ein Teil, bleibt die vorherige
+  Liste mit ihrem Stand stehen und der Fehler erscheint in einem
+  invertierten Balken; es gibt keinen halb geladenen Flugtag.
+- Liefert der Dienst keinen Vereinsnamen, steht das auf der Seite, und es
+  erscheint der eigene Anzeigename oder die ID.
+- Wird eine Vereins-ID geaendert, verschwinden die Fluege des Vorgaengers
+  sofort; eine noch laufende Antwort fuer die alte ID wird weggeworfen.
+
+## Abruf, Grenzen und Speicher
+
+- Alle 30 Minuten je Verein, nach einem Fehler nach 5 Minuten, bei
+  belegtem Netzwerkdienst nach 15 Sekunden. Nur bei eingeschaltetem
+  Display, Internet und NTP-Uhrzeit, nie waehrend eines Updates.
+- **Eine kleine Anfrage je Abruf: 13 Fluege.** Weil der Dienst nach Tag und
+  Punkten absteigend sortiert, sind das die besten des letzten Flugtags; der
+  dreizehnte zeigt nur, ob es mehr als zwoelf gab, und wird nie angezeigt.
+  Dieselbe Antwort enthaelt auch die aelteren Fluege zum Auffuellen.
+- Liefert der Dienst weniger als verlangt, folgen weitere Anfragen hinter dem
+  Erhaltenen, hoechstens 16 und hoechstens zwei Minuten je Abruf. Endet das
+  nicht, gibt es eine Fehlermeldung und die vorherige Liste bleibt.
+- Antwort hoechstens 128 KiB, 5 s je Netzwerkschritt, 20 s je Anfrage,
+  hoechstens zwei Weiterleitungen, TLS mit dem vorhandenen Zertifikatsbuendel.
+- Keine neue Task und kein neuer Stack: der vorhandene Widget-Dienst stoesst
+  den Abruf an, HTTPS laeuft wie bei den Karten im Netzwerkdienst, der
+  dazwischen weiter Funkdaten weiterreicht.
+- Antwort, JSON-Auswertung und Fluglisten liegen **ausschliesslich im PSRAM**,
+  ohne Ausweichen in den internen Speicher. Ohne PSRAM gibt es eine
+  Fehlermeldung statt Fluegen.
+- Kein Seitenbild wird zwischengespeichert; es bleibt bei einem Bildspeicher.
+
+### Speicherbilanz
+
+Aus dem gebauten ESP32-S3-Programm, verglichen mit dem Vorgaenger
+flat.20 (`17c59f5`), der dafuer mit denselben Werkzeugen neu gebaut wurde.
+Das sind Werte aus der Programmdatei, **keine Messung am Geraet**:
+
+| Wo | flat.20 | flat.21 |
+|---|---|---|
+| Interner RAM, `.dram0.data` | 28.684 | 28.684 |
+| Interner RAM, `.dram0.bss` | 85.080 | **85.088** (+8: zwei Zeiger) |
+| Neue Task / neuer Stack | | keine |
+| PSRAM dauerhaft fuer DHV-XC | | **ein Block von 3.864 Bytes** (Einstellungen und beide Listen zu je 13 Fluegen) |
+| Display-Datenblock im PSRAM | 48.080 | 48.296 (+216: Seitenzahlen in drei Datenkopien) |
+
+Der DHV-XC-Block wird beim Start einmal belegt, gleich ob kein, ein oder
+zwei Vereine eingetragen sind; danach haelt die Funktion nichts weiter fest.
+Der Start meldet seine Groesse im seriellen Protokoll. Die Zahlen der
+Stackpruefung stehen in der README.
+
+Waehrend eines Abrufs kommen **voruebergehend, nur im PSRAM** hinzu:
+
+- eine zweite Liste (1.740 Bytes), bis sie die alte ersetzt,
+- die Antwort: so gross wie angekuendigt, hoechstens 131.072 Bytes; ohne
+  Laengenangabe wird dieser Hoechstwert reserviert,
+- der Arbeitsspeicher der JSON-Auswertung fuer die zwoelf benoetigten Felder.
+
+Im Test mit dem lokalen Server (13 Fluege, Antwort rund 26 kB) lagen auf dem
+Pruefrechner gleichzeitig hoechstens rund 40 kB ueber dem dauerhaften Block;
+der groesste einzelne Block war die Antwort mit rund 26 kB. Das ist ein Wert
+des Pruefrechners: Liste und Antwort sind auf dem ESP32 gleich gross, der
+JSON-Arbeitsspeicher nicht. **Nicht enthalten** sind TLS, WLAN,
+Netzwerkpuffer und die Zerstueckelung des Speichers am Geraet.
+
+Am Geraet schreibt die Station deshalb nach jedem Abruf eine Zeile ins
+serielle Protokoll: Zahl der Anfragen, groesste Antwort, freier interner
+Speicher vorher/nachher, dessen Tiefststand seit dem Start vorher/nachher,
+groesster freier interner Block und Tiefststand des PSRAM. Zusammen mit der
+vorhandenen stuendlichen Speicher- und Stackmeldung laesst sich daran ablesen,
+was ein Abruf wirklich kostet.
+
+## Sicherung
+
+Die beiden Vereins-IDs und Anzeigenamen gehoeren zur Konfigurationssicherung
+(`dhvClub1-2`, `dhvLabel1-2`) und haben eine eigene Speichergruppe `save_dhv`
+mit Bestaetigung erst nach dem Schreiben ins NVS. Aeltere Sicherungen ohne
+diese Felder lassen die eingestellten Vereine unveraendert. Fluglisten und
+Status sind keine Einstellungen und werden nicht gesichert.
 
 ## Anmeldung
 
-Nach den offiziellen Releaseinformationen gibt es Browseranmeldung mit
-XC- oder DHV-Serviceportal-Zugang und Verknuepfung der Mitgliedschaft.
-Eine fuer diese Firmware nutzbare, offiziell dokumentierte API-/OAuth-
-Autorisierung wurde **nicht** verifiziert. Falls oeffentliche Vereinsfluege
-nicht reichen, ist der naechste Schritt eine Betreiberanfrage nach einem
-erlaubten API-/Tokenweg, **nicht** ein Passwort im Chat, Sessioncookie-Export,
-Browser-Scraping oder Umgehung von Anmelde-/CAPTCHA-Schutz.
+Nach dem Quelltext der offiziellen Komponente ist fuer oeffentliche
+Vereinsfluege **keine Anmeldung noetig**. Es gibt in der Firmware kein
+Feld fuer XC-Zugangsdaten und keinen Anmeldeweg. Sollte der Dienst am Geraet
+eine Anmeldung verlangen, erscheint ein HTTP-Fehler; dann waere eine
+Freigabe durch den Betreiber der naechste Schritt, nicht ein Passwort im
+Geraet.
+
+## Pruefung mit lokalem Test-Server
+
+`tests/dhv_mock_api.py` ist ein kleiner HTTP-Server fuer den eigenen Rechner.
+Er nimmt genau die Anfrage des offiziellen Widgets an (Pfad, `navpars`,
+`clubid`), sortiert und blaettert wie verlangt und liefert erfundene Fluege
+mit allen Feldern, die oeffentliche Programme fuer diesen Dienst kennen.
+`tests/dhv_http_test.cpp` laesst den **unveraenderten Abruf-, Auswerte- und
+Blaetterteil der Firmware** ueber echte HTTP-Verbindungen dagegen laufen.
+Ersetzt ist nur die Uebertragung: statt per TLS zu `api.dhv.de` geht die
+Anfrage unverschluesselt an `127.0.0.1`. Adresse und Zertifikatspruefung der
+Firmware bleiben, wie sie sind; es gibt dafuer keine Einstellung.
+
+Geprueft wird dort unter anderem:
+
+- zwei Vereine mit eigener ID und getrennten Listen, ein Verein allein,
+- 6 / 7 / 12 Fluege am letzten Tag ergeben 1 / 2 / 2 Seiten, ohne aeltere Fluege,
+- 13 und 75 Fluege am letzten Tag: die besten zwoelf auf zwei Seiten, als
+  Auswahl gekennzeichnet, mit einer einzigen Anfrage,
+- ein Flug am letzten Tag wird mit fuenf aelteren ueber Monats- und
+  Jahresgrenzen aufgefuellt, jeder mit eigenem Datum,
+- ein Dienst, der nur 10 statt 13 Fluege je Anfrage liefert, wird
+  weitergelesen,
+- mehr als zwoelf Fluege in falscher Punktereihenfolge: Fehlermeldung statt
+  beliebiger zwoelf,
+- fehlende Werte bleiben `n.v.`, eine Antwort ohne Laengenangabe, eine
+  Weiterleitung per HTTPS,
+- HTTP-Fehler, kein JSON, zu grosse Antwort, haengender Dienst, ignorierter
+  Vereinsfilter, Fehlermeldung des Dienstes, Weiterleitung auf HTTP,
+  nicht erreichbarer Dienst: jeweils Fehlertext, alte Liste bleibt.
+
+Der Test-Server schreibt jede Anfrage mit; der Test vergleicht Pfad, Host,
+Sortierung, Seitengroesse, Vereins-ID je Anfrage und dass keine Cookies oder
+Zugangsdaten gesendet werden.
+
+**Was das nicht belegt:** dass `api.dhv.de` erreichbar ist, heute so
+antwortet, keine Anmeldung verlangt, die Felder dieselbe Bedeutung haben
+und wie viel interner Speicher beim echten TLS-Abruf frei bleibt.
+
+## Was am Geraet zu pruefen bleibt
+
+1. Kommt mit der eigenen Vereins-ID eine Antwort, und stimmt der Vereinsname?
+2. Stimmen Flugtag, Anzahl und Reihenfolge mit der DHV-XC-Seite ueberein?
+3. Sind Start-/Landezeiten Ortszeit, und passen Strecke und Dauer?
+4. Bleiben Funkempfang und freier interner Speicher waehrend eines Abrufs
+   unveraendert? Dafuer gibt es keine Messung.

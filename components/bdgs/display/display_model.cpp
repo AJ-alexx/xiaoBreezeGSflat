@@ -63,7 +63,8 @@ static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
   const auto& config = snapshot.config.widgets;
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   const int ogn = manualOgnPage(snapshot) ? 1 : 0;
-  WidgetPage page = widgetPage(config, 0, 0, ogn);
+  const int dhv = dhvPageCount(snapshot.dhv);
+  WidgetPage page = widgetPage(config, 0, 0, ogn, dhv);
   const int contentPages = page.kind == DisplayPageKind::Empty ? 0 : page.pages;
   const int pages = contentPages+2;
   const int index = selected % pages;
@@ -74,7 +75,7 @@ static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
     page = WidgetPage();
     page.kind = DisplayPageKind::Status;
   } else {
-    page = widgetPage(config, 0, uint32_t(index-1)*interval, ogn);
+    page = widgetPage(config, 0, uint32_t(index-1)*interval, ogn, dhv);
   }
   page.index = index;
   page.pages = pages;
@@ -85,7 +86,9 @@ static WidgetPage receptionDisplayPage(const Snapshot& snapshot, uint32_t elapse
   const int radar = snapshot.targetCount ? radarPageCount(snapshot) : 0;
   WidgetPage page;
   page.pages = radar+snapshot.ognCount;
-  if (!page.pages) return widgetPage(snapshot.config.widgets, 0, snapshot.elapsedMs);
+  // Club flights rotate only while nothing is received; reception stays radar + OGN.
+  if (!page.pages) return widgetPage(snapshot.config.widgets, 0, snapshot.elapsedMs, 0,
+                                     dhvPageCount(snapshot.dhv));
   const uint32_t interval = std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
   page.kind = page.index < radar ? DisplayPageKind::Radar : DisplayPageKind::Ogn;
@@ -119,7 +122,7 @@ static int manualPageIndex(const Snapshot& snapshot, const WidgetPage& page) {
   for (int i = 0; i < pages; ++i) {
     const auto candidate = manualDisplayPage(snapshot, i);
     if (candidate.kind == page.kind && candidate.slots[0] == page.slots[0] &&
-        candidate.forecastView == page.forecastView) return i;
+        candidate.forecastView == page.forecastView && candidate.dhv == page.dhv) return i;
   }
   return 0;
 }
@@ -314,6 +317,8 @@ uint64_t displayPageKey(const Snapshot& snapshot, const Layout& layout) {
     key |= unsigned(cloudForecastDay(snapshot.forecast, snapshot.now));
   } else if (page.kind == DisplayPageKind::Ogn) {
     key |= unsigned(ognMapFavorite(snapshot)+1);
+  } else if (page.kind == DisplayPageKind::Dhv) {
+    key |= unsigned(page.dhv);
   }
   return key;
 }
