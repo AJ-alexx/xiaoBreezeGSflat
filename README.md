@@ -48,7 +48,8 @@ dem Radar bleiben unveraendert; die kleine OGN-Liste im Radar bleibt ebenfalls.
   Welche Orte beschriftet werden, bestimmt die OSM-Kartengestaltung; keine
   Vollstaendigkeit und nicht jeder kleine Ortsname ist auf Schwarz-Weiss lesbar.
 - Nummerierte Pilotenmarker entsprechen den Zeilen rechts. Der Kartenmittelpunkt
-  folgt einem Favoriten; dieser wechselt bei mehreren Favoriten jede Minute.
+  folgt einem Favoriten; dieser wechselt bei mehreren Favoriten jede Minute
+  OGN-Anzeigezeit (Radarphasen pausieren diesen Zaehler).
   Weitere frische Favoriten im Ausschnitt werden ebenfalls markiert.
   Ein Rahmen rechts kennzeichnet den gewaehlten Favoriten.
 - Pilotbewegung wird aus den **bereits empfangenen** OGN-Positionen lokal

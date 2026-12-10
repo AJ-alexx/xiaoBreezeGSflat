@@ -310,7 +310,8 @@ OpenStreetMap-Karte **direkt auf dem E-Paper**, rechts die Favoritenliste.
 Die Karte zeigt ca. 10 x 10 km, Nord oben, mit echten Ortsbeschriftungen
 (abhaengig von OSM und der Schwarz-Weiss-Lesbarkeit). Nummerierte Marker
 entsprechen den Listeneintraegen. Der eingerahmte Favorit ist der Mittelpunkt;
-bei mehreren frischen Favoriten wechselt dieser jede Minute. Weitere Piloten
+bei mehreren frischen Favoriten wechselt dieser jede Minute OGN-Anzeigezeit;
+Radarphasen pausieren den Zaehler, damit kein Favorit uebersprungen wird. Weitere Piloten
 im Ausschnitt werden ebenfalls markiert. Seitenwechsel und Tasten bleiben gleich.
 
 Internet, gueltige NTP-Uhrzeit und freier PSRAM sind erforderlich. Kacheln werden

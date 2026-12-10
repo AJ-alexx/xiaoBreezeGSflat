@@ -187,6 +187,24 @@ int main() {
     }
   }
   assert(!flat::favoriteMap(NAN, 8).valid && !flat::favoriteMap(90, 8).valid);
+  for (int interval : {30, 60, 120}) {
+    auto rotating = favorite();
+    rotating.targetCount = 1;
+    rotating.ognCount = flat::FAVORITES;
+    rotating.config.widgets.intervalSeconds = interval;
+    for (int i = 0; i < flat::FAVORITES; ++i) {
+      rotating.ognOrder[i] = i;
+      rotating.config.ogn[i].enabled = true;
+      rotating.ogn[i] = rotating.ogn[0];
+    }
+    unsigned seen = 0;
+    for (uint32_t t = 0; t < 1800000; t += 10000) {
+      rotating.elapsedMs = t;
+      if (flat::displayPage(rotating).kind == flat::DisplayPageKind::Ogn)
+        seen |= 1U << flat::ognMapFavorite(rotating);
+    }
+    assert(seen == (1U << flat::FAVORITES)-1);
+  }
   auto crossing = flat::favoriteMap(50, 179.999);
   assert(flat::mapContains(crossing, 50, -179.999));
 

@@ -100,7 +100,18 @@ WidgetPage displayPage(const Snapshot& snapshot) {
 
 int ognMapFavorite(const Snapshot& snapshot) {
   if (!snapshot.ognCount) return -1;
-  const int row = (snapshot.elapsedMs/60000) % snapshot.ognCount;
+  uint32_t elapsed = snapshot.elapsedMs;
+  if (snapshot.manualPage < 0) {
+    if (snapshot.receptionClock) elapsed = snapshot.receptionElapsedMs;
+    if (snapshot.targetCount) {
+      const uint32_t interval = std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds))*1000;
+      const uint32_t within = elapsed % (2*interval);
+      // Count OGN display time, not radar minutes: otherwise a 60-second
+      // radar/OGN cycle would permanently skip every second favorite.
+      elapsed = elapsed/(2*interval)*interval+(within > interval ? within-interval : 0);
+    }
+  }
+  const int row = (elapsed/60000) % snapshot.ognCount;
   const int index = snapshot.ognOrder[row];
   return index >= 0 && index < FAVORITES && snapshot.config.ogn[index].enabled &&
       ognFresh(snapshot.ogn[index], snapshot.now) ? index : -1;
