@@ -1007,7 +1007,7 @@ static void ognMap(Adafruit_GFX& g, const Snapshot& snapshot) {
     smallText(g, x+12, y+150, "Internet / NTP / PSRAM erforderlich");
   }
   g.drawRect(x-1, y-1, MAP_WIDTH+2, MAP_HEIGHT+2, BLACK);
-  smallText(g, x, 452, "(c) OpenStreetMap | openstreetmap.org/copyright", 1);
+  smallText(g, x, 452, "(c) OpenStreetMap-Mitwirkende | osm.org/copyright", 1);
   if (image.error[0]) {
     g.fillRect(x+3, y+MAP_HEIGHT-48, MAP_WIDTH-6, 18, WHITE);
     fitText(g, x+7, y+MAP_HEIGHT-44, image.error, MAP_WIDTH-14, 1);
