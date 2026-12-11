@@ -276,6 +276,7 @@ function handleMessage(data) {
   if (data.type === 'dhv_status') return onDhvStatus(data);
   if (data.type === 'sites_config') return onSitesConfig(data, false);
   if (data.type === 'sites_status') return onSitesStatus(data);
+  if (data.type === 'sites_selected') return onSitesSelected(data);
   if (data.type === 'sites_nearby') return onSitesNearby(data);
   if (data.type === 'sites_search') return onSitesSearch(data);
   if (data.type === 'sites_user') return onSitesUser(data);
@@ -1863,6 +1864,7 @@ const sitesUi = {
   checked: new Set(), favorites: new Set(),   // edited selection (numeric IDs)
   meta: new Map(),                             // id -> {name, km, kind, dir, lat, lon}
   nearby: [], nearbyTotal: null, nearbyLoading: false,
+  selectedGeneration: 0,
   pending: null,
 };
 
@@ -1970,7 +1972,10 @@ function renderSitesNearby() {
   const nearbyIds = new Set(sitesUi.nearby.map(e => e.id));
   const outside = [...sitesUi.checked].filter(id => !nearbyIds.has(id));
   if (outside.length) {
-    rows.push('<div class="section-title">Angehakt, derzeit ausserhalb des Umkreises (nicht beobachtet)</div>');
+    const label = sitesUi.nearby.length < sitesUi.nearbyTotal
+      ? 'Angehakt, noch nicht in der geladenen Umkreisliste'
+      : 'Angehakt, derzeit ausserhalb des Umkreises (nicht beobachtet)';
+    rows.push(`<div class="section-title">${label}</div>`);
     for (const id of outside) {
       const entry = sitesUi.meta.get(id) || { id, name: `Gelände ${id}`, kind: '?', dir: '' };
       const editable = typeof entry.lat === 'number' ? `<button type="button" data-site-edit="${id}">Bearbeiten</button>` : '';
@@ -2024,9 +2029,29 @@ function onSitesConfig(data, keepEdits) {
     renderSitesNearby();
     renderSitesFavorites();
   }
+  if (data.sitesEnabled !== undefined && connected) {
+    sitesUi.selectedGeneration = (sitesUi.selectedGeneration % 2147483647) + 1;
+    send({ cmd: 'sites_selected', offset: 0, generation: sitesUi.selectedGeneration });
+  }
   sitesUi.pending = null;
   onSitesStatus(data);
   if (data.msg) toast(data.msg);
+}
+
+function onSitesSelected(data) {
+  if (data.generation !== sitesUi.selectedGeneration) return;
+  if (data.sitesError) return toast(data.sitesError, 'error');
+  if (!Array.isArray(data.sitesList) || !Number.isInteger(data.sitesOffset) ||
+      !Number.isInteger(data.sitesTotal) ||
+      (data.sitesOffset < data.sitesTotal && !data.sitesList.length)) {
+    return toast('Geländeauswahl konnte nicht vollständig geladen werden.', 'error');
+  }
+  data.sitesList.forEach(sitesRemember);
+  renderSitesNearby();
+  renderSitesFavorites();
+  const next = data.sitesOffset + data.sitesList.length;
+  if (connected && next < data.sitesTotal)
+    send({ cmd: 'sites_selected', offset: next, generation: sitesUi.selectedGeneration });
 }
 
 function onSitesNearby(data) {

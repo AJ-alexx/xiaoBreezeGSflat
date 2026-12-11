@@ -14,7 +14,7 @@
 
 namespace {
 
-constexpr int NEARBY_PAGE = 40;   // settings list entries per request
+constexpr int NEARBY_PAGE = 20;   // settings list entries per request
 constexpr int SEARCH_LIMIT = 20;  // favorite search results per request
 
 struct SitesState {
@@ -323,8 +323,7 @@ void sitesReadStatus(JsonDocument& response) {
   xSemaphoreGive(mutex);
 }
 
-void sitesReadSettings(JsonDocument& response, double latitude, double longitude,
-                       bool stationValid) {
+void sitesReadSettings(JsonDocument& response) {
   sitesReadStatus(response);
   // Without the service nothing is reported: a backup must not claim "nothing watched".
   if (!state) return;
@@ -346,29 +345,38 @@ void sitesReadSettings(JsonDocument& response, double latitude, double longitude
   // requests so the frame stays well below the WebSocket limit.
   response["sitesUserCount"] = state->userDb.count;
   response["sitesUserMax"] = flat::SITES_USER_MAX;
-  // Resolved entries, nearest first, so the settings page can show names and
-  // distances without loading the whole database.
-  const auto emit = [&](const char* key, const uint32_t* ids, int count) {
-    Candidate list[flat::SITES_MAX_CHECKED];
-    int found = 0;
-    for (int i = 0; i < count && i < flat::SITES_MAX_CHECKED; ++i) {
-      const int index = flat::sitesEffectiveIndexById(ids[i]);
-      if (index < 0) continue;
-      const flat::EffectiveSite site = flat::sitesEffectiveByIndex(index);
-      list[found].index = index;
-      list[found].km = stationValid
-          ? flat::siteDistanceKm(latitude, longitude, site.latE6 / 1e6, site.lonE6 / 1e6)
-          : 0;
-      ++found;
-    }
-    std::sort(list, list + found, candidateBefore);
-    JsonArray entries = response[key].to<JsonArray>();
-    for (int i = 0; i < found; ++i)
-      describeSite(entries.add<JsonObject>(), flat::sitesEffectiveByIndex(list[i].index),
-                   list[i].km, stationValid, config);
+  xSemaphoreGive(mutex);
+}
+
+void sitesSelected(JsonVariantConst request, JsonDocument& response,
+                   double latitude, double longitude, bool stationValid) {
+  if (!state) { response["sitesError"] = "Fluggelaende nicht verfuegbar (PSRAM / NVS)."; return; }
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  const flat::SitesSelection& config = state->selection;
+  Candidate list[flat::SITES_MAX_ACTIVE];
+  int found = 0;
+  const auto add = [&](uint32_t id) {
+    const int index = flat::sitesEffectiveIndexById(id);
+    if (index < 0) return;
+    for (int i = 0; i < found; ++i) if (list[i].index == index) return;
+    const flat::EffectiveSite site = flat::sitesEffectiveByIndex(index);
+    list[found].index = index;
+    list[found].km = stationValid
+        ? flat::siteDistanceKm(latitude, longitude, site.latE6 / 1e6, site.lonE6 / 1e6) : 0;
+    ++found;
   };
-  emit("sitesCheckedInfo", config.checked, config.checkedCount);
-  emit("sitesFavoritesInfo", config.favorites, config.favoriteCount);
+  for (int i = 0; i < config.checkedCount; ++i) add(config.checked[i]);
+  for (int i = 0; i < config.favoriteCount; ++i) add(config.favorites[i]);
+  std::sort(list, list + found, candidateBefore);
+  int offset = request["offset"].is<int>() ? request["offset"].as<int>() : 0;
+  offset = std::max(0, std::min(offset, found));
+  response["sitesTotal"] = found;
+  response["sitesOffset"] = offset;
+  response["generation"] = request["generation"].as<uint32_t>();
+  JsonArray entries = response["sitesList"].to<JsonArray>();
+  for (int i = offset; i < found && i < offset + NEARBY_PAGE; ++i)
+    describeSite(entries.add<JsonObject>(), flat::sitesEffectiveByIndex(list[i].index),
+                 list[i].km, stationValid, config);
   xSemaphoreGive(mutex);
 }
 

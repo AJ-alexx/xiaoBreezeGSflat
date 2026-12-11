@@ -69,7 +69,7 @@ bool save(JsonDocument& request, char* error, size_t size) {
 void checkDefaultsAndValidation() {
   sitesBegin(true);
   JsonDocument settings;
-  sitesReadSettings(settings, LAT, LON, true);
+  sitesReadSettings(settings);
   assert(settings["sitesEnabled"] == true);
   assert(settings["sitesRadius"] == 30);
   assert(settings["sitesLimitsConfigured"] == false);
@@ -107,7 +107,7 @@ void checkDefaultsAndValidation() {
   assert(save(request, error, sizeof(error)));
 
   JsonDocument saved;
-  sitesReadSettings(saved, LAT, LON, true);
+  sitesReadSettings(saved);
   assert(saved["sitesLimitsConfigured"] == true);
   assert(saved["sitesMinWind"].as<float>() == 10);
   assert(saved["sitesMaxWind"].as<float>() == 40);
@@ -140,24 +140,26 @@ void checkSelectionPersistenceAndInfo() {
   assert(save(request, error, sizeof(error)));
 
   JsonDocument settings;
-  sitesReadSettings(settings, LAT, LON, true);
+  sitesReadSettings(settings);
   assert(settings["sitesChecked"].size() == 2);
   assert(settings["sitesFavorites"].size() == 1);
-  // Resolved info lists are nearest first with name, kind and distance.
-  const auto info = settings["sitesCheckedInfo"];
-  assert(info.size() == 2);
-  assert(info[0]["id"].as<uint32_t>() == (km(nearest) < km(second) ? nearId : secondId));
+  // Descriptions are paged separately, nearest first, including favorites.
+  JsonDocument selectedRequest, selectedResponse;
+  selectedRequest["generation"] = 42;
+  sitesSelected(selectedRequest.as<JsonVariantConst>(), selectedResponse, LAT, LON, true);
+  const auto info = selectedResponse["sitesList"];
+  assert(info.size() == 3 && selectedResponse["generation"] == 42);
+  assert(info[0]["id"].as<uint32_t>() == nearId);
   assert(!strcmp(info[0]["name"].as<const char*>(), flat::kSiteDb[nearest].name));
   assert(info[0]["checked"] == true && info[0]["favorite"] == false);
   assert(info[0]["km"].as<double>() <= info[1]["km"].as<double>());
-  const auto favorites = settings["sitesFavoritesInfo"];
-  assert(favorites.size() == 1 && favorites[0]["favorite"] == true);
-  assert(favorites[0]["km"].as<double>() > 100);
+  assert(info[2]["id"].as<uint32_t>() == farId && info[2]["favorite"] == true);
+  assert(info[2]["km"].as<double>() > 100);
 
   // Survives a restart (NVS), limits kept when a backup omits them.
   sitesBegin(false);
   JsonDocument reloaded;
-  sitesReadSettings(reloaded, LAT, LON, true);
+  sitesReadSettings(reloaded);
   assert(reloaded["sitesChecked"].size() == 2);
   assert(reloaded["sitesFavorites"].size() == 1);
   assert(reloaded["sitesLimitsConfigured"] == true);
@@ -171,7 +173,7 @@ void checkSelectionPersistenceAndInfo() {
   withoutLimits["sitesFavorites"].to<JsonArray>().add(farId);
   assert(save(withoutLimits, error, sizeof(error)));
   JsonDocument after;
-  sitesReadSettings(after, LAT, LON, true);
+  sitesReadSettings(after);
   assert(after["sitesLimitsConfigured"] == true);  // an older backup keeps them
   assert(after["sitesMinWind"].as<float>() == 10);
 }
@@ -194,12 +196,12 @@ void checkNearbyAndSearch() {
     assert(list[i - 1]["km"].as<double>() <= list[i]["km"].as<double>());
 
   // Paging: the second page starts where the first ended.
-  if (total > 40) {
+  if (total > 20) {
     JsonDocument paged, pagedResponse;
-    paged["offset"] = 40;
+    paged["offset"] = 20;
     sitesNearby(paged.as<JsonVariantConst>(), pagedResponse, LAT, LON, true);
-    assert(pagedResponse["sitesOffset"] == 40);
-    assert(pagedResponse["sitesList"].size() == size_t(std::min(total - 40, 40)));
+    assert(pagedResponse["sitesOffset"] == 20);
+    assert(pagedResponse["sitesList"].size() == size_t(std::min(total - 20, 20)));
   }
 
   // Search: partial names, case- and umlaut-tolerant, never phantom results.
@@ -337,6 +339,33 @@ void checkFullSelection() {
   char error[160];
   assert(save(request, error, sizeof(error)));
   sitesBegin(false);
+
+  JsonDocument settings;
+  sitesReadSettings(settings);
+  assert(settings["sitesChecked"].size() == flat::SITES_MAX_CHECKED);
+  assert(settings["sitesFavorites"].size() == flat::SITES_MAX_FAVORITES);
+  assert(measureJson(settings) < 2500);
+  bool seen[flat::SITES_MAX_ACTIVE] = {};
+  int received = 0;
+  while (received < count) {
+    JsonDocument pageRequest, page;
+    pageRequest["offset"] = received;
+    pageRequest["generation"] = 17;
+    sitesSelected(pageRequest.as<JsonVariantConst>(), page, lat, lon, true);
+    assert(page["sitesTotal"] == count && page["sitesOffset"] == received);
+    assert(page["generation"] == 17 && measureJson(page) < 8192);
+    JsonArrayConst entries = page["sitesList"].as<JsonArrayConst>();
+    assert(entries.size() > 0 && entries.size() <= 20);
+    for (JsonVariantConst entry : entries) {
+      int index = 0;
+      while (index < count && flat::kSiteDb[chosen[index]].id != entry["id"].as<uint32_t>())
+        ++index;
+      assert(index < count && !seen[index]);
+      seen[index] = true;
+      ++received;
+    }
+  }
+  assert(received == count);
 
   flat::Forecast forecast;
   forecast.available = true;
@@ -528,7 +557,7 @@ void checkDeleteAndImport() {
   assert(flat::sitesEffectiveCount() == effectiveBefore - 1);
   assert(nearbyTotal() == nearbyBefore - 1);
   JsonDocument settings;
-  sitesReadSettings(settings, LAT, LON, true);
+  sitesReadSettings(settings);
   assert(settings["sitesChecked"].size() == 1);
   assert(settings["sitesChecked"][0].as<uint32_t>() == keepId);
   assert(settings["sitesFavorites"].size() == 0);
@@ -540,7 +569,7 @@ void checkDeleteAndImport() {
   for (int i = 0; i < flat::sitesEffectiveCount(); ++i)
     assert(flat::sitesEffectiveByIndex(i).id != deleteId);
   JsonDocument reloaded;
-  sitesReadSettings(reloaded, LAT, LON, true);
+  sitesReadSettings(reloaded);
   assert(reloaded["sitesChecked"].size() == 1 && reloaded["sitesFavorites"].size() == 0);
   JsonDocument again, againOut;
   again["id"] = deleteId;

@@ -64,7 +64,7 @@ vm.createContext(context);
 vm.runInContext(SOURCE, context);
 // const/let bindings stay in the vm scope: fetch the needed references.
 const ctx = vm.runInContext(
-  "({ sitesUi, siteEditor, siteEditorOpen, onSitesNearby, onSitesSearch, onSiteDeleted })",
+  "({ sitesUi, siteEditor, siteEditorOpen, onSitesNearby, onSitesSearch, onSiteDeleted, onSitesSelected })",
   context);
 
 // Radius list delivered by the station: one unwatched base DHV record and
@@ -150,6 +150,27 @@ assert(messages.some(m => m.cmd === "delete_site" && m.id === 77));
 // A brand-new (unsaved) site has nothing to delete: button stays hidden.
 ctx.siteEditorOpen(null);
 assert.equal($("siteDeleteBtn").hidden, true);
+
+// Selected-site descriptions arrive in bounded pages. Ignore old requests,
+// fetch every following page and fill the favorite/outside metadata.
+ctx.sitesUi.selectedGeneration = 9;
+ctx.sitesUi.checked.add(81);
+ctx.sitesUi.favorites.add(82);
+ctx.onSitesSelected({ generation: 8, sitesOffset: 0, sitesTotal: 1,
+  sitesList: [{ id: 81, name: "Veraltet" }] });
+assert(!ctx.sitesUi.meta.has(81));
+const pagesBefore = messages.length;
+ctx.onSitesSelected({ generation: 9, sitesOffset: 0, sitesTotal: 2,
+  sitesList: [{ id: 81, name: "Hang", kind: "Hangstart", dir: "N", lat: 48, lon: 9 }] });
+assert.equal(ctx.sitesUi.meta.get(81).name, "Hang");
+assert.equal(JSON.stringify(messages[pagesBefore]),
+  JSON.stringify({ cmd: "sites_selected", offset: 1, generation: 9 }));
+ctx.onSitesSelected({ generation: 9, sitesOffset: 1, sitesTotal: 2,
+  sitesList: [{ id: 82, name: "Favorit", kind: "Hangstart", dir: "S", lat: 47, lon: 10 }] });
+assert($("sitesFavoritesList").innerHTML.includes("Favorit"));
+assert.equal(messages.length, pagesBefore + 1);
+ctx.onSitesSelected({ generation: 9, sitesOffset: 0, sitesTotal: 1, sitesList: [] });
+assert(toasts.some(t => t.includes("nicht vollständig geladen")));
 
 console.log("sites web delete tests passed");
 '''

@@ -838,7 +838,10 @@ Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 - **Seite anzeigen** schaltet die Seite im Wechsel ein oder aus.
 - **Umkreis** (5-100 km, Standard 30 km) bestimmt, welche Gelaende zur
   Auswahl stehen. Anfangs ist **kein Gelaende angehakt** - beobachtet wird
-  nur, was ausdruecklich angekreuzt wurde.
+  nur, was ausdruecklich angekreuzt wurde. Die Umkreisliste wird in
+  Abschnitten geladen; mit **Mehr laden** erscheinen weitere Eintraege.
+  Gespeicherte Auswahlen und Favoriten werden ebenfalls abschnittsweise
+  nachgeladen.
 - **Favoriten ausserhalb des Umkreises** findet man ueber die
   **Namenssuche**: Teil des Namens eintippen, echten Datenbanktreffer
   auswaehlen, uebernehmen. Freitext ohne Treffer legt nie ein neues Gelaende

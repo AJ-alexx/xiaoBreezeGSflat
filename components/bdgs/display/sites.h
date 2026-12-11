@@ -10,10 +10,12 @@
 void sitesBegin(bool resetSettings);
 void sitesRead(flat::SitesView& view, double latitude, double longitude,
                bool stationValid, const flat::Forecast& forecast);
-void sitesReadSettings(JsonDocument& response, double latitude, double longitude,
-                       bool stationValid);
+void sitesReadSettings(JsonDocument& response);
 void sitesReadStatus(JsonDocument& response);
 bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize);
+// Paged descriptions of the saved selection, including outside favorites.
+void sitesSelected(JsonVariantConst request, JsonDocument& response,
+                   double latitude, double longitude, bool stationValid);
 // Paged nearest-first list of database sites within the radius (settings UI).
 void sitesNearby(JsonVariantConst request, JsonDocument& response,
                  double latitude, double longitude, bool stationValid);

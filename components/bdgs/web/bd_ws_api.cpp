@@ -678,12 +678,7 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     resp["authRequired"] = bd_auth_required();
     displayReadSettings(resp);
     dhvReadSettings(resp);
-    {
-      settings_lock();
-      const double latitude = settings.latitude, longitude = settings.longitude;
-      settings_unlock();
-      sitesReadSettings(resp, latitude, longitude, flat::validPosition(latitude, longitude));
-    }
+    sitesReadSettings(resp);
     ntfyReadSettings(resp, allowed);
     reply(fd, resp);
     bd_ws_send(fd, bd_fwupdate_channels_json());
@@ -770,13 +765,21 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
       displaySitesChanged();
       response["type"] = "sites_config";
       response["msg"] = "Fluggelaende-Einstellungen gespeichert";
-      settings_lock();
-      const double latitude = settings.latitude, longitude = settings.longitude;
-      settings_unlock();
-      sitesReadSettings(response, latitude, longitude, flat::validPosition(latitude, longitude));
+      sitesReadSettings(response);
     }
     reply(fd, response);
     save_result(fd, doc, saved, saved ? nullptr : error);
+  }
+
+  else if (strcmp(cmd, "sites_selected") == 0) {
+    JsonDocument response;
+    response["type"] = "sites_selected";
+    settings_lock();
+    const double latitude = settings.latitude, longitude = settings.longitude;
+    settings_unlock();
+    sitesSelected(doc.as<JsonVariantConst>(), response, latitude, longitude,
+                  flat::validPosition(latitude, longitude));
+    reply(fd, response);
   }
 
   // Read-only: database sites around the station for the checkbox list.

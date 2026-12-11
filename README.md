@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.30-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.31-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -46,6 +46,17 @@ Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
 
+## flat.31: grosse Geländeauswahl und Seitenwechsel
+
+Gespeicherte Auswahlen bleiben auch bei 120 Umkreisgelaenden und 24 Favoriten
+unter dem WebSocket-Limit: Die Konfiguration enthaelt die IDs, die zugehoerigen
+Namen und Details werden in kleinen Seiten nachgeladen. Auch die Umkreisliste
+wird in kleineren Seiten uebertragen. Aendert sich waehrend des Startbilds der
+Seitenplan, wird die angehaltene Rotation wieder freigegeben.
+
+Bis zum neuen Firmware-Build enthaelt das eingecheckte USB-Image noch flat.30
+und damit diese beiden Korrekturen nicht.
+
 ## flat.30: Startbild und Verweildauer der Fluggeländeseite
 
 Das Startbild folgt ausschliesslich den tatsaechlich fuer heute angezeigten
@@ -65,8 +76,8 @@ protokolliert `sites` jetzt freien/minimalen/groessten internen Heap und
 PSRAM sowie die Stack-Watermark des E-Paper-Tasks. Die Minima gelten seit
 dem Start, nicht nur fuer diese Seite.
 
-Das eingecheckte USB-Komplettimage enthaelt flat.30; beim Flashen werden
-gespeicherte Einstellungen geloescht. Vorher eine Sicherung exportieren.
+Beim Flashen des USB-Komplettimages werden gespeicherte Einstellungen
+geloescht. Vorher eine Sicherung exportieren.
 
 ## testneobeta2: ruhige OGN-Karte direkt auf dem E-Paper
 

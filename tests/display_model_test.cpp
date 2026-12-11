@@ -343,6 +343,35 @@ static void checkSitesPageTimer() {
   frame.manualPage = 0;
   timer.update(frame, 44000);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
+
+  // Changing the page plan during the intro must not freeze rotation.
+  for (int scenario = 0; scenario < 3; ++scenario) {
+    Snapshot changed;
+    changed.config.enabled = true;
+    changed.config.widgets.intervalSeconds = 10;
+    changed.config.widgets.forecast = false;
+    changed.config.widgets.clock = true;
+    changed.sites.enabled = true;
+    SitesPageTimer clock;
+    clock.update(changed, 1000);
+    assert(displayPage(changed).kind == DisplayPageKind::Sites);
+    if (scenario == 0) {
+      changed.sites.enabled = false;
+      changed.config.widgets.slots[0].station = 123;
+    }
+    if (scenario == 1) changed.config.widgets.slots[0].station = 123;
+    if (scenario == 2) {
+      // Move the held position away from Sites with a new interval and plan.
+      changed.config.widgets.forecast = true;
+      changed.config.widgets.intervalSeconds = 15;
+    }
+    clock.update(changed, 3000);
+    assert(displayPage(changed).kind != DisplayPageKind::Sites);
+    const auto first = displayPage(changed);
+    clock.update(changed, 19000);
+    assert(displayPage(changed).kind != first.kind ||
+           displayPage(changed).index != first.index);
+  }
 }
 
 int main() {

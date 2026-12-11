@@ -157,6 +157,12 @@ void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
     return;
   }
   const bool sites = displayPage(snapshot).kind == DisplayPageKind::Sites;
+  if (pending_ && !sites) {
+    offset_ += now - started_;
+    pending_ = false;
+    snapshot.widgetElapsedMs = now - offset_;
+    inSites_ = false;
+  }
   if (sites && !inSites_ && !snapshot.notice.visible) {
     const uint32_t interval =
         std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds)) * 1000u;
