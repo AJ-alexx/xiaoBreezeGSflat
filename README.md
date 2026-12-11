@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.27-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.28-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -32,7 +32,9 @@ Fluege anzeigt. Das Seitenlayout von flat.23, das Werbebild von flat.24,
 die schnellere OGN-Karte, die OGN-Dashboardkarte und der verschobene
 Werbeschalter von flat.25, das Karten-Vorladen und das 525-ms-Klickfenster
 von flat.26 sowie die Fluggelaende-Datenbank, die Seite
-**Windprognose & Fluggelände** und das Startbild von flat.27
+**Windprognose & Fluggelände** und das Startbild von flat.27 und der
+Gelaende-Editor samt neuem Seitenlayout und vollstaendiger
+Konfigurationssicherung von flat.28
 sind am Board noch nicht gesehen; Heap und Dauerbetrieb sind nicht gemessen.
 Die Hardware ist nicht mit dieser Buildumgebung verbunden.
 `main`, `neobeta`, `newbeta` und `testneobeta` bleiben unveraendert.
@@ -239,6 +241,58 @@ WLAN zuletzt. Erfolg erst nach Ruecklesevergleich, nicht bereits nach
 Websocket-Versand. Nach Verbindungsabbruch kann der Import teilweise
 angewendet sein: neu verbinden/pruefen und ggf. erneut importieren.
 Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
+
+## flat.28: Gelaende-Editor mit Loeschen, neues Seitenlayout, komplette Sicherung
+
+- **Gelaende-Editor in der Karte "Fluggelände".** Jedes der 982 eingebauten
+  Gelaende laesst sich vollstaendig bearbeiten (UTF-8-Name, Breite/Laenge,
+  Hangstart/Schleppgelaende, Startrichtungs-Sektoren); eigene Gelaende
+  lassen sich neu anlegen und sind sofort echte Datenbankzeilen fuer Suche,
+  Umkreisliste, Beobachtung und Prognoseabgleich. Die Gelaende-ID ist die
+  Identitaet und bleibt bei jeder Aenderung erhalten; neue Gelaende bekommen
+  dauerhafte, kollisionsfreie IDs, die nie wiederverwendet werden. Die
+  Basisdatenbank im Flash bleibt schreibgeschuetzt; gespeichert wird ein
+  Overlay (bis zu 200 geaenderte, eigene oder geloeschte Gelaende) **atomar
+  im NVS-Namespace `flat_sites`**: erst der bestaetigte Schreibvorgang
+  aendert den wirksamen Datenbestand, Fehler (auch "Speicher voll") lassen
+  den alten Stand mit klarer Meldung unangetastet. Grosse Arbeitspuffer
+  liegen im PSRAM, nicht im internen RAM.
+- **Gelaende loeschen.** Der Editor loescht einzelne Gelaende nach einer
+  Rueckfrage mit Gelaendenamen dauerhaft aus dem wirksamen Datenbestand:
+  eingebaute Gelaende ueber eine persistente Loeschmarke (die
+  Flash-Datenbank bleibt unveraendert), eigene Gelaende behalten ihre ID als
+  Loeschmarke, damit alte Verweise nie an ein anderes Gelaende binden.
+  Geloeschte Gelaende verschwinden sofort aus Suche, Umkreisliste,
+  Beobachtung, Favoriten und von der Displayseite; die gespeicherte Auswahl
+  wird mit bereinigt. Wiederherstellen nur ueber den Import einer aelteren
+  Sicherung.
+- **Seite "Windprognose & Fluggelände" im Wetterbericht-Stil.** Drei
+  Tagesspalten (heute/morgen/uebermorgen) mit je drei Zeitbaendern
+  (FRUEH 8, MITTAG 12, ABEND 18 Uhr), pro Band Windrichtung und
+  `Mittel/Boee` km/h der exakten Stunde. Treffer stehen mit fettem Namen und
+  echter Entfernung (naechstes zuerst, sortiert nach ungerundeter Distanz)
+  samt Kompassring des zugelassenen Startsektors (Norden fest oben, keine
+  Buchstaben am Ring). Ein duenner Pfeil ganz ausserhalb des Rings auf der
+  **Wind-kommt-aus**-Seite endet mit der Spitze am Ring und zeigt nach
+  innen; er folgt dem **exakten Gradwert der Prognose** und rastet nicht auf
+  Himmelsrichtungen ein. Passt nicht alles in die Uebersicht, bekommt jeder
+  Tag eine eigene Seite mit denselben Baendern, bei Bedarf nummerierte
+  Teilseiten ("Teil 1/2") - jedes passende Gelaende erscheint, nichts wird
+  stillschweigend gekappt. Das Startbild erscheint nur beim Betreten des
+  Bereichs. Leere Stunden nennen weiterhin den Grund; die Fusszeile
+  (regionaler Vergleich, keine Flugfreigabe) bleibt.
+- **Konfigurationssicherung jetzt wirklich komplett.** Export/Import
+  umfassen zusaetzlich den ganzen eigenen Gelaende-Datenbestand
+  (bearbeitete eingebaute, selbst angelegte und geloeschte Gelaende samt
+  Loeschmarken), seitenweise uebertragen und beim Import erst nach dem
+  letzten Teil in einem Schritt uebernommen - vor der
+  Beobachtungsauswahl, damit eigene IDs beim Wiederherstellen existieren.
+  Ein Import kann geloeschte Gelaende nicht versehentlich wiederbeleben.
+  Alte Sicherungen ohne den neuen Abschnitt bleiben gueltig und lassen den
+  Gelaende-Datenbestand unangetastet; fehlerhafte Abschnitte werden vor dem
+  ersten Schreiben abgelehnt.
+- Keine Aenderung an Funkprotokollen, Radar, Widgets, OGN-Karte samt
+  Vorladen, DHV-XC, ntfy, Werbebild, Klickfenster oder Partitionslayout.
 
 ## flat.27: Fluggelaende-Datenbank, Windprognose & Fluggelände, Startbild
 
@@ -620,12 +674,16 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.27-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
-liegt direkt im Repository unter `firmware/usb/`. Es enthaelt die neue
-Fluggelaende-Datenbank aus der DHV-CSV samt der E-Paper-Seite
-**Windprognose & Fluggelände** mit fuenfsekuendigem Startbild, den
+Das fertig gebaute [USB-Testimage flat.28-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+liegt direkt im Repository unter `firmware/usb/`. Es enthaelt den neuen
+**Gelaende-Editor** (bearbeiten, anlegen, loeschen - persistent im NVS),
+das neue dreispaltige Seitenlayout der E-Paper-Seite
+**Windprognose & Fluggelände** mit Zeitbaendern, Kompassring und
+exakt-gradgenauem Windpfeil, die um den Gelaende-Datenbestand erweiterte
+Konfigurationssicherung, dazu die
+Fluggelaende-Datenbank aus der DHV-CSV samt fuenfsekuendigem Startbild, den
 Einstellungsbereich **Fluggelände** (Umkreis, Gelaendeauswahl, Namenssuche,
-Windgrenzen), dazu weiterhin das
+Windgrenzen), weiterhin das
 Karten-Vorladen im Hintergrund samt Nachbarkachelring fuer schnelles
 Nachzentrieren, das 525-ms-Mehrfachklickfenster des Seiten-Tasters, die
 schnellere Kartenladung (alle fehlenden Kacheln einer Ansicht ueber eine
@@ -646,9 +704,10 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.27-testneobeta2** im
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.28-testneobeta2** im
 GitHub-Actions-Workflow des Repositories gebaut.
-Quellstand des mitgelieferten Images: Commit `572d536` (flat.26: `868d83a`);
+Quellstand des mitgelieferten Images: siehe Publikationscommit (flat.27:
+`572d536`, flat.26: `868d83a`);
 der folgende Publikationscommit enthaelt nur Image, Pruefsumme und diese
 Angaben.
 Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
@@ -657,10 +716,14 @@ GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
 Auch der Python-Constraints-Server war nicht erreichbar; die Python-
 Buildwerkzeuge wurden ohne diesen externen Constraints-Abgleich installiert.
 Es wurden keine Firmware-Abhaengigkeitsversionen im Projekt geaendert.
-Alle **65 Host-Tests** einschliesslich der vier neuen Fluggelaende-Tests
+Alle **65 Host-Tests** einschliesslich der erweiterten Fluggelaende-Tests
 (deterministische CSV-Konvertierung gegen die eingecheckte Datenbank samt
 Byte-Pruefung des Original-Uploads, Sektor-/Richtungs-/Grenzwertmodell,
-NVS-Persistenz/Suche/Cache gegen die echte Datenbank, Seitenrendering mit
+NVS-Persistenz/Suche/Cache gegen die echte Datenbank, Editor-Speichern/
+Anlegen/Loeschen mit Neustart-Persistenz, Loeschmarken, ID-Vergabe,
+Kapazitaets- und NVS-Fehlerpfaden, atomarem Overlay-Import sowie
+Seitenrendering des neuen Layouts mit Kompass-Sektoren, exakt-gradgenauem
+Windpfeil (60- vs. 75-Grad-Beispiel statt Einrasten), Ueberlauf-Teilseiten und
 Startbild-Ablauf) und der sieben DHV-XC-Tests (Anfrage
 zeichengenau wie die offizielle Komponente, langsame und ausbleibende
 Antworten, Verbindungsfehler,

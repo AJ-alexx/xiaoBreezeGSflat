@@ -88,6 +88,7 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
     page.kind = DisplayPageKind::Ogn;
   } else if (page.index >= sitesFirst && sitesPages) {
     page.kind = DisplayPageKind::Sites;
+    page.sites = page.index-sitesFirst;
   } else if (config.forecast) {
     const int index = page.index-widgetPages;
     if (index < forecastPages) {

@@ -278,6 +278,13 @@ function handleMessage(data) {
   if (data.type === 'sites_status') return onSitesStatus(data);
   if (data.type === 'sites_nearby') return onSitesNearby(data);
   if (data.type === 'sites_search') return onSitesSearch(data);
+  if (data.type === 'sites_user') return onSitesUser(data);
+  if (data.type === 'site_saved') return onSiteSaved(data);
+  if (data.type === 'site_deleted') return onSiteDeleted(data);
+  if (data.type === 'site_error') {
+    setText('siteEditStatus', data.error || 'Speichern fehlgeschlagen.');
+    return toast(data.error || 'Speichern fehlgeschlagen.', 'error');
+  }
   if (data.repeat) return onRepeatLive(data.repeat);
   if (Array.isArray(data.weather)) return data.weather.forEach(onWeather);
   if (Array.isArray(data.tracking)) return data.tracking.forEach(onTracking);
@@ -1934,7 +1941,8 @@ function sitesEntryHtml(entry, extra) {
   const dir = entry.dir && entry.dir !== 'keine Angabe' ? `Start ${entry.dir}` : 'keine Richtungsangabe';
   const km = typeof entry.km === 'number' ? `${entry.km.toFixed(1)} km | ` : '';
   const place = typeof entry.lat === 'number' ? ` | ${entry.lat.toFixed(4)}, ${entry.lon.toFixed(4)}` : '';
-  return `<span class="text">${esc(entry.name)}<small>${km}${esc(entry.kind)} | ${esc(dir)}${place}${extra || ''}</small></span>`;
+  const origin = entry.custom ? ' | eigenes Gelände' : entry.edited ? ' | geändert' : '';
+  return `<span class="text">${esc(entry.name)}<small>${km}${esc(entry.kind)} | ${esc(dir)}${place}${origin}${extra || ''}</small></span>`;
 }
 
 function renderSitesCounts() {
@@ -1979,6 +1987,7 @@ function renderSitesFavorites() {
   entries.sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity) || String(a.name).localeCompare(String(b.name)));
   container.innerHTML = entries.map(entry => `
     <div class="check">${sitesEntryHtml(entry)}
+      <button type="button" data-site-edit="${entry.id}">Bearbeiten</button>
       <button type="button" data-site-remove="${entry.id}">Entfernen</button></div>`).join('') ||
     '<p class="hint">Keine Favoriten ausgewählt.</p>';
   renderSitesCounts();
@@ -2050,6 +2059,7 @@ function onSitesSearch(data) {
   container.innerHTML = entries.map(entry => {
     const chosen = sitesUi.favorites.has(entry.id);
     return `<div class="check">${sitesEntryHtml(entry)}
+      <button type="button" data-site-edit="${entry.id}">Bearbeiten</button>
       <button type="button" data-site-add="${entry.id}"${chosen ? ' disabled' : ''}>${chosen ? 'Ausgewählt' : 'Hinzufügen'}</button></div>`;
   }).join('') + more;
 }
@@ -2063,6 +2073,11 @@ $('sitesNearbyList').addEventListener('change', (event) => {
 });
 
 $('sitesSearchResults').addEventListener('click', (event) => {
+  const editId = Number(event.target.dataset.siteEdit);
+  if (Number.isInteger(editId) && sitesUi.meta.has(editId)) {
+    $('sitesEditorDetails').open = true;
+    return siteEditorOpen(sitesUi.meta.get(editId));
+  }
   const id = Number(event.target.dataset.siteAdd);
   if (!Number.isInteger(id) || sitesUi.favorites.has(id)) return;
   if (sitesUi.favorites.size >= SITES_MAX_FAVORITES) {
@@ -2076,6 +2091,11 @@ $('sitesSearchResults').addEventListener('click', (event) => {
 });
 
 $('sitesFavoritesList').addEventListener('click', (event) => {
+  const editId = Number(event.target.dataset.siteEdit);
+  if (Number.isInteger(editId) && sitesUi.meta.has(editId)) {
+    $('sitesEditorDetails').open = true;
+    return siteEditorOpen(sitesUi.meta.get(editId));
+  }
   const id = Number(event.target.dataset.siteRemove);
   if (!Number.isInteger(id)) return;
   sitesUi.favorites.delete(id);
@@ -2112,6 +2132,178 @@ $('saveSitesBtn').addEventListener('click', () => {
     sitesUi.pending = null;
     toast(error.message, 'error');
   }
+});
+
+// ------------------------------------------------- sites: editor + new ----
+// Edits of base-database records and user-created sites. The station stores
+// them permanently (NVS) and merges them into the effective database used by
+// search, radius list, watch selection and the display recommendations.
+const SITE_SECTORS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO',
+  'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+const SITES_USER_MAX_DEFAULT = 200;
+const siteEditor = { id: null, userList: null, userTotal: null, userMax: SITES_USER_MAX_DEFAULT };
+
+$('siteEditDirs').innerHTML = SITE_SECTORS.map((name, i) =>
+  `<label class="check"><input type="checkbox" data-site-dir="${i}"><span class="text">${name}</span></label>`).join('');
+
+function siteDirsText(mask) {
+  if (!mask) return 'keine Angabe';
+  if (mask === 0xFFFF) return 'alle';
+  return SITE_SECTORS.filter((_, i) => mask & (1 << i)).join(' ');
+}
+
+function siteEditorOpen(entry) {
+  siteEditor.id = entry ? entry.id : null;
+  siteEditor.name = entry ? entry.name : '';
+  $('siteEditorTitle').textContent = entry
+    ? `Gelände bearbeiten: ${entry.name} (ID ${entry.id})` : 'Neues Gelände';
+  $('siteEditName').value = entry ? entry.name : '';
+  $('siteEditLat').value = entry && typeof entry.lat === 'number' ? entry.lat.toFixed(6) : '';
+  $('siteEditLon').value = entry && typeof entry.lon === 'number' ? entry.lon.toFixed(6) : '';
+  const kind = entry ? (entry.kindId !== undefined ? entry.kindId : entry.kind) : 1;
+  $('siteEditKind').value = String(Number(kind) === 0 ? 0 : 1);
+  const dirs = entry ? (entry.dirs || 0) : 0;
+  document.querySelectorAll('#siteEditDirs [data-site-dir]').forEach(box => {
+    box.checked = !!(dirs & (1 << Number(box.dataset.siteDir)));
+  });
+  setText('siteEditStatus', '');
+  $('siteDeleteBtn').hidden = !entry;
+  $('siteEditor').hidden = false;
+  $('siteEditName').focus();
+}
+
+function siteEditorPayload() {
+  const name = $('siteEditName').value.trim();
+  if (!name) throw new Error('Fluggelände: Name angeben.');
+  if (new TextEncoder().encode(name).length > 63) {
+    throw new Error('Fluggelände: Name zu lang (maximal 63 Bytes UTF-8).');
+  }
+  const lat = Number($('siteEditLat').value), lon = Number($('siteEditLon').value);
+  if ($('siteEditLat').value === '' || $('siteEditLon').value === '' ||
+      !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) {
+    throw new Error('Fluggelände: Breite -90..90 und Länge -180..180 Grad angeben.');
+  }
+  let dirs = 0;
+  document.querySelectorAll('#siteEditDirs [data-site-dir]').forEach(box => {
+    if (box.checked) dirs |= 1 << Number(box.dataset.siteDir);
+  });
+  const payload = { cmd: 'save_site', name, lat, lon, kind: Number($('siteEditKind').value), dirs };
+  if (siteEditor.id) payload.id = siteEditor.id;
+  return payload;
+}
+
+function renderSitesUser() {
+  const container = $('sitesUserList');
+  setText('sitesEditorCount', siteEditor.userTotal === null ? '' :
+    `${siteEditor.userTotal} / ${siteEditor.userMax}`);
+  if (siteEditor.userList === null) {
+    container.innerHTML = '<p class="hint">Liste öffnet sich nach dem Verbinden.</p>';
+    return;
+  }
+  container.innerHTML = siteEditor.userList.map((entry, i) => entry.del ? `
+    <div class="check"><span class="text">Gelöschtes Gelände<small>${entry.custom ? 'Eigenes Gelände' : 'DHV-Datenbank-Eintrag'} |
+      dauerhaft entfernt, Wiederherstellen nur über Sicherungs-Import | ID ${entry.id}</small></span></div>` : `
+    <div class="check"><span class="text">${esc(entry.name)}<small>${entry.custom ? 'Eigenes Gelände' : 'Geänderter Datenbank-Eintrag'} |
+      ${entry.kind === 1 ? 'Hangstart' : 'Schleppgelände'} | Start ${esc(siteDirsText(entry.dirs))} |
+      ${entry.lat.toFixed(4)}, ${entry.lon.toFixed(4)} | ID ${entry.id}</small></span>
+      <button type="button" data-site-edit-user="${i}">Bearbeiten</button></div>`).join('') ||
+    '<p class="hint">Noch keine geänderten oder eigenen Gelände gespeichert.</p>';
+}
+
+function sitesUserRequest(offset) {
+  if (!connected) return;
+  send({ cmd: 'sites_user', offset: offset || 0 });
+}
+
+function onSitesUser(data) {
+  if (data.sitesError) {
+    $('sitesUserList').innerHTML = `<p class="hint">${esc(data.sitesError)}</p>`;
+    return;
+  }
+  const entries = data.sitesUserDb || [];
+  if (!data.sitesUserOffset) siteEditor.userList = entries;
+  else siteEditor.userList = siteEditor.userList.slice(0, data.sitesUserOffset).concat(entries);
+  siteEditor.userTotal = data.sitesUserTotal ?? entries.length;
+  siteEditor.userMax = data.sitesUserMax ?? siteEditor.userMax;
+  if (siteEditor.userList.length < siteEditor.userTotal) sitesUserRequest(siteEditor.userList.length);
+  else renderSitesUser();
+}
+
+function onSiteSaved(data) {
+  if (data.site) sitesRemember(data.site);
+  if (data.sitesUserMax) siteEditor.userMax = data.sitesUserMax;
+  $('siteEditor').hidden = true;
+  siteEditor.id = null;
+  if (data.msg) toast(data.msg);
+  // Refresh everything that shows effective-database entries.
+  sitesUserRequest(0);
+  if (sitesUi.nearbyTotal !== null) sitesRequestNearby(0);
+  send({ cmd: 'sites_status' });
+  renderSitesFavorites();
+}
+
+function onSiteDeleted(data) {
+  const id = data.sitesDeletedId;
+  if (data.sitesUserMax) siteEditor.userMax = data.sitesUserMax;
+  if (Number.isInteger(id)) {
+    // The station already dropped the ID from its stored selection; mirror
+    // that locally so no stale row or checkmark survives the delete.
+    sitesUi.checked.delete(id);
+    sitesUi.favorites.delete(id);
+    sitesUi.meta.delete(id);
+    sitesUi.nearby = sitesUi.nearby.filter(entry => entry.id !== id);
+  }
+  $('siteEditor').hidden = true;
+  siteEditor.id = null;
+  $('sitesSearchResults').innerHTML =
+    '<p class="hint">Gelände gelöscht - Suche bei Bedarf erneut ausführen.</p>';
+  if (data.msg) toast(data.msg);
+  sitesUserRequest(0);
+  if (sitesUi.nearbyTotal !== null) sitesRequestNearby(0);
+  send({ cmd: 'sites_status' });
+  renderSitesNearby();
+  renderSitesFavorites();
+}
+
+$('sitesUserList').addEventListener('click', (event) => {
+  const index = Number(event.target.dataset.siteEditUser);
+  if (!Number.isInteger(index) || !siteEditor.userList || !siteEditor.userList[index]) return;
+  siteEditorOpen(siteEditor.userList[index]);
+});
+
+$('siteNewBtn').addEventListener('click', () => siteEditorOpen(null));
+$('siteEditCancelBtn').addEventListener('click', () => {
+  $('siteEditor').hidden = true;
+  siteEditor.id = null;
+});
+
+$('siteEditSaveBtn').addEventListener('click', () => {
+  if (!connected) return toast('Keine Verbindung zur Station.', 'error');
+  if (!unlocked()) return openAuth();
+  try {
+    setText('siteEditStatus', 'Speichern …');
+    send(siteEditorPayload());
+  } catch (error) {
+    setText('siteEditStatus', error.message);
+    toast(error.message, 'error');
+  }
+});
+
+$('siteDeleteBtn').addEventListener('click', () => {
+  if (!siteEditor.id) return;
+  if (!connected) return toast('Keine Verbindung zur Station.', 'error');
+  if (!unlocked()) return openAuth();
+  const label = siteEditor.name ? `«${siteEditor.name}» (ID ${siteEditor.id})`
+                                : `das Gelände mit ID ${siteEditor.id}`;
+  if (!confirm(`Fluggelände ${label} dauerhaft von der Station löschen?\n` +
+      'Es verschwindet sofort aus Suche, Umkreis, Beobachtung und Vorschlägen. ' +
+      'Wiederherstellen nur über den Import einer Sicherung.')) return;
+  setText('siteEditStatus', 'Löschen …');
+  send({ cmd: 'delete_site', id: siteEditor.id });
+});
+
+$('sitesEditorDetails').addEventListener('toggle', () => {
+  if ($('sitesEditorDetails').open && siteEditor.userList === null) sitesUserRequest(0);
 });
 
 // ---------------------------------------------------------------- DHV-XC --
@@ -3355,6 +3547,8 @@ function handleBackupResponse(data) {
     finishBackupRequest(new Error(data.error || 'Speicherung fehlgeschlagen.'));
   } else if (backupWait.cmd === 'config' && data.type === 'config') {
     finishBackupRequest(null, data);
+  } else if (backupWait.cmd === 'sites_user' && data.type === 'sites_user') {
+    finishBackupRequest(null, data);
   } else if (data.type === 'save_result' && data.cmd === backupWait.cmd && data.ok === true) {
     finishBackupRequest(null, data);
   } else return false;
@@ -3382,15 +3576,78 @@ function backupData(config) {
   return data;
 }
 
+// Complete user site database (edits of base records + user-created sites),
+// collected page by page; an incomplete transfer aborts the whole export.
+async function fetchSitesUserDb() {
+  const records = [];
+  let total = null;
+  do {
+    const page = await backupRequest({ cmd: 'sites_user', offset: records.length });
+    if (page.sitesError) throw new Error(page.sitesError);
+    if (!Array.isArray(page.sitesUserDb) || !Number.isInteger(page.sitesUserTotal)) {
+      throw new Error('Sicherung: Gelände-Datenbank nicht verfügbar.');
+    }
+    total = page.sitesUserTotal;
+    if (!page.sitesUserDb.length && records.length < total) {
+      throw new Error('Sicherung: Gelände-Datenbank unvollständig übertragen.');
+    }
+    records.push(...page.sitesUserDb);
+  } while (records.length < total);
+  return records;
+}
+
+// Validates every record before any write; the station commits the overlay
+// atomically after the last slice only.
+function sitesUserImportSteps(records) {
+  if (!Array.isArray(records) || records.length > (siteEditor.userMax || SITES_USER_MAX_DEFAULT)) {
+    throw new Error('Sicherung: Gelände-Datenbank (sitesUserDb) ungültig.');
+  }
+  const ids = new Set();
+  for (const record of records) {
+    const bad = !record || typeof record !== 'object' || Array.isArray(record) ||
+        !Number.isInteger(record.id) || record.id <= 0 || record.id > 0xFFFFFFFF ||
+        ids.has(record.id);
+    // Tombstone of a deleted site: only the ID matters; everything else is
+    // the full record of an edit or a user-created site.
+    const malformed = record && record.del === true ? bad : bad ||
+        typeof record.name !== 'string' || !record.name.trim() ||
+        new TextEncoder().encode(record.name.trim()).length > 63 ||
+        !Number.isFinite(record.lat) || Math.abs(record.lat) > 90 ||
+        !Number.isFinite(record.lon) || Math.abs(record.lon) > 180 ||
+        ![0, 1].includes(record.kind) ||
+        !Number.isInteger(record.dirs) || record.dirs < 0 || record.dirs > 0xFFFF;
+    if (malformed) {
+      const label = record && record.id !== undefined ? ` (ID ${record.id})` : '';
+      throw new Error(`Sicherung: ungültiger Gelände-Eintrag${label}.`);
+    }
+    ids.add(record.id);
+  }
+  const steps = [];
+  const SLICE = 16;  // well below the 8 KiB WebSocket frame limit
+  for (let offset = 0; offset === 0 || offset < records.length; offset += SLICE) {
+    steps.push({
+      cmd: 'import_sites_user',
+      sitesUserTotal: records.length,
+      sitesUserOffset: offset,
+      sitesUserDb: records.slice(offset, offset + SLICE).map(r => r.del === true
+        ? { id: r.id, del: true }
+        : { id: r.id, name: r.name, lat: r.lat, lon: r.lon, kind: r.kind, dirs: r.dirs }),
+    });
+  }
+  return steps;
+}
+
 function backupPlan(data, current) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Keine Konfigurationsdatei.');
   if (data._backupVersion !== undefined && data._backupVersion !== 1) throw new Error('Unbekannte Sicherungsversion.');
   // Backups from before flat.25 stored the advertising choice as 0/1 under WLAN.
   if (typeof data.showAdvertising === 'number') data.showAdvertising = data.showAdvertising !== 0;
   const provided = BACKUP_FIELDS.filter(f => Object.hasOwn(data, f));
-  if (!provided.length) throw new Error('Keine bekannten Einstellungen enthalten.');
+  if (!provided.length && !Object.hasOwn(data, 'sitesUserDb')) {
+    throw new Error('Keine bekannten Einstellungen enthalten.');
+  }
   for (const field of Object.keys(data)) {
-    if (field === '_backupVersion') continue;
+    if (field === '_backupVersion' || field === 'sitesUserDb') continue;
     if (/^widgetPage([1-9]|1[0-2])$/.test(field) && typeof data[field] === 'boolean') continue;
     if (!BACKUP_FIELDS.includes(field)) throw new Error(`Unbekanntes Einstellungsfeld: ${field}.`);
     if (typeof data[field] !== typeof current[field] || data[field] === null ||
@@ -3456,6 +3713,11 @@ function backupPlan(data, current) {
   if (has(DHV_FIELDS)) {
     checkTypes(DHV_FIELDS);
     steps.push(dhvPayload(merged));
+  }
+  // The user site database (edits + new sites) restores before the selection:
+  // a selection may reference the imported custom IDs.
+  if (Object.hasOwn(data, 'sitesUserDb')) {
+    steps.push(...sitesUserImportSteps(data.sitesUserDb));
   }
   if (has(SITES_BACKUP_FIELDS)) {
     checkTypes(SITES_BACKUP_FIELDS);
@@ -3524,6 +3786,8 @@ $('exportBtn').addEventListener('click', () => runBackup(async () => {
   const c = await backupRequest({ cmd: 'config' });
   if (!unlocked()) throw new Error('Sicherung abgebrochen: Zugriff gesperrt.');
   const data = backupData(c);
+  data.sitesUserDb = await fetchSitesUserDb();  // edited + user-created sites
+  if (!unlocked()) throw new Error('Sicherung abgebrochen: Zugriff gesperrt.');
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   const stamp = new Date().toISOString().slice(0, 16).replace('T', '_').replace(/:/g, '-');
@@ -3549,6 +3813,12 @@ $('importFile').addEventListener('change', event => runBackup(async () => {
   catch (error) { throw new Error('Keine gueltige JSON-Konfigurationsdatei.'); }
   if (!confirm('Enthaltene Einstellungen wiederherstellen? Fehlende Felder bleiben erhalten. WLAN wird zuletzt angewendet und kann die Verbindung trennen.')) return;
   await restoreBackup(data);
+  // Imported site edits/new sites: refresh the editor list and nearby entries.
+  siteEditor.userList = null;
+  if (connected) {
+    sitesUserRequest(0);
+    if (sitesUi.nearbyTotal !== null) sitesRequestNearby(0);
+  }
 }));
 
 // --------------------------------------------------------------- consoles --

@@ -31,7 +31,8 @@ float km(int index) {
 
 uint32_t unknownId() {
   for (uint32_t candidate = 1;; ++candidate)
-    if (flat::siteIndexById(candidate) < 0) return candidate;
+    if (flat::siteIndexById(candidate) < 0 && flat::sitesEffectiveIndexById(candidate) < 0)
+      return candidate;
 }
 
 void checkDatabase() {
@@ -302,6 +303,278 @@ void checkViewAndInvalidation() {
   assert(view.watched == 0);  // checked, but not a favorite: radius applies
 }
 
+int searchTotal(const char* text) {
+  JsonDocument query, out;
+  query["query"] = text;
+  sitesSearch(query.as<JsonVariantConst>(), out, LAT, LON, true);
+  return out["sitesTotal"].as<int>();
+}
+
+int nearbyTotal() {
+  JsonDocument query, out;
+  sitesNearby(query.as<JsonVariantConst>(), out, LAT, LON, true);
+  return out["sitesTotal"].as<int>();
+}
+
+void fillSiteFields(JsonDocument& request, const char* name, double lat, double lon,
+                    int kind, int dirs) {
+  request["name"] = name;
+  request["lat"] = lat;
+  request["lon"] = lon;
+  request["kind"] = kind;
+  request["dirs"] = dirs;
+}
+
+void checkEditorPersistence() {
+  sitesBegin(true);
+  char error[160];
+  // Every field of a base record is editable; the ID stays the identity.
+  int nearest = 0;
+  for (int i = 1; i < flat::kSiteDbCount; ++i)
+    if (km(i) < km(nearest)) nearest = i;
+  const uint32_t baseId = flat::kSiteDb[nearest].id;
+  JsonDocument edit, response;
+  edit["id"] = baseId;
+  fillSiteFields(edit, "Testwiese Pr\u00fcfstand", LAT + 0.01, LON + 0.01,
+                 flat::kSiteDb[nearest].kind == flat::SITE_SLOPE ? flat::SITE_TOWING
+                                                                 : flat::SITE_SLOPE,
+                 0x0101);
+  assert(sitesSaveSite(edit.as<JsonVariantConst>(), response, error, sizeof(error)));
+  assert(response["sitesSavedId"].as<uint32_t>() == baseId);
+  assert(response["sitesUserCount"].as<int>() == 1);
+  flat::EffectiveSite effective;
+  assert(flat::sitesEffectiveById(baseId, effective));
+  assert(!strcmp(effective.name, "Testwiese Pr\u00fcfstand"));
+  assert(effective.directions == 0x0101 && !effective.custom);
+  assert(searchTotal("pr\u00fcfstand") == 1);  // the effective database answers
+
+  // Survives a restart; the overlay is the persisted source of the edit.
+  sitesBegin(false);
+  assert(flat::sitesEffectiveById(baseId, effective));
+  assert(!strcmp(effective.name, "Testwiese Pr\u00fcfstand"));
+
+  // Reverting to the exact base values drops the stored override.
+  JsonDocument revert, revertOut;
+  revert["id"] = baseId;
+  fillSiteFields(revert, flat::kSiteDb[nearest].name, flat::kSiteDb[nearest].latE6 / 1e6,
+                 flat::kSiteDb[nearest].lonE6 / 1e6, flat::kSiteDb[nearest].kind,
+                 flat::kSiteDb[nearest].directions);
+  assert(sitesSaveSite(revert.as<JsonVariantConst>(), revertOut, error, sizeof(error)));
+  assert(revertOut["sitesUserCount"].as<int>() == 0);
+  assert(searchTotal("pr\u00fcfstand") == 0);
+
+  // A new user site gets a collision-free stable ID and is a real database
+  // row: name search and the nearby list both find it.
+  const int nearbyBefore = nearbyTotal();
+  JsonDocument create, created;
+  fillSiteFields(create, "Hauswiese \u00dcbungshang", LAT + 0.02, LON - 0.02,
+                 flat::SITE_SLOPE, 0x8001);
+  assert(sitesSaveSite(create.as<JsonVariantConst>(), created, error, sizeof(error)));
+  const uint32_t customId = created["sitesSavedId"].as<uint32_t>();
+  assert(customId && flat::siteIndexById(customId) < 0);
+  assert(created["site"]["custom"] == true);
+  assert(searchTotal("\u00fcbungshang") == 1);
+  assert(nearbyTotal() == nearbyBefore + 1);
+  sitesBegin(false);  // restart: still there
+  assert(flat::sitesEffectiveById(customId, effective) && effective.custom);
+
+  // Validation: explicit errors, nothing written.
+  struct { const char* name; double lat; int kind, dirs; const char* message; } bad[] = {
+      {"", LAT, 1, 1, "Name"},
+      {"Ok", 95.0, 1, 1, "Breite"},
+      {"Ok", LAT, 2, 1, "Art"},
+      {"Ok", LAT, 1, 70000, "Startrichtungen"},
+  };
+  for (const auto& probe : bad) {
+    JsonDocument invalid, out;
+    fillSiteFields(invalid, probe.name, probe.lat, LON, probe.kind, probe.dirs);
+    assert(!sitesSaveSite(invalid.as<JsonVariantConst>(), out, error, sizeof(error)));
+    assert(strstr(error, probe.message));
+  }
+  JsonDocument unknown, unknownOut;
+  unknown["id"] = unknownId();
+  fillSiteFields(unknown, "Ok", LAT, LON, 1, 1);
+  assert(!sitesSaveSite(unknown.as<JsonVariantConst>(), unknownOut, error, sizeof(error)));
+  assert(strstr(error, "unbekannte Gelaende-ID"));
+
+  // A failing NVS write keeps the previous database (atomic save).
+  nvsOpenable = false;
+  JsonDocument blocked, blockedOut;
+  fillSiteFields(blocked, "Nie gespeichert", LAT, LON, 1, 1);
+  assert(!sitesSaveSite(blocked.as<JsonVariantConst>(), blockedOut, error, sizeof(error)));
+  assert(strstr(error, "alte Daten bleiben erhalten"));
+  nvsOpenable = true;
+  assert(searchTotal("nie gespeichert") == 0);
+  sitesBegin(false);
+  assert(flat::sitesEffectiveById(customId, effective));  // unharmed
+
+  // Capacity is the real overlay limit, with an explicit error beyond it.
+  for (int i = 1; flat::sitesEffectiveCount() - flat::kSiteDbCount < flat::SITES_USER_MAX; ++i) {
+    JsonDocument more, moreOut;
+    char name[32];
+    snprintf(name, sizeof(name), "Feld %d", i);
+    fillSiteFields(more, name, 45.0 + (i % 400) * 0.01, 5.0 + (i / 400) * 0.01, 1, 1);
+    assert(sitesSaveSite(more.as<JsonVariantConst>(), moreOut, error, sizeof(error)));
+  }
+  JsonDocument full, fullOut;
+  fillSiteFields(full, "Einer zu viel", LAT, LON, 1, 1);
+  assert(!sitesSaveSite(full.as<JsonVariantConst>(), fullOut, error, sizeof(error)));
+  assert(strstr(error, "Speicher voll"));
+}
+
+void checkDeleteAndImport() {
+  sitesBegin(true);
+  char error[160];
+  int nearest = 0, second = -1;
+  for (int i = 1; i < flat::kSiteDbCount; ++i)
+    if (km(i) < km(nearest)) { second = nearest; nearest = i; }
+    else if (second < 0 || km(i) < km(second)) second = i;
+  const uint32_t deleteId = flat::kSiteDb[nearest].id, keepId = flat::kSiteDb[second].id;
+
+  // Watch the soon-to-be-deleted base site (checked and favorite).
+  JsonDocument select;
+  select["sitesEnabled"] = true;
+  select["sitesRadius"] = 30;
+  JsonArray checked = select["sitesChecked"].to<JsonArray>();
+  checked.add(deleteId);
+  checked.add(keepId);
+  select["sitesFavorites"].to<JsonArray>().add(deleteId);
+  assert(save(select, error, sizeof(error)));
+
+  const int nearbyBefore = nearbyTotal();
+  const int effectiveBefore = flat::sitesEffectiveCount();
+
+  // Deleting a base site stores a tombstone; the flash database is untouched
+  // but the effective database, search, nearby and the selection drop it.
+  JsonDocument remove, removed;
+  remove["id"] = deleteId;
+  assert(sitesDeleteSite(remove.as<JsonVariantConst>(), removed, error, sizeof(error)));
+  assert(removed["sitesDeletedId"].as<uint32_t>() == deleteId);
+  assert(flat::sitesEffectiveIndexById(deleteId) < 0);
+  assert(flat::siteIndexById(deleteId) == nearest);  // base data untouched
+  assert(flat::sitesEffectiveCount() == effectiveBefore - 1);
+  assert(nearbyTotal() == nearbyBefore - 1);
+  JsonDocument settings;
+  sitesReadSettings(settings, LAT, LON, true);
+  assert(settings["sitesChecked"].size() == 1);
+  assert(settings["sitesChecked"][0].as<uint32_t>() == keepId);
+  assert(settings["sitesFavorites"].size() == 0);
+
+  // Deleted means deleted - across restarts, in the index space and for the
+  // editor (restore only via backup import).
+  sitesBegin(false);
+  assert(flat::sitesEffectiveIndexById(deleteId) < 0);
+  for (int i = 0; i < flat::sitesEffectiveCount(); ++i)
+    assert(flat::sitesEffectiveByIndex(i).id != deleteId);
+  JsonDocument reloaded;
+  sitesReadSettings(reloaded, LAT, LON, true);
+  assert(reloaded["sitesChecked"].size() == 1 && reloaded["sitesFavorites"].size() == 0);
+  JsonDocument again, againOut;
+  again["id"] = deleteId;
+  assert(!sitesDeleteSite(again.as<JsonVariantConst>(), againOut, error, sizeof(error)));
+  assert(strstr(error, "bereits geloescht"));
+  JsonDocument editDeleted, editOut;
+  editDeleted["id"] = deleteId;
+  fillSiteFields(editDeleted, "Zombie", LAT, LON, 1, 1);
+  assert(!sitesSaveSite(editDeleted.as<JsonVariantConst>(), editOut, error, sizeof(error)));
+  assert(strstr(error, "geloescht"));
+  JsonDocument ghost, ghostOut;
+  ghost["id"] = unknownId();
+  assert(!sitesDeleteSite(ghost.as<JsonVariantConst>(), ghostOut, error, sizeof(error)));
+  assert(strstr(error, "unbekannte Gelaende-ID"));
+
+  // A deleted user-created site never hands its ID to a later new site.
+  JsonDocument createA, createdA;
+  fillSiteFields(createA, "Kurzzeitwiese", LAT, LON, 1, 1);
+  assert(sitesSaveSite(createA.as<JsonVariantConst>(), createdA, error, sizeof(error)));
+  const uint32_t firstCustom = createdA["sitesSavedId"].as<uint32_t>();
+  JsonDocument removeA, removedA;
+  removeA["id"] = firstCustom;
+  assert(sitesDeleteSite(removeA.as<JsonVariantConst>(), removedA, error, sizeof(error)));
+  assert(flat::sitesEffectiveIndexById(firstCustom) < 0);
+  JsonDocument createB, createdB;
+  fillSiteFields(createB, "Nachfolgewiese", LAT, LON, 1, 1);
+  assert(sitesSaveSite(createB.as<JsonVariantConst>(), createdB, error, sizeof(error)));
+  assert(createdB["sitesSavedId"].as<uint32_t>() > firstCustom);
+
+  // A failing NVS write keeps the site alive (atomic delete).
+  nvsOpenable = false;
+  JsonDocument blocked, blockedOut;
+  blocked["id"] = keepId;
+  assert(!sitesDeleteSite(blocked.as<JsonVariantConst>(), blockedOut, error, sizeof(error)));
+  assert(strstr(error, "alte Daten bleiben erhalten"));
+  nvsOpenable = true;
+  assert(flat::sitesEffectiveIndexById(keepId) >= 0);
+
+  // The backup dump lists tombstones (ID only) next to real records.
+  JsonDocument listRequest, listed;
+  sitesUserList(listRequest.as<JsonVariantConst>(), listed);
+  const int userTotal = listed["sitesUserTotal"].as<int>();
+  assert(userTotal == 3);  // base tombstone, custom tombstone, one live custom
+  int tombstones = 0, live = 0;
+  for (JsonVariantConst entry : listed["sitesUserDb"].as<JsonArrayConst>()) {
+    if (entry["del"].as<bool>()) {
+      ++tombstones;
+      assert(entry["name"].isNull());
+      assert(entry["id"].as<uint32_t>() == deleteId || entry["custom"] == true);
+    } else {
+      ++live;
+      assert(entry["name"].is<const char*>());
+    }
+  }
+  assert(tombstones == 2 && live == 1);
+
+  // Import restores the full overlay atomically: a factory-fresh station fed
+  // with the backup keeps base deletions and the custom ID space.
+  JsonDocument backup;
+  backup.set(listed["sitesUserDb"]);
+  sitesBegin(true);
+  assert(flat::sitesEffectiveIndexById(deleteId) >= 0);  // fresh: nothing deleted
+  JsonDocument sliceOne;
+  sliceOne["sitesUserTotal"] = userTotal;
+  sliceOne["sitesUserOffset"] = 0;
+  JsonArray firstRecords = sliceOne["sitesUserDb"].to<JsonArray>();
+  firstRecords.add(backup[0]);
+  firstRecords.add(backup[1]);
+  assert(sitesImportUserDb(sliceOne.as<JsonVariantConst>(), error, sizeof(error)));
+  assert(flat::sitesEffectiveIndexById(deleteId) >= 0);  // not committed yet
+  JsonDocument sliceTwo;
+  sliceTwo["sitesUserTotal"] = userTotal;
+  sliceTwo["sitesUserOffset"] = 2;
+  sliceTwo["sitesUserDb"].to<JsonArray>().add(backup[2]);
+  assert(sitesImportUserDb(sliceTwo.as<JsonVariantConst>(), error, sizeof(error)));
+  assert(flat::sitesEffectiveIndexById(deleteId) < 0);  // deletion restored
+  assert(flat::sitesEffectiveIndexById(firstCustom) < 0);
+  assert(searchTotal("nachfolgewiese") == 1);
+  sitesBegin(false);
+  assert(flat::sitesEffectiveIndexById(deleteId) < 0);  // and persisted
+  JsonDocument fresh, freshOut;
+  fillSiteFields(fresh, "Ganz neu", LAT, LON, 1, 1);
+  assert(sitesSaveSite(fresh.as<JsonVariantConst>(), freshOut, error, sizeof(error)));
+  assert(freshOut["sitesSavedId"].as<uint32_t>() > firstCustom);  // IDs stay unique
+
+  // A malformed import rejects before any write and keeps the database.
+  const int before = flat::sitesEffectiveCount();
+  JsonDocument broken;
+  broken["sitesUserTotal"] = 2;
+  broken["sitesUserOffset"] = 0;
+  JsonArray brokenRecords = broken["sitesUserDb"].to<JsonArray>();
+  JsonObject dupA = brokenRecords.add<JsonObject>();
+  dupA["id"] = 777000111; dupA["del"] = true;
+  JsonObject dupB = brokenRecords.add<JsonObject>();
+  dupB["id"] = 777000111; dupB["del"] = true;
+  assert(!sitesImportUserDb(broken.as<JsonVariantConst>(), error, sizeof(error)));
+  assert(strstr(error, "doppelte Gelaende-ID"));
+  JsonDocument outOfOrder;
+  outOfOrder["sitesUserTotal"] = 5;
+  outOfOrder["sitesUserOffset"] = 3;  // no transfer in progress
+  outOfOrder["sitesUserDb"].to<JsonArray>();
+  assert(!sitesImportUserDb(outOfOrder.as<JsonVariantConst>(), error, sizeof(error)));
+  assert(strstr(error, "unvollstaendig"));
+  assert(flat::sitesEffectiveCount() == before);
+  assert(flat::sitesEffectiveIndexById(deleteId) < 0);
+}
+
 }  // namespace
 
 int main() {
@@ -310,7 +583,11 @@ int main() {
   checkSelectionPersistenceAndInfo();
   checkNearbyAndSearch();
   checkViewAndInvalidation();
-  assert(psramLive < 16384);  // bounded PSRAM state, request scratch returned
+  checkEditorPersistence();
+  checkDeleteAndImport();
+  // Bounded PSRAM state (selection + user overlay + the cached full view with
+  // every match travelling in it) and all request scratch returned.
+  assert(psramLive < 160*1024);
   printf("sites runtime tests passed\n");
   return 0;
 }

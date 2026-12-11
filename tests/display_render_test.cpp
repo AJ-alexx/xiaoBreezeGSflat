@@ -446,6 +446,9 @@ static void checkDhvPages(const char* examples) {
 }
 
 // "Windprognose & Fluggelände": fixture view only, no real forecast or site.
+// Weather-report overview (3 day columns x 3 time bands), the overflow day
+// pages, the launch-sector compass with the exact-degree external wind arrow
+// and the per-band empty reasons.
 static void checkSitesRender(const char* examples) {
   flat::Snapshot frame;
   frame.config.widgets.forecast = false;
@@ -453,15 +456,21 @@ static void checkSitesRender(const char* examples) {
   strcpy(frame.updated, "BEISPIEL");
   flat::SitesView& view = frame.sites;
   view.enabled = true;
-  frame.manualPage = 0;
-  const int pages = flat::displayPage(frame).pages;
-  int sitesIndex = -1;
-  for (int i = 0; i < pages && sitesIndex < 0; ++i) {
-    frame.manualPage = i;
-    if (flat::displayPage(frame).kind == flat::DisplayPageKind::Sites) sitesIndex = i;
-  }
-  assert(sitesIndex >= 0);
-  frame.manualPage = sitesIndex;
+  int sitesIdx[8];
+  int sitesCount = 0;
+  const auto findSitesPages = [&]() {
+    sitesCount = 0;
+    frame.manualPage = 0;
+    const int pages = flat::displayPage(frame).pages;
+    for (int i = 0; i < pages && sitesCount < 8; ++i) {
+      frame.manualPage = i;
+      if (flat::displayPage(frame).kind == flat::DisplayPageKind::Sites)
+        sitesIdx[sitesCount++] = i;
+    }
+    assert(sitesCount > 0);
+    frame.manualPage = sitesIdx[0];
+  };
+  findSitesPages();
   const auto shows = [](const Pixels& pixels, int x, int y, int scale, const char* cp437) {
     Pixels expected;
     PanelCanvas panel(expected.data());
@@ -473,6 +482,18 @@ static void checkSitesRender(const char* examples) {
     panel.print(cp437);
     return sameArea(pixels, expected, x, y, int(strlen(cp437))*6*scale, 8*scale);
   };
+  // Band headers draw white on an inverted strip.
+  const auto showsInverted = [](const Pixels& pixels, int x, int y, const char* cp437) {
+    Pixels expected;
+    PanelCanvas panel(expected.data());
+    panel.fillScreen(0x0000);
+    panel.cp437(true);
+    panel.setTextColor(0xFFFF);
+    panel.setTextSize(1);
+    panel.setCursor(x, y);
+    panel.print(cp437);
+    return sameArea(pixels, expected, x, y, int(strlen(cp437))*6, 8);
+  };
 
   // Guidance before data: station first, then the empty selection.
   const Pixels noStation = image(frame);
@@ -483,7 +504,7 @@ static void checkSitesRender(const char* examples) {
   assert(shows(unselected, 35, 266, 1,
                "WLAN-Einstellungen: unter Fluggel\204nde die Gel\204nde ankreuzen,"));
 
-  // Three day bands from a fully populated fixture view.
+  // Weather-report overview from a fully populated fixture view.
   view.limitsConfigured = true;
   view.radiusKm = 30;
   view.watched = 3;
@@ -508,49 +529,129 @@ static void checkSitesRender(const char* examples) {
     }
   }
   flat::SitesDay& today = view.days[0];
-  today.matched = 3;
+  today.matched = 2;
   today.rowCount = 2;
   today.rows[0] = {"Hangwiese S\u00fcd", 3.4f, 0x0100, flat::SITE_SLOPE, false, 0x7};
   today.rows[1] = {"Winde Nord", 12.0f, 0xFFFF, flat::SITE_TOWING, true, 0x1};
+  // Tomorrow: one site, no wind data - compass without any arrow.
+  view.days[1].rowCount = 1;
+  view.days[1].matched = 1;
+  view.days[1].rows[0] = {"Nordkante", 5.0f, 0x0001, flat::SITE_SLOPE, false, 0x7};
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) {
+    view.days[1].slots[slot].valid = false;
+    view.days[1].slots[slot].state = flat::SlotState::Missing;
+  }
+  // Day after tomorrow: gusts over the limit, no rows.
   view.days[2].rowCount = 0;
+  view.days[2].matched = 0;
   for (int slot = 0; slot < flat::SITES_SLOTS; ++slot)
     view.days[2].slots[slot].state = flat::SlotState::GustHigh;
+  findSitesPages();
+  assert(sitesCount == 1);  // everything fits the single overview page
   const Pixels full = image(frame);
   assert(full != unselected);
-  assert(shows(full, 12, 60, 1, "Umkreis 30 km | 3 Gel\204nde beobachtet | 1 ohne Richtungsangabe"));
-  assert(shows(full, 12, 94, 2, "3.4"));
-  assert(shows(full, 84, 94, 2, "Hangstart"));
-  assert(shows(full, 204, 94, 2, "Hangwiese S\201d"));
-  assert(shows(full, 84, 112, 2, "Schlepp"));
-  assert(shows(full, 204, 112, 2, "*Winde Nord"));          // favorite marker
-  assert(shows(full, 462, 112, 2, "alle"));                 // 0xFFFF directions
-  assert(shows(full, 12, 130, 1, "+1 weitere Gel\204nde im Umkreis passend"));
-  assert(shows(full, 12, 360, 2, "Wind/B\224en zu stark")); // day 3, gusts over limit
+  assert(shows(full, 12, 60, 1,
+               "Umkreis 30 km | 3 Gel\204nde beobachtet | 1 ohne Richtungsangabe"));
+  // Three day columns, each with three inverted time-band strips.
+  for (int day = 0; day < 3; ++day)
+    for (int slot = 0; slot < 3; ++slot)
+      assert(ink(full, 16+day*263, 110+slot*116, 244, 15) > 1500);
+  assert(showsInverted(full, 22, 114, "FR\232H 8 Uhr"));
+  assert(showsInverted(full, 22, 230, "MITTAG 12 Uhr"));
+  assert(showsInverted(full, 22, 346, "ABEND 18 Uhr"));
+  // Compact per-band wind: sector, mean/gust - the values are never cut off.
+  assert(showsInverted(full, 188, 114, "aus S 18/30"));
+  assert(showsInverted(full, 427, 114, "keine Winddaten"));
+  // Site rows: bold name with the real distance right below, no terrain-type
+  // text, favorite marker kept.
+  assert(shows(full, 72, 155, 1, "3.4 km | S"));
+  assert(shows(full, 72, 203, 1, "* 12.0 km | alle"));
+  // Empty band of the third day names the reason.
+  assert(shows(full, 548, 134, 1, "B\224en zu stark"));
   assert(shows(full, 14, 470, 1, "Stationsprognose (DWD/Open-Meteo) | "
                "regionaler Richtungs-/Staerkevergleich | keine Flugfreigabe"));
-  // The day bands are inverted headers with the slot summaries.
-  for (int day = 0; day < 3; ++day) assert(ink(full, 0, 74+day*130, 800, 14) > 8000);
 
-  // A renamed row changes the name column only, not the distance column.
-  today.rows[0].name = "Felskante Ost";
+  // Wind from the south: the thin arrow sits entirely OUTSIDE the ring on the
+  // south side (where the wind comes from) and its tip points inward; the
+  // north side above the ring stays empty - no arrow through the sector and
+  // no "N" or other cardinal labels around the ring.
+  assert(ink(full, 40, 165, 9, 10) > 0);   // external arrow below the ring
+  assert(ink(full, 40, 127, 9, 10) == 0);  // nothing above the ring
+  // No wind data (day 2): ring and launch sector only, no arrow anywhere.
+  assert(ink(full, 303, 139, 9, 11) > 0);  // N launch sector wedge inside ring
+  assert(ink(full, 298, 127, 17, 10) == 0);
+
+  // The arrow uses the exact forecast degree angle, not a snapped 16-way
+  // bearing: 60 and 75 degrees share the sector text "ONO" but render at
+  // different angles.
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) today.slots[slot].direction = 60;
+  const Pixels at60 = image(frame);
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) today.slots[slot].direction = 75;
+  const Pixels at75 = image(frame);
+  assert(showsInverted(at60, 176, 114, "aus ONO 18/30"));
+  assert(showsInverted(at75, 176, 114, "aus ONO 18/30"));
+  assert(!sameArea(at60, at75, 20, 127, 48, 46));  // arrow moved with the degrees
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) today.slots[slot].direction = 180;
+
+  // A renamed row changes the bold name only, not compass or distance line.
+  strcpy(today.rows[0].name, "Felskante Ost");
   const Pixels renamed = image(frame);
-  assert(!sameArea(full, renamed, 204, 92, 252, 20));
-  assert(sameArea(full, renamed, 12, 92, 60, 20));
-  today.rows[0].name = "Hangwiese S\u00fcd";
+  assert(!sameArea(full, renamed, 72, 130, 180, 20));
+  assert(sameArea(full, renamed, 20, 127, 48, 46));
+  assert(shows(renamed, 72, 155, 1, "3.4 km | S"));
+  strcpy(today.rows[0].name, "Hangwiese S\u00fcd");
 
   // Unconfigured limits and a stale forecast each say so instead of matching.
   view.limitsConfigured = false;
-  assert(shows(image(frame), 12, 360, 2, "Windgrenzen einstellen (WLAN: Fluggel\204nde)"));
+  assert(shows(image(frame), 548, 134, 1, "Windgrenzen einstellen (WLAN:"));
   view.limitsConfigured = true;
   view.forecastStale = true;
-  assert(shows(image(frame), 12, 360, 2, "Prognose veraltet - keine Auswertung"));
+  assert(shows(image(frame), 548, 134, 1, "Prognose veraltet - keine Auswertung"));
   view.forecastStale = false;
 
+  // Overflow: more FRUEH matches than the overview holds -> one full-width
+  // page per day plus numbered parts; every matching site shows eventually.
+  today.rowCount = 8;
+  today.matched = 8;
+  for (int i = 0; i < 8; ++i) {
+    snprintf(today.rows[i].name, sizeof(today.rows[i].name), "Gel\303\244nde %d", i + 1);
+    today.rows[i].km = float(i) + 0.5f;
+    today.rows[i].directions = 0x0010;  // O
+    today.rows[i].kind = flat::SITE_SLOPE;
+    today.rows[i].favorite = false;
+    today.rows[i].slots = 0x1;  // FRUEH only
+  }
+  findSitesPages();
+  assert(sitesCount == 4);  // today part 1+2, tomorrow, day after
+  frame.manualPage = sitesIdx[0];
+  const Pixels part1 = image(frame);
+  assert(shows(part1, 60, 155, 1, "0.5 km | O"));          // nearest first
+  assert(shows(part1, 60, 203, 1, "3.5 km | O"));          // second cell row
+  assert(shows(part1, 12, 251, 1, "Keine passende Startrichtung"));  // MITTAG
+  frame.manualPage = sitesIdx[1];
+  const Pixels part2 = image(frame);
+  assert(shows(part2, 60, 155, 1, "6.5 km | O"));          // rows 7 and 8
+  assert(shows(part2, 324, 155, 1, "7.5 km | O"));
+  assert(ink(part2, 536, 127, 258, 46) == 0);              // no phantom third cell
+  assert(ink(part1, 700, 80, 90, 26) > 100);               // "Teil 1/2"
+  assert(!sameArea(part1, part2, 700, 80, 90, 26));        // vs "Teil 2/2"
+  frame.manualPage = sitesIdx[2];
+  assert(shows(image(frame), 60, 155, 1, "5.0 km | N"));   // tomorrow's site
+  frame.manualPage = sitesIdx[3];
+  assert(shows(image(frame), 12, 134, 1, "B\224en zu stark"));
+  frame.manualPage = sitesIdx[0];
+
   if (examples) {
-    std::ofstream output(std::string(examples)+"/bedienung-fluggelaende.pbm", std::ios::binary);
-    output << "P4\n800 480\n";
-    for (uint8_t byte : full) output.put(static_cast<char>(~byte));
-    assert(output.good());
+    std::ofstream overview(std::string(examples)+"/bedienung-fluggelaende.pbm",
+                           std::ios::binary);
+    overview << "P4\n800 480\n";
+    for (uint8_t byte : full) overview.put(static_cast<char>(~byte));
+    assert(overview.good());
+    std::ofstream daypage(std::string(examples)+"/bedienung-fluggelaende-tag.pbm",
+                          std::ios::binary);
+    daypage << "P4\n800 480\n";
+    for (uint8_t byte : part1) daypage.put(static_cast<char>(~byte));
+    assert(daypage.good());
   }
 }
 

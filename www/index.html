@@ -653,6 +653,52 @@
           <button type="button" class="settings-close" data-close-settings>Favoriten schliessen</button>
         </div>
       </details>
+      <details class="settings-group" name="sites-settings" id="sitesEditorDetails">
+        <summary><strong>Gelände bearbeiten und neue anlegen</strong><span id="sitesEditorCount" class="settings-count"></span></summary>
+        <div class="settings-content">
+          <p class="hint">Die eingebaute DHV-Datenbank bleibt unverändert; Änderungen an bestehenden
+            Geländen und eigene neue Gelände werden dauerhaft auf der Station gespeichert und gelten
+            sofort überall: Suche, Umkreis, Beobachtung, Favoriten und Vorschläge. Die Gelände-ID bleibt
+            bei jeder Bearbeitung erhalten. «Bearbeiten» bei einem Suchtreffer, Favoriten oder Eintrag
+            unten übernimmt die Daten ins Formular. «Gelände löschen» entfernt ein Gelände dauerhaft
+            aus der wirksamen Datenbank (auch DHV-Einträge, per gespeicherter Löschmarkierung) -
+            Wiederherstellen nur über den Import einer Sicherung. Ein vollständiges USB-Werksimage
+            löscht auch diese Daten - vorher die Einstellungen sichern (System → Sicherung).</p>
+          <div class="section-title">Gespeicherte Änderungen und eigene Gelände</div>
+          <div id="sitesUserList"><p class="hint">Liste wird geladen …</p></div>
+          <div class="btn-row"><button type="button" id="siteNewBtn">Neues Gelände anlegen</button></div>
+          <div id="siteEditor" hidden>
+            <div class="section-title" id="siteEditorTitle">Neues Gelände</div>
+            <div class="form-grid">
+              <div class="field"><label for="siteEditName">Name</label>
+                <input type="text" id="siteEditName" maxlength="63" autocomplete="off">
+                <small>Bis 63 Bytes UTF-8; Umlaute bleiben erhalten.</small></div>
+              <div class="field"><label for="siteEditLat">Breite (Grad)</label>
+                <input type="number" id="siteEditLat" min="-90" max="90" step="0.000001" autocomplete="off">
+                <small>Dezimalgrad WGS84, z.B. 47.671234</small></div>
+              <div class="field"><label for="siteEditLon">Länge (Grad)</label>
+                <input type="number" id="siteEditLon" min="-180" max="180" step="0.000001" autocomplete="off">
+                <small>Dezimalgrad WGS84, z.B. 11.123456</small></div>
+              <div class="field"><label for="siteEditKind">Art</label>
+                <select id="siteEditKind">
+                  <option value="1">Hangstart</option>
+                  <option value="0">Schleppgelände</option>
+                </select></div>
+            </div>
+            <div class="section-title">Startrichtungen (16 Sektoren, N oben)</div>
+            <div id="siteEditDirs" class="form-grid"></div>
+            <p class="hint">Keine Richtung angehakt = «keine Angabe»: das Gelände wird gelistet, aber
+              nie vorgeschlagen. Alle 16 angehakt = Rundumstart.</p>
+            <div class="btn-row">
+              <button type="button" class="primary" id="siteEditSaveBtn">Gelände speichern</button>
+              <button type="button" id="siteEditCancelBtn">Abbrechen</button>
+              <button type="button" id="siteDeleteBtn" hidden>Gelände löschen</button>
+            </div>
+            <p class="hint" id="siteEditStatus"></p>
+          </div>
+          <button type="button" class="settings-close" data-close-settings>Bearbeiten schliessen</button>
+        </div>
+      </details>
       <div class="btn-row display-actions"><button type="button" class="primary" id="saveSitesBtn">Fluggelände speichern</button></div>
     </div>
 

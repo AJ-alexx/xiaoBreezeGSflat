@@ -34,10 +34,11 @@ const toast = () => {};
 const confirm = () => true;
 const sent = [], savedGroups = [];
 let disk = {}, server = {}, activeSaves = 0;
+let serverUserDb = [], stagedUserDb = null;
 const send = request => {
   sent.push(structuredClone(request));
   assert.equal(activeSaves, 0, 'next command must wait for the previous acknowledgement');
-  if (request.cmd !== 'config') ++activeSaves;
+  if (request.cmd !== 'config' && request.cmd !== 'sites_user') ++activeSaves;
   queueMicrotask(() => {
     if (request.cmd === 'config') {
       const response = { ...server, type:'config', requestId:request.requestId };
@@ -45,10 +46,33 @@ const send = request => {
       handleBackupResponse(response);
       return;
     }
+    if (request.cmd === 'sites_user') {
+      const offset = request.offset || 0;
+      handleBackupResponse({ type:'sites_user', requestId:request.requestId,
+        sitesUserTotal: serverUserDb.length, sitesUserOffset: offset, sitesUserMax: 200,
+        sitesUserDb: serverUserDb.slice(offset, offset+2) }); // small pages exercise paging
+      return;
+    }
     if (rejectCommand === request.cmd) {
       --activeSaves;
       handleBackupResponse({type:'save_result',cmd:request.cmd,requestId:request.requestId,
         ok:false,error:'NVS write failed'});
+      return;
+    }
+    if (request.cmd === 'import_sites_user') {
+      // Chunked staging like the station: committed only when complete.
+      if (request.sitesUserOffset === 0) stagedUserDb = [];
+      assert(stagedUserDb !== null, 'slices must start at offset 0');
+      assert.equal(request.sitesUserOffset, stagedUserDb.length, 'slices in order');
+      stagedUserDb.push(...request.sitesUserDb);
+      assert(stagedUserDb.length <= request.sitesUserTotal);
+      if (stagedUserDb.length >= request.sitesUserTotal) {
+        serverUserDb = structuredClone(stagedUserDb);
+        stagedUserDb = null;
+      }
+      savedGroups.push(request.cmd);
+      --activeSaves;
+      handleBackupResponse({type:'save_result',cmd:request.cmd,requestId:request.requestId,ok:true});
       return;
     }
     for (const [key,value] of Object.entries(request)) {
@@ -101,13 +125,33 @@ async function main() {
   assert.deepEqual(backup.sitesChecked, [305419896]);
   assert.deepEqual(backup.sitesFavorites, [19088743,2309737967]);
   assert(!('dhvClub3' in backup));
+  // The user site database is a separate paged section: edited base records,
+  // user-created sites and tombstones of deleted sites all roundtrip.
+  serverUserDb = [
+    {id:305419896,name:'Brauneck Ost (angepasst)',lat:47.123456,lon:11.654321,kind:1,dirs:7,custom:false},
+    {id:4000000001,name:'Hauswiese M\u00fcller',lat:48.5,lon:10.25,kind:0,dirs:65535,custom:true},
+    {id:4000000002,name:'Nordkante',lat:50.1,lon:8.9,kind:1,dirs:32769,custom:true},
+    {id:99887766,del:true,custom:false},   // deleted base site stays deleted
+    {id:4000000003,del:true,custom:true},  // deleted custom site keeps its ID
+  ];
+  backup.sitesUserDb = await fetchSitesUserDb();  // pages of 2 exercise paging
+  assert.equal(backup.sitesUserDb.length, 5);
+  assert.equal(backup.sitesUserDb[1].name, 'Hauswiese M\u00fcller');
+  assert.equal(backup.sitesUserDb[3].del, true);
   // A station that cannot report its club settings must not export "no clubs".
   const unavailable = structuredClone(c);
   delete unavailable.dhvClub1;
   assert.throws(() => backupData(unavailable), /dhvClub1/);
-  // Full roundtrip includes every persistent public configuration field.
+  // Full roundtrip includes every persistent public configuration field and
+  // restores the user site database (with custom IDs) before the selection
+  // that references them.
+  serverUserDb = [];
   await restoreBackup(JSON.parse(JSON.stringify(backup)));
-  assert.deepEqual(savedGroups,['save_settings','save_display','save_dhv','save_sites','save_ntfy','save_wifi']);
+  assert.deepEqual(savedGroups,['save_settings','save_display','save_dhv',
+    'import_sites_user','save_sites','save_ntfy','save_wifi']);
+  assert.equal(serverUserDb.length, 5);
+  assert.equal(serverUserDb[2].name, 'Nordkante');
+  assert.equal(serverUserDb[3].del, true);
   assert($('importStatus').textContent.includes('NVS gespeichert und zurueckgelesen'));
   server = structuredClone(disk); // reboot, then read the configuration again
   for (const key of BACKUP_FIELDS) assert.deepEqual(server[key],c[key],key);
@@ -118,6 +162,7 @@ async function main() {
   savedGroups.length=0;
   await restoreBackup(legacy);
   assert.deepEqual(savedGroups,['save_display']);
+  assert.equal(serverUserDb.length, 5);  // absent section keeps the stored overlay
   assert.equal(server.displayClock,true);
   assert.equal(server.displayBackground,'alternating');
   assert.equal(server.displayOgn6,true);
@@ -149,6 +194,12 @@ async function main() {
   assert.equal(server.sitesRadius,50);
   assert.deepEqual(server.sitesChecked,[7]);
   assert.deepEqual(server.sitesFavorites,[19088743,2309737967]);
+  // A backup with an empty site database explicitly clears the overlay;
+  // a sitesUserDb-only file is a valid backup.
+  savedGroups.length=0;
+  await restoreBackup({sitesUserDb:[]});
+  assert.deepEqual(savedGroups,['import_sites_user']);
+  assert.equal(serverUserDb.length,0);
   await restoreBackup({ntfyTopic:'other-test'});
   assert.equal(server.ntfyToken,'test-only-token');
   await restoreBackup({ntfyToken:''});
@@ -158,7 +209,20 @@ async function main() {
       {unknown:1},{_backupVersion:999,displayClock:true},[],null,{widgetId1:null},
       {flarmDutyProfile:4},{sta_password:'x'.repeat(64)},{dhvClub1:'Gleitschirmclub'},
       {dhvClub1:12852},{dhvClub1:'12852&x=1'},{dhvClub2:'',dhvLabel2:'Name ohne ID'},
-      {dhvClub2:'12852'},{dhvClub3:'7'},{dhvLabel1:'x'.repeat(49)}]) {
+      {dhvClub2:'12852'},{dhvClub3:'7'},{dhvLabel1:'x'.repeat(49)},
+      {sitesUserDb:{}},{sitesUserDb:[null]},
+      {sitesUserDb:[{id:0,name:'x',lat:0,lon:0,kind:1,dirs:1}]},
+      {sitesUserDb:[{id:7,name:'',lat:0,lon:0,kind:1,dirs:1}]},
+      {sitesUserDb:[{id:7,name:'\u00fc'.repeat(32),lat:0,lon:0,kind:1,dirs:1}]},
+      {sitesUserDb:[{id:7,name:'x',lat:95,lon:0,kind:1,dirs:1}]},
+      {sitesUserDb:[{id:7,name:'x',lat:0,lon:200,kind:1,dirs:1}]},
+      {sitesUserDb:[{id:7,name:'x',lat:0,lon:0,kind:2,dirs:1}]},
+      {sitesUserDb:[{id:7,name:'x',lat:0,lon:0,kind:1,dirs:70000}]},
+      {sitesUserDb:[{id:7,name:'x',lat:0,lon:0,kind:1,dirs:1},
+                    {id:7,name:'y',lat:0,lon:0,kind:1,dirs:1}]},
+      {sitesUserDb:[{del:true}]},
+      {sitesUserDb:[{id:0,del:true}]},
+      {sitesUserDb:Array.from({length:201},(_,i)=>({id:i+1,name:'x',lat:0,lon:0,kind:1,dirs:1}))}]) {
     await assert.rejects(restoreBackup(invalid));
     assert.equal(savedGroups.length,before,'validate all groups before any write');
   }

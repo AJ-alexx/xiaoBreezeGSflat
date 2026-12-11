@@ -774,26 +774,48 @@ XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
 
 *Beispielwerte zur Darstellung, keine echten Gelaende-Empfehlungen.*
 
-**Neu seit flat.27-testneobeta2.** Die Station traegt eine fest eingebaute
-Gelaendeliste aus der DHV-Garmin-CSV in sich: 982 Gleitschirmgelaende
+**Neu seit flat.27-testneobeta2, Darstellung und Gelaende-Editor neu in
+flat.28.** Die Station traegt eine fest eingebaute Gelaendeliste aus der
+DHV-Garmin-CSV in sich: 982 Gleitschirmgelaende
 (551 Hangstartplaetze, 431 Schleppgelaende; Landeplaetze und reine
 Drachengelaende sind aussortiert) mit Name, Koordinaten und zugelassenen
-Startrichtungen. Die Seite erscheint im Seitenwechsel direkt **nach der
-Wolkenverteilung** und vergleicht die **Stationsprognose** (DWD/Open-Meteo,
-dieselben Daten wie der Wetterbericht) fuer heute, morgen und uebermorgen
-mit den Startrichtungen der beobachteten Gelaende.
+Startrichtungen. Alle Gelaende lassen sich seit flat.28 **bearbeiten,
+ergaenzen und loeschen** (siehe unten); angezeigt und durchsucht wird immer
+der wirksame Datenbestand aus Basisdatenbank plus eigenen Aenderungen. Die
+Seite erscheint im Seitenwechsel direkt **nach der Wolkenverteilung** und
+vergleicht die **Stationsprognose** (DWD/Open-Meteo, dieselben Daten wie der
+Wetterbericht) fuer heute, morgen und uebermorgen mit den Startrichtungen
+der beobachteten Gelaende.
 
 Beim Aufruf der Seite - automatisch wie von Hand - zeigt das Display zuerst
 **fuenf Sekunden lang ein Startbild** (Pilot beim Hangstart), danach die
-eigentliche Seite. ntfy-Nachrichten und das Werbebild behalten ihren Vorrang;
-Tastenklicks waehrend des Startbilds gehen nicht verloren.
+eigentliche Seite. Das Startbild kommt nur beim Betreten des Bereichs, nicht
+bei jedem Tages- oder Teilseitenwechsel. ntfy-Nachrichten und das Werbebild
+behalten ihren Vorrang; Tastenklicks waehrend des Startbilds gehen nicht
+verloren.
 
-Jede Tageszeile nennt die gemeldete **Windrichtung, -staerke und Boee** der
-Stunden 8, 12 und 18 Uhr. Darunter stehen die passenden Gelaende, **nach
-Entfernung sortiert - das naechste zuerst, das entfernteste zuletzt**: km,
-Hangstart oder Schlepp, Name (Favoriten mit `*`), Startrichtungen und die
-Stunden, deren Windrichtung passt. Passen nur einzelne Stunden, zaehlt auch
-nur deren Richtung - ein "passender Tag" wird nicht erfunden.
+Die Seite ist wie ein Wetterbericht aufgebaut: **drei Tagesspalten**
+(HEUTE links, MORGEN mittig, UEBERMORGEN rechts) mit je **drei
+Zeitbaendern** (FRUEH 8 Uhr oben, MITTAG 12 Uhr mittig, ABEND 18 Uhr
+unten). Jedes Band nennt im Kopf die gemeldete Windrichtung und
+`Mittel/Boee` in km/h der jeweiligen Stunde (z. B. `aus S 18/30`).
+Darunter stehen die zur Stunde passenden Gelaende, **nach Entfernung
+sortiert - das naechste zur Station zuerst**: Name fett, direkt dahinter
+die tatsaechliche Entfernung in km (Favoriten mit `*`). Links davon zeigt
+ein **Kompassring** den zugelassenen Startsektor des Gelaendes
+(Norden fest oben, Osten rechts); ein **duenner Pfeil ganz aussen** auf der
+Seite, **aus der der Wind kommt**, endet mit der Spitze am Ring und zeigt
+nach innen. Der Pfeil folgt dem **exakten Gradwert der Prognose**, nicht
+gerundeten Himmelsrichtungen. Buchstaben am Ring gibt es bewusst keine.
+
+![Beispiel: Tages-Teilseite mit vielen Treffern](images/bedienung-fluggelaende-tag.png)
+
+Passen nicht alle Treffer in die Uebersicht, bekommt **jeder Tag eine eigene
+Seite** in voller Breite mit denselben drei Zeitbaendern; reicht auch das
+nicht, folgen klar nummerierte Teilseiten (`Teil 1/2` usw.). **Jedes
+passende Gelaende erscheint** - nichts wird stillschweigend abgeschnitten.
+Stunden ohne Treffer nennen den Grund (keine passende Startrichtung,
+Wind/Boeen zu stark, keine Winddaten, Windgrenzen einstellen usw.).
 
 Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 **Fluggelände** direkt unter den Displayeinstellungen:
@@ -814,7 +836,49 @@ Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
   0-40 km/h, erscheint "Wind/Böen zu stark". Stunden ohne Boeenwert werden
   nie als passend gewertet.
 
-Die Auswahl und die Grenzen wandern mit der Konfigurationssicherung.
+### Gelaende bearbeiten, anlegen und loeschen
+
+Die Karte **Fluggelände** enthaelt einen Editor fuer den wirksamen
+Datenbestand:
+
+- **Bearbeiten:** Jedes Gelaende (auch jedes der 982 eingebauten) laesst
+  sich ueber die Umkreisliste oder die Namenssuche oeffnen und vollstaendig
+  aendern: Name (UTF-8 mit Umlauten), Breite/Laenge, Art (Hangstart oder
+  Schleppgelaende) und die zugelassenen Startrichtungen. Die Gelaende-ID
+  bleibt dabei immer erhalten - Haken, Favoriten und Sicherungen zeigen
+  weiter auf dasselbe Gelaende. Wird ein eingebautes Gelaende exakt auf
+  seine Originalwerte zurueckgestellt, verschwindet der gespeicherte
+  Aenderungseintrag von selbst.
+- **Neu anlegen:** Eigene Gelaende bekommen eine dauerhafte, kollisionsfreie
+  ID und sind sofort normale Datenbankzeilen: Namenssuche, Umkreisliste,
+  Beobachtung und Prognoseabgleich behandeln sie wie eingebaute Gelaende.
+  Beobachtet wird auch ein neues Gelaende erst nach ausdruecklichem
+  Anhaken.
+- **Loeschen:** Der Knopf **Loeschen** im Editor entfernt das Gelaende nach
+  einer Rueckfrage, die das Gelaende beim Namen nennt, dauerhaft aus dem
+  wirksamen Datenbestand - es verschwindet sofort aus Suche, Umkreisliste,
+  Beobachtung, Favoriten und von der Displayseite. Bei eingebauten
+  Gelaenden bleibt die Basisdatenbank im Flash unveraendert; gespeichert
+  wird eine Loeschmarke, die auch Neustarts uebersteht. Die ID eines
+  geloeschten eigenen Gelaendes wird **nie wiederverwendet**.
+  Wiederherstellen laesst sich ein geloeschtes Gelaende nur ueber den
+  Import einer Konfigurationssicherung von vor dem Loeschen.
+
+Aenderungen, neue Gelaende und Loeschmarken werden **atomar in den
+Einstellungsspeicher (NVS)** geschrieben: erst wenn der Schreibvorgang
+bestaetigt ist, gilt der neue Datenbestand - schlaegt er fehl, bleibt mit
+klarer Fehlermeldung alles beim Alten. Platz ist fuer bis zu
+**200 geaenderte, eigene oder geloeschte Gelaende**; danach meldet der
+Editor "Speicher voll". Alles ueberlebt Neustarts und normale
+Einstellungs-Speichervorgaenge.
+
+Die Auswahl, die Grenzen **und der komplette eigene Datenbestand
+(geaenderte, neue und geloeschte Gelaende)** wandern mit der
+Konfigurationssicherung; nach einem Import koennen geloeschte Gelaende also
+nicht ungewollt wiederauferstehen. **Achtung:** Das vollstaendige
+USB-Image ueberschreibt beim Flashen **alle** Einstellungen inklusive des
+Gelaende-Editors - vorher eine Sicherung exportieren und danach wieder
+importieren.
 Neue Wetterdaten werden **nicht zusaetzlich abgerufen**; die Seite nutzt die
 ohnehin geladene Stationsprognose und rechnet nur neu, wenn sich dort
 Richtung, Staerke, Boee oder Gueltigkeit aendern.
@@ -996,8 +1060,15 @@ voruebergehend unterbrochen; die gespeicherten Einstellungen bleiben bestehen.
 Geraet und sichert System/Funk, WLAN, Display, alle sechs Favoriten samt
 OGN/Labels/Filtern, alle zwoelf Wetter-Widgets mit Ansicht/Einheit/
 Zeitraum/Zeitzone, Radar-/Seitenwechseloptionen, Uhrseite, die beiden
-DHV-XC-Vereine und ntfy.
+DHV-XC-Vereine, ntfy sowie die kompletten **Fluggelände**-Daten:
+Beobachtungsauswahl, Favoriten, Umkreis und Windgrenzen **und den ganzen
+eigenen Gelaende-Datenbestand** (bearbeitete eingebaute Gelaende, selbst
+angelegte Gelaende mit ihren festen IDs und die Loeschmarken geloeschter
+Gelaende).
 Zuerst entsperren; gesperrt wird keine unvollstaendige Sicherung ausgegeben.
+Der Export wartet, bis alle Abschnitte vollstaendig gelesen sind - auch die
+Gelaende-Datenbank wird seitenweise komplett abgeholt, bevor die Datei
+entsteht.
 Ungespeicherte Formulareingaben vorher mit dem jeweils passenden Knopf
 speichern. **Achtung: Die Sicherung enthaelt auch
 WLAN-Passwoerter und ggf. den ntfy-Zugriffstoken.** Bewahre sie geschuetzt auf
@@ -1006,13 +1077,26 @@ Anmeldesitzungen, Geraeteidentitaeten und empfangene Piloten/Caches sind
 absichtlich nicht Teil der Datei.
 Mit **Import configuration** waehlst du eine vorherige Sicherung aus.
 Fehlende Felder alter Sicherungen bleiben auf dem aktuellen Geraetestand
-(auch Uhr, OGN und Token). Unbekannte oder ungueltige Werte werden abgelehnt,
-bevor etwas geschrieben wird. Die fuenf Einstellungsgruppen
-werden nacheinander gespeichert, WLAN zuletzt. Erst nach bestaetigtem
+(auch Uhr, OGN, Token und der Gelaende-Datenbestand). Unbekannte oder
+ungueltige Werte werden abgelehnt,
+bevor etwas geschrieben wird. Die Einstellungsgruppen
+werden nacheinander gespeichert, WLAN zuletzt; die Gelaende-Datenbank wird
+**vor** der Beobachtungsauswahl eingespielt, damit eigene Gelaende-IDs beim
+Wiederherstellen schon existieren, und erst nach dem letzten uebertragenen
+Teil in einem Schritt uebernommen. Loeschmarken in der Sicherung sorgen
+dafuer, dass einmal geloeschte Gelaende durch den Import nicht
+wiederauferstehen. Erst nach bestaetigtem
 Speichern und Ruecklesen erscheint Erfolg. Bei Abbruch/Verbindungsverlust
 kann ein Teil bereits uebernommen sein; es gibt kein automatisches
 Zuruecksetzen. Ergebnis pruefen, ggf. neu mit dem wiederhergestellten WLAN
 verbinden und erneut importieren.
+
+**Achtung beim USB-Flashen:** Das vollstaendige 8-MiB-USB-Image
+ueberschreibt den gesamten Einstellungsspeicher (NVS) - alle hier
+beschriebenen Einstellungen inklusive Gelaende-Editor gehen dabei verloren.
+Vor dem Flashen **Export configuration** ausfuehren und die Sicherung
+danach wieder importieren; ein Ueberleben der Einstellungen ueber das
+Factory-Image hinweg gibt es nicht.
 
 Die **System console** zeigt Betriebs- und Fehlermeldungen. Die zusaetzlichen
 Detail-Schalter fuer den normalen Betrieb ausgeschaltet lassen; insbesondere

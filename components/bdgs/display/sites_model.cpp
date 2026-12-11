@@ -76,6 +76,154 @@ int siteIndexById(uint32_t id) {
   return -1;
 }
 
+// --- effective database (base + user overlay) --------------------------------
+namespace {
+const UserSitesDb* userDb = nullptr;
+
+// Deleted base records, cached when the overlay is (re)installed so the
+// enumeration below stays cheap. 2048 bits cover the 982-record base database
+// with room to grow; a larger base would need this bound raised.
+constexpr int SITES_BASE_BITSET = 2048;
+uint8_t baseDeletedBits[SITES_BASE_BITSET / 8];
+int deletedBaseCount = 0;
+
+bool baseDeleted(int index) {
+  if (index < 0 || index >= SITES_BASE_BITSET) return false;
+  return baseDeletedBits[index >> 3] & uint8_t(1u << (index & 7));
+}
+
+const UserSiteRecord* userOverride(uint32_t id) {
+  if (!userDb) return nullptr;
+  const int count = std::min<int>(userDb->count, SITES_USER_MAX);
+  for (int i = 0; i < count; ++i) {
+    const UserSiteRecord& record = userDb->records[i];
+    if (!record.custom() && !record.deleted() && record.id == id) return &record;
+  }
+  return nullptr;
+}
+
+EffectiveSite effectiveFromBase(int index) {
+  const SiteRecord& base = kSiteDb[index];
+  EffectiveSite site;
+  site.id = base.id;
+  site.latE6 = base.latE6;
+  site.lonE6 = base.lonE6;
+  site.directions = base.directions;
+  site.kind = base.kind;
+  site.name = base.name;
+  if (const UserSiteRecord* edit = userOverride(base.id)) {
+    site.edited = true;
+    site.latE6 = edit->latE6;
+    site.lonE6 = edit->lonE6;
+    site.directions = edit->directions;
+    site.kind = edit->kind;
+    if (edit->name[0]) site.name = edit->name;  // empty keeps the base name
+  }
+  return site;
+}
+
+EffectiveSite effectiveFromCustom(const UserSiteRecord& record) {
+  EffectiveSite site;
+  site.id = record.id;
+  site.latE6 = record.latE6;
+  site.lonE6 = record.lonE6;
+  site.directions = record.directions;
+  site.kind = record.kind;
+  site.custom = true;
+  site.name = record.name;
+  return site;
+}
+}  // namespace
+
+void sitesSetUserDb(const UserSitesDb* overlay) {
+  userDb = overlay;
+  memset(baseDeletedBits, 0, sizeof(baseDeletedBits));
+  deletedBaseCount = 0;
+  if (!userDb) return;
+  const int count = std::min<int>(userDb->count, SITES_USER_MAX);
+  for (int i = 0; i < count; ++i) {
+    const UserSiteRecord& record = userDb->records[i];
+    if (!record.deleted() || record.custom()) continue;
+    const int index = siteIndexById(record.id);
+    if (index < 0 || index >= SITES_BASE_BITSET || baseDeleted(index)) continue;
+    baseDeletedBits[index >> 3] |= uint8_t(1u << (index & 7));
+    ++deletedBaseCount;
+  }
+}
+
+const UserSitesDb* sitesUserDbOverlay() { return userDb; }
+
+int sitesEffectiveCount() {
+  int customs = 0;
+  if (userDb) {
+    const int count = std::min<int>(userDb->count, SITES_USER_MAX);
+    for (int i = 0; i < count; ++i)
+      if (userDb->records[i].custom() && !userDb->records[i].deleted()) ++customs;
+  }
+  return kSiteDbCount - deletedBaseCount + customs;
+}
+
+EffectiveSite sitesEffectiveByIndex(int index) {
+  const int liveBase = kSiteDbCount - deletedBaseCount;
+  if (index >= 0 && index < liveBase) {
+    if (!deletedBaseCount) return effectiveFromBase(index);
+    int live = 0;
+    for (int i = 0; i < kSiteDbCount; ++i) {
+      if (baseDeleted(i)) continue;
+      if (live++ == index) return effectiveFromBase(i);
+    }
+  }
+  int custom = index - liveBase;
+  if (userDb && custom >= 0) {
+    const int count = std::min<int>(userDb->count, SITES_USER_MAX);
+    for (int i = 0; i < count; ++i) {
+      if (!userDb->records[i].custom() || userDb->records[i].deleted()) continue;
+      if (custom-- == 0) return effectiveFromCustom(userDb->records[i]);
+    }
+  }
+  return EffectiveSite();
+}
+
+int sitesEffectiveIndexById(uint32_t id) {
+  const int base = siteIndexById(id);
+  if (base >= 0) {
+    if (baseDeleted(base)) return -1;
+    if (!deletedBaseCount) return base;
+    int live = 0;
+    for (int i = 0; i < base; ++i)
+      if (!baseDeleted(i)) ++live;
+    return live;
+  }
+  if (!userDb) return -1;
+  const int count = std::min<int>(userDb->count, SITES_USER_MAX);
+  int custom = 0;
+  for (int i = 0; i < count; ++i) {
+    if (!userDb->records[i].custom() || userDb->records[i].deleted()) continue;
+    if (userDb->records[i].id == id) return kSiteDbCount - deletedBaseCount + custom;
+    ++custom;
+  }
+  return -1;
+}
+
+bool sitesEffectiveById(uint32_t id, EffectiveSite& out) {
+  const int index = sitesEffectiveIndexById(id);
+  if (index < 0) return false;
+  out = sitesEffectiveByIndex(index);
+  return true;
+}
+
+void siteCopyName(char* output, size_t capacity, const char* name) {
+  if (!capacity) return;
+  size_t length = name ? strlen(name) : 0;
+  if (length >= capacity) {
+    length = capacity - 1;
+    // Never cut inside a multi-byte sequence.
+    while (length && (static_cast<unsigned char>(name[length]) & 0xC0) == 0x80) --length;
+  }
+  if (length) memcpy(output, name, length);
+  output[length] = '\0';
+}
+
 float siteDistanceKm(double lat1, double lon1, double lat2, double lon2) {
   // Same haversine as the radar (display_model.cpp), kept in double here so
   // the 30 km cutoff and the nearest-first order are stable at the boundary.
@@ -110,15 +258,15 @@ int sitesActive(const SitesSelection& selection, double lat, double lon,
                 ActiveSite* output, int capacity) {
   int count = 0;
   const auto add = [&](uint32_t id, bool favorite) {
-    const int index = siteIndexById(id);
+    const int index = sitesEffectiveIndexById(id);
     if (index < 0) return;  // unknown ID (older database); kept stored, not watched
     for (int i = 0; i < count; ++i) {
       if (output[i].index != index) continue;
       output[i].favorite = output[i].favorite || favorite;
       return;
     }
-    const float km = siteDistanceKm(lat, lon, kSiteDb[index].latE6 / 1e6,
-                                    kSiteDb[index].lonE6 / 1e6);
+    const EffectiveSite site = sitesEffectiveByIndex(index);
+    const float km = siteDistanceKm(lat, lon, site.latE6 / 1e6, site.lonE6 / 1e6);
     if (!favorite && km > float(selection.radiusKm)) return;
     if (count >= capacity) return;
     output[count].index = index;
@@ -132,9 +280,11 @@ int sitesActive(const SitesSelection& selection, double lat, double lon,
   for (int i = 0; i < favorites; ++i) add(selection.favorites[i], true);
   std::sort(output, output + count, [](const ActiveSite& a, const ActiveSite& b) {
     if (a.km != b.km) return a.km < b.km;
-    const int names = strcmp(kSiteDb[a.index].name, kSiteDb[b.index].name);
+    const EffectiveSite left = sitesEffectiveByIndex(a.index);
+    const EffectiveSite right = sitesEffectiveByIndex(b.index);
+    const int names = strcmp(left.name, right.name);
     if (names) return names < 0;
-    return kSiteDb[a.index].id < kSiteDb[b.index].id;
+    return left.id < right.id;
   });
   return count;
 }
@@ -158,7 +308,7 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
   const int count = sitesActive(selection, lat, lon, active, SITES_MAX_ACTIVE);
   view.watched = uint16_t(count);
   for (int i = 0; i < count; ++i)
-    if (!kSiteDb[active[i].index].directions) ++view.unknownDirection;
+    if (!sitesEffectiveByIndex(active[i].index).directions) ++view.unknownDirection;
   for (int day = 0; day < 3; ++day) {
     SitesDay& target = view.days[day];
     const ForecastDay& source = forecast.days[day];
@@ -182,7 +332,7 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
     if (forecast.stale) eligible = 0;
     if (!eligible) continue;
     for (int i = 0; i < count; ++i) {
-      const SiteRecord& site = kSiteDb[active[i].index];
+      const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
       if (!site.directions) continue;  // not assessable, counted separately
       uint8_t slots = 0;
       for (int slot = 0; slot < SITES_SLOTS; ++slot) {
@@ -194,7 +344,7 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
       ++target.matched;
       if (target.rowCount >= SITES_DAY_ROWS) continue;
       SiteRow& row = target.rows[target.rowCount++];
-      row.name = site.name;
+      siteCopyName(row.name, sizeof(row.name), site.name);
       row.km = active[i].km;
       row.directions = site.directions;
       row.kind = site.kind;
@@ -230,6 +380,59 @@ uint32_t sitesForecastFingerprint(const Forecast& forecast) {
     }
   }
   return hash;
+}
+
+int sitesSlotRows(const SitesDay& day, int slot) {
+  if (slot < 0 || slot >= SITES_SLOTS) return 0;
+  int rows = 0;
+  const int count = std::min<int>(day.rowCount, SITES_DAY_ROWS);
+  for (int i = 0; i < count; ++i)
+    if (day.rows[i].slots & (uint8_t(1) << slot)) ++rows;
+  return rows;
+}
+
+bool sitesOverviewFits(const SitesView& view) {
+  for (const SitesDay& day : view.days)
+    for (int slot = 0; slot < SITES_SLOTS; ++slot)
+      if (sitesSlotRows(day, slot) > SITES_OVERVIEW_BAND_ROWS) return false;
+  return true;
+}
+
+int sitesDayParts(const SitesDay& day) {
+  int most = 0;
+  for (int slot = 0; slot < SITES_SLOTS; ++slot)
+    most = std::max(most, sitesSlotRows(day, slot));
+  return std::max(1, (most + SITES_DAYPAGE_BAND_ROWS - 1) / SITES_DAYPAGE_BAND_ROWS);
+}
+
+int sitesPageCount(const SitesView& view) {
+  // Guidance states (no position, nothing watched) and the fitting overview
+  // are a single page; otherwise one page per forecast day plus part pages.
+  if (!view.stationValid || !view.watched || sitesOverviewFits(view)) return 1;
+  int pages = 0;
+  for (const SitesDay& day : view.days) pages += sitesDayParts(day);
+  return pages;
+}
+
+SitesPagePlan sitesPagePlan(const SitesView& view, int subpage) {
+  SitesPagePlan plan;
+  if (!view.stationValid || !view.watched || sitesOverviewFits(view)) return plan;
+  plan.overview = false;
+  int remaining = std::max(0, subpage);
+  for (int day = 0; day < 3; ++day) {
+    const int parts = sitesDayParts(view.days[day]);
+    if (remaining < parts) {
+      plan.day = day;
+      plan.part = remaining;
+      plan.parts = parts;
+      return plan;
+    }
+    remaining -= parts;
+  }
+  plan.day = 2;  // out of range: clamp to the last part, never out of bounds
+  plan.parts = sitesDayParts(view.days[2]);
+  plan.part = plan.parts - 1;
+  return plan;
 }
 
 }  // namespace flat

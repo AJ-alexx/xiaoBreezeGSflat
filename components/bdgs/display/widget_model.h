@@ -50,7 +50,8 @@ struct WidgetPage {
   int slots[WIDGET_PAGE_SIZE] = {};
   int count = 0;
   int index = 0, pages = 1;
-  int dhv = 0;  // page within the DHV-XC section
+  int dhv = 0;    // page within the DHV-XC section
+  int sites = 0;  // page within the launch-sites section
 };
 
 bool sameWidget(const WidgetConfig& a, const WidgetConfig& b);

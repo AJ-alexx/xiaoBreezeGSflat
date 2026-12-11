@@ -256,7 +256,8 @@ void testCompute() {
   sitesCompute(view, empty, true, LAT, LON, f);
   assert(view.watched == 0 && view.days[0].matched == 0);
 
-  // More matches than panel rows: rows capped, matched keeps the full count.
+  // Many matches: every one of them travels in the view (no silent cap), so
+  // the day pages can show all; nearest first.
   SitesSelection many = limits_10_30_40();
   const uint32_t ids[] = {1, 10, 11, 12, 13, 14, 15, 16};
   for (int i = 0; i < 8; ++i) many.checked[i] = ids[i];
@@ -265,7 +266,7 @@ void testCompute() {
   north.days[0].winds[0] = wind(0, 20, 25);
   sitesCompute(view, many, true, LAT, LON, north);
   assert(view.days[0].matched == 8);
-  assert(view.days[0].rowCount == SITES_DAY_ROWS);
+  assert(view.days[0].rowCount == 8);
   assert(strcmp(view.days[0].rows[0].name, "R1") == 0);  // nearest of the batch
 }
 

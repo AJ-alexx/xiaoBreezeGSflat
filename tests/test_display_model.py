@@ -20,6 +20,8 @@ class DisplayModelTest(unittest.TestCase):
                  str(ROOT / "components/bdgs/display/forecast_model.cpp"),
                  str(ROOT / "components/bdgs/display/widget_model.cpp"),
                  str(ROOT / "components/bdgs/display/ogn_model.cpp"),
+                 str(ROOT / "components/bdgs/display/sites_model.cpp"),
+                 str(ROOT / "components/bdgs/display/sites_db.cpp"),
                  "-o", str(executable)],
                 check=True,
             )

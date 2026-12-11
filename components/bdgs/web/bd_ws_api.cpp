@@ -446,7 +446,8 @@ static bool changes_something(const char* cmd) {
   static const char* const kCommands[] = {
       "save_settings", "save_wifi",         "wifi_scan",         "check_update",     "reboot",
       "repeat_reset",  "set_ota_verbose",   "set_flarm_verbose", "set_adsl_verbose", "set_password",
-      "diag_claim", "save_display", "save_ntfy", "save_dhv"};
+      "diag_claim", "save_display", "save_ntfy", "save_dhv", "save_sites", "save_site",
+      "delete_site", "import_sites_user"};
   for (const char* c : kCommands) {
     if (strcmp(cmd, c) == 0) return true;
   }
@@ -807,6 +808,62 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     response["type"] = "sites_status";
     sitesReadStatus(response);
     reply(fd, response);
+  }
+
+  // Creates or edits one site of the effective database (base edits and new
+  // user-created sites); persisted atomically in NVS.
+  else if (strcmp(cmd, "save_site") == 0) {
+    char error[160] = {};
+    JsonDocument response;
+    const bool saved = sitesSaveSite(doc.as<JsonVariantConst>(), response, error, sizeof(error));
+    if (!saved) {
+      response["type"] = "site_error";
+      response["error"] = error;
+    } else {
+      displaySitesChanged();
+      response["type"] = "site_saved";
+      response["msg"] = "Fluggelaende gespeichert";
+    }
+    reply(fd, response);
+    save_result(fd, doc, saved, saved ? nullptr : error);
+  }
+
+  // Deletes one site of the effective database (persistent tombstone for
+  // base sites, kept-ID tombstone for user-created sites) and drops it from
+  // the stored watch selection and favorites.
+  else if (strcmp(cmd, "delete_site") == 0) {
+    char error[160] = {};
+    JsonDocument response;
+    const bool deleted =
+        sitesDeleteSite(doc.as<JsonVariantConst>(), response, error, sizeof(error));
+    if (!deleted) {
+      response["type"] = "site_error";
+      response["error"] = error;
+    } else {
+      displaySitesChanged();
+      response["type"] = "site_deleted";
+      response["msg"] = "Fluggelaende geloescht";
+    }
+    reply(fd, response);
+    save_result(fd, doc, deleted, deleted ? nullptr : error);
+  }
+
+  // Read-only: paged dump of the user overlay (edits + new sites) for the
+  // settings backup and the editor list.
+  else if (strcmp(cmd, "sites_user") == 0) {
+    JsonDocument response;
+    response["type"] = "sites_user";
+    if (doc["requestId"].is<uint32_t>()) response["requestId"] = doc["requestId"];
+    sitesUserList(doc.as<JsonVariantConst>(), response);
+    reply(fd, response);
+  }
+
+  // Chunked atomic restore of the user overlay from a settings backup.
+  else if (strcmp(cmd, "import_sites_user") == 0) {
+    char error[160] = {};
+    const bool saved = sitesImportUserDb(doc.as<JsonVariantConst>(), error, sizeof(error));
+    if (saved) displaySitesChanged();
+    save_result(fd, doc, saved, saved ? nullptr : error);
   }
 
   else if (strcmp(cmd, "repeat_reset") == 0) {

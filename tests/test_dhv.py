@@ -139,7 +139,7 @@ int main(int, char** argv) {
                 str(ROOT / "tests/dhv_runtime_test.cpp"),
                 *[str(DISPLAY / name) for name in [
                     "dhv_model.cpp", "dhv_json.cpp", "display_model.cpp", "forecast_model.cpp",
-                    "widget_model.cpp", "ogn_model.cpp"]],
+                    "widget_model.cpp", "ogn_model.cpp", "sites_model.cpp", "sites_db.cpp"]],
                 "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True, timeout=120)
