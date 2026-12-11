@@ -627,7 +627,11 @@ bool bd_web_start() {
     return false;
   }
 
-  bd_ws_out_begin(s_server);
+  if (!bd_ws_out_begin(s_server)) {
+    httpd_stop(s_server);
+    s_server = nullptr;
+    return false;
+  }
 
   httpd_uri_t snapshot_uri = {};
   snapshot_uri.uri = "/api/snapshot";

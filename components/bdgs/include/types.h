@@ -63,12 +63,17 @@ struct Settings {
   // switched off on the station.
   bool disableRemoteConfig;
 
+  // Advertising splash on the e-paper display (display/display_gs.cpp) after
+  // unlocking all pages or switching back to automatic rotation; shown unless
+  // switched off ("Werbung anzeigen"). Carved out of reserved[].
+  bool disableAdvertising;
+
   // Reserved for future settings, always zero. New fields are carved out of
   // this array so sizeof(Settings) stays fixed, and they must treat 0 as their
   // default: every blob saved before the field existed holds zeros here. (A
   // setting whose natural default is "on" gets an inverted name, e.g.
   // disableXyz.) Sized so the struct ends without tail padding.
-  uint8_t reserved[12];
+  uint8_t reserved[11];
 
   Settings() {
    memset(reserved, 0, sizeof(reserved));
@@ -78,6 +83,7 @@ struct Settings {
    nightSaving = false;
    packetLog = false;
    disableRemoteConfig = false;
+   disableAdvertising = false;
    strncpy(wifi_ssid, DEFAULT_STA_SSID, sizeof(wifi_ssid));
    strncpy(wifi_password, DEFAULT_STA_PASSWD, sizeof(wifi_password));
    strncpy(ap_ssid, "BD-Groundstation", sizeof(ap_ssid));
@@ -115,7 +121,8 @@ static_assert(offsetof(Settings, disableDiagnostics) == 424, "Settings layout ch
 static_assert(offsetof(Settings, nightSaving) == 425, "Settings layout changed - stored settings would shift");
 static_assert(offsetof(Settings, packetLog) == 426, "Settings layout changed - stored settings would shift");
 static_assert(offsetof(Settings, disableRemoteConfig) == 427, "Settings layout changed - stored settings would shift");
-static_assert(offsetof(Settings, reserved) == 428, "Settings layout changed - stored settings would shift");
+static_assert(offsetof(Settings, disableAdvertising) == 428, "Settings layout changed - stored settings would shift");
+static_assert(offsetof(Settings, reserved) == 429, "Settings layout changed - stored settings would shift");
 static_assert(sizeof(Settings) == 440, "Settings size changed - carve new fields out of reserved[]");
 
 

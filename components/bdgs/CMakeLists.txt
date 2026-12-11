@@ -17,6 +17,7 @@ idf_component_register(
         "radio/bd_night.cpp"
         "radio/fanet_sched.cpp"
         "net/bd_net.cpp"
+        "net/bd_aprs.cpp"
         "net/bd_ntfy.cpp"
         "net/bd_diag.cpp"
         "web/bd_http.cpp"
@@ -30,6 +31,14 @@ idf_component_register(
         "ota/bd_xiao_update.cpp"
         "display/display_gs.cpp"
         "display/display_model.cpp"
+        "display/maps.cpp"
+        "display/map_vector.cpp"
+        "display/dhv.cpp"
+        "display/dhv_json.cpp"
+        "display/dhv_model.cpp"
+        "display/sites.cpp"
+        "display/sites_db.cpp"
+        "display/sites_model.cpp"
         "display/display_render.cpp"
         "display/panel_text.cpp"
         "display/forecast.cpp"
@@ -56,6 +65,7 @@ idf_component_register(
         esp_netif
         esp_partition
         esp_pm
+        esp_system
         esp_timer
         esp_wifi
         bblanchon__arduinojson

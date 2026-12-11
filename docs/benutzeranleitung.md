@@ -1,6 +1,7 @@
 # Benutzeranleitung
 
-[Diese Anleitung als PDF herunterladen](benutzeranleitung.pdf).
+[Diese Anleitung als PDF herunterladen](benutzeranleitung.pdf)
+(aelterer Stand: ohne OGN-Karte, vollstaendige Sicherung und DHV-XC).
 
 Diese Anleitung erklaert die Bedienung, die Einstellungen im WLAN-Menue und die
 Anzeigen auf dem Bildschirm. Die englischen Menuebezeichnungen stehen jeweils
@@ -22,6 +23,8 @@ frei von Flugverkehr ist.
 - [Bis zu zwoelf Wetterstation-Widgets einrichten](#bis-zu-zwoelf-wetterstation-widgets-einrichten)
 - [Seitenwechsel ohne angezeigte Piloten](#seitenwechsel-ohne-angezeigte-piloten)
 - [Wetterbericht lesen](#wetterbericht-lesen)
+- [Windprognose & Fluggelände](#windprognose--fluggelände)
+- [DHV-XC: Fluege des eigenen Vereins](#dhv-xc-fluege-des-eigenen-vereins)
 - [Weitere WLAN-Funktionen](#weitere-wlan-funktionen)
 - [Haeufige Fragen](#haeufige-fragen)
 
@@ -252,6 +255,14 @@ beim Vollrefresh ist weiterhin normal.
 Nach dem Ausschalten kann das letzte Bild stehen bleiben. Das ist keine
 aktuelle Anzeige mehr.
 
+**Werbung anzeigen** (Haken direkt unter **Uhrseite anzeigen**, Standard
+gesetzt) steuert das Werbebild auf dem Display: Nach dem Freigeben aller
+Seiten (Taste laenger als 3 Sekunden) oder dem Wechsel zurueck in die
+Automatik (Dreifachklick) erscheint das Bild fuer genau ein eingestelltes
+Seitenintervall und danach wieder die normale Ansicht. Haken entfernen
+beendet auch ein gerade angezeigtes Werbebild. Mit **Display speichern**
+uebernehmen.
+
 Der **Displaytitel fuer Radar und Widgetseiten** ist frei waehlbar. Leer
 bedeutet: Stationsname verwenden. Die Vorhersageseite heisst unabhaengig davon
 immer **Wetterbericht**.
@@ -304,6 +315,49 @@ muessen empfangen werden und zu den ausgewaehlten Funkquellen und Zielarten
 passen. Ohne passende Favoriten bleibt die Pilotenanzeige leer.
 
 ### OGN-Favoriten ohne eigenen Funkempfang
+
+**Neu in testneobeta2:** Auf der OGN-Favoritenseite steht links eine geografische
+OpenStreetMap-Karte **direkt auf dem E-Paper**, rechts die Favoritenliste.
+Die Karte zeigt ca. 10 x 10 km, Nord oben: **nur duenne Strassenlinien und
+bis zu vier Ortsnamen**, bevorzugt groessere Orte. Keine Gebaeude,
+Sehenswuerdigkeiten, Flaechenmuster oder Strassennamen. Lange Ortsnamen
+werden gekuerzt, nicht unlesbar klein dargestellt. Schwarze Abzeichen mit
+weisser Nummer und weissem Freiraum heben Piloten von den Strassen ab.
+Ihre Nummer entspricht dem Namen rechts; Ortsnamen und Kartenhinweise
+koennen das Abzeichen nicht ueberdecken. Der eingerahmte Favorit ist der
+Mittelpunkt und liegt auch bei ueberlappenden Piloten **immer ganz oben**.
+Im eingestellten Seitenintervall folgen automatisch alle Radar-Listenunterseiten
+und jede frische OGN-Pilotenkarte. Weitere Piloten im Ausschnitt werden ebenfalls
+markiert. Mit kurzem/Doppelklick direkt aus der Automatik vor-/rueckwaerts
+blaettern und den gewaehlten Piloten fixieren; Dreifachklick startet wieder
+die Automatik.
+
+Internet, gueltige NTP-Uhrzeit und freier PSRAM sind erforderlich. Kacheln werden
+sparsam nachgeladen und im RAM zwischengespeichert, nicht pro Positionsmeldung.
+Alle fehlenden Kacheln einer Ansicht laden in einem Durchlauf ueber eine
+gehaltene Verbindung; der erste Aufbau dauert damit meist nur wenige Sekunden
+statt mehrerer Seitenwechsel. Sobald ein frischer Favorit empfangen wird,
+laedt seine Karte bereits im Hintergrund, auch wenn gerade eine andere Seite
+oder eine Nachricht angezeigt wird: Beim Umblaettern auf die OGN-Seite steht
+die Karte dann sofort bereit. Danach werden in Ruhephasen die unmittelbaren
+Nachbarkacheln der Ansicht vorgeladen, damit das Nachzentrieren auf einen
+weiterfliegenden Piloten in der Regel ohne neuen Download auskommt. Dieses
+Vorladen bleibt eng begrenzt (nur die aktuelle Ansicht plus ein Kachelring),
+nutzt denselben Kachelspeicher im PSRAM und tritt hinter laufende Abrufe,
+OTA-Updates und den Kartenaufbau selbst zurueck. Bei Fehlern steht ein
+Hinweis auf der Karte; die Favoritenliste funktioniert weiter. Ohne Kartenabruf
+steht dort keine erfundene Ersatzposition. Nach drei Minuten ohne neue
+OGN-Position bzw. bei geschuetzten Identitaeten verschwindet auch der Marker.
+Keine Karte jenseits der Web-Mercator-Grenze von ca. 85 Grad Breite.
+
+Kartenquelle: [OpenFreeMap](https://openfreemap.org/), aufbereitet nach
+[(c) OpenMapTiles](https://openmaptiles.org/), Daten der
+[OpenStreetMap-Mitwirkenden (ODbL)](https://www.openstreetmap.org/copyright).
+Der Dienst erhaelt die angeforderte Kartenregion und IP-Adresse, keine
+Rufzeichen. Nach einem Neustart muessen Kacheln neu geladen werden.
+Keine Navigations- oder Kollisionswarnfunktion. Dieser Teststand muss
+noch am Board auf RAM-Reserven und Empfangsstabilitaet geprueft werden.
+Die vorhandene PDF-Ausgabe stammt noch vom neobeta-Stand ohne diese Erweiterung.
 
 Aktiviere direkt im Bereich des betreffenden Favoriten **OGN fuer diesen Piloten
 abfragen** und trage dessen **exaktes OGN-Rufzeichen** ein:
@@ -484,16 +538,22 @@ Der BOOT-Taster auf GPIO0 ist nicht der Seiten-Taster.
 **Zweimal schnell:** genau eine Seite rueckwaerts und fixieren.
 Die Daten werden weiterhin aktualisiert; automatische Listen- und
 Teilseitenwechsel pausieren. Die Klicks muessen innerhalb von jeweils
-350 ms folgen. Einfach- und Doppelklick warten kurz auf moegliche weitere
+525 ms folgen; ein erkannter Dreifachklick wirkt sofort, ohne die restliche
+Wartezeit. Einfach- und Doppelklick warten kurz auf moegliche weitere
 Klicks. Ein Display-Refresh dauert zusaetzlich mehrere Sekunden.
 
 Beginnt passender Radar- oder OGN-Favoritenempfang, erscheint automatisch
 die entsprechende Empfangsseite, auch wenn vorher etwa ein Widget fixiert war.
 Bei Empfang kannst du zunaechst nur zwischen den verfuegbaren Pilotenseiten
-**Radar** und **OGN-Favoriten** vor- und zurueckblaettern und dort fixieren.
-Die OGN-Ansicht bleibt eine Liste, ohne Kartendownload.
+**Radar** (einschliesslich Listenunterseiten) und **jeder einzelnen
+OGN-Pilotenkarte** vor- und zurueckblaettern und dort fixieren, direkt aus
+der Automatik, ohne vorher lange zu druecken. Laufende Positionsmeldungen
+wechseln die Auswahl nicht. Entfaellt der Pilot, wird eine noch verfuegbare
+Empfangsseite angezeigt; ohne Empfang beginnt wieder der normale Umlauf.
+Die OGN-Favoritenseite zeigt links die vereinfachte geografische Karte und
+rechts die Liste; die kleine OGN-Anzeige im Radar bleibt eine Liste.
 
-**Laenger als drei Sekunden halten:** den Zugang zu allen Seiten freigeben,
+**Ab drei Sekunden halten:** den Zugang zu allen Seiten freigeben,
 nicht die Automatik einschalten. Zunaechst bleibt die aktuelle Ansicht
 fixiert; danach kannst du auch Widgets, Wetter, Uhr und Stationsuebersicht
 auswaehlen. Beim Loslassen wird nicht zusaetzlich geblaettert.
@@ -501,9 +561,18 @@ Nach bewusstem Blaettern im Empfangsbereich bzw. der Freigabe bleibt deine
 manuelle Auswahl vor weiterem Pilotenempfang geschuetzt.
 
 **Dreimal schnell:** wieder Automatik einschalten. Dadurch endet der Schutz
-der manuellen Auswahl. Bei Empfang wechseln nur die Empfangsseiten; ohne
+der manuellen Auswahl. Bei Empfang wechseln alle Radar-Listenunterseiten
+und alle frischen OGN-Piloten zyklisch im eingestellten Seitenintervall; ohne
 empfangene Piloten wieder die konfigurierten Widget-, Wetter- und Uhrseiten.
 Nach einem Neustart startet ebenfalls die Automatik.
+
+Nach der Seitenfreigabe und dem Dreifachklick erscheint zunaechst fuer ein
+Seitenintervall das Werbebild, sofern der Haken **Werbung anzeigen** in den
+Displayeinstellungen gesetzt ist; die Zeit laeuft ab dem fertig
+gezeichneten Bild. Ein Klick blaettert sofort weiter, erneutes Ausloesen
+startet das Intervall neu. Die gewaehlte Betriebsart gilt dabei ab sofort;
+nur die Anzeige wartet das Intervall ab. Beim Start oder durch Empfang
+erscheint das Bild nie von selbst.
 
 Auch eine sichtbare ntfy-Seite laesst sich manuell verlassen. Die aktuelle
 Nachricht bleibt dann ausgeblendet, auch beim 15-Sekunden-Wechsel. Eine neue
@@ -533,7 +602,7 @@ Die **Stationsuebersicht** erreichst du ausschliesslich durch manuelles
 Weiterblaettern. Sie steht am Ende des Umlaufs; der naechste kurze Druck
 zeigt wieder das Radar. Auch ohne konfigurierte Wetter-, Widget- oder
 OGN-Seiten ist sie erreichbar. Bei laufendem Empfang vorher den Zugang
-mit mehr als drei Sekunden Tastendruck freigeben. In der Automatik erscheint sie niemals.
+mit mindestens drei Sekunden Tastendruck freigeben. In der Automatik erscheint sie niemals.
 
 Die Seite zeigt WLAN-Name, Verbindungszustand, Signalstaerke und IP-Adresse
 sowie Name, Zustand und IP des Stations-AP. Dazu kommen Firmware und
@@ -599,7 +668,8 @@ Sind keine mehr vorhanden, gelten die Einstellungen im Untermenue
 **Seitenwechsel ohne angezeigte Piloten (Sekunden)** bestimmt die
 Anzeigedauer einer Seite: 10-120 Sekunden in 10er-Schritten.
 Die Widgets erscheinen in der Reihenfolge ihrer Eintraege, danach folgen
-gegebenenfalls Wetterbericht und Wolkenverteilung.
+gegebenenfalls Wetterbericht, Wolkenverteilung und - wenn eingeschaltet -
+die Seite **Windprognose & Fluggelände**.
 Alle Wetterseiten werden gemeinsam ein- und ausgeschaltet. Bei nur einer
 eingetragenen Wetterstation ohne Wetterseiten bleibt deren Widget stehen.
 
@@ -685,10 +755,8 @@ Die Graustufen werden auf dem Schwarzweißdisplay durch Punktmuster erzeugt.
 **?** mit Schraffur bedeutet fehlende Daten, nicht wolkenlos.
 `D2`/`EU` unter den Spalten benennt das jeweilige ICON-Modell.
 
-Als grobe Orientierung stehen die Modellbereiche an den Schichten:
-**tief: bis ca. 3 km**, **mittel: ca. 3-8 km**, **hoch: ab ca. 8 km**.
-Dies folgt der Open-Meteo-Einteilung, nicht einer Messung am Standort.
-Die Schichten sind keine punktgenauen Höhenbereiche. Das Raster behauptet
+Die Schichten sind nur mit **tief**, **mittel** und **hoch** beschriftet;
+Hoehenangaben werden weder angezeigt noch gespeichert. Das Raster behauptet
 weder optische Wolkendichte noch physische Schichtdicke; eine genaue
 Wolkenuntergrenze wird nicht erfunden. Es wird keine Thermikhöhe mehr angezeigt.
 
@@ -699,6 +767,225 @@ Passende Piloten und
 ntfy-Nachrichten behalten ihren bisherigen Vorrang.
 Alle Werte stammen aus offenen Modelldaten, nicht aus DWD-Flugwetterberichten,
 XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
+
+## Windprognose & Fluggelände
+
+![Beispiel: Seite Windprognose & Fluggelände mit Beispieldaten](images/bedienung-fluggelaende.png)
+
+*Beispielwerte zur Darstellung, keine echten Gelaende-Empfehlungen.*
+
+**Neu seit flat.27-testneobeta2, Darstellung und Gelaende-Editor neu in
+flat.28.** Die Station traegt eine fest eingebaute Gelaendeliste aus der
+DHV-Garmin-CSV in sich: 982 Gleitschirmgelaende
+(551 Hangstartplaetze, 431 Schleppgelaende; Landeplaetze und reine
+Drachengelaende sind aussortiert) mit Name, Koordinaten und zugelassenen
+Startrichtungen. Alle Gelaende lassen sich seit flat.28 **bearbeiten,
+ergaenzen und loeschen** (siehe unten); angezeigt und durchsucht wird immer
+der wirksame Datenbestand aus Basisdatenbank plus eigenen Aenderungen. Die
+Seite erscheint im Seitenwechsel direkt **nach der Wolkenverteilung** und
+vergleicht die **Stationsprognose** (DWD/Open-Meteo, dieselben Daten wie der
+Wetterbericht) fuer heute, morgen und uebermorgen mit den Startrichtungen
+der beobachteten Gelaende.
+
+Beim Aufruf der Seite - automatisch wie von Hand - zeigt das Display zuerst
+**fuenf Sekunden lang ein Startbild** (Pilot beim Hangstart), danach die
+eigentliche Seite. Das Startbild kommt nur beim Betreten des Bereichs, nicht
+bei jedem Tages- oder Teilseitenwechsel. ntfy-Nachrichten und das Werbebild
+behalten ihren Vorrang; Tastenklicks waehrend des Startbilds gehen nicht
+verloren.
+
+Die Seite ist wie ein Wetterbericht aufgebaut: **drei Tagesspalten**
+(HEUTE links, MORGEN mittig, UEBERMORGEN rechts) mit je **drei
+Zeitbaendern** (FRUEH 8 Uhr oben, MITTAG 12 Uhr mittig, ABEND 18 Uhr
+unten). Jedes Band nennt im Kopf die gemeldete Windrichtung und
+`Mittel/Boee` in km/h der jeweiligen Stunde (z. B. `aus S 18/30`).
+Darunter stehen die zur Stunde passenden Gelaende, **nach Entfernung
+sortiert - das naechste zur Station zuerst**: Name fett, direkt dahinter
+die tatsaechliche Entfernung in km (Favoriten mit `*`). Links davon zeigt
+ein **Kompassring** den zugelassenen Startsektor des Gelaendes
+(Norden fest oben, Osten rechts); ein **duenner Pfeil ganz aussen** auf der
+Seite, **aus der der Wind kommt**, endet mit der Spitze am Ring und zeigt
+nach innen. Der Pfeil folgt dem **exakten Gradwert der Prognose**, nicht
+gerundeten Himmelsrichtungen. Buchstaben am Ring gibt es bewusst keine.
+
+![Beispiel: Tages-Teilseite mit vielen Treffern](images/bedienung-fluggelaende-tag.png)
+
+Passen nicht alle Treffer in die Uebersicht, bekommt **jeder Tag eine eigene
+Seite** in voller Breite mit denselben drei Zeitbaendern; reicht auch das
+nicht, folgen klar nummerierte Teilseiten (`Teil 1/2` usw.). **Jedes
+passende Gelaende erscheint** - nichts wird stillschweigend abgeschnitten.
+Stunden ohne Treffer nennen den Grund (keine passende Startrichtung,
+Wind/Boeen zu stark, keine Winddaten, Windgrenzen einstellen usw.).
+
+Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
+**Fluggelände** direkt unter den Displayeinstellungen:
+
+- **Seite anzeigen** schaltet die Seite im Wechsel ein oder aus.
+- **Umkreis** (5-100 km, Standard 30 km) bestimmt, welche Gelaende zur
+  Auswahl stehen. Anfangs ist **kein Gelaende angehakt** - beobachtet wird
+  nur, was ausdruecklich angekreuzt wurde.
+- **Favoriten ausserhalb des Umkreises** findet man ueber die
+  **Namenssuche**: Teil des Namens eintippen, echten Datenbanktreffer
+  auswaehlen, uebernehmen. Freitext ohne Treffer legt nie ein neues Gelaende
+  an; "Kein passendes GS-Gelände in der geladenen DHV-Datenbank gefunden"
+  heisst nur, dass der Eintrag in diesem Datenstand fehlt.
+- **Windgrenzen**: minimale und maximale Windstaerke sowie maximale Boee in
+  km/h. Ohne diese Grenzen zeigt die Seite bewusst keine Vorschlaege,
+  sondern "Windgrenzen einstellen" - es gibt keine eingebauten
+  "sicheren" Werte. Meldet die Prognose z. B. 70 km/h bei erlaubten
+  0-40 km/h, erscheint "Wind/Böen zu stark". Stunden ohne Boeenwert werden
+  nie als passend gewertet.
+
+### Gelaende bearbeiten, anlegen und loeschen
+
+Die Karte **Fluggelände** enthaelt einen Editor fuer den wirksamen
+Datenbestand:
+
+- **Bearbeiten:** Jedes Gelaende (auch jedes der 982 eingebauten) laesst
+  sich ueber die Umkreisliste oder die Namenssuche oeffnen und vollstaendig
+  aendern: Name (UTF-8 mit Umlauten), Breite/Laenge, Art (Hangstart oder
+  Schleppgelaende) und die zugelassenen Startrichtungen. Die Gelaende-ID
+  bleibt dabei immer erhalten - Haken, Favoriten und Sicherungen zeigen
+  weiter auf dasselbe Gelaende. Wird ein eingebautes Gelaende exakt auf
+  seine Originalwerte zurueckgestellt, verschwindet der gespeicherte
+  Aenderungseintrag von selbst.
+- **Neu anlegen:** Eigene Gelaende bekommen eine dauerhafte, kollisionsfreie
+  ID und sind sofort normale Datenbankzeilen: Namenssuche, Umkreisliste,
+  Beobachtung und Prognoseabgleich behandeln sie wie eingebaute Gelaende.
+  Beobachtet wird auch ein neues Gelaende erst nach ausdruecklichem
+  Anhaken.
+- **Loeschen:** Der Knopf **Loeschen** im Editor entfernt das Gelaende nach
+  einer Rueckfrage, die das Gelaende beim Namen nennt, dauerhaft aus dem
+  wirksamen Datenbestand - es verschwindet sofort aus Suche, Umkreisliste,
+  Beobachtung, Favoriten und von der Displayseite. Bei eingebauten
+  Gelaenden bleibt die Basisdatenbank im Flash unveraendert; gespeichert
+  wird eine Loeschmarke, die auch Neustarts uebersteht. Die ID eines
+  geloeschten eigenen Gelaendes wird **nie wiederverwendet**.
+  Wiederherstellen laesst sich ein geloeschtes Gelaende nur ueber den
+  Import einer Konfigurationssicherung von vor dem Loeschen.
+
+Aenderungen, neue Gelaende und Loeschmarken werden **atomar in den
+Einstellungsspeicher (NVS)** geschrieben: erst wenn der Schreibvorgang
+bestaetigt ist, gilt der neue Datenbestand - schlaegt er fehl, bleibt mit
+klarer Fehlermeldung alles beim Alten. Platz ist fuer bis zu
+**200 geaenderte, eigene oder geloeschte Gelaende**; danach meldet der
+Editor "Speicher voll". Alles ueberlebt Neustarts und normale
+Einstellungs-Speichervorgaenge.
+
+Die Auswahl, die Grenzen **und der komplette eigene Datenbestand
+(geaenderte, neue und geloeschte Gelaende)** wandern mit der
+Konfigurationssicherung; nach einem Import koennen geloeschte Gelaende also
+nicht ungewollt wiederauferstehen. **Achtung:** Das vollstaendige
+USB-Image ueberschreibt beim Flashen **alle** Einstellungen inklusive des
+Gelaende-Editors - vorher eine Sicherung exportieren und danach wieder
+importieren.
+Neue Wetterdaten werden **nicht zusaetzlich abgerufen**; die Seite nutzt die
+ohnehin geladene Stationsprognose und rechnet nur neu, wenn sich dort
+Richtung, Staerke, Boee oder Gueltigkeit aendern.
+
+**Wichtig:** Die Prognose gilt fuer den Stationsort. Wind kann an einem
+100 km entfernten Hang voellig anders wehen; Gebirge und Taeler bildet der
+Vergleich nicht ab. Die Seite ist ein regionaler
+Richtungs- und Staerkevergleich, **keine Flugfreigabe** und kein Ersatz fuer
+Wetterbriefing, Gelaenderegeln und eigene Beurteilung vor Ort. Ob ein
+Gelaende aktuell geoeffnet, genehmigt oder bespielbar ist, weiss die
+Datenbank nicht.
+
+## DHV-XC: Fluege des eigenen Vereins
+
+**Neu seit flat.21-testneobeta2. Der Abruf wurde inzwischen mit der richtigen
+Vereins-ID am Geraet als funktionierend bestaetigt.** Die Station
+fragt die oeffentliche Flugliste des DHV-XC so ab wie das offizielle
+DHV-Widget fuer Vereinshomepages. Eine Anmeldung ist dafuer nicht vorgesehen.
+
+### Einrichten
+
+Im WLAN-Menue unter **Settings** die Karte **DHV-XC** oeffnen. Dort gibt es
+**Mein Verein 1** und **Mein Verein 2**. Ein Verein genuegt; den zweiten
+einfach leer lassen:
+
+- **Vereins-ID:** die Nummer des Vereins im DHV-XC, eine ganze Zahl.
+  Das ist der Wert `club` des offiziellen DHV-Widgets
+  (`<dhv-flights club="...">`). Leer bedeutet: kein Verein.
+- **Anzeigename (optional):** nur eine Beschriftung, bis DHV-XC den
+  Vereinsnamen geliefert hat. Der Name waehlt keinen Verein aus.
+
+**Es gibt keine Suche nach dem Vereinsnamen.** Kennst du die Nummer nicht,
+schau im Seitenquelltext einer Vereinsseite mit DHV-Widget nach oder frage
+den Verein bzw. den DHV.
+
+Mit **DHV-XC speichern** uebernehmen. Unter jedem Verein steht danach der
+Status, zum Beispiel
+`Verein laut DHV-XC: ... | 7 Fluege am 12.07.2026 | Stand 12.07. 18:00`.
+**Stimmt der dort genannte Vereinsname nicht, ist die ID falsch.** Stimmt
+er, vergleiche Flugtag und Fluege einmal mit der DHV-XC-Seite deines Vereins;
+erst dann ist die ID wirklich geprueft.
+Der erste Abruf folgt kurz nach dem Speichern, danach alle 30 Minuten,
+solange Display, Internet und Uhrzeit vorhanden sind.
+
+### Die Seiten auf dem Display
+
+![Beispiel mit erfundenen Testdaten: sechs Fluege eines Vereins](images/bedienung-dhv-xc.png)
+
+*Layoutbeispiel mit erfundenen Testdaten, keine echten Fluege.*
+
+- Oben stehen der Vereinsname, der letzte Flugtag mit Anzahl der Fluege und
+  rechts `Flugseite 1/2`, bei zwei Vereinen zusaetzlich `Verein 1/2`.
+- Jede Seite zeigt **sechs Fluege**. Gezeigt wird der letzte Tag, an dem der
+  Verein geflogen ist, mit **hoechstens zwoelf Fluegen** auf ein oder zwei
+  Seiten. Gab es mehr, steht dort `beste 12 von mehr`: Es sind die zwoelf
+  Fluege mit den meisten XC-Punkten.
+- Hat dieser Tag weniger als sechs Fluege, fuellen **aeltere Fluege desselben
+  Vereins** die Seite auf sechs auf. Darum steht bei jedem Flug sein eigenes
+  Datum. Bei sieben bis zwoelf Fluegen kommen keine aelteren dazu.
+- Reihenfolge: neuester Tag zuerst, innerhalb eines Tages die meisten
+  XC-Punkte zuerst.
+- **Beim Datumswechsel ist die Trennlinie dicker.** Die Nummerierung beginnt
+  an jedem Tag wieder bei **1**, auf einer Folgeseite desselben Tages laeuft
+  sie weiter. Darum koennen mehrere Fluege die Nummer 1 haben.
+- Je Flug zwei Zeilen: links Pilot und Startplatz, daneben XC-Punkte und
+  Datum, XC-Strecke und Start-/Landezeit, XC-Schnitt und Flugdauer.
+- Die **XC-Punkte sind weiss auf schwarzem Grund hervorgehoben**. Die
+  Anzeige schreibt beispielsweise **„ältere“** mit Umlaut statt `aeltere`.
+- `n.v.` bedeutet: DHV-XC hat diesen Wert nicht geliefert.
+- **XC-Schnitt\*** in km/h ist von der Station berechnet: XC-Strecke geteilt
+  durch die gesamte Flugdauer. Das ist keine tatsaechliche Fluggeschwindigkeit
+  und nicht die Geschwindigkeit der DHV-XC-Wertung.
+- Die Uhrzeiten erscheinen so, wie DHV-XC sie liefert.
+
+Ein schwarzer Balken unter der Kopfzeile nennt Probleme: Der letzte Abruf ist
+fehlgeschlagen (die Seite zeigt dann den aelteren Stand) oder DHV-XC hat
+keinen Vereinsnamen geliefert.
+
+Die Vereinsseiten laufen im normalen Seitenwechsel mit, **solange keine
+Piloten empfangen werden**. Bei Empfang wechseln weiterhin nur Radar und
+OGN; die Vereinsseiten erreichst du dann, indem du die Taste laenger als
+3 Sekunden haeltst und danach blaetterst.
+
+### Wenn statt Fluegen eine Fehlermeldung erscheint
+
+Die Meldung steht auf der Vereinsseite und im WLAN-Menue unter dem Verein.
+Die Station versucht es nach fuenf Minuten von selbst erneut.
+
+| Meldung | Was sie bedeutet |
+|---|---|
+| `DHV-XC: Server per DNS nicht gefunden` | Die Station hat Internet-Probleme oder der Router loest den Namen nicht auf. |
+| `DHV-XC: Server nicht erreichbar` | Keine Verbindung zum DHV-Server. |
+| `DHV-XC: TLS-Handshake abgelehnt` | Die gesicherte Verbindung kam nicht zustande, zum Beispiel bei falscher Uhrzeit. |
+| `DHV-XC: keine Antwort des Servers nach 30 s` | Verbunden, aber der Dienst hat nichts gesendet. |
+| `DHV-XC: Verbindung endet ohne Antwort` | Der Server oder ein Geraet dazwischen hat die Verbindung beendet. |
+| `DHV-XC HTTP 403: Zugriff verweigert` (auch 401) | Der Dienst lehnt den Abruf ab. |
+| `DHV-XC HTTP 404: Adresse nicht gefunden` | Der Dienst kennt die Adresse nicht (mehr). |
+| `DHV-XC HTTP 429: zu viele Anfragen` | Der Dienst bremst; spaeter klappt es meist wieder. |
+| `DHV-XC HTTP 5xx: Serverfehler` | Stoerung beim Dienst. |
+
+Steht hinter der Meldung eine Klammer wie `(esp 0x8008, tls -0x0000, ...)`,
+gib sie bei einer Rueckfrage bitte **vollstaendig** weiter. Keine dieser
+Meldungen sagt etwas darueber, ob die Vereins-ID stimmt.
+`DHV-XC HTTP -1: HTTP-Fehler` gab es nur in flat.21; dafuer bitte flat.22
+aufspielen.
+
+Mehr zu Quelle, Grenzen und offenen Punkten: [DHV-XC](dhv-xc.md).
 
 ## Weitere WLAN-Funktionen
 
@@ -712,6 +999,13 @@ Luftfeuchte stehen; auf den Displayseiten wird sie nicht dargestellt.
 **Live traffic** zeigt empfangene Luft- und Bodenziele samt Quelle, Zustand,
 Entfernung und weiteren Daten. Die Webliste und das Display koennen wegen
 der Displayfilter und unterschiedlicher Anzeigedauern voneinander abweichen.
+
+Die Karte **OGN Favoriten** erscheint oben im Dashboard, sobald mindestens ein
+OGN-Favorit in den Displayeinstellungen eingeschaltet ist. Sie zaehlt die
+Favoriten, die das externe Display gerade aus OGN-Daten anzeigt: Position
+hoechstens drei Minuten alt, nicht gleichzeitig selbst per Funk empfangen und
+keine doppelten Rufzeichen - dieselbe Zaehlung wie auf den OGN-Displayseiten,
+ohne zusaetzliche Abfrage.
 
 Die Uebersicht und Verlaufskurven helfen einzuschaetzen, ob Daten empfangen
 werden und die WLAN-Verbindung stabil ist. Empfangsaktivitaet und WLAN-Signal
@@ -727,6 +1021,14 @@ Sensoraktualisierung. Das ist keine Aktualisierung dieser Bodenstation.
 Weiterleitungsstationen ankamen. Du kannst Zeitfenster von 5, 15, 30 oder
 60 Minuten waehlen und die Paketliste aufklappen. **Reset** setzt die
 Auswertung zurueck, nicht deine Stationseinstellungen.
+
+Unter **Senders** stehen auch alle im Dashboard sichtbaren Piloten mit
+tatsaechlichem FANET-Empfang, nicht nur Wetter-/Firmwaregeraete.
+Empfang ueber mehrere Protokolle ergibt dieselbe FANET-Adresse nur einmal;
+reine FLARM-/ADS-L-/OGN-Adressen werden nicht als FANET ausgegeben.
+**No repeater statistics** bedeutet, dass die begrenzte Repeaterauswertung
+fuer diesen Sender keine Daten mehr hat; die FANET-Adresse bleibt sichtbar.
+Reset loescht diese Statistik, nicht die Dashboard-Piloten.
 
 **APRS / OGN console** zeigt Meldungen der entsprechenden Weiterleitung.
 Bei ausgeschalteter OGN-Freigabe erscheint dort nichts. **Clear** leert die
@@ -754,13 +1056,47 @@ verwenden. Fehlermeldungen des Portals beachten.
 **Restart** startet die Station neu. Dabei wird die Verbindung
 voruebergehend unterbrochen; die gespeicherten Einstellungen bleiben bestehen.
 
-**Export configuration** sichert die Einstellungen einschliesslich
-Display, Favoriten, Widgets und ntfy. Fuer eine vollstaendige Sicherung
-zuerst entsperren. **Achtung: Die Sicherung enthaelt auch
-Passwoerter und den ntfy-Zugriffstoken.** Bewahre sie geschuetzt auf und veroeffentliche sie nicht.
+**Export configuration** liest die gespeicherten Einstellungen frisch vom
+Geraet und sichert System/Funk, WLAN, Display, alle sechs Favoriten samt
+OGN/Labels/Filtern, alle zwoelf Wetter-Widgets mit Ansicht/Einheit/
+Zeitraum/Zeitzone, Radar-/Seitenwechseloptionen, Uhrseite, die beiden
+DHV-XC-Vereine, ntfy sowie die kompletten **Fluggelände**-Daten:
+Beobachtungsauswahl, Favoriten, Umkreis und Windgrenzen **und den ganzen
+eigenen Gelaende-Datenbestand** (bearbeitete eingebaute Gelaende, selbst
+angelegte Gelaende mit ihren festen IDs und die Loeschmarken geloeschter
+Gelaende).
+Zuerst entsperren; gesperrt wird keine unvollstaendige Sicherung ausgegeben.
+Der Export wartet, bis alle Abschnitte vollstaendig gelesen sind - auch die
+Gelaende-Datenbank wird seitenweise komplett abgeholt, bevor die Datei
+entsteht.
+Ungespeicherte Formulareingaben vorher mit dem jeweils passenden Knopf
+speichern. **Achtung: Die Sicherung enthaelt auch
+WLAN-Passwoerter und ggf. den ntfy-Zugriffstoken.** Bewahre sie geschuetzt auf
+und veroeffentliche sie nicht. Das Web-Zugriffspasswort (auch dessen Hash),
+Anmeldesitzungen, Geraeteidentitaeten und empfangene Piloten/Caches sind
+absichtlich nicht Teil der Datei.
 Mit **Import configuration** waehlst du eine vorherige Sicherung aus.
-Ergebnis pruefen und gegebenenfalls mit dem wiederhergestellten WLAN
-neu verbinden.
+Fehlende Felder alter Sicherungen bleiben auf dem aktuellen Geraetestand
+(auch Uhr, OGN, Token und der Gelaende-Datenbestand). Unbekannte oder
+ungueltige Werte werden abgelehnt,
+bevor etwas geschrieben wird. Die Einstellungsgruppen
+werden nacheinander gespeichert, WLAN zuletzt; die Gelaende-Datenbank wird
+**vor** der Beobachtungsauswahl eingespielt, damit eigene Gelaende-IDs beim
+Wiederherstellen schon existieren, und erst nach dem letzten uebertragenen
+Teil in einem Schritt uebernommen. Loeschmarken in der Sicherung sorgen
+dafuer, dass einmal geloeschte Gelaende durch den Import nicht
+wiederauferstehen. Erst nach bestaetigtem
+Speichern und Ruecklesen erscheint Erfolg. Bei Abbruch/Verbindungsverlust
+kann ein Teil bereits uebernommen sein; es gibt kein automatisches
+Zuruecksetzen. Ergebnis pruefen, ggf. neu mit dem wiederhergestellten WLAN
+verbinden und erneut importieren.
+
+**Achtung beim USB-Flashen:** Das vollstaendige 8-MiB-USB-Image
+ueberschreibt den gesamten Einstellungsspeicher (NVS) - alle hier
+beschriebenen Einstellungen inklusive Gelaende-Editor gehen dabei verloren.
+Vor dem Flashen **Export configuration** ausfuehren und die Sicherung
+danach wieder importieren; ein Ueberleben der Einstellungen ueber das
+Factory-Image hinweg gibt es nicht.
 
 Die **System console** zeigt Betriebs- und Fehlermeldungen. Die zusaetzlichen
 Detail-Schalter fuer den normalen Betrieb ausgeschaltet lassen; insbesondere

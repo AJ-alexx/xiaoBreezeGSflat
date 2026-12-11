@@ -56,7 +56,7 @@ Requests are `{"cmd":...}`:
 
 `save_display` accepts `displayClock` (boolean) to enable the analog/digital
 clock page in automatic and manual navigation. `config` and `display_config`
-include the saved flag. Missing flags in older requests/backups mean `false`;
+include the saved flag. Missing flags in older direct API requests mean `false`;
 non-boolean values are rejected. The flag is saved in display NVS v7;
 v1-v6 settings migrate with the clock disabled and all existing fields retained.
 
@@ -90,7 +90,7 @@ tag `breezegs-reply`, and messages with that tag are never interpreted.
 With a password set (`core/bd_auth.cpp`), every command that changes something
 needs `"auth":"<token>"` of a session: `save_settings`, `save_wifi`,
 `wifi_scan`, `check_update`, `reboot`, `repeat_reset`, `set_*_verbose`,
-`set_password`, `save_display`, `save_ntfy`. Without it the answer is `{"error":...,"locked":true}`. `config`
+`set_password`, `save_display`, `save_ntfy`, `save_dhv`. Without it the answer is `{"error":...,"locked":true}`. `config`
 leaves out `sta_password`, `ap_password` and `ntfyToken` and says `"authRequired":true`.
 Reading stays open. Without a password everything is open as before.
 
@@ -159,7 +159,8 @@ Display settings are included in configuration export/import.
 An enabled OGN entry requires both a favorite match and its exact callsign.
 For older API clients, omitting both OGN fields for an index defaults it to
 disabled; supplying only one or invalid types/identities fails the entire save.
-Old web backups default missing OGN fields to disabled/empty.
+The testneobeta2 web importer merges missing fields from the freshly read
+device configuration; older backups no longer disable existing OGN entries.
 
 OGN uses a separate read-only filtered APRS connection, independently of uplink.
 Only positions less than 180 seconds old by their UTC measurement timestamp
@@ -188,7 +189,8 @@ source labels are combined. No location/name heuristics are used for identity.
 Display NVS version 6 preserves version 1/2 favorites and filters, version 3
 widget settings, and version 4/5 background/page preferences. OGN starts
 disabled on migration. Versions 1-3 default to white background and three
-weather symbols per day. Importing older web backups uses the same defaults.
+weather symbols per day. This describes NVS migration, not web backup import:
+testneobeta2 imports preserve current values for absent fields.
 The protected save/config/export protocol adds:
 
 | Field | Type / values |
@@ -214,8 +216,8 @@ The retained NVS byte preserves the existing settings layout.
 
 Thermal and visibility pages have been removed. The cloud page displays today
 before 12:00 local time and tomorrow from 12:00; it does not cycle forecast days.
-Approximate layer labels follow Open-Meteo: low up to 3 km, middle 3-8 km, high
-above 8 km. These are model bands, not measured cloud heights or cloud bases.
+Layer labels are low, middle and high, without displayed or stored heights.
+The shading represents cloud cover, not measured cloud heights or cloud bases.
 No additional persistent fields or NVS migration are required.
 `forecastStatus` reports complete cloud periods (of 18), as well as fetch/stale errors.
 
@@ -249,3 +251,75 @@ On the e-paper display, targets expire after three minutes without a new
 position, including favorites. Their flight trails contain only received
 positions from the last three minutes; gaps in that window are joined, while
 older points are removed. Original web-table retention is unchanged.
+
+## testneobeta2: zugeordnete Sicherungsbestaetigungen
+
+`config` akzeptiert optional eine positive 32-Bit-`requestId` und gibt sie
+unveraendert in seiner `type: "config"`-Antwort zurueck. Geheimnisse bleiben
+weiterhin an die vorhandene Entsperrung gebunden.
+
+`save_settings`, `save_display`, `save_dhv`, `save_ntfy` und `save_wifi` senden bei
+mitgegebener `requestId` zusaetzlich zur bisherigen Antwort:
+
+```json
+{"type":"save_result","cmd":"save_display","requestId":42,"ok":true}
+```
+
+`ok: true` erst nach erfolgreichem NVS-Commit. Bei Fehlern `ok: false` und
+`error`, einschliesslich gesperrtem Zugriff. System/WLAN melden fehlgeschlagene
+NVS-Schreibvorgaenge jetzt auch an alte Clients als Fehler statt Erfolg.
+Die WLAN-Bestaetigung wird vor dem angeforderten Netzwerkneustart verschickt;
+ihre Zustellung und die anschliessende Ruecklesung koennen trotzdem durch
+einen Verbindungswechsel scheitern.
+
+Der Browser exportiert ein flaches JSON mit `_backupVersion: 1` und allen
+konfigurierbaren Feldern der fuenf Gruppen (seit flat.21 auch DHV-XC), inkl.
+WLAN-Passwoertern und ntfy-Token. Nur entsperrt und aus einer frisch angeforderten vollstaendigen
+Konfiguration, nicht aus alten UI-Daten. Keine Passworthashes, Sitzungen,
+automatischen Portal-/Geraeteidentitaeten oder Laufzeitcaches.
+Die bisherigen flachen Sicherungen ohne Versionsfeld bleiben importierbar.
+Fehlende Felder bleiben erhalten, veraltete boolesche `widgetPage1..12` werden
+akzeptiert/ignoriert, andere unbekannte oder ungueltige Felder abgelehnt.
+Alle Gruppen vor dem ersten Schreiben pruefen, dann einzeln bestaetigt
+speichern, WLAN zuletzt und anschliessend Konfiguration vergleichen.
+Kein atomarer Gesamtimport und kein Erfolg ohne bestaetigte Ruecklesung.
+
+## flat.21-testneobeta2: DHV-XC-Vereine
+
+`config` enthaelt zusaetzlich `dhvClub1..2` (Vereins-ID als Text, leer = kein
+Verein), `dhvLabel1..2` (eigener Anzeigename) und `dhvStatus1..2`. Kann der
+DHV-XC-Dienst der Station nicht starten (kein PSRAM/NVS), fehlen `dhvClub*`
+und `dhvLabel*`; der Export bricht dann ab, statt „keine Vereine“ zu sichern.
+
+`save_dhv` ist geschuetzt wie `save_display` und verlangt alle vier Felder
+als Zeichenketten; ein Verein allein ist vollstaendig, der zweite bleibt leer:
+
+```json
+{"cmd":"save_dhv","dhvClub1":"123","dhvLabel1":"Mein Verein",
+ "dhvClub2":"","dhvLabel2":""}
+```
+
+- `dhvClub*`: leer oder eine ganze Zahl ohne fuehrende Null, hoechstens neun
+  Ziffern, optional mit Minuszeichen. Sie wird unveraendert als `clubid`
+  gesendet, wie das Attribut `club` der offiziellen DHV-Komponente. Keine
+  Namen, keine weiteren URL-Parameter.
+- `dhvLabel*`: hoechstens 48 UTF-8-Bytes, keine Steuerzeichen, keine
+  Leerzeichen am Rand, nur zusammen mit einer ID. Reine Beschriftung.
+- Dieselbe ID darf nicht zweimal vorkommen.
+
+Antwort nach dem NVS-Commit: `{"type":"dhv_config","msg":...}` mit den vier
+Feldern und `dhvStatus1..2`, sonst `{"error":...}`; mit `requestId` zusaetzlich
+`save_result`. Bei einer geaenderten ID verwirft die Station sofort die
+Flugliste des bisherigen Vereins.
+
+`dhv_status` (lesend, ohne Sitzung) liefert
+`{"type":"dhv_status","dhvStatus1":...,"dhvStatus2":...}`.
+Der Status nennt den von DHV-XC gelieferten Vereinsnamen, Flugtag, Anzahl,
+Stand und den letzten Fehler. Seit flat.22 lautet ein Fehler mit HTTP-Status
+`DHV-XC HTTP <Status>: <Bedeutung>`; ohne Status (keine Verbindung, keine
+Antwort) nennt er den Schritt und die Codes der Uebertragungsschicht, z. B.
+`DHV-XC: Verbindung endet ohne Antwort (esp 0x8008, tls -0x0000, cert 0x0,
+errno 0)`. Der Status steht bewusst nicht im zyklischen
+`status`-Frame, dessen Groesse begrenzt ist. Fluglisten werden ueber die
+Web-API nicht ausgegeben. Quelle, Grenzen und offene Punkte:
+[dhv-xc.md](dhv-xc.md).

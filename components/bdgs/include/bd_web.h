@@ -38,7 +38,7 @@ struct BdWsOutStats {
 };
 BdWsOutStats bd_ws_out_stats();
 
-void bd_ws_out_begin(httpd_handle_t server);
+bool bd_ws_out_begin(httpd_handle_t server);
 void bd_ws_out_add_client(int sockfd);
 bool bd_ws_out_has_client(int sockfd);
 void bd_ws_out_remove_client(int sockfd);

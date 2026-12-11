@@ -53,7 +53,8 @@ bool widgetUrl(const WidgetConfig& config, char* output, size_t capacity) {
   return length > 0 && static_cast<size_t>(length) < capacity;
 }
 
-WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs, int ognCount) {
+WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs, int ognCount,
+                      int dhvPages, int sitesPages) {
   WidgetPage page;
   if (targetCount) { page.kind = DisplayPageKind::Radar; return page; }
   int eligible[MAX_WIDGETS], count = 0;
@@ -65,17 +66,29 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
       config.forecastView == ForecastView::Alternating ? 2 : 1;
   const int weatherPages = forecastPages + (config.forecast ? 1 : 0);
   const int ognPages = ognCount ? 1 : 0;
-  page.pages = std::max(1, widgetPages + weatherPages + ognPages + (config.clock ? 1 : 0));
+  // The launch-sites page follows the weather pages (forecast, then cloud
+  // layers); with the forecast disabled it simply moves up like every other
+  // optional page.
+  const int sitesFirst = widgetPages + weatherPages;
+  const int ognFirst = sitesFirst + sitesPages;
+  const int dhvFirst = ognFirst + ognPages;
+  page.pages = std::max(1, dhvFirst + dhvPages + (config.clock ? 1 : 0));
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
   if (page.index < widgetPages) {
     page.kind = DisplayPageKind::Widgets;
     for (int i = page.index*size; i < std::min(count, (page.index+1)*size); ++i)
       page.slots[page.count++] = eligible[i];
-  } else if (page.index == widgetPages+weatherPages+ognPages && config.clock) {
+  } else if (page.index == dhvFirst+dhvPages && config.clock) {
     page.kind = DisplayPageKind::Clock;
-  } else if (page.index >= widgetPages+weatherPages && ognCount) {
+  } else if (page.index >= dhvFirst && dhvPages) {
+    page.kind = DisplayPageKind::Dhv;
+    page.dhv = page.index-dhvFirst;
+  } else if (page.index >= ognFirst && ognCount) {
     page.kind = DisplayPageKind::Ogn;
+  } else if (page.index >= sitesFirst && sitesPages) {
+    page.kind = DisplayPageKind::Sites;
+    page.sites = page.index-sitesFirst;
   } else if (config.forecast) {
     const int index = page.index-widgetPages;
     if (index < forecastPages) {

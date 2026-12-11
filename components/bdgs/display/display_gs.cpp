@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <ctype.h>
 #include <math.h>
+#include <new>
 #include <string.h>
 #include <time.h>
 #include <type_traits>
@@ -23,6 +24,9 @@
 #include "forecast.h"
 #include "widgets.h"
 #include "ogn.h"
+#include "maps.h"
+#include "dhv.h"
+#include "sites.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pm.h"
@@ -93,12 +97,26 @@ class PanelCanvas : public Adafruit_GFX {
   uint8_t* pixels_;
 };
 static flat::DisplayConfig panelConfig;
+struct PanelMemory {
+  flat::Snapshot frame, publish;
+  flat::TrailHistory trails;
+  uint8_t queued[sizeof(flat::Snapshot)];
+};
+static PanelMemory* panelMemory = nullptr;
+static StaticQueue_t panelQueueControl;
+static StaticSemaphore_t panelPublishControl;
+static SemaphoreHandle_t panelPublishMutex = nullptr;
 static SemaphoreHandle_t panelConfigMutex = nullptr;
 static QueueHandle_t panelQueue = nullptr;
 static TaskHandle_t panelTaskHandle = nullptr;
 static portMUX_TYPE panelStatusMux = portMUX_INITIALIZER_UNLOCKED;
 enum class PanelState { Starting, Off, Updating, Ready, Error };
 static PanelState panelState = PanelState::Starting;
+// Dashboard mirror of the OGN favourites page: how many favourites the
+// display currently shows from OGN, of how many switched-on ones. Two bytes
+// of internal RAM, written per published snapshot under panelStatusMux.
+static uint8_t ognShownCount = 0;
+static uint8_t ognEnabledCount = 0;
 static uint32_t panelConfigRevision = 1;
 static uint32_t publishedRevision = 0;
 static constexpr gpio_num_t PAGE_BUTTON_PIN = GPIO_NUM_3;
@@ -183,23 +201,38 @@ static void setPanelState(PanelState state) {
   portEXIT_CRITICAL(&panelStatusMux);
 }
 
+// 800x480 1-bit splash, row-major, MSB first, 1 = white: matches the panel
+// framebuffer, so it is copied verbatim without a second runtime buffer.
+#include "advertising_image.inc"
+static_assert(sizeof(kAdvertisingImage) == 48000,
+              "Advertising splash must cover the full 800x480 framebuffer.");
+
+// Photo intro of the launch-sites page, same format as the advertising
+// splash: copied verbatim into the framebuffer, no second runtime buffer.
+#include "launch_sites_intro_image.inc"
+static_assert(sizeof(kLaunchSitesIntroImage) == 48000,
+              "Launch-sites intro must cover the full 800x480 framebuffer.");
+
+static uint32_t advertisingIntervalMs(const flat::Snapshot& frame) {
+  return std::max(10u, unsigned(frame.config.widgets.intervalSeconds)) * 1000u;
+}
+
 static void runPanel(void*) {
-  static flat::Snapshot frame;
+  flat::Snapshot& frame = panelMemory->frame;
   bool initialized = false, faulted = false;
   bool noticeShown = false;
   bool clockShown = false;
   int64_t clockMinute = -1;
   flat::DisplayBackgroundState background;
   flat::PageNavigation navigation;
+  flat::AdvertisingSplash advertising;
+  flat::SitesIntroSplash sitesIntro;
   flat::ReceptionHeader lastHeader;
+  uint64_t lastSignature = 0;
   uint32_t noticeRevision = 0;
   float range = 0;
   uint8_t* pixels = static_cast<uint8_t*>(
       heap_caps_malloc(48000, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  if (!pixels) {
-    ESP_LOGW("epaper", "No PSRAM framebuffer; allocating 48000 bytes of internal RAM");
-    pixels = static_cast<uint8_t*>(heap_caps_malloc(48000, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-  }
   esp_pm_lock_handle_t awake = nullptr;
   if (!pixels || esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "epaper", &awake) != ESP_OK) {
     ESP_LOGE("epaper", "Cannot allocate framebuffer or power-management lock");
@@ -212,8 +245,18 @@ static void runPanel(void*) {
   PanelCanvas panel(pixels);
   for (;;) {
     displayTick();
-    if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) continue;
+    if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) {
+      // The splash or intro interval can end between snapshots; redraw the
+      // last ordinary frame then instead of waiting for the next publish.
+      if (faulted || !frame.config.enabled) continue;
+      const bool advertisingEnded = advertising.onPanel() &&
+          !advertising.update(millis(), advertisingIntervalMs(frame));
+      const bool introEnded = sitesIntro.onPanel() &&
+          !sitesIntro.update(flat::displayPage(frame).kind, frame.notice.visible, millis());
+      if (!advertisingEnded && !introEnded) continue;
+    }
     if (!frame.config.enabled) {
+      mapsRequest(frame);
       if (initialized && !faulted) {
         esp_pm_lock_acquire(awake);
         flat_epaper_sleep();
@@ -224,6 +267,8 @@ static void runPanel(void*) {
       noticeShown = false;
       clockShown = false;
       background = flat::DisplayBackgroundState();
+      advertising = flat::AdvertisingSplash();
+      sitesIntro = flat::SitesIntroSplash();
       setPanelState(PanelState::Off);
       continue;
     }
@@ -236,13 +281,86 @@ static void runPanel(void*) {
       frame.notice = notice;
       frame.sequence = sequence;
       navigation.apply(frame, action);
+      if (action == flat::PageButtonAction::Automatic ||
+          action == flat::PageButtonAction::AllPages) {
+        if (frame.status.showAdvertising) advertising.trigger(millis());
+      } else {
+        // Manual paging returns to the ordinary view immediately.
+        advertising.stop();
+      }
       buttonChanged = true;
     }
     if (!buttonChanged) navigation.apply(frame);
+    if (!frame.status.showAdvertising) advertising.stop();
+    mapsRequest(frame);
     const auto header = flat::receptionHeader(frame);
     const bool headerChanged = header.radarCount != lastHeader.radarCount ||
         strcmp(header.ognNames, lastHeader.ognNames);
     const uint32_t now = millis();
+    if (advertising.update(now, advertisingIntervalMs(frame))) {
+      if (advertising.onPanel()) {
+        // The unchanged splash stays as presented; no refresh per snapshot.
+        navigation.presented(frame);
+        continue;
+      }
+      setPanelState(PanelState::Updating);
+      esp_pm_lock_acquire(awake);
+      if (!initialized) initialized = flat_epaper_init();
+      bool shown = initialized;
+      if (shown) {
+        memcpy(pixels, kAdvertisingImage, sizeof(kAdvertisingImage));
+        shown = flat_epaper_present(pixels, true);
+      }
+      esp_pm_lock_release(awake);
+      faulted = !shown;
+      if (faulted) {
+        ESP_LOGE("epaper", "Display failed. Check wiring; toggle display off/on to retry.");
+        setPanelState(PanelState::Error);
+        continue;
+      }
+      advertising.presented(true, millis());
+      navigation.presented(frame);
+      // The panel no longer shows a tracked page; force a clean full redraw
+      // of the ordinary view once the splash interval ends.
+      background = flat::DisplayBackgroundState();
+      lastSignature = 0;
+      noticeShown = false;
+      clockShown = false;
+      setPanelState(PanelState::Ready);
+      continue;
+    }
+    if (sitesIntro.update(flat::displayPage(frame).kind, frame.notice.visible, now)) {
+      if (sitesIntro.onPanel()) {
+        // The unchanged intro stays as presented; no refresh per snapshot.
+        navigation.presented(frame);
+        continue;
+      }
+      setPanelState(PanelState::Updating);
+      esp_pm_lock_acquire(awake);
+      if (!initialized) initialized = flat_epaper_init();
+      bool shown = initialized;
+      if (shown) {
+        memcpy(pixels, kLaunchSitesIntroImage, sizeof(kLaunchSitesIntroImage));
+        shown = flat_epaper_present(pixels, true);
+      }
+      esp_pm_lock_release(awake);
+      faulted = !shown;
+      if (faulted) {
+        ESP_LOGE("epaper", "Display failed. Check wiring; toggle display off/on to retry.");
+        setPanelState(PanelState::Error);
+        continue;
+      }
+      sitesIntro.presented(true, millis());
+      navigation.presented(frame);
+      // The panel no longer shows a tracked page; force a clean full redraw
+      // of the launch-sites page once the intro ends.
+      background = flat::DisplayBackgroundState();
+      lastSignature = 0;
+      noticeShown = false;
+      clockShown = false;
+      setPanelState(PanelState::Ready);
+      continue;
+    }
     if (noticeShown && frame.notice.visible && noticeRevision == frame.notice.revision &&
         !headerChanged && background.mode == frame.config.background &&
         !background.staticRefreshDue(now)) continue;
@@ -259,6 +377,7 @@ static void runPanel(void*) {
     }
     const flat::Layout layout = flat::makeLayout(frame, frame.sequence, range);
     range = layout.rangeKm;
+    uint64_t signature = 0;
     const uint64_t currentPage = flat::displayPageKey(frame, layout);
     const bool nextDarkBackground = background.choose(frame.config.background, currentPage,
                                                        now);
@@ -266,8 +385,21 @@ static void runPanel(void*) {
         background.dark != nextDarkBackground;
     if (initialized) {
       const bool locked = widgetsLock(frame);
+      const bool mapLocked = mapsLock(frame);
+      const bool dhvLocked = dhvLock(frame);
       flat::renderDisplay(panel, frame, layout);
+      if (dhvLocked) dhvUnlock();
+      if (mapLocked) mapsUnlock();
       if (locked) widgetsUnlock();
+      signature = flat::displayFrameSignature(pixels, frame);
+      if (background.shown && background.page == currentPage &&
+          background.mode == frame.config.background && signature == lastSignature &&
+          !background.staticRefreshDue(now)) {
+        esp_pm_lock_release(awake);
+        navigation.presented(frame);
+        setPanelState(PanelState::Ready);
+        continue;
+      }
       if (nextDarkBackground)
         for (size_t i = 0; i < 48000; ++i) pixels[i] = ~pixels[i];
       faulted = !flat_epaper_present(pixels, fullRefresh);
@@ -280,10 +412,13 @@ static void runPanel(void*) {
       background.presented(frame.config.background, currentPage, nextDarkBackground,
                            fullRefresh, millis());
       navigation.presented(frame);
+      advertising.presented(false, millis());
+      sitesIntro.presented(false, millis());
       noticeShown = frame.notice.visible;
       clockShown = clockVisible;
       clockMinute = minute;
       lastHeader = header;
+      lastSignature = signature;
       noticeRevision = frame.notice.revision;
       setPanelState(PanelState::Ready);
     }
@@ -291,6 +426,8 @@ static void runPanel(void*) {
 }
 
 void displayBegin(bool resetSettings) {
+  dhvBegin(resetSettings);
+  sitesBegin(resetSettings);
   panelConfigMutex = xSemaphoreCreateMutex();
   if (!panelConfigMutex) {
     Serial.println("E-Paper: cannot allocate configuration mutex.");
@@ -398,9 +535,20 @@ void displayBegin(bool resetSettings) {
   }
   storage.end();
   ognConfigure(panelConfig.ogn, panelConfig.enabled);
+  void* memory = heap_caps_malloc(sizeof(PanelMemory), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!memory) {
+    ESP_LOGE("epaper", "No PSRAM for display snapshots/queue; radio remains active");
+    setPanelState(PanelState::Error);
+    return;
+  }
+  panelMemory = new(memory) PanelMemory();
+  panelPublishMutex = xSemaphoreCreateMutexStatic(&panelPublishControl);
+  panelQueue = xQueueCreateStatic(1, sizeof(flat::Snapshot), panelMemory->queued, &panelQueueControl);
+  ESP_LOGI("epaper", "Display snapshots/queue/trails: %u bytes in PSRAM (no internal fallback)",
+           unsigned(sizeof(PanelMemory)));
   forecastBegin();
+  mapsBegin();
   widgetsBegin();
-  panelQueue = xQueueCreate(1, sizeof(flat::Snapshot));
   if (!panelQueue || xTaskCreatePinnedToCore(runPanel, "epaper", 12288, nullptr, 1,
                                             &panelTaskHandle, 1) != pdPASS) {
     Serial.println("E-Paper: insufficient RAM for queue/task. Radio remains active.");
@@ -414,6 +562,20 @@ bool displayIsEnabled() {
   const bool enabled = panelConfig.enabled;
   xSemaphoreGive(panelConfigMutex);
   return enabled;
+}
+
+void displayAdvertisingChanged() {
+  // Publish a fresh snapshot promptly so a disabled setting stops an active
+  // splash without waiting for the periodic refresh.
+  if (!panelConfigMutex || xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) != pdTRUE)
+    return;
+  ++panelConfigRevision;
+  xSemaphoreGive(panelConfigMutex);
+}
+
+void displaySitesChanged() {
+  // Saved launch-site settings reach the panel without the periodic delay.
+  displayAdvertisingChanged();
 }
 
 bool displayWidgetSettings(flat::WidgetSettings& config, bool& enabled) {
@@ -465,18 +627,26 @@ void displayReadSettings(JsonDocument& response) {
     }
     xSemaphoreGive(panelConfigMutex);
   }
+  // The advertising splash lives in the global settings (one NVS source of
+  // truth) but is edited and saved with the display options.
+  settings_lock();
+  response["showAdvertising"] = !settings.disableAdvertising;
+  settings_unlock();
   displayReadStatus(response);
 }
 
 void displayReadStatus(JsonDocument& response) {
   portENTER_CRITICAL(&panelStatusMux);
   const PanelState state = panelState;
+  const uint8_t ognShown = ognShownCount, ognEnabled = ognEnabledCount;
   portEXIT_CRITICAL(&panelStatusMux);
   const char* status = state == PanelState::Off ? "Aus (letztes Bild bleibt sichtbar)" :
       state == PanelState::Updating ? "Bild wird aktualisiert" :
       state == PanelState::Ready ? "Aktiv - Waveshare 7.5 V2" :
       state == PanelState::Error ? "Fehler - seriellen Monitor und Verkabelung pruefen" : "Startet";
   response["displayStatus"] = status;
+  response["ognFavorites"] = ognShown;
+  response["ognFavoritesEnabled"] = ognEnabled;
   char ognStatus[96];
   ognRead(nullptr, ognStatus, sizeof(ognStatus));
   response["ognStatus"] = ognStatus;
@@ -676,11 +846,15 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
 }
 
 void displayTick() {
-  static flat::Snapshot snapshot;
-  static flat::TrailHistory trails;
   static uint32_t lastPublish = 0, sequence = 0;
   static uint32_t lastNoticeState = 0;
   if (!panelQueue || !panelTaskHandle || otaUploadInProgress) return;
+  if (xSemaphoreTake(panelPublishMutex, 0) != pdTRUE) return;
+  struct PublishGuard {
+    ~PublishGuard() { xSemaphoreGive(panelPublishMutex); }
+  } guard;
+  flat::Snapshot& snapshot = panelMemory->publish;
+  flat::TrailHistory& trails = panelMemory->trails;
   const uint32_t now = millis();
   const uint32_t noticeState = ntfyDisplayState();
   if (xSemaphoreTake(panelConfigMutex, 0) != pdTRUE) return;
@@ -733,6 +907,7 @@ void displayTick() {
   status.autoUpdate = settings.autoUpdate;
   status.diagnostics = !settings.disableDiagnostics;
   status.remoteConfig = !settings.disableRemoteConfig;
+  status.showAdvertising = !settings.disableAdvertising;
   settings_unlock();
   status.wifiConnected = bd_net_sta_connected();
   if (status.wifiConnected) {
@@ -749,9 +924,7 @@ void displayTick() {
   status.batteryVoltage = getBatteryVoltage();
   status.noiseFloor = bd_radio_noise_floor();
   status.noiseAvailable = isfinite(status.noiseFloor);
-  aprs_lock();
   status.aprsConnected = aprs.connected();
-  aprs_unlock();
   BdReceptionSignal signal[3];
   bd_stats_read_signals(signal);
   for (int i = 0; i < 3; ++i) {
@@ -761,6 +934,8 @@ void displayTick() {
     status.signal[i].ageMs = signal[i].ageMs;
   }
   forecastRead(snapshot.forecast, snapshot.lat, snapshot.lon);
+  sitesRead(snapshot.sites, snapshot.lat, snapshot.lon, snapshot.stationValid,
+            snapshot.forecast);
   const time_t epoch = time(nullptr);
   snapshot.now = epoch;
   struct tm local;
@@ -799,6 +974,18 @@ void displayTick() {
   flat::collectReceptionTargets(snapshot);
   ognRead(snapshot.ogn, nullptr, 0, snapshot.config.ogn);
   flat::collectOgnFavorites(snapshot);
+  {
+    // Same favourites the OGN pages show: enabled, fresh (max. 3 minutes),
+    // not received locally and not a duplicate callsign.
+    uint8_t enabled = 0;
+    for (const auto& favorite : snapshot.config.ogn)
+      enabled += snapshot.config.enabled && favorite.enabled;
+    portENTER_CRITICAL(&panelStatusMux);
+    ognShownCount = uint8_t(snapshot.ognCount);
+    ognEnabledCount = enabled;
+    portEXIT_CRITICAL(&panelStatusMux);
+  }
+  dhvRead(snapshot.dhv);
   flat::mergeDisplayTargets(snapshot);
   flat::filterDisplayTargets(snapshot);
   for (int i = 0; i < snapshot.targetCount; ++i)

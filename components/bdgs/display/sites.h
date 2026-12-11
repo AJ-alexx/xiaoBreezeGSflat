@@ -1,0 +1,38 @@
+#pragma once
+
+#include <ArduinoJson.h>
+#include "sites_model.h"
+
+// Launch-site watch list ("Fluggelände"): settings, persistence and the
+// cached 3-day view for the external display. No network requests of its
+// own; it only reads the already fetched station forecast.
+
+void sitesBegin(bool resetSettings);
+void sitesRead(flat::SitesView& view, double latitude, double longitude,
+               bool stationValid, const flat::Forecast& forecast);
+void sitesReadSettings(JsonDocument& response, double latitude, double longitude,
+                       bool stationValid);
+void sitesReadStatus(JsonDocument& response);
+bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize);
+// Paged nearest-first list of database sites within the radius (settings UI).
+void sitesNearby(JsonVariantConst request, JsonDocument& response,
+                 double latitude, double longitude, bool stationValid);
+// Paged nearest-first name search over the whole database (favorites UI).
+void sitesSearch(JsonVariantConst request, JsonDocument& response,
+                 double latitude, double longitude, bool stationValid);
+// Creates or edits one site of the effective database (base edits and new
+// user sites, NVS-persistent). On success the response echoes the record.
+bool sitesSaveSite(JsonVariantConst request, JsonDocument& response,
+                   char* error, size_t errorSize);
+// Deletes one site of the effective database. Base sites get a persistent
+// tombstone (the flash database stays untouched), user-created sites keep a
+// tombstone so their ID is never reused. Also drops the ID from the stored
+// watch selection and favorites.
+bool sitesDeleteSite(JsonVariantConst request, JsonDocument& response,
+                     char* error, size_t errorSize);
+// Paged dump of the user overlay (edits + new sites) for the settings backup.
+void sitesUserList(JsonVariantConst request, JsonDocument& response);
+// Chunked atomic restore of the user overlay from a backup: records arrive in
+// slices (sitesUserOffset/sitesUserTotal); nothing is committed before the
+// last slice validated, and a failing import keeps the previous database.
+bool sitesImportUserDb(JsonVariantConst request, char* error, size_t errorSize);

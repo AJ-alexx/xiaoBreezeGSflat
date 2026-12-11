@@ -1,5 +1,6 @@
 #include "display_render.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstring>
@@ -16,6 +17,35 @@ static Pixels image(const flat::Snapshot& snapshot, flat::DisplayBackgroundState
   Pixels pixels;
   present(pixels.data(), snapshot, state);
   return pixels;
+}
+
+static void checkRefreshSignature() {
+  flat::Snapshot frame;
+  frame.config.widgets.forecast = false;
+  strcpy(frame.updated, "12:00:00");
+  const Pixels first = image(frame);
+  const uint64_t signature = flat::displayFrameSignature(first.data(), frame);
+  strcpy(frame.updated, "12:01:10");
+  const Pixels clockOnly = image(frame);
+  assert(first != clockOnly);
+  assert(signature == flat::displayFrameSignature(clockOnly.data(), frame));
+  strcpy(frame.station, "Changed");
+  const Pixels station = image(frame);
+  assert(signature != flat::displayFrameSignature(station.data(), frame));
+  frame.manualPage = 0;
+  frame.targetCount = 1;
+  strcpy(frame.targets[0].id, "ABCDEF");
+  const Pixels fresh = image(frame);
+  frame.targets[0].ageMs = 10000;
+  const Pixels older = image(frame);
+  assert(flat::displayFrameSignature(fresh.data(), frame) !=
+         flat::displayFrameSignature(older.data(), frame));
+  frame.manualPage = 1;
+  const Pixels one = image(frame);
+  frame.targetCount = 2;
+  const Pixels two = image(frame);
+  assert(flat::displayFrameSignature(one.data(), frame) !=
+         flat::displayFrameSignature(two.data(), frame));
 }
 
 static bool sameArea(const Pixels& a, const Pixels& b, int x, int y, int width, int height) {
@@ -175,7 +205,460 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
   }
 }
 
+// Dark pixels in a rectangle of a white-background frame.
+static int ink(const Pixels& pixels, int x, int y, int width, int height) {
+  int count = 0;
+  for (int row = y; row < y+height; ++row)
+    for (int column = x; column < x+width; ++column)
+      count += !(pixels[row*100+column/8] & (0x80 >> (column%8)));
+  return count;
+}
+
+// Invented fixture flights; nothing here is a DHV-XC value.
+static void fixtureFlights(flat::DhvClub& club, const char* date, int count, int points) {
+  for (int i = 0; i < count; ++i) {
+    flat::DhvFlight& flight = club.flights[club.count];
+    flight.id = 1000+club.count;
+    strcpy(flight.date, date);
+    strcpy(flight.start, "11:42");
+    strcpy(flight.landing, "16:05");
+    snprintf(flight.pilot, sizeof(flight.pilot), "Beispielpilot %d", club.count+1);
+    strcpy(flight.place, "Beispielberg");
+    flight.points = points-i*7.25f;
+    flight.km = 102.3f-i*5;
+    flight.duration = 15829-i*600;
+    flight.hasPoints = flight.hasKm = flight.hasDuration = true;
+    ++club.count;
+  }
+  club.latest = 0;
+  while (club.latest < club.count && !strcmp(club.flights[club.latest].date, club.flights[0].date))
+    ++club.latest;
+  club.truncated = club.latest > flat::DHV_DAY_FLIGHTS;
+  if (club.truncated) club.latest = flat::DHV_DAY_FLIGHTS;
+  club.shown = club.latest >= 6 ? club.latest : std::min<int>(club.count, 6);
+}
+
+static void checkDhvPages(const char* examples) {
+  flat::Snapshot frame;
+  frame.config.widgets.forecast = false;
+  strcpy(frame.station, "BEISPIEL");
+  strcpy(frame.updated, "BEISPIEL");
+  std::tm stamp = {};
+  stamp.tm_year = 126;
+  stamp.tm_mon = 6;
+  stamp.tm_mday = 12;
+  stamp.tm_hour = 18;
+  frame.now = timegm(&stamp);
+  static flat::DhvClub list, older, none;
+  list = flat::DhvClub();
+  strcpy(list.name, "Beispielverein (Testdaten) e.V.");
+  fixtureFlights(list, "2026-07-12", 12, 150);
+  assert(list.shown == 12 && flat::dhvPages(list.shown) == 2 && !list.truncated);
+  auto& view = frame.dhv.clubs[0];
+  view.data = &list;
+  view.id = "123";
+  view.fetched = frame.now;
+  frame.dhv.pages[0] = 2;
+  const auto rows = [](const Pixels& pixels) {
+    int count = 0;
+    // Every flight row starts with a rule across the panel and holds two text lines.
+    for (int row = 0; row < 6; ++row)
+      count += ink(pixels, 0, 130+row*55, 800, 1) == 800 && ink(pixels, 50, 131+row*55, 740, 50) > 400;
+    return count;
+  };
+  const auto numbered = [](const Pixels& pixels, int row, int number) {
+    Pixels expected;
+    PanelCanvas panel(expected.data());
+    panel.fillScreen(0xFFFF);
+    panel.setTextColor(0x0000);
+    panel.setTextSize(2);
+    panel.setCursor(12, 136+row*55);
+    panel.print(number);
+    return sameArea(pixels, expected, 12, 136+row*55, 32, 16);
+  };
+  // Text as the panel font draws it; umlauts are given as their CP437 codes, so
+  // that "ae" in place of the real letter does not pass.
+  const auto shows = [](const Pixels& pixels, int x, int y, int scale, const char* cp437) {
+    Pixels expected;
+    PanelCanvas panel(expected.data());
+    panel.fillScreen(0xFFFF);
+    panel.cp437(true);
+    panel.setTextColor(0x0000);
+    panel.setTextSize(scale);
+    panel.setCursor(x, y);
+    panel.print(cp437);
+    return sameArea(pixels, expected, x, y, int(strlen(cp437))*6*scale, 8*scale);
+  };
+  // Twelve flights of one day: six on each of the two pages, each with all its columns.
+  Pixels pages[2];
+  for (int page = 0; page < 2; ++page) {
+    frame.elapsedMs = page*30000;
+    assert(flat::displayPage(frame).kind == flat::DisplayPageKind::Dhv);
+    pages[page] = image(frame);
+    assert(rows(pages[page]) == 6);
+    for (int row = 0; row < 6; ++row) {
+      // One day: numbered through across both pages, thin rules only.
+      assert(numbered(pages[page], row, page*6+row+1));
+      assert(ink(pages[page], 0, 128+row*55, 800, 5) == 800);
+      assert(ink(pages[page], 396, 133+row*55, 124, 22) > 1800);
+      assert(ink(pages[page], 400, 136+row*55, 108, 16) < 108*16);
+      for (int column : {56, 396, 530, 682})
+        for (int line : {6, 28}) assert(ink(pages[page], column, 130+row*55+line, 100, 16) > 40);
+    }
+    assert(shows(pages[page], 12, 86, 2, "Flugtag 12.07.2026: 12 Fl\201ge"));
+    // No text reaches into the footer or the panel's right edge.
+    assert(!ink(pages[page], 0, 461, 800, 3) && !ink(pages[page], 794, 60, 6, 44));
+    for (int row = 0; row < 6; ++row) assert(!ink(pages[page], 794, 131+row*55, 6, 54));
+    if (examples) {
+      std::ofstream output(std::string(examples)+"/bedienung-dhv-xc-"+char('1'+page)+".pbm",
+                           std::ios::binary);
+      output << "P4\n800 480\n";
+      for (uint8_t byte : pages[page]) output.put(static_cast<char>(~byte));
+      assert(output.good());
+    }
+  }
+  assert(pages[0] != pages[1]);
+  assert(flat::displayFrameSignature(pages[0].data(), frame) !=
+         flat::displayFrameSignature(pages[1].data(), frame));
+  frame.elapsedMs = 0;
+  checkBackground(frame);
+  // A day with more than twelve flights says that these are its best twelve.
+  list.truncated = true;
+  const Pixels selection = image(frame);
+  assert(rows(selection) == 6 && !sameArea(selection, pages[0], 0, 84, 470, 18));
+  assert(sameArea(selection, pages[0], 0, 130, 800, 330));
+  list.truncated = false;
+  // Seven flights: the second page holds the seventh alone, and no older flight.
+  // A list that shrank after the snapshot was taken shows its last page, not garbage.
+  frame.elapsedMs = 30000;
+  list.shown = list.latest = 7;
+  assert(rows(image(frame)) == 1);
+  list.shown = list.latest = 3;
+  assert(rows(image(frame)) == 3);
+  list.shown = list.latest = 12;
+  frame.elapsedMs = 0;
+
+  // Missing values and the longest names stay inside their columns.
+  flat::DhvFlight& sparse = list.flights[0];
+  const flat::DhvFlight complete = sparse;
+  sparse.hasPoints = sparse.hasKm = sparse.hasDuration = false;
+  sparse.landing[0] = '\0';
+  const Pixels missing = image(frame);
+  assert(missing != pages[0] && rows(missing) == 6);
+  assert(ink(missing, 396, 133, 124, 22) < 1000);
+  assert(shows(missing, 396, 136, 2, "n.v."));
+  sparse = complete;
+  // The largest value the parser lets through stays inside its badge and
+  // leaves the gap to the next column free.
+  sparse.points = 99999.99f;
+  const Pixels most = image(frame);
+  assert(ink(most, 396, 133, 124, 22) > 1800 && ink(most, 400, 136, 96, 16) < 96*16-200);
+  assert(ink(most, 496, 135, 20, 18) == 20*18 && !ink(most, 520, 131, 10, 50));
+  assert(sameArea(most, pages[0], 0, 185, 800, 275) && sameArea(most, pages[0], 396, 156, 124, 20));
+  sparse = complete;
+  strcpy(sparse.pilot, "Maximiliane-Alexandra von Beispielhausen");
+  strcpy(sparse.place, "Startplatz mit einem sehr langen Namen 1");
+  assert(strlen(sparse.pilot) == 40 && strlen(sparse.place) == 40);
+  const Pixels longNames = image(frame);
+  assert(ink(longNames, 56, 136, 330, 40) > 300 && !ink(longNames, 386, 131, 10, 50));
+  sparse = complete;
+
+  // Fewer than six flights on the newest day: older ones fill the single page.
+  older = flat::DhvClub();
+  strcpy(older.name, list.name);
+  fixtureFlights(older, "2027-01-02", 1, 40);
+  fixtureFlights(older, "2026-12-30", 3, 90);
+  fixtureFlights(older, "2026-06-28", 5, 70);
+  older.latest = 1;
+  older.shown = 6;
+  view.data = &older;
+  frame.dhv.pages[0] = 1;
+  const Pixels topped = image(frame);
+  assert(rows(topped) == 6 && flat::displayPage(frame).pages == 1);
+  const int ranks[] = {1, 1, 2, 3, 1, 2};
+  for (int row = 0; row < 6; ++row) {
+    assert(numbered(topped, row, ranks[row]));
+    // A new day starts under a rule three pixels high, a further flight of the
+    // same day under one pixel. Either way two free pixel rows follow, so the
+    // black points badge never merges with the rule.
+    const bool newDay = row == 1 || row == 4;
+    assert(ink(topped, 0, 127+row*55, 800, 4) == (newDay ? 2400 : 800));
+    assert(ink(topped, 0, 128+row*55, 800, 2) == (newDay ? 1600 : 0));
+    assert(!ink(topped, 0, 131+row*55, 800, 2));
+    assert(ink(topped, 396, 133+row*55, 124, 22) > 1800);
+  }
+  assert(shows(topped, 12, 86, 2, "02.01.2027: 1 Flug + \204ltere"));
+  char note[120], fetchedAt[24];
+  std::tm fetchedLocal;
+  const time_t fetchedTime = view.fetched;
+  assert(localtime_r(&fetchedTime, &fetchedLocal));
+  strftime(fetchedAt, sizeof(fetchedAt), "%d.%m. %H:%M", &fetchedLocal);
+  snprintf(note, sizeof(note), "Vereins-ID 123 | Stand %s | Abruf alle 30 min | "
+           "h\224chstens 12 Fl\201ge des Tages", fetchedAt);
+  assert(shows(topped, 12, 106, 1, note));
+  older.shown = 4;  // only four flights exist at all: no invented rows
+  assert(rows(image(frame)) == 4);
+  older.shown = 6;
+
+  // Two clubs: the second club's page names its position.
+  frame.dhv.pages[1] = 1;
+  frame.dhv.clubs[1].data = &older;
+  frame.dhv.clubs[1].id = "456";
+  const Pixels firstOfTwo = image(frame);
+  if (examples) {
+    std::ofstream output(std::string(examples)+"/bedienung-dhv-xc-aeltere.pbm", std::ios::binary);
+    output << "P4\n800 480\n";
+    for (uint8_t byte : firstOfTwo) output.put(static_cast<char>(~byte));
+    assert(output.good());
+  }
+  assert(!sameArea(firstOfTwo, topped, 480, 84, 316, 18));
+  frame.elapsedMs = 30000;
+  assert(flat::displayPage(frame).dhv == 1 && !sameArea(image(frame), firstOfTwo, 480, 84, 316, 18));
+  frame.elapsedMs = 0;
+  frame.dhv.pages[1] = 0;
+
+  // Stale data keeps its date and shows the failure in an inverted bar.
+  assert(ink(topped, 0, 104, 800, 12) < 2000);
+  view.error = "DHV-XC HTTP 503: HTTP-Fehler";
+  const Pixels stale = image(frame);
+  assert(ink(stale, 0, 104, 800, 12) > 7000 && rows(stale) == 6);
+  view.error = "";
+  older.name[0] = '\0';  // the service named no club: said so, own label shown
+  view.label = "Mein Verein";
+  const Pixels unnamed = image(frame);
+  assert(ink(unnamed, 0, 104, 800, 12) > 7000 && !sameArea(unnamed, topped, 0, 58, 500, 26));
+  strcpy(older.name, list.name);
+
+  // No list yet, an error, or an ID without flights: a readable message, no rows.
+  view.data = nullptr;
+  view.loading = true;
+  const Pixels loading = image(frame);
+  assert(!rows(loading) && ink(loading, 0, 58, 800, 400) > 1500);
+  view.loading = false;
+  view.error = "DHV-XC: Liste nennt mehrere Vereine - Vereins-ID pruefen";
+  const Pixels refused = image(frame);
+  assert(refused != loading && !rows(refused) && ink(refused, 0, 180, 800, 60) > 1500);
+  view.error = "";
+  none = flat::DhvClub();
+  view.data = &none;
+  const Pixels empty = image(frame);
+  assert(empty != refused && !rows(empty) && ink(empty, 0, 180, 800, 60) > 1500);
+}
+
+// "Windprognose & Fluggelände": fixture view only, no real forecast or site.
+// Weather-report overview (3 day columns x 3 time bands), the overflow day
+// pages, the launch-sector compass with the exact-degree external wind arrow
+// and the per-band empty reasons.
+static void checkSitesRender(const char* examples) {
+  flat::Snapshot frame;
+  frame.config.widgets.forecast = false;
+  strcpy(frame.station, "BEISPIEL");
+  strcpy(frame.updated, "BEISPIEL");
+  flat::SitesView& view = frame.sites;
+  view.enabled = true;
+  int sitesIdx[8];
+  int sitesCount = 0;
+  const auto findSitesPages = [&]() {
+    sitesCount = 0;
+    frame.manualPage = 0;
+    const int pages = flat::displayPage(frame).pages;
+    for (int i = 0; i < pages && sitesCount < 8; ++i) {
+      frame.manualPage = i;
+      if (flat::displayPage(frame).kind == flat::DisplayPageKind::Sites)
+        sitesIdx[sitesCount++] = i;
+    }
+    assert(sitesCount > 0);
+    frame.manualPage = sitesIdx[0];
+  };
+  findSitesPages();
+  const auto shows = [](const Pixels& pixels, int x, int y, int scale, const char* cp437) {
+    Pixels expected;
+    PanelCanvas panel(expected.data());
+    panel.fillScreen(0xFFFF);
+    panel.cp437(true);
+    panel.setTextColor(0x0000);
+    panel.setTextSize(scale);
+    panel.setCursor(x, y);
+    panel.print(cp437);
+    return sameArea(pixels, expected, x, y, int(strlen(cp437))*6*scale, 8*scale);
+  };
+  // Band headers draw white on an inverted strip.
+  const auto showsInverted = [](const Pixels& pixels, int x, int y, const char* cp437) {
+    Pixels expected;
+    PanelCanvas panel(expected.data());
+    panel.fillScreen(0x0000);
+    panel.cp437(true);
+    panel.setTextColor(0xFFFF);
+    panel.setTextSize(1);
+    panel.setCursor(x, y);
+    panel.print(cp437);
+    return sameArea(pixels, expected, x, y, int(strlen(cp437))*6, 8);
+  };
+
+  // Guidance before data: station first, then the empty selection.
+  const Pixels noStation = image(frame);
+  assert(ink(noStation, 0, 0, 800, 54) > 2000);  // heading bar present
+  view.stationValid = true;
+  const Pixels unselected = image(frame);
+  assert(unselected != noStation);
+  assert(shows(unselected, 35, 266, 1,
+               "WLAN-Einstellungen: unter Fluggel\204nde die Gel\204nde ankreuzen,"));
+
+  // Weather-report overview from a fully populated fixture view.
+  view.limitsConfigured = true;
+  view.radiusKm = 30;
+  view.watched = 3;
+  view.unknownDirection = 1;
+  view.forecastAvailable = true;
+  std::tm stamp = {};
+  stamp.tm_year = 126;
+  stamp.tm_mon = 6;
+  stamp.tm_mday = 12;
+  stamp.tm_hour = 6;
+  view.forecastFetchedAt = timegm(&stamp);
+  for (int day = 0; day < 3; ++day) {
+    flat::SitesDay& data = view.days[day];
+    snprintf(data.date, sizeof(data.date), "2026-07-%02d", 12+day);
+    for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) {
+      data.slots[slot].valid = true;
+      data.slots[slot].hasGust = true;
+      data.slots[slot].direction = 180;
+      data.slots[slot].speed = 18;
+      data.slots[slot].gust = 30;
+      data.slots[slot].state = flat::SlotState::Eligible;
+    }
+  }
+  flat::SitesDay& today = view.days[0];
+  today.matched = 2;
+  today.rowCount = 2;
+  today.rows[0] = {"Hangwiese S\u00fcd", 3.4f, 0x0100, flat::SITE_SLOPE, false, 0x7};
+  today.rows[1] = {"Winde Nord", 12.0f, 0xFFFF, flat::SITE_TOWING, true, 0x1};
+  // Tomorrow: one site, no wind data - compass without any arrow.
+  view.days[1].rowCount = 1;
+  view.days[1].matched = 1;
+  view.days[1].rows[0] = {"Nordkante", 5.0f, 0x0001, flat::SITE_SLOPE, false, 0x7};
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) {
+    view.days[1].slots[slot].valid = false;
+    view.days[1].slots[slot].state = flat::SlotState::Missing;
+  }
+  // Day after tomorrow: gusts over the limit, no rows.
+  view.days[2].rowCount = 0;
+  view.days[2].matched = 0;
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot)
+    view.days[2].slots[slot].state = flat::SlotState::GustHigh;
+  findSitesPages();
+  assert(sitesCount == 1);  // everything fits the single overview page
+  const Pixels full = image(frame);
+  assert(full != unselected);
+  assert(shows(full, 12, 60, 1,
+               "Umkreis 30 km | 3 Gel\204nde beobachtet | 1 ohne Richtungsangabe"));
+  // Three day columns, each with three inverted time-band strips.
+  for (int day = 0; day < 3; ++day)
+    for (int slot = 0; slot < 3; ++slot)
+      assert(ink(full, 16+day*263, 110+slot*116, 244, 15) > 1500);
+  assert(showsInverted(full, 22, 114, "FR\232H 8 Uhr"));
+  assert(showsInverted(full, 22, 230, "MITTAG 12 Uhr"));
+  assert(showsInverted(full, 22, 346, "ABEND 18 Uhr"));
+  // Compact per-band wind: sector, mean/gust - the values are never cut off.
+  assert(showsInverted(full, 188, 114, "aus S 18/30"));
+  assert(showsInverted(full, 427, 114, "keine Winddaten"));
+  // Site rows: bold name with the real distance right below, no terrain-type
+  // text, favorite marker kept.
+  assert(shows(full, 72, 155, 1, "3.4 km | S"));
+  assert(shows(full, 72, 203, 1, "* 12.0 km | alle"));
+  // Empty band of the third day names the reason.
+  assert(shows(full, 548, 134, 1, "B\224en zu stark"));
+  assert(shows(full, 14, 470, 1, "Stationsprognose (DWD/Open-Meteo) | "
+               "regionaler Richtungs-/Staerkevergleich | keine Flugfreigabe"));
+
+  // Wind from the south: the thin arrow sits entirely OUTSIDE the ring on the
+  // south side (where the wind comes from) and its tip points inward; the
+  // north side above the ring stays empty - no arrow through the sector and
+  // no "N" or other cardinal labels around the ring.
+  assert(ink(full, 40, 165, 9, 10) > 0);   // external arrow below the ring
+  assert(ink(full, 40, 127, 9, 10) == 0);  // nothing above the ring
+  // No wind data (day 2): ring and launch sector only, no arrow anywhere.
+  assert(ink(full, 303, 139, 9, 11) > 0);  // N launch sector wedge inside ring
+  assert(ink(full, 298, 127, 17, 10) == 0);
+
+  // The arrow uses the exact forecast degree angle, not a snapped 16-way
+  // bearing: 60 and 75 degrees share the sector text "ONO" but render at
+  // different angles.
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) today.slots[slot].direction = 60;
+  const Pixels at60 = image(frame);
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) today.slots[slot].direction = 75;
+  const Pixels at75 = image(frame);
+  assert(showsInverted(at60, 176, 114, "aus ONO 18/30"));
+  assert(showsInverted(at75, 176, 114, "aus ONO 18/30"));
+  assert(!sameArea(at60, at75, 20, 127, 48, 46));  // arrow moved with the degrees
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) today.slots[slot].direction = 180;
+
+  // A renamed row changes the bold name only, not compass or distance line.
+  strcpy(today.rows[0].name, "Felskante Ost");
+  const Pixels renamed = image(frame);
+  assert(!sameArea(full, renamed, 72, 130, 180, 20));
+  assert(sameArea(full, renamed, 20, 127, 48, 46));
+  assert(shows(renamed, 72, 155, 1, "3.4 km | S"));
+  strcpy(today.rows[0].name, "Hangwiese S\u00fcd");
+
+  // Unconfigured limits and a stale forecast each say so instead of matching.
+  view.limitsConfigured = false;
+  assert(shows(image(frame), 548, 134, 1, "Windgrenzen einstellen (WLAN:"));
+  view.limitsConfigured = true;
+  view.forecastStale = true;
+  assert(shows(image(frame), 548, 134, 1, "Prognose veraltet - keine Auswertung"));
+  view.forecastStale = false;
+
+  // Overflow: more FRUEH matches than the overview holds -> one full-width
+  // page per day plus numbered parts; every matching site shows eventually.
+  today.rowCount = 8;
+  today.matched = 8;
+  for (int i = 0; i < 8; ++i) {
+    snprintf(today.rows[i].name, sizeof(today.rows[i].name), "Gel\303\244nde %d", i + 1);
+    today.rows[i].km = float(i) + 0.5f;
+    today.rows[i].directions = 0x0010;  // O
+    today.rows[i].kind = flat::SITE_SLOPE;
+    today.rows[i].favorite = false;
+    today.rows[i].slots = 0x1;  // FRUEH only
+  }
+  findSitesPages();
+  assert(sitesCount == 4);  // today part 1+2, tomorrow, day after
+  frame.manualPage = sitesIdx[0];
+  const Pixels part1 = image(frame);
+  assert(shows(part1, 60, 155, 1, "0.5 km | O"));          // nearest first
+  assert(shows(part1, 60, 203, 1, "3.5 km | O"));          // second cell row
+  assert(shows(part1, 12, 251, 1, "Keine passende Startrichtung"));  // MITTAG
+  frame.manualPage = sitesIdx[1];
+  const Pixels part2 = image(frame);
+  assert(shows(part2, 60, 155, 1, "6.5 km | O"));          // rows 7 and 8
+  assert(shows(part2, 324, 155, 1, "7.5 km | O"));
+  assert(ink(part2, 536, 127, 258, 46) == 0);              // no phantom third cell
+  assert(ink(part1, 700, 80, 90, 26) > 100);               // "Teil 1/2"
+  assert(!sameArea(part1, part2, 700, 80, 90, 26));        // vs "Teil 2/2"
+  frame.manualPage = sitesIdx[2];
+  assert(shows(image(frame), 60, 155, 1, "5.0 km | N"));   // tomorrow's site
+  frame.manualPage = sitesIdx[3];
+  assert(shows(image(frame), 12, 134, 1, "B\224en zu stark"));
+  frame.manualPage = sitesIdx[0];
+
+  if (examples) {
+    std::ofstream overview(std::string(examples)+"/bedienung-fluggelaende.pbm",
+                           std::ios::binary);
+    overview << "P4\n800 480\n";
+    for (uint8_t byte : full) overview.put(static_cast<char>(~byte));
+    assert(overview.good());
+    std::ofstream daypage(std::string(examples)+"/bedienung-fluggelaende-tag.pbm",
+                          std::ios::binary);
+    daypage << "P4\n800 480\n";
+    for (uint8_t byte : part1) daypage.put(static_cast<char>(~byte));
+    assert(daypage.good());
+  }
+}
+
 int main(int argc, char** argv) {
+  checkRefreshSignature();
+  checkDhvPages(argc > 1 ? argv[1] : nullptr);
+  checkSitesRender(argc > 1 ? argv[1] : nullptr);
   checkPageBackground();
   checkReceptionHeaders();
   {
@@ -276,6 +759,67 @@ int main(int argc, char** argv) {
     const Pixels online = image(ogn);
     assert(ogn.ognCount == 1 && online != empty);
     checkBackground(ogn);
+    {
+      std::array<uint8_t, flat::MAP_STRIDE*flat::MAP_HEIGHT> map = {};
+      ogn.ogn[0].lat = 50;
+      ogn.ogn[0].lon = 8;
+      ogn.map.pixels = map.data();
+      ogn.map.view = flat::favoriteMap(50, 8);
+      const Pixels marker = image(ogn);
+      const auto point = flat::mapPixel(ogn.map.view, 50, 8);
+      const int mx = 14+int(std::lround(point.x)), my = 94+int(std::lround(point.y));
+      flat::MapPlaces places;
+      places.count = 1;
+      places.items[0].x = int16_t(std::lround(point.x));
+      places.items[0].y = int16_t(std::lround(point.y));
+      strcpy(places.items[0].name, "Ort unter Pilot");
+      ogn.map.places = &places;
+      strcpy(ogn.map.error, "Letzter Kartenstand");
+      map.fill(0xff); // dark, dense roads must never swallow the pilot or its number
+      const Pixels dense = image(ogn);
+      assert(sameArea(marker, dense, mx-10, my-10, 21, 21));
+      const auto white = [&](int px, int py) {
+        return (dense[py*100+px/8] & (0x80 >> (px & 7))) != 0;
+      };
+      assert(white(mx+11, my+3)); // white halo separates the solid black badge
+      assert(!white(mx+7, my+3));
+      int numberInk = 0;
+      for (int dy = -4; dy < 4; ++dy)
+        for (int dx = -3; dx < 3; ++dx) numberInk += white(mx+dx, my+dy);
+      assert(numberInk >= 5 && numberInk < 30); // readable white number on black
+      checkBackground(ogn);
+      ogn.config.ogn[1] = ogn.config.ogn[0];
+      strcpy(ogn.config.ogn[1].callsign, "FLRDEF456");
+      ogn.ogn[1] = ogn.ogn[0];
+      flat::collectOgnFavorites(ogn);
+      for (bool reverse : {false, true}) {
+        ogn.ognOrder[0] = reverse ? 1 : 0;
+        ogn.ognOrder[1] = reverse ? 0 : 1;
+        for (int selected : {0, 1}) {
+          ogn.ognFavorite = selected;
+          const Pixels overlap = image(ogn);
+          ogn.ogn[1-selected].lon += 0.02;
+          const Pixels alone = image(ogn);
+          assert(sameArea(overlap, alone, mx-14, my-14, 29, 29));
+          ogn.ogn[1-selected].lon -= 0.02;
+        }
+      }
+      ogn.config.ogn[1].enabled = false;
+      ogn.ognFavorite = -1;
+      flat::collectOgnFavorites(ogn);
+      ogn.map.places = nullptr;
+      ogn.map.error[0] = '\0';
+      map.fill(0);
+      ogn.ogn[0].lon += 0.01;
+      const Pixels moved = image(ogn);
+      assert(!sameArea(marker, moved, 20, 120, 330, 290));
+      ogn.ogn[0].available = false;
+      const Pixels hidden = image(ogn);
+      ogn.ogn[0].lon += 0.01;
+      assert(sameArea(hidden, image(ogn), 20, 120, 330, 290));
+      ogn.ogn[0].available = true;
+      ogn.map = flat::MapImage();
+    }
     ogn.ogn[0].altitude = 0;
     assert(image(ogn) != online);
     ogn.ogn[0].hasAltitude = false;
@@ -450,6 +994,10 @@ int main(int argc, char** argv) {
   {
     snapshot.elapsedMs = 30000;
     const Pixels original = image(snapshot);
+    for (int row = 0; row < 3; ++row)
+      for (int y = 240+row*60; y < 260+row*60; ++y)
+        for (int x = 18; x < 162; ++x)
+          assert(original[y*100+x/8] & (0x80 >> (x%8)));
     flat::Snapshot changed = snapshot;
     {
       changed.forecast.days[0].clouds[0].cover[2] = 100;

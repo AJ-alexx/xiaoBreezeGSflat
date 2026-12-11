@@ -12,7 +12,7 @@
 // --- configuration ----------------------------------------------------------
 extern Settings settings;
 void load_preferences();
-void save_preferences();
+bool save_preferences();
 
 // Guards the settings struct against concurrent access from the web, radio and
 // housekeeping tasks. Writers hold it; readers of single scalars do not bother.
@@ -44,11 +44,7 @@ extern String breezedudeHwInfoUrl;
 extern Aprs aprs;
 void update_aprs_settings();
 
-// The APRS client was written for a single-threaded loop(): its socket is now
-// touched by the net task (run) and by the radio task (sendTrackingData,
-// sendWeatherData), so every call goes through this lock.
-void aprs_lock();
-void aprs_unlock();
+// Only net owns the APRS socket; radio reports use the bounded bd_aprs queue.
 
 // --- station data -----------------------------------------------------------
 extern uint32_t fanet_rx_count;

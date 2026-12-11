@@ -6,6 +6,9 @@
 #include "widget_model.h"
 #include "ntfy_model.h"
 #include "ogn_model.h"
+#include "map_model.h"
+#include "dhv_model.h"
+#include "sites_model.h"
 
 namespace flat {
 
@@ -125,6 +128,7 @@ struct StationStatus {
   bool sleepScheduled = false, sendAprs = false, aprsConnected = false;
   bool sendBreezedude = false, autoUpdate = false;
   bool diagnostics = false, remoteConfig = false;
+  bool showAdvertising = true;
   uint16_t sleepOffMinutes = 0, sleepOnMinutes = 0;
   int elevation = 0, aircraftCount = 0, aircraftByProtocol[3] = {};
   int weatherStations = 0;
@@ -144,10 +148,14 @@ struct Snapshot {
   uint32_t elapsedMs = 0;
   uint32_t receptionElapsedMs = 0;
   bool receptionClock = false;
+  int8_t ognFavorite = -1;
   int manualPage = -1;
   uint32_t manualElapsedMs = 0;
   int64_t now = 0;
   WidgetImage widgets[MAX_WIDGETS];
+  MapImage map;
+  DhvView dhv;
+  SitesView sites;
   int targetCount = 0, weatherCount = 0;
   Target targets[MAX_TARGETS];
   Weather weather[MAX_WEATHER];
@@ -174,6 +182,7 @@ class PageNavigation {
   void presented(const Snapshot& snapshot);
  private:
   int page_ = -1, shownPage_ = 0;
+  int8_t ognFavorite_ = -1, shownOgn_ = -1;
   uint32_t sequence_ = 0, elapsedMs_ = 0;
   uint32_t dismissedNoticeRevision_ = 0;
   bool noticeDismissed_ = false;
@@ -181,6 +190,38 @@ class PageNavigation {
   bool manualReception_ = false, allPages_ = false;
   uint32_t receptionStartedMs_ = 0;
   int receptionFirst_ = 0;
+};
+
+// Full-screen advertising splash after PageButtonAction::Automatic/AllPages.
+// Its interval runs from the successful e-paper presentation, not the event.
+class AdvertisingSplash {
+ public:
+  void trigger(uint32_t now);
+  void stop() { active_ = false; }
+  bool update(uint32_t now, uint32_t intervalMs);
+  bool onPanel() const { return onPanel_; }
+  void presented(bool advertising, uint32_t now);
+ private:
+  bool active_ = false, onPanel_ = false;
+  uint32_t presentedAt_ = 0;
+};
+
+// Full-screen photo intro when the "Windprognose & Fluggelände" page is
+// entered, by manual paging and by the automatic rotation alike: one panel
+// refresh, then the ordinary page after SITES_INTRO_MS measured from the
+// successful presentation. Leaving the page ends it at once, and it does not
+// replay while the page stays the shown one (new snapshots, notices).
+constexpr uint32_t SITES_INTRO_MS = 5000;
+class SitesIntroSplash {
+ public:
+  // kind is the page about to be rendered; overlay = a notice currently
+  // replaces the ordinary page content, so the intro must not cover it.
+  bool update(DisplayPageKind kind, bool overlay, uint32_t now);
+  bool onPanel() const { return onPanel_; }
+  void presented(bool intro, uint32_t now);
+ private:
+  bool active_ = false, onPanel_ = false, entered_ = false;
+  uint32_t presentedAt_ = 0;
 };
 
 struct ReceptionHeader {
@@ -235,6 +276,7 @@ void collectReceptionTargets(Snapshot& snapshot);
 void filterDisplayTargets(Snapshot& snapshot);
 void collectOgnFavorites(Snapshot& snapshot);
 unsigned radarAuxPage(const Snapshot& snapshot);
+int radarPageCount(const Snapshot& snapshot);
 bool radarAuxIsOgn(const Snapshot& snapshot);
 Point projectPosition(const Snapshot& snapshot, double lat, double lon, float range);
 bool clipRadarSegment(Point& start, Point& end);
@@ -246,6 +288,7 @@ float distanceKm(double lat1, double lon1, double lat2, double lon2);
 float niceRange(float km);
 Layout makeLayout(const Snapshot& snapshot, uint32_t pageTick, float previousRange = 0);
 WidgetPage displayPage(const Snapshot& snapshot);
+int ognMapFavorite(const Snapshot& snapshot);
 bool clockTime(const Snapshot& snapshot, int& hour, int& minute, char* date, size_t capacity);
 uint64_t displayPageKey(const Snapshot& snapshot, const Layout& layout);
 

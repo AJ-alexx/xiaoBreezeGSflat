@@ -12,6 +12,21 @@
 
 namespace flat {
 
+uint64_t displayFrameSignature(const uint8_t* pixels, const Snapshot& snapshot) {
+  const bool timestamp = !snapshot.notice.visible &&
+      displayPage(snapshot).kind != DisplayPageKind::Clock &&
+      !receptionHeader(snapshot).radarCount;
+  uint64_t hash = 14695981039346656037ULL;
+  for (size_t i = 0; i < 48000; ++i) {
+    // "Stand" remains the time of the last real refresh, not its sole trigger.
+    const bool stamp = timestamp && i/100 >= 33 && i/100 < 41 &&
+        i%100 >= 70 && i%100 < 77;
+    hash ^= stamp ? 0 : pixels[i];
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
 static constexpr uint16_t BLACK = 0x0000, WHITE = 0xFFFF;
 static const uint8_t BAYER[4][4] = {
     {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
@@ -569,7 +584,6 @@ static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
   g.drawRoundRect(16, 116, 766, 44, 7, BLACK);
   titleText(g, 30, 146, "Modellbedeckung nach Wolkenschichten");
   const char* layers[] = {"hoch", "mittel", "tief"};
-  const char* heights[] = {"ab ca. 8 km", "ca. 3-8 km", "bis ca. 3 km"};
   for (int column = 0; column < 6; ++column) {
     const int x = 174+column*100;
     snprintf(line, sizeof(line), "%02d Uhr", FORECAST_CLOUD_HOURS[column]);
@@ -590,7 +604,6 @@ static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
   }
   for (int row = 0; row < 3; ++row) {
     titleText(g, 18, 230+row*60, layers[row]);
-    smallText(g, 18, 240+row*60, heights[row], 2);
   }
   titleText(g, 16, 422, "Bedeckung");
   for (int i = 0; i < 5; ++i) {
@@ -600,7 +613,7 @@ static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
     snprintf(line, sizeof(line), "%d%%", i*25);
     smallText(g, x+44, 408, line, 2);
   }
-  smallText(g, 16, 443, "H\xc3\xb6hen: grobe Modellbereiche | Raster = Bedeckung, keine genaue Wolkenbasis");
+  smallText(g, 16, 443, "Raster = Bedeckung, keine genaue Wolkenbasis");
 }
 
 static void extraForecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
@@ -896,8 +909,8 @@ static void widgetDashboard(Adafruit_GFX& g, const Snapshot& snapshot, const Wid
 }
 
 static void ognList(Adafruit_GFX& g, const Snapshot& snapshot, bool compact) {
-  const int x = compact ? 479 : 14, top = compact ? 300 : 72;
-  const int width = compact ? 304 : 772;
+  const int x = compact ? 479 : 388, top = compact ? 300 : 72;
+  const int width = compact ? 304 : 398;
   smallText(g, x, top, "OGN FAVORITEN | nur Internetempfang", 1);
   if (!snapshot.ognCount) {
     smallText(g, x, top+24, "Keine frischen OGN-Positionen");
@@ -918,8 +931,14 @@ static void ognList(Adafruit_GFX& g, const Snapshot& snapshot, bool compact) {
       if (position.state == OgnFlightState::Flying) g.drawLine(x+2, y+7, x+12, y+7, BLACK);
       else smallText(g, x+5, y+3, "?", 1);
     }
-    fitText(g, x+22, y, favorite.label[0] ? favorite.label : favorite.match,
-            compact ? 160 : 340, 2);
+    if (!compact) {
+      char number[16];
+      snprintf(number, sizeof(number), "%d", row+1);
+      smallText(g, x+18, y+3, number, 1);
+      if (index == ognMapFavorite(snapshot)) g.drawRect(x, y-3, width, 54, BLACK);
+    }
+    fitText(g, x+(compact ? 22 : 34), y, favorite.label[0] ? favorite.label : favorite.match,
+            compact ? 160 : 356, 2);
     char altitude[32], age[20], line[96];
     if (position.hasAltitude) snprintf(altitude, sizeof(altitude), "%.0f m", position.altitude);
     else snprintf(altitude, sizeof(altitude), "Hoehe --");
@@ -932,13 +951,444 @@ static void ognList(Adafruit_GFX& g, const Snapshot& snapshot, bool compact) {
     } else {
       snprintf(line, sizeof(line), "%s | %s | %s alt",
                snapshot.config.ogn[index].callsign, altitude, age);
-      smallText(g, x+370, y+3, line, 1);
+      smallText(g, x+22, y+20, line, 1);
     }
     const char* flight = position.state == OgnFlightState::Ground ? "Online | Boden gemeldet" :
         position.state == OgnFlightState::Flying ? "Online | Flug gemeldet" :
         "Online | Flugstatus unbekannt";
-    smallText(g, x+22, y+(compact ? 30 : 24), flight, 1);
+    smallText(g, x+22, y+(compact ? 30 : 34), flight, 1);
   }
+}
+
+static void ognMap(Adafruit_GFX& g, const Snapshot& snapshot) {
+  const int x = 14, y = 94;
+  const int focus = ognMapFavorite(snapshot);
+  if (focus < 0) {
+    smallText(g, x, 150, "Keine frische OGN-Position");
+    smallText(g, x, 174, "Keine gespeicherte Pilotposition anzeigen.");
+    return;
+  }
+  const auto& position = snapshot.ogn[focus];
+  const auto& favorite = snapshot.config.favorites[focus];
+  char line[96];
+  snprintf(line, sizeof(line), "Karte: %s", favorite.label[0] ? favorite.label : favorite.match);
+  fitText(g, x, 72, line, MAP_WIDTH, 2);
+  const auto& image = snapshot.map;
+  const bool ready = image.pixels && mapContains(image.view, position.lat, position.lon);
+  if (ready) {
+    g.drawBitmap(x, y, image.pixels, MAP_WIDTH, MAP_HEIGHT, BLACK);
+    if (image.places) {
+      for (int i = 0; i < image.places->count; ++i) {
+        const auto& p = image.places->items[i];
+        char name[96];
+        panelText(name, sizeof(name), p.name, PanelEncoding::Fixed);
+        const int width = std::min(int(strlen(name))*6, 144);
+        g.fillRect(x+p.x-width/2-3, y+p.y-6, width+6, 13, WHITE);
+        fitText(g, x+p.x-width/2, y+p.y-4, p.name, 144, 1);
+      }
+    }
+    g.fillRect(x+4, y+4, 132, 15, WHITE);
+    smallText(g, x+9, y+8, "N | ca. 10 x 10 km", 1);
+    g.fillRect(x+4, y+MAP_HEIGHT-22, 52, 18, WHITE);
+    g.drawFastHLine(x+9, y+MAP_HEIGHT-9, MAP_WIDTH/10, BLACK);
+    smallText(g, x+9, y+MAP_HEIGHT-19, "1 km", 1);
+    if (image.error[0]) {
+      g.fillRect(x+3, y+MAP_HEIGHT-48, MAP_WIDTH-6, 18, WHITE);
+      fitText(g, x+7, y+MAP_HEIGHT-44, image.error, MAP_WIDTH-14, 1);
+    }
+    // All map furniture goes below the pilots, including place labels and errors.
+    for (int pass = 0; pass < 2; ++pass) {
+      for (int row = 0; row < snapshot.ognCount; ++row) {
+        const int i = snapshot.ognOrder[row];
+        const auto& p = snapshot.ogn[i];
+        if ((i == focus) != (pass == 1)) continue;
+        if (!snapshot.config.ogn[i].enabled || !ognFresh(p, snapshot.now) ||
+            !mapContains(image.view, p.lat, p.lon, 16)) continue;
+        const auto pixel = mapPixel(image.view, p.lat, p.lon);
+        const int px = x+int(std::lround(pixel.x)), py = y+int(std::lround(pixel.y));
+        g.fillCircle(px, py, i == focus ? 14 : 12, WHITE);
+        g.fillCircle(px, py, i == focus ? 10 : 8, BLACK);
+        if (i == focus) {
+          g.drawFastHLine(px-14, py, 5, BLACK);
+          g.drawFastHLine(px+10, py, 5, BLACK);
+          g.drawFastVLine(px, py-14, 5, BLACK);
+          g.drawFastVLine(px, py+10, 5, BLACK);
+        }
+        snprintf(line, sizeof(line), "%d", row+1);
+        smallText(g, px-3, py-4, line, 1, WHITE);
+      }
+    }
+  } else {
+    smallText(g, x+12, y+100, "Geografische Karte noch nicht verfuegbar");
+    snprintf(line, sizeof(line), "%.5f / %.5f", position.lat, position.lon);
+    smallText(g, x+12, y+124, line);
+    smallText(g, x+12, y+150, "Internet / NTP / PSRAM erforderlich");
+  }
+  g.drawRect(x-1, y-1, MAP_WIDTH+2, MAP_HEIGHT+2, BLACK);
+  smallText(g, x, 452, "OpenFreeMap (c) OpenMapTiles / OpenStreetMap contributors", 1);
+  if (!ready && image.error[0]) {
+    g.fillRect(x+3, y+MAP_HEIGHT-48, MAP_WIDTH-6, 18, WHITE);
+    fitText(g, x+7, y+MAP_HEIGHT-44, image.error, MAP_WIDTH-14, 1);
+  }
+}
+
+// Up to 64 columns of double-size text per line; breaks at a space where possible.
+static void wrappedText(Adafruit_GFX& g, int x, int y, const char* raw) {
+  char text[200];
+  panelText(text, sizeof(text), raw, PanelEncoding::Fixed);
+  const char* at = text;
+  for (int row = 0; row < 3 && *at; ++row) {
+    size_t count = strlen(at);
+    if (count > 64) {
+      count = 64;
+      while (count > 32 && at[count] != ' ') --count;
+    }
+    char line[65];
+    memcpy(line, at, count);
+    line[count] = '\0';
+    encodedSmallText(g, x, y+row*24, line, 2);
+    at += count;
+    while (*at == ' ') ++at;
+  }
+}
+
+static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage& page) {
+  int index = 0, sub = 0;
+  if (!dhvLocate(snapshot.dhv, page.dhv, index, sub)) {
+    smallText(g, 14, 150, "Kein DHV-XC-Verein eingerichtet", 2);
+    return;
+  }
+  const DhvClubView& club = snapshot.dhv.clubs[index];
+  const DhvClub* list = club.data;
+  int clubs = 0, ordinal = 0;
+  for (int i = 0; i < DHV_CLUBS; ++i) {
+    if (!snapshot.dhv.pages[i]) continue;
+    ++clubs;
+    if (i <= index) ordinal = clubs;
+  }
+  // The name the service delivered identifies the club; the own name is a stand-in.
+  const bool named = list && list->name[0];
+  char line[160], encoded[96];
+  if (named) snprintf(line, sizeof(line), "%s", list->name);
+  else if (club.label[0]) snprintf(line, sizeof(line), "%s", club.label);
+  else snprintf(line, sizeof(line), "Vereins-ID %s", club.id);
+  panelText(encoded, sizeof(encoded), line, PanelEncoding::Latin1);
+  g.setFont(&FlatSansBold12pt);
+  g.setTextSize(1);
+  int16_t left, top;
+  uint16_t width, height;
+  g.getTextBounds(encoded, 0, 0, &left, &top, &width, &height);
+  if (width <= 776) titleText(g, 12, 79, line);
+  else fitText(g, 12, 62, line, 776, 2);
+
+  const int pages = dhvPages(list ? list->shown : 0);
+  sub = std::min(sub, pages-1);
+  if (clubs > 1) snprintf(line, sizeof(line), "Verein %d/%d | Flugseite %d/%d", ordinal, clubs, sub+1, pages);
+  else snprintf(line, sizeof(line), "Flugseite %d/%d", sub+1, pages);
+  smallText(g, 788-int(strlen(line))*12, 86, line, 2);
+
+  char stand[24] = "";
+  struct tm local;
+  const time_t fetched = club.fetched;
+  if (list && localtime_r(&fetched, &local)) strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
+  const char* warning = club.error[0] ? club.error :
+      list && list->count && !named ? "Vereinsname von DHV-XC nicht geliefert - Zuordnung nur \u00fcber die ID" : "";
+  if (!list) {
+    smallText(g, 12, 86, club.loading ? "Flugliste wird geladen" : "Noch keine Flugliste", 2);
+    snprintf(line, sizeof(line), "Vereins-ID %s", club.id);
+    smallText(g, 12, 150, line, 2);
+    wrappedText(g, 12, 186, club.error[0] ? club.error :
+                "Internet, NTP-Uhrzeit und aktives Display erforderlich.");
+    return;
+  }
+  char date[12];
+  if (!list->count) snprintf(line, sizeof(line), "Keine Fl\u00fcge gefunden");
+  else {
+    dhvDate(list->flights[0].date, date, sizeof(date));
+    // The day had more than twelve flights: said here, where the count stands.
+    if (list->truncated) snprintf(line, sizeof(line), "Flugtag %s: beste 12 von mehr", date);
+    else snprintf(line, sizeof(line), "%s%s: %u %s%s", list->shown > list->latest ? "" : "Flugtag ",
+                  date, unsigned(list->latest), list->latest == 1 ? "Flug" : "Fl\u00fcge",
+                  list->shown > list->latest ? " + \u00e4ltere" : "");
+  }
+  smallText(g, 12, 86, line, 2);
+  if (warning[0]) {
+    g.fillRect(0, 104, 800, 12, BLACK);
+    snprintf(line, sizeof(line), "Stand %s | %s", stand, warning);
+    fitText(g, 12, 106, line, 776, 1, WHITE);
+  } else {
+    snprintf(line, sizeof(line), "Vereins-ID %s | Stand %s | Abruf alle 30 min | h\u00f6chstens 12 Fl\u00fcge des Tages",
+             club.id, stand);
+    smallText(g, 12, 106, line, 1);
+  }
+  if (!list->count) {
+    wrappedText(g, 12, 186, "F\u00fcr diese Vereins-ID liefert DHV-XC keine \u00f6ffentlichen Fl\u00fcge. "
+                "Vereins-ID in den WLAN-Einstellungen pr\u00fcfen.");
+    return;
+  }
+  smallText(g, 56, 119, "Pilot / Startplatz", 1);
+  smallText(g, 396, 119, "XC-Punkte / Datum", 1);
+  smallText(g, 530, 119, "XC-km / Start-Landung", 1);
+  smallText(g, 682, 119, "XC-Schnitt* / Dauer", 1);
+  // Names beyond the double-size column shrink instead of being cut off.
+  const auto name = [&](int y, const char* text) {
+    panelText(encoded, sizeof(encoded), text[0] ? text : "n.v.", PanelEncoding::Fixed);
+    const bool large = strlen(encoded) <= 27;
+    encodedSmallText(g, 56, y+(large ? 0 : 4), encoded, large ? 2 : 1);
+  };
+  const int first = sub*DHV_PAGE_FLIGHTS;
+  for (int row = 0; row < DHV_PAGE_FLIGHTS && first+row < list->shown; ++row) {
+    const DhvFlight& flight = list->flights[first+row];
+    const int y = 130+row*55;
+    int rank = 1;
+    for (int previous = first+row-1; previous >= 0 &&
+         !strcmp(list->flights[previous].date, flight.date); --previous) ++rank;
+    // A new day gets a heavier rule. It grows upwards into the free space above,
+    // so that the points badge keeps its distance from it.
+    const bool newDay = rank == 1 && first+row > 0;
+    g.fillRect(0, newDay ? y-2 : y, 800, newDay ? 3 : 1, BLACK);
+    snprintf(line, sizeof(line), "%d", rank);
+    smallText(g, 12, y+6, line, 2);
+    name(y+6, flight.pilot);
+    name(y+28, flight.place);
+    if (flight.hasPoints) {
+      snprintf(line, sizeof(line), "%.2f", flight.points);
+      g.fillRoundRect(396, y+3, 124, 22, 3, BLACK);
+      smallText(g, 400, y+6, line, 2, WHITE);
+    } else smallText(g, 396, y+6, "n.v.", 2);
+    dhvDate(flight.date, date, sizeof(date));
+    smallText(g, 396, y+28, date, 2);
+    if (flight.hasKm) snprintf(line, sizeof(line), "%.1f km", flight.km);
+    else snprintf(line, sizeof(line), "n.v.");
+    smallText(g, 530, y+6, line, 2);
+    snprintf(line, sizeof(line), "%s-%s", flight.start[0] ? flight.start : "n.v.",
+             flight.landing[0] ? flight.landing : "n.v.");
+    smallText(g, 530, y+28, line, 2);
+    float speed = 0;
+    if (dhvAverageSpeed(flight, speed))
+      snprintf(line, sizeof(line), speed < 99.95f ? "%.1f km/h" : "%.0f km/h", speed);
+    else snprintf(line, sizeof(line), "n.v.");
+    smallText(g, 682, y+6, line, 2);
+    if (flight.hasDuration) dhvDuration(flight.duration, line, sizeof(line));
+    else snprintf(line, sizeof(line), "n.v.");
+    smallText(g, 682, y+28, line, 2);
+  }
+}
+
+// "Windprognose & Fluggelände": the reported wind of one forecast hour as
+// "Wind aus NO 10/30 km/h" (mean/gust), compact "aus NO 10/30" where a day
+// column is too narrow for the full wording - the values always stay intact.
+static void sitesSlotText(const SitesSlot& slot, bool compact, char* out, size_t size) {
+  if (!slot.valid) { snprintf(out, size, "keine Winddaten"); return; }
+  char gust[16];
+  if (slot.hasGust) snprintf(gust, sizeof(gust), "%.0f", double(slot.gust));
+  else snprintf(gust, sizeof(gust), "?");
+  if (compact)
+    snprintf(out, size, "aus %s %.0f/%s",
+             siteSectorName(siteWindSector(slot.direction)), double(slot.speed), gust);
+  else
+    snprintf(out, size, "Wind aus %s %.0f/%s km/h",
+             siteSectorName(siteWindSector(slot.direction)), double(slot.speed), gust);
+}
+
+// Why a time band has no recommendation rows; empty when rows exist.
+static const char* sitesSlotMessage(const SitesView& view, const SitesSlot& slot) {
+  if (!view.forecastAvailable) return "Keine Wetterprognose verf\u00fcgbar";
+  if (view.forecastStale) return "Prognose veraltet - keine Auswertung";
+  if (!view.limitsConfigured) return "Windgrenzen einstellen (WLAN: Fluggel\u00e4nde)";
+  switch (slot.state) {
+    case SlotState::Missing: return "Keine Winddaten";
+    case SlotState::NoLimits: return "Windgrenzen einstellen (WLAN: Fluggel\u00e4nde)";
+    case SlotState::WindLow: return "Wind zu schwach";
+    case SlotState::WindHigh: return "Wind zu stark";
+    case SlotState::GustMissing: return "B\u00f6enwert fehlt - keine Auswertung";
+    case SlotState::GustHigh: return "B\u00f6en zu stark";
+    case SlotState::Eligible: return "Keine passende Startrichtung";
+  }
+  return "Keine auswertbare Windstunde";
+}
+
+// Proportional bold text, truncated with ".." at the actual rendered width so
+// long UTF-8 names keep every pixel of available room before the ellipsis.
+static void fitTitle(Adafruit_GFX& g, int x, int baseline, const char* raw, int width,
+                     uint16_t color = BLACK) {
+  char encoded[160];
+  panelText(encoded, sizeof(encoded), raw, PanelEncoding::Latin1);  // one byte per glyph
+  g.setFont(&FlatSansBold12pt);
+  g.setTextSize(1);
+  int16_t left, top;
+  uint16_t w, h;
+  g.getTextBounds(encoded, 0, 0, &left, &top, &w, &h);
+  if (int(w) > width) {
+    size_t length = strlen(encoded);
+    char cut[164];
+    do {
+      --length;
+      memcpy(cut, encoded, length);
+      memcpy(cut + length, "..", 3);
+      g.getTextBounds(cut, 0, 0, &left, &top, &w, &h);
+    } while (int(w) > width && length > 1);
+    memcpy(encoded, cut, length + 3);
+  }
+  g.setTextColor(color);
+  g.setCursor(x, baseline);
+  g.print(encoded);
+}
+
+// North-up compass of the allowed launch sectors with the forecast wind as an
+// external arrow: the shaft sits fully outside the ring on the side the wind
+// comes FROM and its head ends at the rim pointing towards the centre - the
+// airflow direction. The bold filled sector is the launch direction itself.
+static constexpr int SITES_COMPASS_R = 13;      // ring radius
+static constexpr int SITES_COMPASS_EXTENT = 23; // ring + external arrow
+
+static void siteCompass(Adafruit_GFX& g, int cx, int cy, uint16_t directions,
+                        const SitesSlot& slot) {
+  constexpr double RAD = 3.14159265358979323846 / 180.0;
+  const int r = SITES_COMPASS_R;
+  if (directions == 0xFFFF) {
+    // Allround: a full bold ring instead of a misleading full disc.
+    for (int ring = 0; ring < 4; ++ring) g.drawCircle(cx, cy, r - ring, BLACK);
+  } else {
+    for (int sector = 0; sector < 16; ++sector) {
+      if (!(directions & (1u << sector))) continue;
+      const double from = sector * 22.5 - 11.25, to = sector * 22.5 + 11.25;
+      for (double degrees = from; degrees <= to + 0.1; degrees += 1.5) {
+        const double a = degrees * RAD;
+        g.drawLine(cx, cy, cx + int(lround(r * sin(a))), cy - int(lround(r * cos(a))), BLACK);
+      }
+    }
+    g.drawCircle(cx, cy, r, BLACK);
+  }
+  // Fixed geographic orientation, no marker: north is always up, south down.
+  if (!slot.valid || slot.state == SlotState::Missing) return;
+  // Wind arrow outside the ring at the meteorological FROM bearing.
+  const double a = double(slot.direction) * RAD;
+  const double ux = sin(a), uy = -cos(a);
+  const auto at = [&](double radius, double side) {
+    return Point(cx + int(lround(radius * ux - side * uy)),
+                 cy + int(lround(radius * uy + side * ux)));
+  };
+  const Point outer = at(r + 9, 0), tip = at(r + 1, 0);
+  g.drawLine(outer.x, outer.y, tip.x, tip.y, BLACK);
+  const Point barbL = at(r + 6, -3), barbR = at(r + 6, 3);
+  g.fillTriangle(tip.x, tip.y, barbL.x, barbL.y, barbR.x, barbR.y, BLACK);
+}
+
+// One site cell: compass, bold name, distance and allowed directions.
+static void sitesRowCell(Adafruit_GFX& g, int x, int y, int width, const SiteRow& row,
+                         const SitesSlot& slot) {
+  char line[96];
+  siteCompass(g, x + 24, y + 24, row.directions, slot);
+  fitTitle(g, x + 52, y + 21, row.name, width - 56);
+  char directions[48];
+  siteDirectionsText(row.directions, directions, sizeof(directions));
+  snprintf(line, sizeof(line), "%s%.1f km | %s", row.favorite ? "* " : "",
+           double(row.km), directions);
+  fitText(g, x + 52, y + 28, line, width - 56, 1);
+}
+
+// Inverted band header strip: time of day left, reported wind right.
+static void sitesBandHeader(Adafruit_GFX& g, int x, int y, int width, int slot,
+                            const SitesSlot& data) {
+  static const char* const kSlotNames[] = {"FR\u00dcH", "MITTAG", "ABEND"};
+  g.fillRect(x, y, width, 15, BLACK);
+  char line[96];
+  snprintf(line, sizeof(line), "%s %d Uhr", kSlotNames[slot], FORECAST_PERIOD_HOURS[slot]);
+  fitText(g, x + 6, y + 4, line, 120, 1, WHITE);
+  char wind[64];
+  sitesSlotText(data, width < 400, wind, sizeof(wind));
+  const int chars = int(strlen(wind));
+  fitText(g, std::max(x + 128, x + width - 6 - chars * 6), y + 4, wind,
+          width - 134, 1, WHITE);
+}
+
+// Weather-report style overview: 3 day columns, each with the three time
+// bands (morning / noon / evening) and up to two matching sites per band.
+static void sitesOverviewPage(Adafruit_GFX& g, const SitesView& view) {
+  static const char* const kDayNames[3] = {"HEUTE", "MORGEN", "\u00dcBERMORGEN"};
+  char line[64];
+  for (int day = 0; day < 3; ++day) {
+    const SitesDay& data = view.days[day];
+    const int x = 14 + day * 263;
+    g.drawRoundRect(x, 74, 248, 384, 10, BLACK);
+    if (data.date[0])
+      snprintf(line, sizeof(line), "%s %.2s.%.2s.", kDayNames[day], data.date + 8, data.date + 5);
+    else snprintf(line, sizeof(line), "%s", kDayNames[day]);
+    fitTitle(g, x + 14, 100, line, 220);
+    for (int slot = 0; slot < SITES_SLOTS; ++slot) {
+      const int top = 110 + slot * 116;
+      sitesBandHeader(g, x + 2, top, 244, slot, data.slots[slot]);
+      int shown = 0;
+      for (int i = 0; i < data.rowCount && shown < SITES_OVERVIEW_BAND_ROWS; ++i) {
+        if (!(data.rows[i].slots & (uint8_t(1) << slot))) continue;
+        sitesRowCell(g, x + 6, top + 17 + shown * 48, 238, data.rows[i], data.slots[slot]);
+        ++shown;
+      }
+      if (!shown) fitText(g, x + 8, top + 24, sitesSlotMessage(view, data.slots[slot]), 232, 1);
+    }
+  }
+}
+
+// One full-width page per forecast day (overflow), rows in 3 columns per time
+// band; "Teil x/y" when even one day holds more matches than one page.
+static void sitesDayPage(Adafruit_GFX& g, const SitesView& view, const SitesPagePlan& plan) {
+  static const char* const kDayNames[3] = {"HEUTE", "MORGEN", "\u00dcBERMORGEN"};
+  const SitesDay& data = view.days[plan.day];
+  char line[64];
+  if (data.date[0])
+    snprintf(line, sizeof(line), "%s %.2s.%.2s.", kDayNames[plan.day], data.date + 8,
+             data.date + 5);
+  else snprintf(line, sizeof(line), "%s", kDayNames[plan.day]);
+  titleText(g, 14, 100, line, 18);
+  if (plan.parts > 1) {
+    snprintf(line, sizeof(line), "Teil %d/%d", plan.part + 1, plan.parts);
+    titleText(g, 700, 100, line, 12);
+  }
+  for (int slot = 0; slot < SITES_SLOTS; ++slot) {
+    const int top = 110 + slot * 117;
+    sitesBandHeader(g, 0, top, 800, slot, data.slots[slot]);
+    const int skip = plan.part * SITES_DAYPAGE_BAND_ROWS;
+    int matched = 0, shown = 0;
+    for (int i = 0; i < data.rowCount && shown < SITES_DAYPAGE_BAND_ROWS; ++i) {
+      if (!(data.rows[i].slots & (uint8_t(1) << slot))) continue;
+      if (matched++ < skip) continue;
+      const int cell = shown++;
+      sitesRowCell(g, 8 + (cell % 3) * 264, top + 17 + (cell / 3) * 48, 258,
+                   data.rows[i], data.slots[slot]);
+    }
+    if (!shown && !matched)
+      fitText(g, 12, top + 24, sitesSlotMessage(view, data.slots[slot]), 776, 1);
+  }
+}
+
+static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage& page) {
+  const SitesView& view = snapshot.sites;
+  char line[160];
+  if (!view.stationValid) {
+    titleText(g, 35, 241, "Stationsposition fehlt");
+    smallText(g, 35, 266, "Bitte im WLAN Stationsdaten speichern.");
+    return;
+  }
+  if (!view.watched) {
+    titleText(g, 35, 241, "Keine Gel\u00e4nde ausgew\u00e4hlt");
+    smallText(g, 35, 266, "WLAN-Einstellungen: unter Fluggel\u00e4nde die Gel\u00e4nde ankreuzen,");
+    smallText(g, 35, 285, "die beobachtet werden sollen (Umkreis oder Favoriten).");
+    return;
+  }
+  char stand[24] = "unbekannt";
+  struct tm local;
+  const time_t fetched = view.forecastFetchedAt;
+  if (view.forecastAvailable && localtime_r(&fetched, &local))
+    strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
+  snprintf(line, sizeof(line),
+           "Umkreis %u km | %u Gel\u00e4nde beobachtet | %u ohne Richtungsangabe | Prognose Stand %s%s",
+           unsigned(view.radiusKm), unsigned(view.watched), unsigned(view.unknownDirection),
+           stand, view.forecastStale ? " (veraltet)" : "");
+  smallText(g, 12, 60, line, 1);
+  const SitesPagePlan plan = sitesPagePlan(view, page.sites);
+  if (plan.overview) sitesOverviewPage(g, view);
+  else sitesDayPage(g, view, plan);
 }
 
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
@@ -963,6 +1413,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   const char* rawHeading = forecast ? "Wetterbericht" :
       page.kind == DisplayPageKind::Clouds ? "Wolkenverteilung" :
       page.kind == DisplayPageKind::Ogn ? "OGN Favoriten" :
+      page.kind == DisplayPageKind::Dhv ? "DHV-XC | Mein Verein" :
+      page.kind == DisplayPageKind::Sites ? "Windprognose & Fluggel\u00e4nde" :
       page.kind == DisplayPageKind::Status ? "Stationsuebersicht" :
       snapshot.config.title[0] ? snapshot.config.title : snapshot.station;
   char heading[65];
@@ -987,7 +1439,10 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
                 page.index+1, page.pages);
   encodedSmallText(g, 526, 13, line, 1, WHITE);
   snprintf(line, sizeof(line), "Stand %s  |  %s", snapshot.updated,
-           page.kind == DisplayPageKind::Status ? "MANUELL" : forecast || extra ? "Ortszeit" : "NORD OBEN");
+           page.kind == DisplayPageKind::Status ? "MANUELL" :
+           page.kind == DisplayPageKind::Dhv ? "DHV-XC" :
+           page.kind == DisplayPageKind::Sites ? "Prognose" :
+           forecast || extra ? "Ortszeit" : "NORD OBEN");
   if (reception.radarCount) {
     snprintf(line, sizeof(line), "%d Piloten", reception.radarCount);
     receptionBadge(g, 526, 29, 258, "RADAR", line, true);
@@ -1007,7 +1462,12 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   } else if (page.kind == DisplayPageKind::Widgets) {
     widgetDashboard(g, snapshot, page);
   } else if (page.kind == DisplayPageKind::Ogn) {
+    ognMap(g, snapshot);
     ognList(g, snapshot, false);
+  } else if (page.kind == DisplayPageKind::Dhv) {
+    dhvPage(g, snapshot, page);
+  } else if (page.kind == DisplayPageKind::Sites) {
+    sitesPage(g, snapshot, page);
   } else if (page.kind == DisplayPageKind::Status) {
     statusDashboard(g, snapshot);
   } else {
@@ -1016,12 +1476,16 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   }
   g.drawFastHLine(0, 464, 800, BLACK);
   smallText(g, 14, 470, page.kind == DisplayPageKind::Status ?
-      "1x vor | 2x zurueck | 3x Automatik | >3s alle Seiten | Signal = letztes Paket, kein Reichweitentest" :
+      "1x vor | 2x zurueck | 3x Automatik | 3s alle Seiten | Signal = letztes Paket, kein Reichweitentest" :
       page.kind == DisplayPageKind::Ogn ||
       (radarPage && radarAuxIsOgn(snapshot)) ?
       "OGN: letzte gemeldete Hoehe MSL, kein AGL | Ablauf 3min | Kein Kollisionswarner" :
       forecast || extra ?
       "DWD / Open-Meteo (CC BY 4.0) | Modelldaten, keine Flugwetterberatung" :
+      page.kind == DisplayPageKind::Dhv ?
+      "Quelle: DHV-XC (api.dhv.de) | * XC-Schnitt = XC-km / Flugdauer, berechnet; keine Fluggeschwindigkeit | Zeiten wie geliefert" :
+      page.kind == DisplayPageKind::Sites ?
+      "Stationsprognose (DWD/Open-Meteo) | regionaler Richtungs-/Staerkevergleich | keine Flugfreigabe" :
       "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");
 }
 

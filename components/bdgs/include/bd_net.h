@@ -20,6 +20,8 @@ void bd_net_start();
 // called then. Once started, the caller waits until fn has returned, so fn may
 // use the caller's variables.
 bool bd_net_call(void (*fn)(void*), void* arg, uint32_t startTimeoutMs);
+// Cooperatively drain OGN/APRS during bounded downloads; net-task callers only.
+void bd_net_receive_tick();
 
 template <typename F>
 bool bd_net_run(F&& f, uint32_t startTimeoutMs = 4000) {
@@ -69,6 +71,7 @@ void bd_net_request_ap_restart();
 void bd_net_ap_activate(const char* reason);
 // Re-runs the AP/STA policy, e.g. after the WiFi settings changed.
 void bd_net_reevaluate();
+void bd_net_aprs_reconfigure();
 
 // Relaxes WiFi power save for the duration of a transfer (firmware or web UI
 // download, upload, a call handed to the net task): the station then wakes

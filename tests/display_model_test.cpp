@@ -33,7 +33,291 @@ static void receiveOgn(Snapshot& frame) {
   collectOgnFavorites(frame);
 }
 
+static void checkReceptionNavigation() {
+  Snapshot frame;
+  frame.now = 1800000000;
+  frame.config.widgets.clock = true;
+  for (int i = 0; i < 3; ++i) {
+    frame.config.ogn[i].enabled = true;
+    snprintf(frame.config.ogn[i].callsign, sizeof(frame.config.ogn[i].callsign), "FLRAAAAA%d", i);
+    frame.ogn[i].available = true;
+    frame.ogn[i].timestamp = frame.now;
+  }
+  frame.targetCount = 9;
+  for (int i = 0; i < frame.targetCount; ++i)
+    snprintf(frame.targets[i].id, sizeof(frame.targets[i].id), "%06X", unsigned(i+1)&0xffffffU);
+  collectOgnFavorites(frame);
+  PageNavigation navigation;
+  std::set<int> visited;
+  for (int step = 0; step < 12; ++step) {
+    frame.elapsedMs = step*30000;
+    frame.sequence = 999; // Fresh snapshots must not restart or skip reception subpages.
+    navigation.apply(frame);
+    const auto page = displayPage(frame);
+    if (step%6 < 3) {
+      assert(page.kind == DisplayPageKind::Radar);
+      const auto layout = makeLayout(frame, frame.sequence);
+      assert(layout.pages == radarPageCount(frame) && layout.page == step%6);
+      visited.insert(layout.page);
+    } else {
+      assert(page.kind == DisplayPageKind::Ogn && ognMapFavorite(frame) == step%6-3);
+      visited.insert(3+ognMapFavorite(frame));
+    }
+    navigation.presented(frame);
+  }
+  assert(visited.size() == 6);
+  frame.elapsedMs = 90000;
+  navigation.apply(frame);
+  navigation.presented(frame);
+  const uint64_t first = displayPageKey(frame, Layout());
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(ognMapFavorite(frame) == 1 && frame.manualPage >= 0);
+  assert(first != displayPageKey(frame, Layout()));
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(ognMapFavorite(frame) == 2);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(ognMapFavorite(frame) == 1);
+  frame.elapsedMs += 600000;
+  frame.sequence = 888;
+  navigation.apply(frame);
+  assert(ognMapFavorite(frame) == 1);
+  std::swap(frame.ognOrder[0], frame.ognOrder[1]);
+  navigation.apply(frame);
+  assert(ognMapFavorite(frame) == 1); // Identity, not an array offset.
+  frame.ogn[1].available = false; // Also the result of a hidden/privacy message.
+  collectOgnFavorites(frame);
+  navigation.apply(frame);
+  assert(ognMapFavorite(frame) == 0);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar);
+  assert(makeLayout(frame, frame.sequence).page == 2);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(makeLayout(frame, frame.sequence).page == 1);
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(makeLayout(frame, frame.sequence).page == 2);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::AllPages);
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(displayPage(frame).kind != DisplayPageKind::Radar);
+  assert(displayPage(frame).kind != DisplayPageKind::Ogn);
+  navigation.apply(frame, PageButtonAction::Automatic);
+  navigation.apply(frame, PageButtonAction::Previous); // A queued click after triple-click.
+  assert(displayPage(frame).kind == DisplayPageKind::Ogn && ognMapFavorite(frame) == 2);
+  frame.targetCount = 0;
+  navigation.apply(frame);
+  assert(ognMapFavorite(frame) == 2);
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(ognMapFavorite(frame) == 0);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(ognMapFavorite(frame) == 2);
+  frame.now += OGN_TTL_SECONDS;
+  collectOgnFavorites(frame);
+  navigation.apply(frame);
+  assert(frame.manualPage < 0 && displayPage(frame).kind != DisplayPageKind::Ogn);
+
+  {
+    Snapshot inset = frame;
+    inset.targetCount = 1;
+    inset.now = 1800000000;
+    inset.ogn[1].available = true;
+    inset.config.widgets.radarSlot = 1;
+    inset.config.widgets.slots[0].station = 47800;
+    collectOgnFavorites(inset);
+    PageNavigation insetNavigation;
+    std::set<unsigned> auxiliary;
+    for (int cycle = 0; cycle < 4; ++cycle) {
+      inset.elapsedMs = cycle*120000;
+      insetNavigation.apply(inset);
+      assert(displayPage(inset).kind == DisplayPageKind::Radar);
+      auxiliary.insert(radarAuxPage(inset));
+      insetNavigation.presented(inset);
+    }
+    assert(auxiliary.size() == 2); // OGN inset and weather both remain reachable.
+    const unsigned fixed = radarAuxPage(inset);
+    insetNavigation.apply(inset, PageButtonAction::Next);
+    insetNavigation.apply(inset, PageButtonAction::Previous);
+    assert(displayPage(inset).kind == DisplayPageKind::Radar && radarAuxPage(inset) == fixed);
+  }
+
+  for (int count = 0; count <= MAX_TARGETS; ++count) {
+    frame.targetCount = count;
+    for (int i = 0; i < FAVORITES; ++i) {
+      snprintf(frame.config.favorites[i].match, sizeof(frame.config.favorites[i].match),
+               "FANET:%06X", i+1);
+      for (int auxiliary : {0, 1}) {
+        frame.config.widgets.radarSlot = auxiliary;
+        frame.config.widgets.slots[0].station = 47800;
+        assert(radarPageCount(frame) == makeLayout(frame, 0).pages);
+      }
+    }
+  }
+}
+
+static void checkDhvPages() {
+  Snapshot frame;
+  frame.config.widgets.forecast = false;
+  frame.config.widgets.slots[0].station = 47800;
+  frame.dhv.pages[0] = 2;  // two pages for the first club,
+  frame.dhv.pages[1] = 1;  // one for the second
+  // Without reception every club page takes its turn in the automatic rotation.
+  std::set<uint64_t> keys;
+  for (int step = 0; step < 8; ++step) {
+    frame.elapsedMs = step*30000;
+    const auto page = displayPage(frame);
+    assert(page.pages == 4 && page.index == step%4);
+    if (step%4 == 0) assert(page.kind == DisplayPageKind::Widgets);
+    else {
+      int club = -1, sub = -1;
+      assert(page.kind == DisplayPageKind::Dhv && page.dhv == step%4-1);
+      assert(dhvLocate(frame.dhv, page.dhv, club, sub));
+      assert(club == (step%4 == 3 ? 1 : 0) && sub == (step%4 == 2 ? 1 : 0));
+    }
+    keys.insert(displayPageKey(frame, Layout()));
+  }
+  assert(keys.size() == 4);
+  frame.config.widgets.clock = true;
+  frame.elapsedMs = 4*30000;
+  assert(displayPage(frame).kind == DisplayPageKind::Clock && displayPage(frame).pages == 5);
+  frame.config.widgets.clock = false;
+  frame.config.widgets.slots[0].station = 0;
+  frame.elapsedMs = 0;
+  assert(displayPage(frame).kind == DisplayPageKind::Dhv && displayPage(frame).pages == 3);
+
+  // Reception keeps its own rotation: radar and OGN only, never club flights.
+  frame.config.widgets.slots[0].station = 47800;
+  configureOgn(frame);
+  receiveOgn(frame);
+  frame.targetCount = 1;
+  strcpy(frame.targets[0].id, "ABCDEF");
+  PageNavigation navigation;
+  for (int step = 0; step < 12; ++step) {
+    frame.elapsedMs = step*30000;
+    navigation.apply(frame);
+    const auto kind = displayPage(frame).kind;
+    assert(kind == DisplayPageKind::Radar || kind == DisplayPageKind::Ogn);
+    navigation.presented(frame);
+  }
+  for (int step = 0; step < 8; ++step) {
+    navigation.apply(frame, PageButtonAction::Next);
+    const auto kind = displayPage(frame).kind;
+    assert(kind == DisplayPageKind::Radar || kind == DisplayPageKind::Ogn);
+    navigation.presented(frame);
+  }
+  // After releasing all pages each club page is reachable exactly once per round,
+  // forwards and backwards, and a fresh snapshot does not move the selection.
+  navigation.apply(frame, PageButtonAction::AllPages);
+  navigation.presented(frame);
+  const int pages = displayPage(frame).pages;
+  assert(pages == 7);  // radar, widget, OGN, three club pages, status
+  for (const auto action : {PageButtonAction::Next, PageButtonAction::Previous}) {
+    int clubPages[3] = {}, others = 0;
+    for (int step = 0; step < pages; ++step) {
+      navigation.apply(frame, action);
+      const auto page = displayPage(frame);
+      if (page.kind == DisplayPageKind::Dhv) {
+        ++clubPages[page.dhv];
+        const int selected = page.dhv;
+        frame.elapsedMs += 600000;
+        navigation.apply(frame);
+        assert(displayPage(frame).kind == DisplayPageKind::Dhv && displayPage(frame).dhv == selected);
+      } else ++others;
+      navigation.presented(frame);
+    }
+    assert(clubPages[0] == 1 && clubPages[1] == 1 && clubPages[2] == 1 && others == pages-3);
+  }
+  // A club page that disappears leaves a valid page selected.
+  while (displayPage(frame).kind != DisplayPageKind::Dhv || displayPage(frame).dhv != 2) {
+    navigation.apply(frame, PageButtonAction::Next);
+    navigation.presented(frame);
+  }
+  frame.dhv.pages[0] = 1;
+  frame.dhv.pages[1] = 0;
+  navigation.apply(frame);
+  const auto remaining = displayPage(frame);
+  assert(remaining.pages == pages-2 && remaining.index < remaining.pages);
+  int club = 0, sub = 0;
+  assert(remaining.kind != DisplayPageKind::Dhv || dhvLocate(frame.dhv, remaining.dhv, club, sub));
+  // Automatic mode returns to the reception rotation.
+  navigation.apply(frame, PageButtonAction::Automatic);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar ||
+         displayPage(frame).kind == DisplayPageKind::Ogn);
+}
+
+static void checkSitesPages() {
+  // The launch-sites page follows the weather pages (forecast, then clouds).
+  Snapshot frame;
+  frame.config.widgets.slots[0].station = 47800;
+  frame.sites.enabled = true;
+  frame.dhv.pages[0] = 1;
+  frame.config.widgets.clock = true;
+  const DisplayPageKind order[] = {DisplayPageKind::Widgets, DisplayPageKind::Forecast,
+                                   DisplayPageKind::Clouds, DisplayPageKind::Sites,
+                                   DisplayPageKind::Dhv, DisplayPageKind::Clock};
+  for (int step = 0; step < 12; ++step) {
+    frame.elapsedMs = step*30000;
+    const auto page = displayPage(frame);
+    assert(page.pages == 6 && page.kind == order[step%6]);
+  }
+  // Disabled feature: no sites page anywhere in the rotation.
+  frame.sites.enabled = false;
+  for (int step = 0; step < 5; ++step) {
+    frame.elapsedMs = step*30000;
+    assert(displayPage(frame).pages == 5 && displayPage(frame).kind != DisplayPageKind::Sites);
+  }
+  // Without the forecast there are no weather pages; sites moves up like
+  // every optional page, directly after the widgets.
+  frame.sites.enabled = true;
+  frame.config.widgets.forecast = false;
+  frame.elapsedMs = 30000;
+  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+}
+
+static void checkSitesIntro() {
+  static_assert(SITES_INTRO_MS == 5000, "The user chose five seconds.");
+  SitesIntroSplash intro;
+  // Not on the sites page: nothing to show.
+  assert(!intro.update(DisplayPageKind::Forecast, false, 1000) && !intro.onPanel());
+  // Entering the page (manual and automatic paging run through the same
+  // update) starts exactly one intro; it stays due until presented.
+  assert(intro.update(DisplayPageKind::Sites, false, 2000));
+  assert(intro.update(DisplayPageKind::Sites, false, 2500));
+  intro.presented(true, 3000);
+  assert(intro.onPanel());
+  // New snapshots keep it without refreshing; 5 s run from the presentation.
+  assert(intro.update(DisplayPageKind::Sites, false, 7999));
+  assert(!intro.update(DisplayPageKind::Sites, false, 8000));
+  assert(intro.onPanel());  // shown until the ordinary page replaces it
+  intro.presented(false, 8100);
+  // Staying on the page never replays the intro.
+  assert(!intro.update(DisplayPageKind::Sites, false, 9000));
+  assert(!intro.update(DisplayPageKind::Sites, false, 1000000));
+  // Leaving and re-entering shows it again.
+  assert(!intro.update(DisplayPageKind::Clock, false, 1100000));
+  assert(intro.update(DisplayPageKind::Sites, false, 1200000));
+  intro.presented(true, 1201000);
+  // Paging away while the intro is visible ends it immediately, without an
+  // extra wait, and the next entry starts over.
+  assert(!intro.update(DisplayPageKind::Dhv, false, 1202000));
+  intro.presented(false, 1202500);
+  assert(intro.update(DisplayPageKind::Sites, false, 1203000));
+  intro.presented(true, 1204000);
+  assert(!intro.update(DisplayPageKind::Sites, false, 1209000));
+  intro.presented(false, 1209100);
+  // A notice keeps its priority: never covered by the intro, and after the
+  // page was already shown there is no replay once the notice clears.
+  assert(!intro.update(DisplayPageKind::Sites, true, 1210000));
+  assert(!intro.update(DisplayPageKind::Sites, false, 1211000));
+  // Entered while a notice was visible: the intro waits for the notice.
+  assert(!intro.update(DisplayPageKind::Clock, false, 1300000));
+  assert(!intro.update(DisplayPageKind::Sites, true, 1301000));
+  assert(intro.update(DisplayPageKind::Sites, false, 1302000));
+}
+
 int main() {
+  checkReceptionNavigation();
+  checkDhvPages();
+  checkSitesPages();
+  checkSitesIntro();
   {
     Snapshot frame;
     frame.config.widgets.forecast = false;
@@ -92,13 +376,13 @@ int main() {
     assert(button.poll(false, 350) == PageButtonAction::None);
     assert(button.active());
     assert(button.poll(false, 400) == PageButtonAction::None);
-    assert(button.poll(false, 669) == PageButtonAction::None);
-    assert(button.poll(false, 670) == PageButtonAction::Next);
+    assert(button.poll(false, 844) == PageButtonAction::None);
+    assert(button.poll(false, 845) == PageButtonAction::Next);
     assert(!button.active());
     assert(button.poll(true, 1000) == PageButtonAction::None);
     assert(button.poll(true, 1030) == PageButtonAction::None);
-    assert(button.poll(true, 4000) == PageButtonAction::None);
-    assert(button.poll(true, 4001) == PageButtonAction::AllPages);
+    assert(button.poll(true, 4000) == PageButtonAction::AllPages);
+    assert(button.poll(true, 4001) == PageButtonAction::None);
     assert(button.poll(true, 5000) == PageButtonAction::None);
     assert(button.poll(false, 5100) == PageButtonAction::None);
     assert(button.poll(false, 5130) == PageButtonAction::None);
@@ -107,31 +391,39 @@ int main() {
     assert(button.poll(true, 6030) == PageButtonAction::None);
     assert(button.poll(false, 8999) == PageButtonAction::None);
     assert(button.poll(false, 9029) == PageButtonAction::None);
-    assert(button.poll(false, 9349) == PageButtonAction::Next);
+    assert(button.poll(false, 9523) == PageButtonAction::None);
+    assert(button.poll(false, 9524) == PageButtonAction::Next);
     assert(tap(button, 10000) == PageButtonAction::None);
     assert(tap(button, 10200) == PageButtonAction::None);
-    assert(button.poll(false, 10629) == PageButtonAction::None);
-    assert(button.poll(false, 10630) == PageButtonAction::Previous);
+    assert(button.poll(false, 10804) == PageButtonAction::None);
+    assert(button.poll(false, 10805) == PageButtonAction::Previous);
     assert(tap(button, 11000) == PageButtonAction::None);
     assert(tap(button, 11200) == PageButtonAction::None);
     assert(tap(button, 11400) == PageButtonAction::Automatic);
     assert(button.poll(false, 12000) == PageButtonAction::None);
     assert(!button.active());
+    // A slower triple with gaps close to 525 ms is accepted too, and the
+    // third click still fires immediately without waiting out the window.
+    assert(tap(button, 40000) == PageButtonAction::None);
+    assert(tap(button, 40600) == PageButtonAction::None);
+    assert(tap(button, 41200) == PageButtonAction::Automatic);
+    assert(button.poll(false, 41450) == PageButtonAction::None);
+    assert(!button.active());
     // Holding the second click cancels the pending click sequence.
     assert(tap(button, 13000) == PageButtonAction::None);
     assert(button.poll(true, 13200) == PageButtonAction::None);
     assert(button.poll(true, 13230) == PageButtonAction::None);
-    assert(button.poll(true, 16200) == PageButtonAction::None);
-    assert(button.poll(true, 16201) == PageButtonAction::AllPages);
+    assert(button.poll(true, 16200) == PageButtonAction::AllPages);
+    assert(button.poll(true, 16201) == PageButtonAction::None);
     assert(button.poll(false, 16300) == PageButtonAction::None);
     assert(button.poll(false, 16330) == PageButtonAction::None);
     assert(!button.active());
-    // Releasing at exactly three seconds is not a long press.
+    // Exactly three seconds is a long press, including release debouncing.
     assert(button.poll(true, 17000) == PageButtonAction::None);
     assert(button.poll(true, 17030) == PageButtonAction::None);
     assert(button.poll(false, 20000) == PageButtonAction::None);
-    assert(button.poll(false, 20030) == PageButtonAction::None);
-    assert(button.poll(false, 20350) == PageButtonAction::Next);
+    assert(button.poll(false, 20030) == PageButtonAction::AllPages);
+    assert(button.poll(false, 20350) == PageButtonAction::None);
     PageButton release;
     assert(release.poll(true, 100) == PageButtonAction::None);
     assert(release.poll(true, 130) == PageButtonAction::None);
@@ -141,12 +433,86 @@ int main() {
     PageButton wrapped;
     assert(wrapped.poll(true, UINT32_MAX-99) == PageButtonAction::None);
     assert(wrapped.poll(true, UINT32_MAX-69) == PageButtonAction::None);
-    assert(wrapped.poll(true, 2900) == PageButtonAction::None);
-    assert(wrapped.poll(true, 2901) == PageButtonAction::AllPages);
+    assert(wrapped.poll(true, 2900) == PageButtonAction::AllPages);
+    assert(wrapped.poll(true, 2901) == PageButtonAction::None);
     PageButton wrappedClicks;
     assert(tap(wrappedClicks, UINT32_MAX-199) == PageButtonAction::None);
-    assert(wrappedClicks.poll(false, 229) == PageButtonAction::None);
-    assert(wrappedClicks.poll(false, 230) == PageButtonAction::Next);
+    assert(wrappedClicks.poll(false, 404) == PageButtonAction::None);
+    assert(wrappedClicks.poll(false, 405) == PageButtonAction::Next);
+  }
+  {
+    // Advertising splash: the interval runs from the successful presentation.
+    AdvertisingSplash splash;
+    assert(!splash.update(1000, 30000) && !splash.onPanel());
+    splash.trigger(1000);
+    assert(splash.update(1000, 30000));
+    assert(splash.update(20000, 30000));  // drawing may take long; still due
+    splash.presented(true, 21000);
+    assert(splash.onPanel());
+    assert(splash.update(50999, 30000));
+    assert(!splash.update(51000, 30000));  // 30 s after presentation, not event
+    assert(splash.onPanel());              // the panel still shows it
+    splash.presented(false, 51200);
+    assert(!splash.onPanel() && !splash.update(51200, 30000));
+    // A repeated trigger while visible restarts the interval reliably.
+    splash.trigger(60000);
+    splash.presented(true, 61000);
+    splash.trigger(80000);
+    assert(splash.update(90999, 30000));
+    assert(splash.update(109999, 30000));
+    assert(!splash.update(110000, 30000));
+    splash.presented(false, 110100);
+    // Switching the setting off or paging manually stops a pending splash.
+    splash.trigger(120000);
+    splash.stop();
+    assert(!splash.update(120000, 30000));
+    // ... and an active one, which stays on the panel until replaced.
+    splash.trigger(130000);
+    assert(splash.update(130000, 30000));
+    splash.presented(true, 131000);
+    splash.stop();
+    assert(!splash.update(131500, 30000) && splash.onPanel());
+    splash.presented(false, 132000);
+    assert(!splash.onPanel());
+  }
+  {
+    // The following press starts at the deadline, before it is debounced.
+    PageButton button;
+    assert(tap(button, 100) == PageButtonAction::None);          // release edge 180
+    assert(button.poll(true, 705) == PageButtonAction::None);    // exactly at the deadline
+    assert(button.poll(true, 735) == PageButtonAction::None);
+    assert(button.poll(false, 785) == PageButtonAction::None);
+    assert(button.poll(false, 815) == PageButtonAction::None);
+    assert(tap(button, 1310) == PageButtonAction::Automatic);
+    assert(button.poll(false, 2000) == PageButtonAction::None);
+    assert(!button.active());
+    // Holding that second press must not emit the earlier single click.
+    assert(tap(button, 3000) == PageButtonAction::None);         // release edge 3080
+    assert(button.poll(true, 3605) == PageButtonAction::None);
+    assert(button.poll(true, 3635) == PageButtonAction::None);
+    assert(button.poll(true, 6604) == PageButtonAction::None);
+    assert(button.poll(true, 6605) == PageButtonAction::AllPages);
+    assert(button.poll(false, 6700) == PageButtonAction::None);
+    assert(button.poll(false, 6730) == PageButtonAction::None);
+    assert(button.poll(false, 7300) == PageButtonAction::None);
+    // A genuinely late press begins a separate gesture, not a double click.
+    assert(tap(button, 8000) == PageButtonAction::None);         // release edge 8080
+    assert(button.poll(true, 8606) == PageButtonAction::Next);   // 526 ms: a new gesture
+    assert(button.poll(true, 8636) == PageButtonAction::None);
+    assert(button.poll(false, 8700) == PageButtonAction::None);
+    assert(button.poll(false, 8730) == PageButtonAction::None);
+    assert(button.poll(false, 9225) == PageButtonAction::Next);
+    // Contact bounce across the deadline must not split a double click.
+    assert(tap(button, 10000) == PageButtonAction::None);        // release edge 10080
+    assert(button.poll(true, 10595) == PageButtonAction::None);
+    assert(button.poll(false, 10600) == PageButtonAction::None);
+    assert(button.poll(false, 10605) == PageButtonAction::None);
+    assert(button.poll(true, 10615) == PageButtonAction::None);
+    assert(button.poll(true, 10645) == PageButtonAction::None);
+    assert(button.poll(false, 10695) == PageButtonAction::None);
+    assert(button.poll(false, 10725) == PageButtonAction::None);
+    assert(button.poll(false, 11220) == PageButtonAction::Previous);
+    assert(!button.active());
   }
   {
     Snapshot frame;

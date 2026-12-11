@@ -31,7 +31,9 @@ inline void delay(uint32_t) {}
                                source.index("if (!loaded)")]
             canvas = source[source.index("class PanelCanvas"):source.index("static flat::DisplayConfig")]
             render = source[source.index("const bool locked = widgetsLock(frame);"):
-                            source.index("faulted = !flat_epaper_present")]
+                            source.index("signature = flat::displayFrameSignature")]
+            render += source[source.index("if (nextDarkBackground)"):
+                             source.index("faulted = !flat_epaper_present")]
             background = source[source.index("const uint64_t currentPage ="):
                                 source.index("if (initialized) {", source.index("const uint64_t currentPage ="))]
             (directory / "panel_render.inc").write_text(legacy + """
@@ -53,6 +55,10 @@ static flat::DisplayConfig loadConfig(const void* bytes, size_t size) {
 """ + canvas + """
 static bool widgetsLock(const flat::Snapshot&) { return false; }
 static void widgetsUnlock() {}
+static bool mapsLock(const flat::Snapshot&) { return false; }
+static void mapsUnlock() {}
+static bool dhvLock(const flat::Snapshot&) { return false; }
+static void dhvUnlock() {}
 static void present(uint8_t* pixels, const flat::Snapshot& frame,
                     flat::DisplayBackgroundState* state = nullptr) {
   PanelCanvas panel(pixels);
@@ -69,6 +75,7 @@ static void present(uint8_t* pixels, const flat::Snapshot& frame,
             subprocess.run([
                 "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
                 "-Wno-unused-function", "-Wno-sign-compare",
+                *os.environ.get("DISPLAY_TEST_CXXFLAGS", "").split(),
                 "-I", str(directory), "-I", str(DISPLAY),
                 "-I", str(ROOT / "components/gfx"),
                 "-I", str(ROOT / "components/compat/include"),
@@ -80,6 +87,9 @@ static void present(uint8_t* pixels, const flat::Snapshot& frame,
                 str(DISPLAY / "widget_model.cpp"),
                 str(DISPLAY / "ogn_model.cpp"),
                 str(DISPLAY / "ntfy_model.cpp"),
+                str(DISPLAY / "dhv_model.cpp"),
+                str(DISPLAY / "sites_model.cpp"),
+                str(DISPLAY / "sites_db.cpp"),
                 str(ROOT / "components/gfx/Adafruit_GFX.cpp"),
                 str(ROOT / "components/compat/Print.cpp"),
                 str(ROOT / "components/compat/WString.cpp"),

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <ArduinoJson.h>
 
 #include "WString.h"
 
@@ -51,3 +52,4 @@ struct BdDiagState {
 };
 BdDiagState bd_diag_state();
 String bd_diag_station_id();
+void bd_diag_read_memory(JsonObject out);

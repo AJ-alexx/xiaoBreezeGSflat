@@ -656,3 +656,6 @@ button.danger { color: var(--bad); }
 }
 :root #firmwareCard { display: none !important; }
 .display-card { grid-column: 1 / -1; }
+.sites-card { grid-column: 1 / -1; }
+.sites-card .check button, #sitesFavoritesList button { margin-left: auto; flex: none; align-self: center; }
+#sitesNearbyList, #sitesSearchResults, #sitesFavoritesList { max-height: 420px; overflow-y: auto; }

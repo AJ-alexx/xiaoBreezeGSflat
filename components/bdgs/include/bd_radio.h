@@ -24,6 +24,9 @@ void bd_radio_unlock();
 // changed which protocols should be received.
 void bd_radio_notify();
 
+// Checked RX restart, also used after sensor OTA transmissions.
+int16_t bd_radio_start_receive();
+
 // Smoothed channel RSSI between packets in dBm, NAN until FANET reception has
 // sampled it.
 float bd_radio_noise_floor();

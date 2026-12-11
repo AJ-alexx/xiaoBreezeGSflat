@@ -1,4 +1,6 @@
 #include "widgets.h"
+#include "maps.h"
+#include "dhv.h"
 
 #include <string>
 #include <string.h>
@@ -102,22 +104,27 @@ bool download(const flat::WidgetConfig& config, std::string& svg, char* error, s
 }
 
 void runWidgets(void*) {
-  if (!flat::widgetFonts(regularStart, regularEnd-regularStart, boldStart, boldEnd-boldStart)) {
+  const bool fontsReady = flat::widgetFonts(regularStart, regularEnd-regularStart,
+                                           boldStart, boldEnd-boldStart);
+  if (!fontsReady) {
     xSemaphoreTake(mutex, portMAX_DELAY);
     startupError = "Widget-Schrift konnte nicht geladen werden";
     xSemaphoreGive(mutex);
     ESP_LOGE("widgets", "%s", startupError);
-    vTaskDelete(nullptr);
-    return;
   }
   xSemaphoreTake(mutex, portMAX_DELAY);
-  startupError = nullptr;
+  if (fontsReady) startupError = nullptr;
   xSemaphoreGive(mutex);
+  int nextSlot = 0;
   for (;;) {
+    mapsTick();
+    dhvTick();
+    if (!fontsReady) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
     flat::WidgetSettings settings;
     bool enabled = false;
     if (!displayWidgetSettings(settings, enabled)) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
-    for (int i = 0; i < flat::MAX_WIDGETS; ++i) {
+    for (int offset = 0; offset < flat::MAX_WIDGETS; ++offset) {
+      const int i = (nextSlot+offset) % flat::MAX_WIDGETS;
       const auto requested = settings.slots[i];
       const bool wanted = requested.station != 0;
       const uint32_t now = millis();
@@ -178,7 +185,10 @@ void runWidgets(void*) {
       xSemaphoreGive(mutex);
       if (!ok) ESP_LOGE("widgets", "Station %lu: %s",
                        static_cast<unsigned long>(requested.station), error);
-      vTaskDelay(pdMS_TO_TICKS(20));
+      // Spread SVG/TLS peaks across passes instead of refreshing twelve at once.
+      nextSlot = (i+1) % flat::MAX_WIDGETS;
+      vTaskDelay(pdMS_TO_TICKS(2000));
+      break;
     }
     vTaskDelay(pdMS_TO_TICKS(1000));
   }

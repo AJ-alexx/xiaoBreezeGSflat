@@ -8,6 +8,7 @@
 // The radio parameters, timings and decode order are unchanged.
 #include "bd_diag.h"
 #include "bd_radio.h"
+#include "bd_aprs.h"
 
 #include <sys/time.h>
 
@@ -23,6 +24,7 @@
 #include "bd_state.h"
 #include "bd_stats.h"
 #include "bd_web.h"
+#include "bd_watchdog.h"
 #include "config_gs.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
@@ -118,6 +120,42 @@ static SemaphoreHandle_t s_radio_mutex = nullptr;
 static volatile uint32_t s_irq_ms = 0;
 // Night mode has put the transceiver to sleep between two windows.
 static bool s_rx_asleep = false;
+static bool s_radio_fault = false;
+static bool s_radio_config_fault = false;
+static uint8_t s_radio_recovery_stage = 0;
+static uint8_t s_radio_bad_checks = 0;
+static uint32_t s_radio_health_ms = 0;
+static uint32_t s_radio_recovery_ms = 0;
+
+static bool radio_command_ok(int16_t state, const char* operation) {
+  if (state == RADIOLIB_ERR_NONE) return true;
+  if (!s_radio_fault) {
+    ESP_LOGE(TAG, "%s failed: %d (mode %u)", operation, state, unsigned(radio_mode));
+  }
+  s_radio_fault = true;
+  return false;
+}
+
+#define RADIO_TRY(command) do { \
+  if (!radio_command_ok((command), #command)) { \
+    s_radio_config_fault = true; \
+    return false; \
+  } \
+} while (false)
+
+int16_t bd_radio_start_receive() {
+  const int16_t state = radio_phy ? radio_phy->startReceive() : RADIOLIB_ERR_CHIP_NOT_FOUND;
+  radio_command_ok(state, "startReceive");
+  return state;
+}
+
+static void radio_note_read_error(int16_t state) {
+  // Corrupt/noisy frames and missing packets are not hardware faults.
+  if (state == RADIOLIB_ERR_SPI_CMD_TIMEOUT || state == RADIOLIB_ERR_SPI_CMD_INVALID ||
+      state == RADIOLIB_ERR_SPI_CMD_FAILED || state == RADIOLIB_ERR_CHIP_NOT_FOUND) {
+    radio_command_ok(state, "readData");
+  }
+}
 
 // --- interrupt / light-sleep wake -------------------------------------------
 static void IRAM_ATTR dio1_isr(void*) {
@@ -293,13 +331,13 @@ bool init_lora_radio() {
   return false;
 }
 
-void configure_lora_radio(bool fastMode) {
+bool configure_lora_radio(bool fastMode) {
   if (radio_phy == nullptr) {
-    return;
+    return false;
   }
 
-  radio_phy->standby();
-  radio_phy->setFrequency(FANET_FREQ_HZ);
+  RADIO_TRY(radio_phy->standby());
+  RADIO_TRY(radio_phy->setFrequency(FANET_FREQ_HZ));
 
   // During a sensor update the oscillator keeps running between sending and
   // receiving. From RC standby the chip first starts the TCXO again (5 ms)
@@ -307,38 +345,38 @@ void configure_lora_radio(bool fastMode) {
   // 1.5 ms at 500 kHz - has begun by then: the station only caught the
   // sensor's repeat of it a second later, on every chunk. Normal reception
   // keeps RC standby, it is what lets the chip idle at microamps.
-  if (lora_module == RADIO_MODULE_SX1262) radio_sx1262->setStandbyXOSC(fastMode);
-  if (lora_module == RADIO_MODULE_LLCC68) radio_llcc68->setStandbyXOSC(fastMode);
+  if (lora_module == RADIO_MODULE_SX1262) RADIO_TRY(radio_sx1262->setStandbyXOSC(fastMode));
+  if (lora_module == RADIO_MODULE_LLCC68) RADIO_TRY(radio_llcc68->setStandbyXOSC(fastMode));
 
   switch (lora_module) {
     case RADIO_MODULE_SX1276:
-      radio_sx1276->setBandwidth(fastMode ? RADIOLIB_UNIT_KILO(OTA_GS_FAST_BW_KHZ) : FANET_BW_HZ);
-      radio_sx1276->setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7);
-      radio_sx1276->setCodingRate(fastMode ? OTA_GS_FAST_CR : 5);
-      radio_sx1276->setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD);
-      radio_sx1276->setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12);
+      RADIO_TRY(radio_sx1276->setBandwidth(fastMode ? RADIOLIB_UNIT_KILO(OTA_GS_FAST_BW_KHZ) : FANET_BW_HZ));
+      RADIO_TRY(radio_sx1276->setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7));
+      RADIO_TRY(radio_sx1276->setCodingRate(fastMode ? OTA_GS_FAST_CR : 5));
+      RADIO_TRY(radio_sx1276->setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD));
+      RADIO_TRY(radio_sx1276->setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12));
       break;
     case RADIO_MODULE_LLCC68:
-      radio_llcc68->setBandwidth(fastMode ? RADIOLIB_UNIT_KILO(OTA_GS_FAST_BW_KHZ) : FANET_BW_HZ);
-      radio_llcc68->setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7);
-      radio_llcc68->setCodingRate(fastMode ? OTA_GS_FAST_CR : 5);
-      radio_llcc68->setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD);
-      radio_llcc68->setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12);
+      RADIO_TRY(radio_llcc68->setBandwidth(fastMode ? RADIOLIB_UNIT_KILO(OTA_GS_FAST_BW_KHZ) : FANET_BW_HZ));
+      RADIO_TRY(radio_llcc68->setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7));
+      RADIO_TRY(radio_llcc68->setCodingRate(fastMode ? OTA_GS_FAST_CR : 5));
+      RADIO_TRY(radio_llcc68->setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD));
+      RADIO_TRY(radio_llcc68->setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12));
       break;
     case RADIO_MODULE_SX1262:
-      radio_sx1262->setBandwidth(fastMode ? RADIOLIB_UNIT_KILO(OTA_GS_FAST_BW_KHZ) : FANET_BW_HZ);
-      radio_sx1262->setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7);
-      radio_sx1262->setCodingRate(fastMode ? OTA_GS_FAST_CR : 5);
-      radio_sx1262->setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD);
-      radio_sx1262->setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12);
+      RADIO_TRY(radio_sx1262->setBandwidth(fastMode ? RADIOLIB_UNIT_KILO(OTA_GS_FAST_BW_KHZ) : FANET_BW_HZ));
+      RADIO_TRY(radio_sx1262->setSpreadingFactor(fastMode ? OTA_GS_FAST_SF : 7));
+      RADIO_TRY(radio_sx1262->setCodingRate(fastMode ? OTA_GS_FAST_CR : 5));
+      RADIO_TRY(radio_sx1262->setSyncWord(fastMode ? OTA_GS_FAST_SYNCWORD : LORA_SYNCWORD));
+      RADIO_TRY(radio_sx1262->setPreambleLength(fastMode ? OTA_GS_FAST_PREAMBLE : 12));
       break;
     default:
-      break;
+      return false;
   }
 
   receivedFlag = false;
   radio_mode = RADIO_MODE_FANET;
-  radio_phy->startReceive();
+  return bd_radio_start_receive() == RADIOLIB_ERR_NONE;
 }
 
 #if CONFIG_BDGS_ENABLE_FSK_RX
@@ -482,18 +520,18 @@ static FskProto fsk_proto_for(RadioMode mode) {
 // Applies the sync word and frame length for the GFSK protocol(s) of a window.
 // FLARM and ADS-L share the entire modem configuration - 100 kbps, +-50 kHz,
 // BT 0.5, Manchester, same channels - and differ only in these two settings.
-static void radio_apply_fsk_protocol(RadioMode mode) {
+static bool radio_apply_fsk_protocol(RadioMode mode) {
   const FskProto proto = fsk_proto_for(mode);
   static const uint8_t flarmSync[6] = {0xA5, 0xA9, 0x55, 0x66, 0x65, 0x96};
 
   // Sync word must be set before the packet length: RadioLib derives the
   // preamble detector length from the sync word and preamble length together.
   if (proto == FSK_PROTO_COMBINED) {
-    radio_phy->setSyncWord((uint8_t*)FSK_COMBINED_SYNC, sizeof(FSK_COMBINED_SYNC));
+    RADIO_TRY(radio_phy->setSyncWord((uint8_t*)FSK_COMBINED_SYNC, sizeof(FSK_COMBINED_SYNC)));
   } else if (proto == FSK_PROTO_ADSL) {
-    radio_phy->setSyncWord((uint8_t*)ADSL_SYNCWORD, ADSL_SYNCWORD_LEN);
+    RADIO_TRY(radio_phy->setSyncWord((uint8_t*)ADSL_SYNCWORD, ADSL_SYNCWORD_LEN));
   } else {
-    radio_phy->setSyncWord((uint8_t*)flarmSync, sizeof(flarmSync));
+    RADIO_TRY(radio_phy->setSyncWord((uint8_t*)flarmSync, sizeof(flarmSync)));
   }
   s_fsk_proto = proto;
 
@@ -502,17 +540,18 @@ static void radio_apply_fsk_protocol(RadioMode mode) {
                                                      : FLARM_RAW_LEN;
   switch (lora_module) {
     case RADIO_MODULE_SX1276:
-      radio_sx1276->fixedPacketLengthMode(rawLen);
+      RADIO_TRY(radio_sx1276->fixedPacketLengthMode(rawLen));
       break;
     case RADIO_MODULE_LLCC68:
-      radio_llcc68->fixedPacketLengthMode(rawLen);
+      RADIO_TRY(radio_llcc68->fixedPacketLengthMode(rawLen));
       break;
     case RADIO_MODULE_SX1262:
-      radio_sx1262->fixedPacketLengthMode(rawLen);
+      RADIO_TRY(radio_sx1262->fixedPacketLengthMode(rawLen));
       break;
     default:
-      break;
+      return false;
   }
+  return true;
 }
 
 static bool radio_apply_mode(RadioMode mode) {
@@ -524,15 +563,14 @@ static bool radio_apply_mode(RadioMode mode) {
   // Staying inside FSK only needs a retune plus, when the protocol changes, a
   // new sync word - far cheaper than a full modem reconfiguration.
   if (mode != RADIO_MODE_FANET && radio_mode != RADIO_MODE_FANET) {
-    radio_phy->standby();
+    RADIO_TRY(radio_phy->standby());
     if (fsk_proto_for(mode) != s_fsk_proto) {
-      radio_apply_fsk_protocol(mode);
+      if (!radio_apply_fsk_protocol(mode)) return false;
     }
-    if (radio_phy->setFrequency(freq) != RADIOLIB_ERR_NONE) return false;
+    RADIO_TRY(radio_phy->setFrequency(freq));
     radio_mode = mode;
     receivedFlag = false;
-    radio_phy->startReceive();
-    return true;
+    return bd_radio_start_receive() == RADIOLIB_ERR_NONE;
   }
 
   if (mode == RADIO_MODE_FANET) {
@@ -552,16 +590,12 @@ static bool radio_apply_mode(RadioMode mode) {
       default:
         return false;
     }
-    if (st != RADIOLIB_ERR_NONE) {
-      ESP_LOGW(TAG, "LoRa begin failed, code %d", st);
-      return false;
-    }
+    RADIO_TRY(st);
     irq_pin_restore();
     if (lora_module != RADIO_MODULE_SX1276) {
       apply_sx126x_tx_settings();
     }
-    configure_lora_radio(false);  // resets radio_mode and restarts RX
-    return true;
+    return configure_lora_radio(false);  // resets radio_mode and restarts RX
   }
 
   // Shared GFSK PHY of FLARM (GXAirCom lib/FANETLORA/radio/LoRa.cpp) and ADS-L
@@ -583,51 +617,46 @@ static bool radio_apply_mode(RadioMode mode) {
     default:
       return false;
   }
-  if (state != RADIOLIB_ERR_NONE) {
-    ESP_LOGW(TAG, "beginFSK failed, code %d", state);
-    return false;
-  }
+  RADIO_TRY(state);
   irq_pin_restore();
 
   if (lora_module != RADIO_MODULE_SX1276) {
-    static_cast<SX126x*>(radio_phy)->setRegulatorDCDC();
+    RADIO_TRY(static_cast<SX126x*>(radio_phy)->setRegulatorDCDC());
   }
 
-  radio_phy->setDataShaping(RADIOLIB_SHAPING_0_5);
+  RADIO_TRY(radio_phy->setDataShaping(RADIOLIB_SHAPING_0_5));
 
   // CRC and whitening are module specific and not part of PhysicalLayer. Both
   // payload CRCs are checked in software because the hardware engine cannot see
   // through the Manchester encoding.
   switch (lora_module) {
     case RADIO_MODULE_SX1276:
-      radio_sx1276->setCRC(false);
+      RADIO_TRY(radio_sx1276->setCRC(false));
       break;
     case RADIO_MODULE_LLCC68:
-      radio_llcc68->setCRC(0);
-      radio_llcc68->setWhitening(false);
+      RADIO_TRY(radio_llcc68->setCRC(0));
+      RADIO_TRY(radio_llcc68->setWhitening(false));
       break;
     case RADIO_MODULE_SX1262:
-      radio_sx1262->setCRC(0);
-      radio_sx1262->setWhitening(false);
+      RADIO_TRY(radio_sx1262->setCRC(0));
+      RADIO_TRY(radio_sx1262->setWhitening(false));
       break;
     default:
       break;
   }
 
-  radio_apply_fsk_protocol(mode);
+  if (!radio_apply_fsk_protocol(mode)) return false;
 
   radio_mode = mode;
   receivedFlag = false;
-  radio_phy->startReceive();
-  return true;
+  return bd_radio_start_receive() == RADIOLIB_ERR_NONE;
 }
 
 static void radio_set_mode(RadioMode mode) {
   if (mode == radio_mode) return;
   uint32_t t0 = (uint32_t)micros();
   if (!radio_apply_mode(mode)) {
-    // Leave the radio on FANET rather than in an unknown state.
-    if (mode != RADIO_MODE_FANET) radio_apply_mode(RADIO_MODE_FANET);
+    s_radio_fault = s_radio_config_fault = true;
     return;
   }
   uint32_t dt = (uint32_t)micros() - t0;
@@ -868,7 +897,8 @@ void handle_flarm() {
 
   uint8_t raw[FLARM_RAW_LEN];
   int state = radio_phy->readData(raw, FLARM_RAW_LEN);
-  radio_phy->startReceive();  // keep listening for the rest of the window
+  radio_note_read_error(state);
+  bd_radio_start_receive();  // keep listening for the rest of the window
   if (state != RADIOLIB_ERR_NONE) {
     return;
   }
@@ -896,7 +926,8 @@ static void handle_fsk_combined() {
 
   uint8_t buf[FSK_COMBINED_LEN];
   int state = radio_phy->readData(buf, FSK_COMBINED_LEN);
-  radio_phy->startReceive();
+  radio_note_read_error(state);
+  bd_radio_start_receive();
   if (state != RADIOLIB_ERR_NONE) {
     return;
   }
@@ -1008,11 +1039,7 @@ static void flarm_process_raw(const uint8_t* raw) {
 
   if (publish) {
     bd_ws_broadcast(json);
-    if (!td.noTrack && aprs.connected()) {
-      aprs_lock();
-      aprs.sendTrackingData(&td);
-      aprs_unlock();
-    }
+    bd_aprs_tracking(td);
   }
 }
 
@@ -1040,7 +1067,8 @@ void handle_adsl() {
 
   uint8_t raw[ADSL_RAW_LEN];
   int state = radio_phy->readData(raw, ADSL_RAW_LEN);
-  radio_phy->startReceive();  // keep listening for the rest of the window
+  radio_note_read_error(state);
+  bd_radio_start_receive();  // keep listening for the rest of the window
   if (state != RADIOLIB_ERR_NONE) {
     return;
   }
@@ -1132,11 +1160,7 @@ static void adsl_process_raw(const uint8_t* raw) {
 
   if (publish) {
     bd_ws_broadcast(json);
-    if (aprs.connected()) {
-      aprs_lock();
-      aprs.sendTrackingData(&td);
-      aprs_unlock();
-    }
+    bd_aprs_tracking(td);
   }
 }
 
@@ -1222,13 +1246,14 @@ void handle_fanet() {
 
   int numBytes = radio_phy->getPacketLength();
   if (numBytes <= 0 || numBytes > 255) {
-    radio_phy->startReceive();
+    bd_radio_start_receive();
     return;
   }
 
   uint8_t byteArr[256];
   int state = radio_phy->readData(byteArr, numBytes);
-  radio_phy->startReceive();
+  radio_note_read_error(state);
+  bd_radio_start_receive();
 
   if (state == RADIOLIB_ERR_NONE) {
     fanet_rx_count++;
@@ -1282,12 +1307,7 @@ void handle_fanet() {
           if (wifiConnected && settings.sendBreezedude) {
             send_wd_to_frontend(&forwardCopy);
           }
-          if (settings.sendAPRS && aprs.connected()) {
-            aprs_lock();
-            bool sent = aprs.sendWeatherData(&wd);
-            aprs_unlock();
-            if (!sent) ESP_LOGW(TAG, "APRS submit weather failed");
-          }
+          bd_aprs_weather(wd);
         }
       }
     } else {
@@ -1323,12 +1343,7 @@ void handle_fanet() {
     if (!name_is_dup) {
       int use = (slot >= 0) ? slot : free_slot;
       if (use >= 0) nameDedup[use] = {(uint8_t)header->vendor, (uint16_t)header->address, now_ms};
-      if (settings.sendAPRS && aprs.connected()) {
-        aprs_lock();
-        aprs.sendNameData(FANET2String(header->vendor, header->address), name,
-                          radio_phy->getSNR());
-        aprs_unlock();
-      }
+      bd_aprs_name(FANET2String(header->vendor, header->address), name, radio_phy->getSNR());
     }
   }
 
@@ -1375,11 +1390,7 @@ void handle_fanet() {
 
       if (publish) {
         bd_ws_broadcast(json);
-        if (aprs.connected()) {
-          aprs_lock();
-          aprs.sendTrackingData(&td);
-          aprs_unlock();
-        }
+        bd_aprs_tracking(td);
       }
     } else {
       bd_stats_decode_fail();
@@ -1404,11 +1415,8 @@ void handle_fanet() {
       // cannot tell apart, so both go to OGN, once a minute as the OGN
       // publishing guide asks for aircraft on the ground (section 9). Vehicles
       // and the other states stay off the feed.
-      if (td.state == state_Walking && ground_aprs_due(td.vid, td.fanet_id) && aprs.connected()) {
-        aprs_lock();
-        aprs.sendGroundTrackingData(&td);
-        aprs_unlock();
-      }
+      if (td.state == state_Walking && ground_aprs_due(td.vid, td.fanet_id))
+        bd_aprs_tracking(td, true);
     } else {
       bd_stats_decode_fail();
     }
@@ -1466,7 +1474,7 @@ static uint32_t night_radio_plan() {
   const bool night = radio_phy != nullptr && radio_mode == RADIO_MODE_FANET && bd_night_active();
   if (!night) {
     if (s_rx_asleep) {
-      radio_phy->startReceive();
+      bd_radio_start_receive();
       s_rx_asleep = false;
       ESP_LOGI(TAG, "night mode over, receiving continuously");
     }
@@ -1475,16 +1483,16 @@ static uint32_t night_radio_plan() {
   const uint32_t now = millis();
   if (sched_rx_wanted(now)) {
     if (s_rx_asleep) {
-      radio_phy->startReceive();  // wakes the transceiver
+      bd_radio_start_receive();  // wakes the transceiver
       s_rx_asleep = false;
     }
   } else if (!s_rx_asleep && !receivedFlag) {
     if (lora_module == RADIO_MODULE_SX1262 || lora_module == RADIO_MODULE_LLCC68) {
       // Pending IRQ flags would keep DIO1 high through the sleep.
-      radio_phy->clearIrqFlags(0xFFFF);
-      static_cast<SX126x*>(radio_phy)->sleep(true);  // warm start, keeps the configuration
+      if (!radio_command_ok(radio_phy->clearIrqFlags(0xFFFF), "clear sleep IRQs")) return 1000;
+      if (!radio_command_ok(static_cast<SX126x*>(radio_phy)->sleep(true), "night sleep")) return 1000;
     } else {
-      radio_phy->sleep();
+      if (!radio_command_ok(radio_phy->sleep(), "night sleep")) return 1000;
     }
     s_rx_asleep = true;
   }
@@ -1494,7 +1502,84 @@ static uint32_t night_radio_plan() {
 
 bool bd_radio_night_sleeping() { return s_rx_asleep; }
 
+static void radio_watchdog_tick() {
+  if (s_rx_asleep || ota_gs_busy() || otaUploadInProgress ||
+      (!settings.receiveFanet && !settings.receiveFlarm && !settings.receiveAdsl)) return;
+  const uint32_t now = millis();
+  if (!s_radio_fault) {
+    if (now - s_radio_health_ms < 30000 || receivedFlag) return;
+    s_radio_health_ms = now;
+    bool receiving = false;
+    if (radio_phy && s_module) {
+      if (lora_module == RADIO_MODULE_SX1276) {
+        const uint8_t mode = s_module->SPIreadRegister(RADIOLIB_SX127X_REG_OP_MODE);
+        receiving = mode != 0xFF && (mode & 0x07) == RADIOLIB_SX127X_RXCONTINUOUS;
+      } else {
+        uint8_t status = 0;
+        const auto statusWidth = s_module->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_STATUS];
+        s_module->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_STATUS] = Module::BITS_0;
+        const int16_t state = s_module->SPIreadStream(
+            RADIOLIB_SX126X_CMD_GET_STATUS, &status, 1, true, false);
+        s_module->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_STATUS] = statusWidth;
+        radio_command_ok(state, "read receiver status");
+        receiving = state == RADIOLIB_ERR_NONE &&
+                    (status & 0x70) == RADIOLIB_SX126X_STATUS_MODE_RX;
+      }
+      // A packet may have completed during the SPI read. Do not discard it.
+      if (receivedFlag) return;
+    }
+    if (receiving && !s_radio_fault) {
+      s_radio_bad_checks = 0;
+      if (s_radio_recovery_stage && now - s_radio_recovery_ms >= 5UL * 60UL * 1000UL) {
+        s_radio_recovery_stage = 0;
+        ESP_LOGI(TAG, "receiver stable for 5 min");
+        webconsole_print("Radio watchdog: receiver stable for 5 min");
+      }
+      return;
+    }
+    // A transient non-RX state needs a second, spaced check. SPI errors do not.
+    if (!s_radio_fault && ++s_radio_bad_checks < 2) return;
+    s_radio_fault = true;
+    ESP_LOGE(TAG, "receiver is not in RX mode (%u)", unsigned(radio_mode));
+  }
+  if (s_radio_recovery_stage && now - s_radio_recovery_ms < 30000) return;
+  s_radio_recovery_ms = s_radio_health_ms = now;
+  s_radio_bad_checks = 0;
+  if (s_radio_recovery_stage >= 2) {
+    ESP_LOGE(TAG, "receiver recovery failed - rebooting");
+    webconsole_print("Radio watchdog: RX restart and module reinitialization failed - rebooting");
+    vTaskDelay(pdMS_TO_TICKS(200));
+    esp_restart();
+    return;
+  }
+
+  s_radio_fault = false;
+  if (++s_radio_recovery_stage == 1) {
+    ESP_LOGW(TAG, "radio watchdog: restarting RX");
+    webconsole_print("Radio watchdog: restarting RX after a device/driver fault");
+    receivedFlag = false;
+    bd_radio_start_receive();
+    irq_pin_restore();
+    // Starting RX alone cannot repair partially applied modem settings.
+    if (s_radio_config_fault) s_radio_fault = true;
+  } else {
+    ESP_LOGW(TAG, "radio watchdog: reinitializing module");
+    webconsole_print("Radio watchdog: reinitializing the radio module");
+    gpio_intr_disable((gpio_num_t)BD_PIN_LORA_DIO1);
+    const bool ok = init_lora_radio() && configure_lora_radio(false);
+    s_radio_fault = !ok || s_radio_fault;
+    s_radio_config_fault = !ok;
+    s_rx_asleep = false;
+    irq_pin_restore();
+  }
+  if (!s_radio_fault) {
+    ESP_LOGI(TAG, "radio watchdog: RX restored");
+    webconsole_print("Radio watchdog: RX restored, monitoring receiver state");
+  }
+}
+
 static void radio_task(void*) {
+  bd_watchdog_subscribe();
   for (;;) {
     uint32_t next = flarm_scheduler_next_delay_ms();
     const uint32_t repeatNext = bd_repeat_next_delay_ms();
@@ -1506,7 +1591,7 @@ static void radio_task(void*) {
     // Without an FSK schedule there is nothing to wake up for except a packet.
     // The ceiling only exists so a settings change is picked up even if the
     // notification was missed.
-    TickType_t wait = pdMS_TO_TICKS(next == UINT32_MAX ? 10000 : next);
+    TickType_t wait = pdMS_TO_TICKS(next > 10000 ? 10000 : next);
     if (wait == 0) wait = 1;
 
     receivedFlag.arm();
@@ -1517,19 +1602,25 @@ static void radio_task(void*) {
     bd_repeat_tick();
     flarm_scheduler_tick();
     sample_noise_floor();
+    radio_watchdog_tick();
     bd_radio_unlock();
+    bd_watchdog_feed();
   }
 }
 
 bool bd_radio_start() {
   s_radio_mutex = xSemaphoreCreateRecursiveMutex();
+  if (!s_radio_mutex) {
+    ESP_LOGE(TAG, "Cannot allocate radio mutex");
+    return false;
+  }
 
   if (!init_lora_radio()) {
     ESP_LOGW(TAG, "no radio module found - continuing without LoRa");
     return false;
   }
 
-  int state = radio_phy->startReceive();
+  int state = bd_radio_start_receive();
   if (state != RADIOLIB_ERR_NONE) {
     ESP_LOGE(TAG, "startReceive failed, code %d", state);
     radio_phy = nullptr;
@@ -1543,6 +1634,7 @@ bool bd_radio_start() {
   // a delayed HTTP response can.
   // The LoRa OTA gateway (ota_gs, config_gs) runs inside this task: backend
   // queries, manifest JSON and the whole sensor transfer. 5 KB overflowed.
-  xTaskCreate(radio_task, "radio", 12288, nullptr, 6, &s_radio_task);
+  ESP_ERROR_CHECK(xTaskCreate(radio_task, "radio", 12288, nullptr, 6, &s_radio_task) == pdPASS
+                      ? ESP_OK : ESP_ERR_NO_MEM);
   return true;
 }

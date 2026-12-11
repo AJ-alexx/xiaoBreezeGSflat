@@ -17,11 +17,15 @@
 #include "bd_repeat.h"
 #include "bd_state.h"
 #include "display_gs.h"
+#include "display_model.h"
+#include "dhv.h"
+#include "sites.h"
 #include "bd_storage.h"
 #include "bd_web.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
+#include "bd_aprs.h"
 #if CONFIG_HEAP_TASK_TRACKING
 #include "esp_heap_task_info.h"
 #endif
@@ -320,6 +324,8 @@ size_t bd_ws_status_json(char* out, size_t cap) {
     }
   }
   resp["heap"] = ESP.getFreeHeap();
+  bd_diag_read_memory(resp["memory"].to<JsonObject>());
+  resp["aprsDropped"] = bd_aprs_dropped();
   resp["heapMin"] = (uint32_t)esp_get_minimum_free_heap_size();
   resp["heapBlock"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
   resp["sleep"] = bd_power_state_text();
@@ -423,13 +429,25 @@ static void reply(int fd, JsonDocument& doc) {
   bd_ws_send(fd, output);
 }
 
+static void save_result(int fd, JsonDocument& request, bool ok, const char* error = nullptr) {
+  if (!request["requestId"].is<uint32_t>()) return;
+  JsonDocument response;
+  response["type"] = "save_result";
+  response["requestId"] = request["requestId"];
+  response["cmd"] = request["cmd"];
+  response["ok"] = ok;
+  if (error) response["error"] = error;
+  reply(fd, response);
+}
+
 // Commands that change something. While a password is set they need a session,
 // see core/bd_auth.cpp; reading stays open.
 static bool changes_something(const char* cmd) {
   static const char* const kCommands[] = {
       "save_settings", "save_wifi",         "wifi_scan",         "check_update",     "reboot",
       "repeat_reset",  "set_ota_verbose",   "set_flarm_verbose", "set_adsl_verbose", "set_password",
-      "diag_claim", "save_display", "save_ntfy"};
+      "diag_claim", "save_display", "save_ntfy", "save_dhv", "save_sites", "save_site",
+      "delete_site", "import_sites_user"};
   for (const char* c : kCommands) {
     if (strcmp(cmd, c) == 0) return true;
   }
@@ -472,6 +490,7 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
   const char* token = doc["auth"] | "";
   const bool allowed = bd_auth_allowed(token);
   if (changes_something(cmd) && !allowed) {
+    save_result(fd, doc, false, "Locked - unlock to make changes");
     bd_ws_send(fd, "{\"error\":\"Locked - unlock to make changes\",\"locked\":true}");
     return;
   }
@@ -621,6 +640,7 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
   else if (strcmp(cmd, "config") == 0) {
     JsonDocument resp;
     resp["type"] = "config";
+    if (doc["requestId"].is<uint32_t>()) resp["requestId"] = doc["requestId"];
     settings_lock();
     resp["deviceName"] = settings.deviceName;
     resp["lon"] = settings.longitude;
@@ -657,6 +677,13 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     settings_unlock();
     resp["authRequired"] = bd_auth_required();
     displayReadSettings(resp);
+    dhvReadSettings(resp);
+    {
+      settings_lock();
+      const double latitude = settings.latitude, longitude = settings.longitude;
+      settings_unlock();
+      sitesReadSettings(resp, latitude, longitude, flat::validPosition(latitude, longitude));
+    }
     ntfyReadSettings(resp, allowed);
     reply(fd, resp);
     bd_ws_send(fd, bd_fwupdate_channels_json());
@@ -672,6 +699,7 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
       ntfyReadSettings(response, true);
     }
     reply(fd, response);
+    save_result(fd, doc, error.isEmpty(), error.isEmpty() ? nullptr : error.c_str());
   }
 
   else if (strcmp(cmd, "save_display") == 0) {
@@ -680,13 +708,162 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
       JsonDocument response;
       response["error"] = error;
       reply(fd, response);
+      save_result(fd, doc, false, error.c_str());
     } else {
+      // The advertising splash is saved with the display options; absent in
+      // requests from older clients or backups, which keep the stored choice.
+      bool advertisingChanged = false, advertisingSaved = true;
+      if (!doc["showAdvertising"].isNull()) {
+        const bool show = doc["showAdvertising"].as<bool>();
+        settings_lock();
+        advertisingChanged = settings.disableAdvertising == show;
+        settings.disableAdvertising = !show;
+        settings_unlock();
+        if (advertisingChanged) {
+          advertisingSaved = save_preferences();
+          if (advertisingSaved) displayAdvertisingChanged();
+        }
+      }
       JsonDocument response;
-      response["type"] = "display_config";
-      response["msg"] = "Displayeinstellungen gespeichert";
-      displayReadSettings(response);
-      reply(fd, response);
+      if (!advertisingSaved) {
+        response["error"] = "Werbeeinstellung konnte nicht in NVS gespeichert werden.";
+        reply(fd, response);
+        save_result(fd, doc, false, "Werbeeinstellung konnte nicht in NVS gespeichert werden.");
+      } else {
+        response["type"] = "display_config";
+        response["msg"] = "Displayeinstellungen gespeichert";
+        displayReadSettings(response);
+        reply(fd, response);
+        save_result(fd, doc, true);
+      }
     }
+  }
+
+  else if (strcmp(cmd, "save_dhv") == 0) {
+    char error[128] = {};
+    JsonDocument response;
+    const bool saved = dhvSaveSettings(doc.as<JsonVariantConst>(), error, sizeof(error));
+    if (!saved) response["error"] = error;
+    else {
+      response["type"] = "dhv_config";
+      response["msg"] = "DHV-XC-Einstellungen gespeichert";
+      dhvReadSettings(response);
+    }
+    reply(fd, response);
+    save_result(fd, doc, saved, saved ? nullptr : error);
+  }
+
+  // Read-only: what the station knows about the configured clubs.
+  else if (strcmp(cmd, "dhv_status") == 0) {
+    JsonDocument response;
+    response["type"] = "dhv_status";
+    dhvReadStatus(response);
+    reply(fd, response);
+  }
+
+  else if (strcmp(cmd, "save_sites") == 0) {
+    char error[160] = {};
+    JsonDocument response;
+    const bool saved = sitesSaveSettings(doc.as<JsonVariantConst>(), error, sizeof(error));
+    if (!saved) response["error"] = error;
+    else {
+      displaySitesChanged();
+      response["type"] = "sites_config";
+      response["msg"] = "Fluggelaende-Einstellungen gespeichert";
+      settings_lock();
+      const double latitude = settings.latitude, longitude = settings.longitude;
+      settings_unlock();
+      sitesReadSettings(response, latitude, longitude, flat::validPosition(latitude, longitude));
+    }
+    reply(fd, response);
+    save_result(fd, doc, saved, saved ? nullptr : error);
+  }
+
+  // Read-only: database sites around the station for the checkbox list.
+  else if (strcmp(cmd, "sites_nearby") == 0) {
+    JsonDocument response;
+    response["type"] = "sites_nearby";
+    settings_lock();
+    const double latitude = settings.latitude, longitude = settings.longitude;
+    settings_unlock();
+    sitesNearby(doc.as<JsonVariantConst>(), response, latitude, longitude,
+                flat::validPosition(latitude, longitude));
+    reply(fd, response);
+  }
+
+  // Read-only: name search over the whole database for favorites.
+  else if (strcmp(cmd, "sites_search") == 0) {
+    JsonDocument response;
+    response["type"] = "sites_search";
+    settings_lock();
+    const double latitude = settings.latitude, longitude = settings.longitude;
+    settings_unlock();
+    sitesSearch(doc.as<JsonVariantConst>(), response, latitude, longitude,
+                flat::validPosition(latitude, longitude));
+    reply(fd, response);
+  }
+
+  else if (strcmp(cmd, "sites_status") == 0) {
+    JsonDocument response;
+    response["type"] = "sites_status";
+    sitesReadStatus(response);
+    reply(fd, response);
+  }
+
+  // Creates or edits one site of the effective database (base edits and new
+  // user-created sites); persisted atomically in NVS.
+  else if (strcmp(cmd, "save_site") == 0) {
+    char error[160] = {};
+    JsonDocument response;
+    const bool saved = sitesSaveSite(doc.as<JsonVariantConst>(), response, error, sizeof(error));
+    if (!saved) {
+      response["type"] = "site_error";
+      response["error"] = error;
+    } else {
+      displaySitesChanged();
+      response["type"] = "site_saved";
+      response["msg"] = "Fluggelaende gespeichert";
+    }
+    reply(fd, response);
+    save_result(fd, doc, saved, saved ? nullptr : error);
+  }
+
+  // Deletes one site of the effective database (persistent tombstone for
+  // base sites, kept-ID tombstone for user-created sites) and drops it from
+  // the stored watch selection and favorites.
+  else if (strcmp(cmd, "delete_site") == 0) {
+    char error[160] = {};
+    JsonDocument response;
+    const bool deleted =
+        sitesDeleteSite(doc.as<JsonVariantConst>(), response, error, sizeof(error));
+    if (!deleted) {
+      response["type"] = "site_error";
+      response["error"] = error;
+    } else {
+      displaySitesChanged();
+      response["type"] = "site_deleted";
+      response["msg"] = "Fluggelaende geloescht";
+    }
+    reply(fd, response);
+    save_result(fd, doc, deleted, deleted ? nullptr : error);
+  }
+
+  // Read-only: paged dump of the user overlay (edits + new sites) for the
+  // settings backup and the editor list.
+  else if (strcmp(cmd, "sites_user") == 0) {
+    JsonDocument response;
+    response["type"] = "sites_user";
+    if (doc["requestId"].is<uint32_t>()) response["requestId"] = doc["requestId"];
+    sitesUserList(doc.as<JsonVariantConst>(), response);
+    reply(fd, response);
+  }
+
+  // Chunked atomic restore of the user overlay from a settings backup.
+  else if (strcmp(cmd, "import_sites_user") == 0) {
+    char error[160] = {};
+    const bool saved = sitesImportUserDb(doc.as<JsonVariantConst>(), error, sizeof(error));
+    if (saved) displaySitesChanged();
+    save_result(fd, doc, saved, saved ? nullptr : error);
   }
 
   else if (strcmp(cmd, "repeat_reset") == 0) {
@@ -719,6 +896,14 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     settings_lock();
     bool autoOffSwitchedOn = new_apAutoOff && !settings.apAutoOff;
     settings.apAutoOff = new_apAutoOff;
+    // Advertising splash on the display; absent in requests from older
+    // clients or backups, which then keep the stored choice.
+    bool advertisingChanged = false;
+    if (!doc["showAdvertising"].isNull()) {
+      const bool show = doc["showAdvertising"].as<bool>();
+      advertisingChanged = settings.disableAdvertising == show;
+      settings.disableAdvertising = !show;
+    }
     bool staChanged = (strcmp(settings.wifi_ssid, new_sta_ssid) != 0) ||
                       (strcmp(settings.wifi_password, new_sta_pass) != 0);
     bool apChanged = (strcmp(settings.ap_ssid, new_ap_ssid) != 0) ||
@@ -734,7 +919,14 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     settings.ap_password[sizeof(settings.ap_password) - 1] = '\0';
     settings.keepAP = new_keepAP;
     settings_unlock();
-    save_preferences();
+    if (!save_preferences()) {
+      save_result(fd, doc, false, "WLAN-Einstellungen konnten nicht in NVS gespeichert werden.");
+      bd_ws_send(fd, "{\"error\":\"WLAN-Einstellungen konnten nicht in NVS gespeichert werden.\"}");
+      return;
+    }
+    // A changed WLAN can disconnect the browser. Confirm committed NVS first.
+    save_result(fd, doc, true);
+    if (advertisingChanged) displayAdvertisingChanged();
 
     // Switching auto-off on starts a fresh window, so the AP does not vanish
     // the moment the setting is saved; any other change just re-runs the policy.
@@ -772,6 +964,7 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
   else if (strcmp(cmd, "save_settings") == 0) {
     if ((doc["batteryPowered"] | false) || (doc["solarPowered"] | false) ||
         (doc["sleepScheduleEnabled"] | false) || (doc["autoUpdate"] | false)) {
+      save_result(fd, doc, false, "XIAO: battery sensing / original firmware updates unsupported");
       bd_ws_send(fd, "{\"error\":\"XIAO: no battery sensing; original firmware updates are disabled. Use USB.\"}");
       return;
     }
@@ -831,7 +1024,12 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     settings.updateBranch[sizeof(settings.updateBranch) - 1] = '\0';
     settings_unlock();
 
-    save_preferences();
+    if (!save_preferences()) {
+      save_result(fd, doc, false, "Einstellungen konnten nicht in NVS gespeichert werden.");
+      bd_ws_send(fd, "{\"error\":\"Einstellungen konnten nicht in NVS gespeichert werden.\"}");
+      return;
+    }
+    save_result(fd, doc, true);
 
     if (setupIncomplete) {
       bd_ws_send(fd,

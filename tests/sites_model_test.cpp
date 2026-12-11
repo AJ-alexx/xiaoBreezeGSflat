@@ -1,0 +1,323 @@
+// Host test for the launch-site model: sectors, direction text, distance,
+// wind limits and the 3-day matching behind "Windprognose & Fluggelände".
+// Uses its own small database instead of the generated sites_db.cpp so the
+// expectations stay readable.
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "sites_model.h"
+
+namespace flat {
+
+// bit 0 = N, clockwise; 0xC001 = NW+NNW+N (wrap across north).
+const SiteRecord kSiteDb[] = {
+    {1, 47050000, 11000000, 0x0001, SITE_SLOPE, "Alpha"},         // ~5.6 km N
+    {2, 47200000, 11000000, 0xC001, SITE_TOWING, "Bravo"},        // ~22.2 km NW-N
+    {3, 47500000, 11000000, 0x0001, SITE_SLOPE, "Charlie"},       // ~55.6 km N
+    {4, 47100000, 11000000, 0x0000, SITE_TOWING, "Delta"},        // ~11.1 km no dirs
+    {9, 46900000, 11000000, 0x0100, SITE_SLOPE, "Echo"},          // ~11.1 km S
+    {7, 47150000, 11000000, 0x0001, SITE_SLOPE, "Aaa"},           // tie pair...
+    {8, 47150000, 11000000, 0x0001, SITE_SLOPE, "Aab"},           // ...same spot
+    {10, 47010000, 11000000, 0x0001, SITE_SLOPE, "R1"},
+    {11, 47020000, 11000000, 0x0001, SITE_SLOPE, "R2"},
+    {12, 47030000, 11000000, 0x0001, SITE_SLOPE, "R3"},
+    {13, 47040000, 11000000, 0x0001, SITE_SLOPE, "R4"},
+    {14, 47060000, 11000000, 0x0001, SITE_SLOPE, "R5"},
+    {15, 47070000, 11000000, 0x0001, SITE_SLOPE, "R6"},
+    {16, 47080000, 11000000, 0x0001, SITE_SLOPE, "R7"},
+};
+const int kSiteDbCount = int(sizeof(kSiteDb) / sizeof(kSiteDb[0]));
+const char kSiteDbSource[] = "test";
+
+}  // namespace flat
+
+using namespace flat;
+
+namespace {
+
+const double LAT = 47.0, LON = 11.0;
+
+ForecastWind wind(float direction, float speed, float gust) {
+  ForecastWind w;
+  w.valid = true;
+  w.direction = direction;
+  w.speed = speed;
+  w.gust = gust;
+  return w;
+}
+
+SitesSelection limits_10_30_40() {
+  SitesSelection s;
+  s.limitsConfigured = true;
+  s.minWind = 10;
+  s.maxWind = 30;
+  s.maxGust = 40;
+  return s;
+}
+
+void testSectors() {
+  assert(siteWindSector(0) == 0);
+  assert(siteWindSector(360) == 0);
+  assert(siteWindSector(-11.25f) == 0);       // == 348.75
+  assert(siteWindSector(11.24f) == 0);        // sector edge is exclusive
+  assert(siteWindSector(11.25f) == 1);
+  assert(siteWindSector(348.74f) == 15);
+  assert(siteWindSector(348.75f) == 0);
+  assert(siteWindSector(180) == 8);
+  assert(siteWindSector(NAN) == -1);
+  assert(siteWindSector(INFINITY) == -1);
+  assert(strcmp(siteSectorName(1), "NNO") == 0);
+  assert(strcmp(siteSectorName(-1), "?") == 0);
+  assert(siteMatchesWind(0x0001, 5));
+  assert(!siteMatchesWind(0x0001, 20));
+  assert(!siteMatchesWind(0x0001, NAN));
+  assert(!siteMatchesWind(0, 0));  // no source data never matches
+}
+
+void testDirectionsText() {
+  char out[64];
+  siteDirectionsText(0, out, sizeof(out));
+  assert(strcmp(out, "keine Angabe") == 0);
+  siteDirectionsText(0xFFFF, out, sizeof(out));
+  assert(strcmp(out, "alle") == 0);
+  siteDirectionsText(0xC001, out, sizeof(out));  // wrap stays one run
+  assert(strcmp(out, "NW-N") == 0);
+  siteDirectionsText(0x1111, out, sizeof(out));  // N O S W singles
+  assert(strcmp(out, "N O S W") == 0);
+  siteDirectionsText(0x0040, out, sizeof(out));
+  assert(strcmp(out, "SO") == 0);
+  siteDirectionsText(0x001C, out, sizeof(out));  // NO-O
+  assert(strcmp(out, "NO-O") == 0);
+}
+
+void testDistance() {
+  // 0.05 deg latitude = 5.56 km on the 12742 km sphere.
+  const float km = siteDistanceKm(LAT, LON, 47.05, 11.0);
+  assert(fabsf(km - 5.56f) < 0.02f);
+  assert(siteDistanceKm(LAT, LON, LAT, LON) == 0);
+  assert(fabsf(siteDistanceKm(0, 179.9, 0, -179.9) - 22.24f) < 0.1f);  // antimeridian
+}
+
+void testLimits() {
+  assert(validSiteLimits(0, 40, 50));
+  assert(validSiteLimits(10, 10, 0));  // min == max allowed
+  assert(!validSiteLimits(41, 40, 50));
+  assert(!validSiteLimits(-1, 40, 50));
+  assert(!validSiteLimits(0, 301, 50));
+  assert(!validSiteLimits(0, 40, 301));
+  assert(!validSiteLimits(NAN, 40, 50));
+  assert(!validSiteLimits(0, INFINITY, 50));
+}
+
+void testSlotState() {
+  const SitesSelection s = limits_10_30_40();
+  ForecastWind off;
+  assert(siteSlotState(off, s) == SlotState::Missing);
+  SitesSelection open;  // limits never configured
+  assert(siteSlotState(wind(0, 20, 25), open) == SlotState::NoLimits);
+  assert(siteSlotState(wind(0, 5, 5), s) == SlotState::WindLow);
+  assert(siteSlotState(wind(0, 70, 80), s) == SlotState::WindHigh);  // the 70 km/h case
+  assert(siteSlotState(wind(0, 20, NAN), s) == SlotState::GustMissing);
+  assert(siteSlotState(wind(0, 20, -1), s) == SlotState::GustMissing);
+  assert(siteSlotState(wind(0, 20, 50), s) == SlotState::GustHigh);  // gust-only violation
+  assert(siteSlotState(wind(0, 10, 40), s) == SlotState::Eligible);  // inclusive bounds
+  assert(siteSlotState(wind(0, 30, 40), s) == SlotState::Eligible);
+  assert(siteSlotState(wind(NAN, 20, 25), s) == SlotState::Missing);
+}
+
+void testActive() {
+  SitesSelection s = limits_10_30_40();
+  s.checked[0] = 1; s.checked[1] = 2; s.checked[2] = 3; s.checked[3] = 4;
+  s.checked[4] = 1;    // duplicate
+  s.checked[5] = 999;  // unknown ID from an older database: skipped
+  s.checkedCount = 6;
+  ActiveSite active[SITES_MAX_ACTIVE];
+  int count = sitesActive(s, LAT, LON, active, SITES_MAX_ACTIVE);
+  assert(count == 3);  // Charlie (55.6 km) is beyond the 30 km radius
+  assert(kSiteDb[active[0].index].id == 1);  // Alpha 5.6 km
+  assert(kSiteDb[active[1].index].id == 4);  // Delta 11.1 km
+  assert(kSiteDb[active[2].index].id == 2);  // Bravo 22.2 km
+  assert(!active[0].favorite);
+
+  // A favorite is watched at any distance but never jumps ahead of closer sites.
+  s.favorites[0] = 3;
+  s.favoriteCount = 1;
+  count = sitesActive(s, LAT, LON, active, SITES_MAX_ACTIVE);
+  assert(count == 4);
+  assert(kSiteDb[active[0].index].id == 1);
+  assert(kSiteDb[active[3].index].id == 3 && active[3].favorite);
+
+  // Checked and favorite at once stays one entry, flagged as favorite.
+  s.favorites[1] = 1;
+  s.favoriteCount = 2;
+  count = sitesActive(s, LAT, LON, active, SITES_MAX_ACTIVE);
+  assert(count == 4);
+  assert(kSiteDb[active[0].index].id == 1 && active[0].favorite);
+
+  // Equal distance: deterministic name tiebreak.
+  SitesSelection tie = limits_10_30_40();
+  tie.checked[0] = 8; tie.checked[1] = 7;
+  tie.checkedCount = 2;
+  count = sitesActive(tie, LAT, LON, active, SITES_MAX_ACTIVE);
+  assert(count == 2);
+  assert(strcmp(kSiteDb[active[0].index].name, "Aaa") == 0);
+  assert(strcmp(kSiteDb[active[1].index].name, "Aab") == 0);
+}
+
+Forecast baseForecast() {
+  Forecast f;
+  f.available = true;
+  f.stale = false;
+  f.fetchedAt = 1700000000;
+  strcpy(f.days[0].date, "2024-05-01");
+  strcpy(f.days[1].date, "2024-05-02");
+  strcpy(f.days[2].date, "2024-05-03");
+  return f;
+}
+
+void testCompute() {
+  SitesSelection s = limits_10_30_40();
+  s.checked[0] = 1; s.checked[1] = 2; s.checked[2] = 9; s.checked[3] = 4;
+  s.checkedCount = 4;
+  s.favorites[0] = 3;
+  s.favoriteCount = 1;
+
+  Forecast f = baseForecast();
+  f.days[0].winds[0] = wind(0, 20, 25);     // N, eligible
+  f.days[0].winds[1] = wind(180, 20, 25);   // S, eligible
+  //      winds[2] stays invalid -> Missing
+  for (int slot = 0; slot < 3; ++slot) f.days[1].winds[slot] = wind(0, 70, 80);  // too strong
+  f.days[2].winds[0] = wind(0, 20, 50);     // gust above limit
+  f.days[2].winds[1] = wind(0, 20, NAN);    // gust missing, never treated as calm
+
+  SitesView view;
+  sitesCompute(view, s, true, LAT, LON, f);
+  assert(view.enabled && view.stationValid && view.limitsConfigured);
+  assert(view.watched == 5);
+  assert(view.unknownDirection == 1);  // Delta has no source directions
+  assert(strcmp(view.days[0].date, "2024-05-01") == 0);
+
+  // Day 0: Alpha/Bravo/Charlie match the 8h north wind, Echo the 12h south
+  // wind; Delta (no directions) never matches. Nearest first.
+  const SitesDay& d0 = view.days[0];
+  assert(d0.slots[0].state == SlotState::Eligible);
+  assert(d0.slots[1].state == SlotState::Eligible);
+  assert(d0.slots[2].state == SlotState::Missing);
+  assert(d0.matched == 4 && d0.rowCount == 4);
+  assert(strcmp(d0.rows[0].name, "Alpha") == 0 && d0.rows[0].slots == 0x1);
+  assert(strcmp(d0.rows[1].name, "Echo") == 0 && d0.rows[1].slots == 0x2);
+  assert(strcmp(d0.rows[2].name, "Bravo") == 0);  // NW-N wrap covers N
+  assert(strcmp(d0.rows[3].name, "Charlie") == 0 && d0.rows[3].favorite);
+  assert(fabsf(d0.rows[0].km - 5.56f) < 0.02f);
+  assert(d0.rows[0].kind == SITE_SLOPE && d0.rows[2].kind == SITE_TOWING);
+
+  // Day 1: every hour above the limit - nothing recommended.
+  assert(view.days[1].slots[0].state == SlotState::WindHigh);
+  assert(view.days[1].matched == 0 && view.days[1].rowCount == 0);
+  assert(view.days[1].slots[0].speed == 70);  // header still shows the report
+
+  // Day 2: gust violation and missing gust - nothing recommended.
+  assert(view.days[2].slots[0].state == SlotState::GustHigh);
+  assert(view.days[2].slots[1].state == SlotState::GustMissing);
+  assert(!view.days[2].slots[1].hasGust);
+  assert(view.days[2].matched == 0);
+
+  // Stale forecast: winds still shown, matching fully suppressed.
+  f.stale = true;
+  sitesCompute(view, s, true, LAT, LON, f);
+  assert(view.forecastStale);
+  assert(view.days[0].slots[0].state == SlotState::Eligible);
+  assert(view.days[0].matched == 0 && view.days[0].rowCount == 0);
+  f.stale = false;
+
+  // Limits not configured: states report it, nothing recommended.
+  SitesSelection open = s;
+  open.limitsConfigured = false;
+  sitesCompute(view, open, true, LAT, LON, f);
+  assert(!view.limitsConfigured);
+  assert(view.days[0].slots[0].state == SlotState::NoLimits);
+  assert(view.days[0].matched == 0);
+
+  // No forecast at all.
+  Forecast none;
+  sitesCompute(view, s, true, LAT, LON, none);
+  assert(!view.forecastAvailable);
+  assert(view.days[0].slots[0].state == SlotState::Missing);
+  assert(view.days[0].matched == 0);
+
+  // Station not configured.
+  sitesCompute(view, s, false, LAT, LON, f);
+  assert(!view.stationValid && view.watched == 0);
+
+  // Empty selection.
+  SitesSelection empty = limits_10_30_40();
+  sitesCompute(view, empty, true, LAT, LON, f);
+  assert(view.watched == 0 && view.days[0].matched == 0);
+
+  // Many matches: every one of them travels in the view (no silent cap), so
+  // the day pages can show all; nearest first.
+  SitesSelection many = limits_10_30_40();
+  const uint32_t ids[] = {1, 10, 11, 12, 13, 14, 15, 16};
+  for (int i = 0; i < 8; ++i) many.checked[i] = ids[i];
+  many.checkedCount = 8;
+  Forecast north = baseForecast();
+  north.days[0].winds[0] = wind(0, 20, 25);
+  sitesCompute(view, many, true, LAT, LON, north);
+  assert(view.days[0].matched == 8);
+  assert(view.days[0].rowCount == 8);
+  assert(strcmp(view.days[0].rows[0].name, "R1") == 0);  // nearest of the batch
+}
+
+void testFingerprint() {
+  Forecast f = baseForecast();
+  f.days[0].winds[0] = wind(0, 20, 25);
+  const uint32_t base = sitesForecastFingerprint(f);
+  assert(base == sitesForecastFingerprint(f));  // deterministic
+
+  // A re-fetch with identical weather keeps the fingerprint: no rebuild.
+  Forecast refetch = f;
+  refetch.fetchedAt += 6 * 3600;
+  refetch.fetching = true;
+  refetch.days[0].clouds[0].cover[0] = 80;  // unrelated fields excluded
+  assert(sitesForecastFingerprint(refetch) == base);
+
+  // Every matching-relevant change invalidates.
+  Forecast changed = f;
+  changed.days[0].winds[0].direction = 90;
+  assert(sitesForecastFingerprint(changed) != base);
+  changed = f;
+  changed.days[0].winds[0].speed = 21;
+  assert(sitesForecastFingerprint(changed) != base);
+  changed = f;
+  changed.days[0].winds[0].gust = 60;  // gust-limit transition
+  assert(sitesForecastFingerprint(changed) != base);
+  changed = f;
+  changed.days[0].winds[0].valid = false;  // wind data removed
+  assert(sitesForecastFingerprint(changed) != base);
+  changed = f;
+  changed.stale = true;  // expiry works without a fresh fetch
+  assert(sitesForecastFingerprint(changed) != base);
+  changed = f;
+  changed.available = false;
+  assert(sitesForecastFingerprint(changed) != base);
+  changed = f;  // local day roll shifts the dates
+  strcpy(changed.days[0].date, "2024-05-02");
+  assert(sitesForecastFingerprint(changed) != base);
+}
+
+}  // namespace
+
+int main() {
+  testSectors();
+  testDirectionsText();
+  testDistance();
+  testLimits();
+  testSlotState();
+  testActive();
+  testCompute();
+  testFingerprint();
+  printf("sites model tests passed\n");
+  return 0;
+}

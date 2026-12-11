@@ -79,16 +79,39 @@ inline const esp_partition_t* esp_partition_find_first(int, int, const char*) {
 #include "Arduino.h"
 class Client {
 public:
-  std::string output;
+  std::string output, input;
+  size_t cursor = 0, readable = std::string::npos;
   size_t print(const String& text) { output += text; return text.size(); }
   void flush() {}
   void stop() {}
   int connect(const char*, uint32_t) { return 1; }
-  int available() { return 0; }
-  char read() { return 0; }
+  int available() { return cursor < std::min(input.size(), readable); }
+  int read() { return available() ? input[cursor++] : -1; }
   bool connected() { return true; }
 };
 using WiFiClient = Client;
+''')
+        (directory / "freertos").mkdir()
+        (directory / "freertos/FreeRTOS.h").write_text(r'''
+#pragma once
+using portMUX_TYPE = int;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(mux) ((void)(mux))
+#define portEXIT_CRITICAL(mux) ((void)(mux))
+''')
+        (directory / "esp_log.h").write_text(r'''
+#pragma once
+#define ESP_LOGW(...) ((void)0)
+''')
+        (directory / "bd_net.h").write_text(r'''
+#pragma once
+inline void bd_net_reevaluate() {}
+''')
+        (directory / "bd_state.h").write_text(r'''
+#pragma once
+struct TestSettings { bool sendAPRS = true; };
+inline TestSettings settings;
+extern Aprs aprs;
 ''')
         (directory / "TimeLib.h").write_text(r'''
 #pragma once
@@ -112,6 +135,8 @@ inline int second() { return 3; }
             '#undef private\n'
             f'#include "{ROOT / "components/bdgs/aprs/aprs.cpp"}"\n'
             f'#include "{ROOT / "components/bdgs/core/types.cpp"}"\n'
+            'Aprs aprs;\n'
+            f'#include "{ROOT / "components/bdgs/net/bd_aprs.cpp"}"\n'
             'void store_lock() {}\nvoid store_unlock() {}\n'
             'float bd_radio_noise_floor() { return NAN; }\n'
             'void aprsconsole_print(String) {}\n'
@@ -206,6 +231,75 @@ void reports() {
   check(client.output.find("E! !W69! idFEABCDEF FNT7D") != std::string::npos,
         "ground emergency symbol or privacy bits are incorrect");
 }
+void queuedReports() {
+  Client client;
+  aprs.setClient(&client);
+  aprs.begin("TestGS", "test");
+  aprs.initOk = Aprs::INIT_FULL;
+  aprs.aprs_connected = true;
+  testMillis = 100;
+  for (int i = 0; i < 24; ++i) {
+    std::string name = "Name" + std::to_string(i);
+    bd_aprs_name("ABCDEF", name.c_str(), 7);
+    name = "changed";
+  }
+  check(client.output.empty(), "producer must never write to the socket");
+  check(bd_aprs_dropped() == 12, "queue must be bounded and drop oldest reports");
+  bd_aprs_drain(true);
+  check(client.output.find("Name12") != std::string::npos &&
+        client.output.find("Name13") == std::string::npos,
+        "drain must own its data and send at most one report per pass");
+  for (int i = 0; i < 12; ++i) bd_aprs_drain(true);
+  check(client.output.find("Name23") != std::string::npos, "latest report lost");
+  client.output.clear();
+  testMillis = UINT32_MAX-1000;
+  bd_aprs_name("ABCDEF", "stale", 7);
+  testMillis += 30000;
+  bd_aprs_drain(true);
+  check(client.output.empty() && bd_aprs_dropped() == 13,
+        "old telemetry must expire across clock wrap");
+  bd_aprs_name("ABCDEF", "offline", 7);
+  bd_aprs_drain(false);
+  check(client.output.empty() && bd_aprs_dropped() == 14,
+        "OTA or offline mode must not send telemetry");
+  aprs.initOk = Aprs::INIT_CONNECTED;
+  bd_aprs_name("ABCDEF", "login pending", 7);
+  bd_aprs_drain(true);
+  check(client.output.empty(), "telemetry must wait for APRS registration");
+  aprs.initOk = Aprs::INIT_FULL;
+  bd_aprs_drain(true);
+  check(client.output.find("login pending") != std::string::npos,
+        "registration must not silently discard queued telemetry");
+  client.output.clear();
+  trackingData data{};
+  data.noTrack = true;
+  bd_aprs_tracking(data);
+  bd_aprs_drain(true);
+  check(client.output.empty(), "no-track target must not enter outbound queue");
+}
+void fragmentedInput() {
+  Client client;
+  Aprs local;
+  local.setClient(&client);
+  local.begin("TestGS", "test");
+  client.input = "# logresp TestGS verified, server example\r\n";
+  client.readable = 10;
+  local.readClient();
+  check(local.initOk == Aprs::INIT_NONE, "incomplete line interpreted");
+  client.readable = std::string::npos;
+  local.readClient();
+  check(local.initOk == Aprs::INIT_CONNECTED && local._servername == "example",
+        "fragmented login line must survive between passes");
+  local.begin("TestGS", "test");
+  client.input = std::string(2000, 'x') + "\n# logresp TestGS verified, server next\r\n";
+  client.cursor = 0;
+  local.readClient();
+  check(client.cursor == 1024 && local.initOk == Aprs::INIT_NONE,
+        "APRS receive work must be bounded");
+  local.readClient();
+  check(local.initOk == Aprs::INIT_CONNECTED && local._servername == "next",
+        "oversized line must be discarded and parser must recover");
+}
 void rateLimit() {
   testMillis = 0;
   check(ground_aprs_due(1, 1), "first ground report at time zero blocked");
@@ -263,6 +357,8 @@ int main(int argc, char** argv) {
   check(argc == 2, "test mode missing");
   if (std::string(argv[1]) == "reports") reports();
   else if (std::string(argv[1]) == "storage") displayStorage();
+  else if (std::string(argv[1]) == "queue") queuedReports();
+  else if (std::string(argv[1]) == "input") fragmentedInput();
   else rateLimit();
 }
 ''')
@@ -286,4 +382,12 @@ int main(int argc, char** argv) {
 
     def test_display_packet_age_and_protocol_separated_storage(self):
         result = subprocess.run([str(self.binary), "storage"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_outbound_queue_ownership_capacity_deadline_and_privacy(self):
+        result = subprocess.run([str(self.binary), "queue"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_fragmented_and_oversized_input_is_bounded_and_recovers(self):
+        result = subprocess.run([str(self.binary), "input"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)

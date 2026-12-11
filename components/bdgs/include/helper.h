@@ -50,7 +50,7 @@ extern RadioModuleType lora_module;
 extern RadioMode radio_mode;
 
 bool init_lora_radio();
-void configure_lora_radio(bool fastMode);
+bool configure_lora_radio(bool fastMode);
 
 // Drives the FANET/FLARM/ADS-L time sharing; called from the radio task.
 void flarm_scheduler_tick();
