@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.23-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.24-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -28,8 +28,8 @@ gesperrt**, damit keine Heltec-Firmware das XIAO ueberschreibt.
 **Status: Beta, nur teilweise am Board bestaetigt.** Der Nutzer hat den
 Vorgaenger testneobeta auf seiner Hardware als funktionierend bestaetigt und
 mit flat.22 gemeldet, dass der DHV-XC-Abruf mit der richtigen Vereins-ID
-Fluege anzeigt. Das neue Seitenlayout von flat.23 ist am Board noch nicht
-gesehen; Heap und Dauerbetrieb sind nicht gemessen.
+Fluege anzeigt. Das Seitenlayout von flat.23 und das Werbebild von flat.24
+sind am Board noch nicht gesehen; Heap und Dauerbetrieb sind nicht gemessen.
 Die Hardware ist nicht mit dieser Buildumgebung verbunden.
 `main`, `neobeta`, `newbeta` und `testneobeta` bleiben unveraendert.
 Die folgenden Aenderungen liegen ausschliesslich auf **testneobeta2**.
@@ -228,6 +228,21 @@ WLAN zuletzt. Erfolg erst nach Ruecklesevergleich, nicht bereits nach
 Websocket-Versand. Nach Verbindungsabbruch kann der Import teilweise
 angewendet sein: neu verbinden/pruefen und ggf. erneut importieren.
 Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
+
+## flat.24: Werbebild nach Seitenfreigabe und Automatik-Wechsel
+
+- Nach der **Seitenfreigabe** (Langdruck ab drei Sekunden) und dem
+  **Dreifachklick zur Automatik** zeigt das Display fuer ein Seitenintervall
+  das eingebettete Werbebild (Gleitschirm-Wingover mit *Breezedude*- und
+  *AJ976*-Schriftzug), gemessen ab fertig gezeichnetem Bild, und kehrt danach
+  zur normalen Ansicht zurueck. Einzelheiten unten im Abschnitt zum Taster.
+- Neuer Ja/Nein-Schalter **Werbung anzeigen** in den WLAN-Einstellungen
+  (Standard **Ja**; bestehende Installationen bleiben aktiviert). Abschalten
+  beendet auch ein gerade sichtbares Werbebild.
+- Die Bildressource (48.000 Bytes, 800 x 480, 1 Bit) liegt im Flash der
+  Programmdatei und wird reproduzierbar mit
+  `tools/generate_advertising_image.py` aus `docs/images/werbung.png` erzeugt.
+  Kein neuer Puffer, keine neue Schrift, kein neuer Task.
 
 ## flat.23: DHV-XC-Fluege nach Tagen klarer erkennen
 
