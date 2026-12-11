@@ -639,6 +639,20 @@ Mehrfachklicks, auch wenn seine Entprellung erst danach endet. Ein gehaltener
 zweiter oder dritter Druck loest keinen vorzeitigen Einfach-/Doppelklick aus;
 ab 3000 ms gilt genau einmal der Langdruckbefehl.
 
+Nach der Seitenfreigabe (ab drei Sekunden halten) und dem Dreifachklick
+zur Automatik zeigt das Display zunaechst fuer ein Seitenintervall das
+Werbebild (Gleitschirm-Wingover mit den Schriftzuegen *Breezedude* und
+*AJ976*), gemessen ab fertig gezeichnetem Bild, danach die normale Ansicht.
+Ein kurzer Klick blaettert sofort weiter, erneutes Ausloesen startet das
+Intervall neu; beim Start oder durch Funkempfang erscheint das Bild nie.
+Der Ja/Nein-Schalter **Werbung anzeigen** in den WLAN-Einstellungen
+(Standard **Ja**) schaltet das Verhalten ab und beendet auch ein gerade
+sichtbares Werbebild. Die Bildquelle `docs/images/werbung.png` und die
+eingebettete Ressource `components/bdgs/display/advertising_image.inc`
+werden reproduzierbar mit Pillow erzeugt:
+`python tools/generate_advertising_image.py --source docs/images/werbung.png`
+(`pip install Pillow`).
+
 Die **Stationsuebersicht** ist die letzte Seite im manuellen Umlauf,
 direkt vor dem Radar, und erscheint **nie im automatischen Seitenwechsel**.
 Sie zeigt WLAN-Name, Verbindung, RSSI und IP, Stations-AP, Firmware,

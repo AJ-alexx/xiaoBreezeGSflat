@@ -1565,7 +1565,8 @@ const SETTINGS_FIELDS = ['deviceName', 'lat', 'lon', 'elevation', 'sendAPRS', 'a
   'solarPowered', 'sleepScheduleEnabled', 'sleepOffTime', 'sleepOnTime', 'nightSaving'];
 // Saved with save_settings too, but immediately, from the System tab.
 const UPDATE_FIELDS = ['autoUpdate', 'updateBranch'];
-const WIFI_FIELDS = ['sta_ssid', 'sta_password', 'ap_ssid', 'ap_password', 'keepAP', 'apAutoOff'];
+const WIFI_FIELDS = ['sta_ssid', 'sta_password', 'ap_ssid', 'ap_password', 'keepAP', 'apAutoOff',
+  'showAdvertising'];
 const NTFY_FIELDS = ['ntfyEnabled', 'ntfyServer', 'ntfyTopic'];
 let ntfyPending = null;
 
@@ -1803,7 +1804,7 @@ $('saveDisplayBtn').addEventListener('click', () => {
   }
 });
 const NUMERIC_FIELDS = new Set(['lat', 'lon', 'elevation', 'aprsPort', 'flarmDutyProfile',
-  'forecastView', 'widgetRadar', 'widgetInterval', ...Array.from({ length: 12 }, (_, i) =>
+  'forecastView', 'widgetRadar', 'widgetInterval', 'showAdvertising', ...Array.from({ length: 12 }, (_, i) =>
     ['widgetStyle', 'widgetMinutes', 'widgetUnit'].map(prefix => `${prefix}${i + 1}`)).flat()]);
 
 function readField(id) {

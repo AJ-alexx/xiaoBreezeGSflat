@@ -102,6 +102,12 @@ Einstellungen.
 Die beiden Einschaltoptionen schliessen sich gegenseitig aus. Ein dauerhaftes
 Stations-WLAN erhoeht den Stromverbrauch.
 
+**Werbung anzeigen** (Ja/Nein, Standard Ja) steuert das Werbebild auf dem
+Display: Nach dem Freigeben aller Seiten (Taste laenger als 3 Sekunden) oder
+dem Wechsel zurueck in die Automatik (Dreifachklick) erscheint das Bild fuer
+genau ein eingestelltes Seitenintervall und danach wieder die normale
+Ansicht. **Nein** beendet auch ein gerade angezeigtes Werbebild.
+
 ## Nachrichten mit ntfy anzeigen
 
 Mit ntfy kannst du aus der ntfy-App oder ueber deinen ntfy-Server einen
@@ -545,6 +551,14 @@ der manuellen Auswahl. Bei Empfang wechseln alle Radar-Listenunterseiten
 und alle frischen OGN-Piloten zyklisch im eingestellten Seitenintervall; ohne
 empfangene Piloten wieder die konfigurierten Widget-, Wetter- und Uhrseiten.
 Nach einem Neustart startet ebenfalls die Automatik.
+
+Nach der Seitenfreigabe und dem Dreifachklick erscheint zunaechst fuer ein
+Seitenintervall das Werbebild, sofern **Werbung anzeigen** in den
+WLAN-Einstellungen auf **Ja** steht; die Zeit laeuft ab dem fertig
+gezeichneten Bild. Ein Klick blaettert sofort weiter, erneutes Ausloesen
+startet das Intervall neu. Die gewaehlte Betriebsart gilt dabei ab sofort;
+nur die Anzeige wartet das Intervall ab. Beim Start oder durch Empfang
+erscheint das Bild nie von selbst.
 
 Auch eine sichtbare ntfy-Seite laesst sich manuell verlassen. Die aktuelle
 Nachricht bleibt dann ausgeblendet, auch beim 15-Sekunden-Wechsel. Eine neue

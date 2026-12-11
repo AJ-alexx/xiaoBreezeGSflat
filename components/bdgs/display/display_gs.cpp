@@ -195,6 +195,16 @@ static void setPanelState(PanelState state) {
   portEXIT_CRITICAL(&panelStatusMux);
 }
 
+// 800x480 1-bit splash, row-major, MSB first, 1 = white: matches the panel
+// framebuffer, so it is copied verbatim without a second runtime buffer.
+#include "advertising_image.inc"
+static_assert(sizeof(kAdvertisingImage) == 48000,
+              "Advertising splash must cover the full 800x480 framebuffer.");
+
+static uint32_t advertisingIntervalMs(const flat::Snapshot& frame) {
+  return std::max(10u, unsigned(frame.config.widgets.intervalSeconds)) * 1000u;
+}
+
 static void runPanel(void*) {
   flat::Snapshot& frame = panelMemory->frame;
   bool initialized = false, faulted = false;
@@ -203,6 +213,7 @@ static void runPanel(void*) {
   int64_t clockMinute = -1;
   flat::DisplayBackgroundState background;
   flat::PageNavigation navigation;
+  flat::AdvertisingSplash advertising;
   flat::ReceptionHeader lastHeader;
   uint64_t lastSignature = 0;
   uint32_t noticeRevision = 0;
@@ -221,7 +232,12 @@ static void runPanel(void*) {
   PanelCanvas panel(pixels);
   for (;;) {
     displayTick();
-    if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) continue;
+    if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) {
+      // The splash interval can end between snapshots; redraw the last
+      // ordinary frame then instead of waiting for the next publish.
+      if (faulted || !frame.config.enabled || !advertising.onPanel() ||
+          advertising.update(millis(), advertisingIntervalMs(frame))) continue;
+    }
     if (!frame.config.enabled) {
       mapsRequest(frame);
       if (initialized && !faulted) {
@@ -234,6 +250,7 @@ static void runPanel(void*) {
       noticeShown = false;
       clockShown = false;
       background = flat::DisplayBackgroundState();
+      advertising = flat::AdvertisingSplash();
       setPanelState(PanelState::Off);
       continue;
     }
@@ -246,14 +263,54 @@ static void runPanel(void*) {
       frame.notice = notice;
       frame.sequence = sequence;
       navigation.apply(frame, action);
+      if (action == flat::PageButtonAction::Automatic ||
+          action == flat::PageButtonAction::AllPages) {
+        if (frame.status.showAdvertising) advertising.trigger(millis());
+      } else {
+        // Manual paging returns to the ordinary view immediately.
+        advertising.stop();
+      }
       buttonChanged = true;
     }
     if (!buttonChanged) navigation.apply(frame);
+    if (!frame.status.showAdvertising) advertising.stop();
     mapsRequest(frame);
     const auto header = flat::receptionHeader(frame);
     const bool headerChanged = header.radarCount != lastHeader.radarCount ||
         strcmp(header.ognNames, lastHeader.ognNames);
     const uint32_t now = millis();
+    if (advertising.update(now, advertisingIntervalMs(frame))) {
+      if (advertising.onPanel()) {
+        // The unchanged splash stays as presented; no refresh per snapshot.
+        navigation.presented(frame);
+        continue;
+      }
+      setPanelState(PanelState::Updating);
+      esp_pm_lock_acquire(awake);
+      if (!initialized) initialized = flat_epaper_init();
+      bool shown = initialized;
+      if (shown) {
+        memcpy(pixels, kAdvertisingImage, sizeof(kAdvertisingImage));
+        shown = flat_epaper_present(pixels, true);
+      }
+      esp_pm_lock_release(awake);
+      faulted = !shown;
+      if (faulted) {
+        ESP_LOGE("epaper", "Display failed. Check wiring; toggle display off/on to retry.");
+        setPanelState(PanelState::Error);
+        continue;
+      }
+      advertising.presented(true, millis());
+      navigation.presented(frame);
+      // The panel no longer shows a tracked page; force a clean full redraw
+      // of the ordinary view once the splash interval ends.
+      background = flat::DisplayBackgroundState();
+      lastSignature = 0;
+      noticeShown = false;
+      clockShown = false;
+      setPanelState(PanelState::Ready);
+      continue;
+    }
     if (noticeShown && frame.notice.visible && noticeRevision == frame.notice.revision &&
         !headerChanged && background.mode == frame.config.background &&
         !background.staticRefreshDue(now)) continue;
@@ -305,6 +362,7 @@ static void runPanel(void*) {
       background.presented(frame.config.background, currentPage, nextDarkBackground,
                            fullRefresh, millis());
       navigation.presented(frame);
+      advertising.presented(false, millis());
       noticeShown = frame.notice.visible;
       clockShown = clockVisible;
       clockMinute = minute;
@@ -452,6 +510,15 @@ bool displayIsEnabled() {
   const bool enabled = panelConfig.enabled;
   xSemaphoreGive(panelConfigMutex);
   return enabled;
+}
+
+void displayAdvertisingChanged() {
+  // Publish a fresh snapshot promptly so a disabled setting stops an active
+  // splash without waiting for the periodic refresh.
+  if (!panelConfigMutex || xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) != pdTRUE)
+    return;
+  ++panelConfigRevision;
+  xSemaphoreGive(panelConfigMutex);
 }
 
 bool displayWidgetSettings(flat::WidgetSettings& config, bool& enabled) {
@@ -775,6 +842,7 @@ void displayTick() {
   status.autoUpdate = settings.autoUpdate;
   status.diagnostics = !settings.disableDiagnostics;
   status.remoteConfig = !settings.disableRemoteConfig;
+  status.showAdvertising = !settings.disableAdvertising;
   settings_unlock();
   status.wifiConnected = bd_net_sta_connected();
   if (status.wifiConnected) {

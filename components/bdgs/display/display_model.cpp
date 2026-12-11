@@ -52,6 +52,22 @@ PageButtonAction PageButton::poll(bool pressed, uint32_t now) {
   return action;
 }
 
+void AdvertisingSplash::trigger(uint32_t now) {
+  active_ = true;
+  // Already on the panel: restart the interval instead of refreshing again.
+  if (onPanel_) presentedAt_ = now;
+}
+
+bool AdvertisingSplash::update(uint32_t now, uint32_t intervalMs) {
+  if (active_ && onPanel_ && now-presentedAt_ >= intervalMs) active_ = false;
+  return active_;
+}
+
+void AdvertisingSplash::presented(bool advertising, uint32_t now) {
+  if (advertising && !onPanel_) presentedAt_ = now;
+  onPanel_ = advertising;
+}
+
 static bool manualOgnPage(const Snapshot& snapshot) {
   if (snapshot.ognCount) return true;
   for (const auto& favorite : snapshot.config.ogn)

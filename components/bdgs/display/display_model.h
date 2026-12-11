@@ -127,6 +127,7 @@ struct StationStatus {
   bool sleepScheduled = false, sendAprs = false, aprsConnected = false;
   bool sendBreezedude = false, autoUpdate = false;
   bool diagnostics = false, remoteConfig = false;
+  bool showAdvertising = true;
   uint16_t sleepOffMinutes = 0, sleepOnMinutes = 0;
   int elevation = 0, aircraftCount = 0, aircraftByProtocol[3] = {};
   int weatherStations = 0;
@@ -187,6 +188,20 @@ class PageNavigation {
   bool manualReception_ = false, allPages_ = false;
   uint32_t receptionStartedMs_ = 0;
   int receptionFirst_ = 0;
+};
+
+// Full-screen advertising splash after PageButtonAction::Automatic/AllPages.
+// Its interval runs from the successful e-paper presentation, not the event.
+class AdvertisingSplash {
+ public:
+  void trigger(uint32_t now);
+  void stop() { active_ = false; }
+  bool update(uint32_t now, uint32_t intervalMs);
+  bool onPanel() const { return onPanel_; }
+  void presented(bool advertising, uint32_t now);
+ private:
+  bool active_ = false, onPanel_ = false;
+  uint32_t presentedAt_ = 0;
 };
 
 struct ReceptionHeader {

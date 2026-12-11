@@ -361,6 +361,41 @@ int main() {
     assert(wrappedClicks.poll(false, 230) == PageButtonAction::Next);
   }
   {
+    // Advertising splash: the interval runs from the successful presentation.
+    AdvertisingSplash splash;
+    assert(!splash.update(1000, 30000) && !splash.onPanel());
+    splash.trigger(1000);
+    assert(splash.update(1000, 30000));
+    assert(splash.update(20000, 30000));  // drawing may take long; still due
+    splash.presented(true, 21000);
+    assert(splash.onPanel());
+    assert(splash.update(50999, 30000));
+    assert(!splash.update(51000, 30000));  // 30 s after presentation, not event
+    assert(splash.onPanel());              // the panel still shows it
+    splash.presented(false, 51200);
+    assert(!splash.onPanel() && !splash.update(51200, 30000));
+    // A repeated trigger while visible restarts the interval reliably.
+    splash.trigger(60000);
+    splash.presented(true, 61000);
+    splash.trigger(80000);
+    assert(splash.update(90999, 30000));
+    assert(splash.update(109999, 30000));
+    assert(!splash.update(110000, 30000));
+    splash.presented(false, 110100);
+    // Switching the setting off or paging manually stops a pending splash.
+    splash.trigger(120000);
+    splash.stop();
+    assert(!splash.update(120000, 30000));
+    // ... and an active one, which stays on the panel until replaced.
+    splash.trigger(130000);
+    assert(splash.update(130000, 30000));
+    splash.presented(true, 131000);
+    splash.stop();
+    assert(!splash.update(131500, 30000) && splash.onPanel());
+    splash.presented(false, 132000);
+    assert(!splash.onPanel());
+  }
+  {
     // The following press starts at the deadline, before it is debounced.
     PageButton button;
     assert(tap(button, 100) == PageButtonAction::None);
