@@ -1960,9 +1960,11 @@ function renderSitesNearby() {
     renderSitesCounts();
     return;
   }
+  // Every database entry in the list can be opened in the editor directly
+  // (edit or delete), selected as watched or not.
   const rows = sitesUi.nearby.map(entry => `
     <label class="check"><input type="checkbox" data-site-check="${entry.id}"${sitesUi.checked.has(entry.id) ? ' checked' : ''}>
-      ${sitesEntryHtml(entry)}</label>`);
+      ${sitesEntryHtml(entry)}<button type="button" data-site-edit="${entry.id}">Bearbeiten</button></label>`);
   // Checked earlier but no longer inside the radius (e.g. station moved):
   // still shown so the checkmark can be removed; watched only while inside.
   const nearbyIds = new Set(sitesUi.nearby.map(e => e.id));
@@ -1971,7 +1973,8 @@ function renderSitesNearby() {
     rows.push('<div class="section-title">Angehakt, derzeit ausserhalb des Umkreises (nicht beobachtet)</div>');
     for (const id of outside) {
       const entry = sitesUi.meta.get(id) || { id, name: `Gelände ${id}`, kind: '?', dir: '' };
-      rows.push(`<label class="check"><input type="checkbox" data-site-check="${id}" checked>${sitesEntryHtml(entry)}</label>`);
+      const editable = typeof entry.lat === 'number' ? `<button type="button" data-site-edit="${id}">Bearbeiten</button>` : '';
+      rows.push(`<label class="check"><input type="checkbox" data-site-check="${id}" checked>${sitesEntryHtml(entry)}${editable}</label>`);
     }
   }
   container.innerHTML = rows.join('') ||
@@ -2063,6 +2066,17 @@ function onSitesSearch(data) {
       <button type="button" data-site-add="${entry.id}"${chosen ? ' disabled' : ''}>${chosen ? 'Ausgewählt' : 'Hinzufügen'}</button></div>`;
   }).join('') + more;
 }
+
+$('sitesNearbyList').addEventListener('click', (event) => {
+  // "Bearbeiten" opens the editor (with its delete action) for any database
+  // entry of the radius list, watched or not; never toggles the checkbox.
+  const editId = Number(event.target.dataset.siteEdit);
+  if (Number.isInteger(editId) && sitesUi.meta.has(editId)) {
+    event.preventDefault();
+    $('sitesEditorDetails').open = true;
+    siteEditorOpen(sitesUi.meta.get(editId));
+  }
+});
 
 $('sitesNearbyList').addEventListener('change', (event) => {
   const id = Number(event.target.dataset.siteCheck);

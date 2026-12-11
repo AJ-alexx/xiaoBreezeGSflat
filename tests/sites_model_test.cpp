@@ -307,6 +307,77 @@ void testFingerprint() {
   assert(sitesForecastFingerprint(changed) != base);
 }
 
+// Single fixed display page: sitesPageCount never grows, the fullest band
+// drives the adaptive row grid, and the intro image choice looks at TODAY
+// only and never treats missing data as a bad flying day.
+void testSinglePage() {
+  SitesView view;
+  view.enabled = true;
+  view.stationValid = true;
+  view.limitsConfigured = true;
+  view.forecastAvailable = true;
+  view.watched = 3;
+  for (SitesDay& day : view.days)
+    for (SitesSlot& slot : day.slots) { slot.valid = true; slot.state = SlotState::Eligible; }
+
+  assert(sitesPageCount(view) == 1);
+  assert(sitesMaxBandRows(view) == 0);
+
+  // Fullest band (any day, any slot) decides the row density.
+  view.days[1].rowCount = 6;
+  for (int i = 0; i < 6; ++i) view.days[1].rows[i].slots = i < 5 ? 0x4 : 0x1;
+  view.days[0].rowCount = 2;
+  view.days[0].rows[0].slots = 0x7;
+  view.days[0].rows[1].slots = 0x3;
+  assert(sitesMaxBandRows(view) == 5);  // tomorrow's ABEND band
+  assert(sitesPageCount(view) == 1);    // overflow never adds pages
+
+  // Today has a match: launch photo, never the sitting pilot.
+  view.days[0].matched = 1;
+  assert(!sitesTodayAssessedNoMatch(view));
+
+  // Match only tomorrow with fully assessed valid data today: a bad day today.
+  view.days[0].matched = 0;
+  view.days[0].rowCount = 0;
+  view.days[1].matched = 6;
+  for (SitesSlot& slot : view.days[0].slots) slot.state = SlotState::WindHigh;
+  assert(sitesTodayAssessedNoMatch(view));
+  view.days[0].slots[2].state = SlotState::GustHigh;
+  assert(sitesTodayAssessedNoMatch(view));
+
+  // Missing or unassessable data today never fakes a bad day.
+  view.days[0].slots[1].state = SlotState::Missing;
+  assert(!sitesTodayAssessedNoMatch(view));
+  view.days[0].slots[1].state = SlotState::GustMissing;
+  assert(!sitesTodayAssessedNoMatch(view));
+  view.days[0].slots[1].state = SlotState::NoLimits;
+  assert(!sitesTodayAssessedNoMatch(view));
+  view.days[0].slots[1].state = SlotState::WindLow;
+  assert(sitesTodayAssessedNoMatch(view));
+
+  // Stale forecast, missing forecast, no limits, no watched sites, station or
+  // feature off: never the bad-day verdict.
+  view.forecastStale = true;
+  assert(!sitesTodayAssessedNoMatch(view));
+  view.forecastStale = false;
+  view.forecastAvailable = false;
+  assert(!sitesTodayAssessedNoMatch(view));
+  view.forecastAvailable = true;
+  view.limitsConfigured = false;
+  assert(!sitesTodayAssessedNoMatch(view));
+  view.limitsConfigured = true;
+  view.watched = 0;
+  assert(!sitesTodayAssessedNoMatch(view));
+  view.watched = 3;
+  view.stationValid = false;
+  assert(!sitesTodayAssessedNoMatch(view));
+  view.stationValid = true;
+  view.enabled = false;
+  assert(!sitesTodayAssessedNoMatch(view));
+  view.enabled = true;
+  assert(sitesTodayAssessedNoMatch(view));
+}
+
 }  // namespace
 
 int main() {
@@ -318,6 +389,7 @@ int main() {
   testActive();
   testCompute();
   testFingerprint();
+  testSinglePage();
   printf("sites model tests passed\n");
   return 0;
 }

@@ -628,7 +628,9 @@
         <div class="settings-content">
           <p class="hint">Alle Gelände der Datenbank im eingestellten Umkreis, nach Entfernung sortiert
             (das nächste zuerst). Nur angehakte Gelände werden beobachtet; zunächst ist keines angehakt.
-            Neue Gelände nach einem Datenbank-Update bleiben abgehakt.</p>
+            Neue Gelände nach einem Datenbank-Update bleiben abgehakt. «Bearbeiten» öffnet jeden
+            Eintrag im Gelände-Editor - dort lässt er sich ändern oder mit «Gelände löschen»
+            dauerhaft entfernen, auch ohne dass er angehakt ist.</p>
           <div id="sitesNearbyList"><p class="hint">Liste wird geladen …</p></div>
           <div class="btn-row"><button type="button" id="sitesNearbyMoreBtn" hidden>Weitere Gelände laden</button></div>
           <button type="button" class="settings-close" data-close-settings>Umkreis schliessen</button>
@@ -692,7 +694,7 @@
             <div class="btn-row">
               <button type="button" class="primary" id="siteEditSaveBtn">Gelände speichern</button>
               <button type="button" id="siteEditCancelBtn">Abbrechen</button>
-              <button type="button" id="siteDeleteBtn" hidden>Gelände löschen</button>
+              <button type="button" class="danger" id="siteDeleteBtn" hidden>Gelände löschen</button>
             </div>
             <p class="hint" id="siteEditStatus"></p>
           </div>

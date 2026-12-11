@@ -391,48 +391,37 @@ int sitesSlotRows(const SitesDay& day, int slot) {
   return rows;
 }
 
-bool sitesOverviewFits(const SitesView& view) {
+int sitesMaxBandRows(const SitesView& view) {
+  int most = 0;
   for (const SitesDay& day : view.days)
     for (int slot = 0; slot < SITES_SLOTS; ++slot)
-      if (sitesSlotRows(day, slot) > SITES_OVERVIEW_BAND_ROWS) return false;
-  return true;
+      most = std::max(most, sitesSlotRows(day, slot));
+  return most;
 }
 
-int sitesDayParts(const SitesDay& day) {
-  int most = 0;
-  for (int slot = 0; slot < SITES_SLOTS; ++slot)
-    most = std::max(most, sitesSlotRows(day, slot));
-  return std::max(1, (most + SITES_DAYPAGE_BAND_ROWS - 1) / SITES_DAYPAGE_BAND_ROWS);
+int sitesPageCount(const SitesView&) {
+  // Exactly one fixed page, whatever the match count: a fuller band shrinks
+  // its rows and finally keeps only the nearest sites that physically fit.
+  return 1;
 }
 
-int sitesPageCount(const SitesView& view) {
-  // Guidance states (no position, nothing watched) and the fitting overview
-  // are a single page; otherwise one page per forecast day plus part pages.
-  if (!view.stationValid || !view.watched || sitesOverviewFits(view)) return 1;
-  int pages = 0;
-  for (const SitesDay& day : view.days) pages += sitesDayParts(day);
-  return pages;
-}
-
-SitesPagePlan sitesPagePlan(const SitesView& view, int subpage) {
-  SitesPagePlan plan;
-  if (!view.stationValid || !view.watched || sitesOverviewFits(view)) return plan;
-  plan.overview = false;
-  int remaining = std::max(0, subpage);
-  for (int day = 0; day < 3; ++day) {
-    const int parts = sitesDayParts(view.days[day]);
-    if (remaining < parts) {
-      plan.day = day;
-      plan.part = remaining;
-      plan.parts = parts;
-      return plan;
+bool sitesTodayAssessedNoMatch(const SitesView& view) {
+  if (!view.enabled || !view.stationValid || !view.watched) return false;
+  if (!view.forecastAvailable || view.forecastStale || !view.limitsConfigured) return false;
+  const SitesDay& today = view.days[0];
+  if (today.matched) return false;  // some site matches today: a flyable day
+  for (const SitesSlot& slot : today.slots) {
+    switch (slot.state) {
+      case SlotState::WindLow:
+      case SlotState::WindHigh:
+      case SlotState::GustHigh:
+      case SlotState::Eligible:
+        break;  // a real verdict against the configured limits
+      default:
+        return false;  // missing or unassessable data never fakes a bad day
     }
-    remaining -= parts;
   }
-  plan.day = 2;  // out of range: clamp to the last part, never out of bounds
-  plan.parts = sitesDayParts(view.days[2]);
-  plan.part = plan.parts - 1;
-  return plan;
+  return true;
 }
 
 }  // namespace flat

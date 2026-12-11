@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.28-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.29-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -34,7 +34,9 @@ Werbeschalter von flat.25, das Karten-Vorladen und das 525-ms-Klickfenster
 von flat.26 sowie die Fluggelaende-Datenbank, die Seite
 **Windprognose & Fluggelände** und das Startbild von flat.27 und der
 Gelaende-Editor samt neuem Seitenlayout und vollstaendiger
-Konfigurationssicherung von flat.28
+Konfigurationssicherung von flat.28 sowie die einzige feste
+Dreitagesseite, die neuen Startbilder und das direkt erreichbare
+Gelaende-Loeschen von flat.29
 sind am Board noch nicht gesehen; Heap und Dauerbetrieb sind nicht gemessen.
 Die Hardware ist nicht mit dieser Buildumgebung verbunden.
 `main`, `neobeta`, `newbeta` und `testneobeta` bleiben unveraendert.
@@ -241,6 +243,45 @@ WLAN zuletzt. Erfolg erst nach Ruecklesevergleich, nicht bereits nach
 Websocket-Versand. Nach Verbindungsabbruch kann der Import teilweise
 angewendet sein: neu verbinden/pruefen und ggf. erneut importieren.
 Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
+
+## flat.29: eine Darstellungsseite, Schrift nach Eintraegen, neue Startbilder, Loeschen sichtbar
+
+- **Genau eine Seite "Windprognose & Fluggelände".** Die vom Nutzer
+  freigegebene Dreitagesdarstellung (drei Tagesspalten HEUTE/MORGEN/
+  UEBERMORGEN mit Wochentag und Datum, je drei Zeitbaender FRUEH 08:00,
+  MITTAG 12:00, ABEND 18:00) ist jetzt die einzige Darstellung - die
+  Tages- und Teilseiten von flat.28 entfallen ersatzlos, manuell wie
+  automatisch. Die Seite hat einen eigenen weissen Kopf (Titel, Station,
+  Prognosestand, Einheit `Wind/Böe km/h`) und **keinerlei erklaernden
+  Fusstext** mehr.
+- **Schriftgroesse richtet sich nach den Eintraegen.** Bis zwei Treffer im
+  vollsten Band: grosse Zeilen (50 px) mit grossem Kompass; drei Treffer:
+  34-px-Zeilen; vier Treffer: 25-px-Zeilen mit kleiner Schrift - so passen
+  **bis zu vier Gelaende pro Zeitband**. Einzelne Namen steigen bei
+  Platzmangel erst auf die mittlere, dann auf die kleine Schrift um, bevor
+  glyphengenau mit `..` gekuerzt wird; die Entfernung in km bleibt immer
+  vollstaendig. Passen mehr Gelaende als physisch moeglich, zeigt das Band
+  die **naechstgelegenen bis zur maximalen Fuellung** (deterministisch nach
+  ungerundeter Entfernung, Favoriten und Umkreisgelaende gemeinsam
+  sortiert) und nennt die uebrigen als `+N` im Bandkopf. Jede Stunde
+  filtert weiterhin mit ihren eigenen Richtungs-/Wind-/Boeenwerten.
+- **Neue Startbilder, Wahl nur nach HEUTE.** Das Fuenf-Sekunden-Intro beim
+  Betreten des Bereichs zeigt das neue freigegebene Startfoto; wurden alle
+  drei Stunden von heute mit gueltigen Daten gegen die Grenzen geprueft und
+  passt kein Gelaende, stattdessen das freigegebene Bild eines sitzenden
+  Piloten mit Gleitschirmrucksack (`launch_sites_nomatch_image.inc`).
+  Morgen/uebermorgen beeinflussen die Wahl nicht; fehlende, veraltete oder
+  unvollstaendige Daten zeigen nie das Sitz-Bild. Ablauf (einmal pro
+  Betreten, kein Neuzeigen bei Datenupdates, ntfy/Werbung behalten Vorrang)
+  unveraendert.
+- **Loeschen eingebauter Gelaende jetzt auffindbar.** Jede Zeile der
+  Umkreisliste **"Gelände im Umkreis"** traegt nun wie Suche und Favoriten
+  einen **Bearbeiten**-Knopf, der das Gelaende - angehakt oder nicht -
+  direkt im Editor oeffnet; dort steht der jetzt rot markierte Knopf
+  **Gelände löschen** mit namentlicher Rueckfrage. Backend (Tombstones,
+  stabile IDs, atomares NVS, Export/Import) unveraendert aus flat.28.
+- Keine Aenderung an Funkprotokollen, Radar, Widgets, OGN, DHV-XC, ntfy,
+  Werbebild-Schalter, Backup-Format oder Partitionslayout.
 
 ## flat.28: Gelaende-Editor mit Loeschen, neues Seitenlayout, komplette Sicherung
 
@@ -674,12 +715,16 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.28-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
-liegt direkt im Repository unter `firmware/usb/`. Es enthaelt den neuen
+Das fertig gebaute [USB-Testimage flat.29-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+liegt direkt im Repository unter `firmware/usb/`. Es enthaelt die
+**einzige feste Dreitagesseite** der E-Paper-Anzeige
+**Windprognose & Fluggelände** (Schriftgroesse nach Eintraegen, bis vier
+Gelaende je Zeitband, naechstgelegene zuerst mit `+N`, Kompassring und
+exakt-gradgenauem Windpfeil, kein Fusstext), die **neuen Startbilder**
+(Startfoto bzw. sitzender Pilot, Wahl nur nach HEUTE), das direkt aus der
+Umkreisliste erreichbare **Gelaende-Loeschen**, weiterhin den
 **Gelaende-Editor** (bearbeiten, anlegen, loeschen - persistent im NVS),
-das neue dreispaltige Seitenlayout der E-Paper-Seite
-**Windprognose & Fluggelände** mit Zeitbaendern, Kompassring und
-exakt-gradgenauem Windpfeil, die um den Gelaende-Datenbestand erweiterte
+die um den Gelaende-Datenbestand erweiterte
 Konfigurationssicherung, dazu die
 Fluggelaende-Datenbank aus der DHV-CSV samt fuenfsekuendigem Startbild, den
 Einstellungsbereich **Fluggelände** (Umkreis, Gelaendeauswahl, Namenssuche,
@@ -704,10 +749,11 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.28-testneobeta2** im
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.29-testneobeta2** im
 GitHub-Actions-Workflow des Repositories gebaut.
-Quellstand des mitgelieferten Images: `da8dc0a` (flat.28; zuvor flat.27:
-`572d536`, flat.26: `868d83a`);
+Quellstand des mitgelieferten Images: wird mit dem Publikationscommit
+eingetragen (flat.29; zuvor flat.28: `da8dc0a`, flat.27:
+`572d536`);
 der folgende Publikationscommit enthaelt nur Image, Pruefsumme und diese
 Angaben.
 Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,

@@ -775,7 +775,9 @@ XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
 *Beispielwerte zur Darstellung, keine echten Gelaende-Empfehlungen.*
 
 **Neu seit flat.27-testneobeta2, Darstellung und Gelaende-Editor neu in
-flat.28.** Die Station traegt eine fest eingebaute Gelaendeliste aus der
+flat.28, eine einzige feste Darstellungsseite, neue Startbilder und
+Loeschen direkt aus der Umkreisliste seit flat.29.** Die Station traegt
+eine fest eingebaute Gelaendeliste aus der
 DHV-Garmin-CSV in sich: 982 Gleitschirmgelaende
 (551 Hangstartplaetze, 431 Schleppgelaende; Landeplaetze und reine
 Drachengelaende sind aussortiert) mit Name, Koordinaten und zugelassenen
@@ -788,34 +790,46 @@ Wetterbericht) fuer heute, morgen und uebermorgen mit den Startrichtungen
 der beobachteten Gelaende.
 
 Beim Aufruf der Seite - automatisch wie von Hand - zeigt das Display zuerst
-**fuenf Sekunden lang ein Startbild** (Pilot beim Hangstart), danach die
-eigentliche Seite. Das Startbild kommt nur beim Betreten des Bereichs, nicht
-bei jedem Tages- oder Teilseitenwechsel. ntfy-Nachrichten und das Werbebild
-behalten ihren Vorrang; Tastenklicks waehrend des Startbilds gehen nicht
-verloren.
+**fuenf Sekunden lang ein Startbild**, danach die eigentliche Seite. Welches
+Bild erscheint, entscheidet **ausschliesslich der heutige Tag**: Passt heute
+zu irgendeiner der drei Stunden ein beobachtetes Gelaende, kommt das Foto
+eines startenden Piloten; wurden alle drei Stunden von heute mit gueltigen
+Winddaten gegen die eingestellten Grenzen geprueft und passt trotzdem kein
+Gelaende, sitzt stattdessen ein Pilot mit Gleitschirmrucksack am Startplatz.
+Morgen und uebermorgen beeinflussen die Bildwahl nicht. **Fehlende oder
+veraltete Wetterdaten zeigen nie das Sitz-Bild** - sie taeuschen keinen
+schlechten Flugtag vor, die normale Fehler- bzw. Hinweisanzeige bleibt. Das
+Startbild kommt nur beim Betreten des Bereichs, nicht bei jeder
+Datenaktualisierung. ntfy-Nachrichten und das Werbebild behalten ihren
+Vorrang; Tastenklicks waehrend des Startbilds gehen nicht verloren.
 
 Die Seite ist wie ein Wetterbericht aufgebaut: **drei Tagesspalten**
-(HEUTE links, MORGEN mittig, UEBERMORGEN rechts) mit je **drei
-Zeitbaendern** (FRUEH 8 Uhr oben, MITTAG 12 Uhr mittig, ABEND 18 Uhr
-unten). Jedes Band nennt im Kopf die gemeldete Windrichtung und
+(HEUTE links, MORGEN mittig, UEBERMORGEN rechts, jeweils mit Wochentag und
+Datum) mit je **drei Zeitbaendern** (FRUEH 8 Uhr oben, MITTAG 12 Uhr mittig,
+ABEND 18 Uhr unten). Jedes Band nennt im Kopf die gemeldete Windrichtung und
 `Mittel/Boee` in km/h der jeweiligen Stunde (z. B. `aus S 18/30`).
 Darunter stehen die zur Stunde passenden Gelaende, **nach Entfernung
-sortiert - das naechste zur Station zuerst**: Name fett, direkt dahinter
-die tatsaechliche Entfernung in km (Favoriten mit `*`). Links davon zeigt
-ein **Kompassring** den zugelassenen Startsektor des Gelaendes
-(Norden fest oben, Osten rechts); ein **duenner Pfeil ganz aussen** auf der
-Seite, **aus der der Wind kommt**, endet mit der Spitze am Ring und zeigt
-nach innen. Der Pfeil folgt dem **exakten Gradwert der Prognose**, nicht
-gerundeten Himmelsrichtungen. Buchstaben am Ring gibt es bewusst keine.
+sortiert - das naechste zur Station zuerst**: Name, direkt dahinter die
+tatsaechliche Entfernung in km. Rechts zeigt ein **Kompassring** den
+zugelassenen Startsektor des Gelaendes (Norden fest oben, Osten rechts);
+ein **duenner Pfeil ganz aussen** auf der Seite, **aus der der Wind kommt**,
+endet mit der Spitze am Ring und zeigt nach innen. Der Pfeil folgt dem
+**exakten Gradwert der Prognose**, nicht gerundeten Himmelsrichtungen.
+Buchstaben am Ring gibt es bewusst keine.
 
-![Beispiel: Tages-Teilseite mit vielen Treffern](images/bedienung-fluggelaende-tag.png)
+![Beispiel: dieselbe Seite mit wenigen Treffern und grosser Schrift](images/bedienung-fluggelaende-wenig.png)
 
-Passen nicht alle Treffer in die Uebersicht, bekommt **jeder Tag eine eigene
-Seite** in voller Breite mit denselben drei Zeitbaendern; reicht auch das
-nicht, folgen klar nummerierte Teilseiten (`Teil 1/2` usw.). **Jedes
-passende Gelaende erscheint** - nichts wird stillschweigend abgeschnitten.
-Stunden ohne Treffer nennen den Grund (keine passende Startrichtung,
-Wind/Boeen zu stark, keine Winddaten, Windgrenzen einstellen usw.).
+Es gibt **genau diese eine Seite** - keine Tages- oder Teilseiten. Die
+Schriftgroesse richtet sich nach den Eintraegen: Bis zwei Treffer pro Band
+bleiben Zeilen und Kompass gross, bei drei und vier Treffern ruecken die
+Zeilen enger zusammen und die Schrift wird kleiner, sodass **bis zu vier
+Gelaende in einem Band** Platz finden. Auch einzelne Namen werden notfalls
+kleiner geschrieben statt abgeschnitten; erst ueberlange Namen enden mit
+`..`, die Entfernung bleibt immer vollstaendig. Passen mehr als vier
+Gelaende in eine Stunde, zeigt das Band **nur die naechstgelegenen** bis
+zur maximalen Fuellung und nennt die uebrigen im Kopf als `+N`. Stunden
+ohne Treffer nennen den Grund (keine passende Startrichtung, Wind/Boeen zu
+stark, keine Winddaten, Windgrenzen einstellen usw.).
 
 Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 **Fluggelände** direkt unter den Displayeinstellungen:
@@ -842,7 +856,9 @@ Die Karte **Fluggelände** enthaelt einen Editor fuer den wirksamen
 Datenbestand:
 
 - **Bearbeiten:** Jedes Gelaende (auch jedes der 982 eingebauten) laesst
-  sich ueber die Umkreisliste oder die Namenssuche oeffnen und vollstaendig
+  sich ueber den Knopf **Bearbeiten** direkt an jeder Zeile der
+  Umkreisliste, der Namenssuche und der Favoritenliste oeffnen -
+  unabhaengig davon, ob es angehakt ist - und vollstaendig
   aendern: Name (UTF-8 mit Umlauten), Breite/Laenge, Art (Hangstart oder
   Schleppgelaende) und die zugelassenen Startrichtungen. Die Gelaende-ID
   bleibt dabei immer erhalten - Haken, Favoriten und Sicherungen zeigen
@@ -854,8 +870,9 @@ Datenbestand:
   Beobachtung und Prognoseabgleich behandeln sie wie eingebaute Gelaende.
   Beobachtet wird auch ein neues Gelaende erst nach ausdruecklichem
   Anhaken.
-- **Loeschen:** Der Knopf **Loeschen** im Editor entfernt das Gelaende nach
-  einer Rueckfrage, die das Gelaende beim Namen nennt, dauerhaft aus dem
+- **Loeschen:** Der rote Knopf **Gelaende loeschen** im Editor entfernt das
+  Gelaende nach einer Rueckfrage, die das Gelaende beim Namen nennt,
+  dauerhaft aus dem
   wirksamen Datenbestand - es verschwindet sofort aus Suche, Umkreisliste,
   Beobachtung, Favoriten und von der Displayseite. Bei eingebauten
   Gelaenden bleibt die Basisdatenbank im Flash unveraendert; gespeichert

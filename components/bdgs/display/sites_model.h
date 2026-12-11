@@ -221,26 +221,24 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
 // stale flag makes forecast expiry invalidate even without a fresh fetch.
 uint32_t sitesForecastFingerprint(const Forecast& forecast);
 
-// --- page planning -----------------------------------------------------------
-// The compact overview shows the weather-report style 3 day columns with the
-// three time bands; when any band holds more matches than fit there, one
-// full-width page per forecast day is used instead, with additional part
-// pages ("Teil x/y") when even a day page overflows.
-constexpr int SITES_OVERVIEW_BAND_ROWS = 2;  // per day column and time band
-constexpr int SITES_DAYPAGE_BAND_ROWS = 6;   // per time band of a day page (3 columns x 2)
+// --- single page ---------------------------------------------------------------
+// The section is exactly ONE page: the weather-report style 3 day columns with
+// the three time bands. There are no additional day or part pages; a fuller
+// band shrinks its rows (and their font/compass) down to a legible minimum and
+// then shows only the nearest sites that physically fit. The rows of a day are
+// already nearest-first, so the first matches of a band are the closest ones.
+constexpr int SITES_BAND_ROWS_MAX = 4;  // densest legible grid per time band
 
 int sitesSlotRows(const SitesDay& day, int slot);  // rows matching this time band
-bool sitesOverviewFits(const SitesView& view);
-int sitesDayParts(const SitesDay& day);            // >= 1 part pages for one day
-int sitesPageCount(const SitesView& view);         // panel subpages of the section
+int sitesMaxBandRows(const SitesView& view);       // fullest of the nine bands
+int sitesPageCount(const SitesView& view);         // always 1: single fixed page
 
-struct SitesPagePlan {
-  bool overview = true;
-  int day = 0;    // day page: forecast day 0..2
-  int part = 0;   // day page: 0-based part
-  int parts = 1;  // day page: parts of this day
-};
-SitesPagePlan sitesPagePlan(const SitesView& view, int subpage);
+// Intro image choice, decided by TODAY only (tomorrow and the day after never
+// influence it): true when today's three forecast hours were all validly
+// assessed against the configured limits and no watched site matched any of
+// them. Missing/invalid wind or gust data, missing limits, a stale or absent
+// forecast and guidance states never pretend a bad flying day.
+bool sitesTodayAssessedNoMatch(const SitesView& view);
 
 // UTF-8 safe bounded copy (never cuts inside a multi-byte sequence).
 void siteCopyName(char* output, size_t capacity, const char* name);

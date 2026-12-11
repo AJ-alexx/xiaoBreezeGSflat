@@ -212,6 +212,12 @@ static_assert(sizeof(kAdvertisingImage) == 48000,
 #include "launch_sites_intro_image.inc"
 static_assert(sizeof(kLaunchSitesIntroImage) == 48000,
               "Launch-sites intro must cover the full 800x480 framebuffer.");
+// Alternative intro when TODAY was fully assessed against the configured
+// limits and no watched site matches any of its three hours: a pilot sitting
+// it out. Missing or invalid weather data never selects this image.
+#include "launch_sites_nomatch_image.inc"
+static_assert(sizeof(kLaunchSitesNoMatchImage) == 48000,
+              "Launch-sites no-match intro must cover the full 800x480 framebuffer.");
 
 static uint32_t advertisingIntervalMs(const flat::Snapshot& frame) {
   return std::max(10u, unsigned(frame.config.widgets.intervalSeconds)) * 1000u;
@@ -340,7 +346,11 @@ static void runPanel(void*) {
       if (!initialized) initialized = flat_epaper_init();
       bool shown = initialized;
       if (shown) {
-        memcpy(pixels, kLaunchSitesIntroImage, sizeof(kLaunchSitesIntroImage));
+        // Image choice by TODAY only: a fully assessed day without any match
+        // shows the sitting pilot; otherwise (including missing or invalid
+        // data, which never fakes a bad day) the launch photo.
+        memcpy(pixels, flat::sitesTodayAssessedNoMatch(frame.sites) ?
+                   kLaunchSitesNoMatchImage : kLaunchSitesIntroImage, 48000);
         shown = flat_epaper_present(pixels, true);
       }
       esp_pm_lock_release(awake);

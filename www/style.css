@@ -482,7 +482,7 @@ button, .btn {
 button:hover:not(:disabled) { border-color: var(--faint); }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.danger { color: var(--bad); }
+button.danger { color: var(--bad); border-color: var(--bad); font-weight: 600; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
 
 .savebar {
