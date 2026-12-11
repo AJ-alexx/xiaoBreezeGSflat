@@ -72,7 +72,8 @@ async function main() {
     sleepOffTime:'21:30',sleepOnTime:'06:15',sendAPRS:true,sendBreezedude:true,
     receiveFanet:true,receiveFlarm:true,receiveAdsl:true,sendDiagnostics:true,remoteConfig:true,
     sta_ssid:'Testnetz',sta_password:'test-only-password',ap_ssid:'XIAO-Test',ap_password:'example-only',
-    keepAP:false,apAutoOff:true,ntfyEnabled:true,ntfyServer:'https://ntfy.sh',ntfyTopic:'test-only',
+    keepAP:false,apAutoOff:true,showAdvertising:1,
+    ntfyEnabled:true,ntfyServer:'https://ntfy.sh',ntfyTopic:'test-only',
     ntfyToken:'test-only-token'});
   DISPLAY_FIELDS.forEach(f => { c[f] = true; });
   Object.assign(c, {displayBackground:'alternating',forecastView:1,displayClock:true,
