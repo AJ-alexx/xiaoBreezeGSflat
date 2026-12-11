@@ -751,9 +751,8 @@ Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
 mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.29-testneobeta2** im
 GitHub-Actions-Workflow des Repositories gebaut.
-Quellstand des mitgelieferten Images: wird mit dem Publikationscommit
-eingetragen (flat.29; zuvor flat.28: `da8dc0a`, flat.27:
-`572d536`);
+Quellstand des mitgelieferten Images: `b4961a3` (flat.29; zuvor flat.28:
+`da8dc0a`, flat.27: `572d536`);
 der folgende Publikationscommit enthaelt nur Image, Pruefsumme und diese
 Angaben.
 Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
