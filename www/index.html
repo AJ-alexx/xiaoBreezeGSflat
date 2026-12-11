@@ -595,6 +595,67 @@
       <div class="btn-row display-actions"><button type="button" class="primary" id="saveDisplayBtn">Display speichern</button></div>
     </div>
 
+    <div class="card sites-card">
+      <div class="card-head"><h2>Fluggelände</h2></div>
+      <p class="hint">Eigene Displayseite «Windprognose &amp; Fluggelände»: vergleicht die gemeldete
+        Windrichtung und Windstärke der Stationsprognose (heute / morgen / übermorgen, 8/12/18 Uhr)
+        mit den Startrichtungen der angehakten Gelände aus der DHV-Geländedatenbank.
+        Regionale Stationsprognose, keine Flugwetterberatung und keine Flugfreigabe.</p>
+      <p class="hint" id="sitesStatus"></p>
+      <label class="check">
+        <input type="checkbox" id="sitesEnabled">
+        <span class="text">Fluggelände-Seite anzeigen<small>Erscheint im Seitenwechsel des Displays nach DHV-XC. Mit Fluggelände speichern übernehmen.</small></span>
+      </label>
+      <div class="form-grid">
+        <div class="field"><label for="sitesRadius">Umkreis (km)</label>
+          <input type="number" id="sitesRadius" min="5" max="100" step="1" value="30" autocomplete="off">
+          <small>5 bis 100 km um die Stationskoordinaten; Vorgabe 30 km. Bestimmt die Auswahlliste und welche angehakten Gelände beobachtet werden.</small></div>
+        <div class="field"><label for="sitesMinWind">Minimale Windstärke (km/h)</label>
+          <input type="number" id="sitesMinWind" min="0" max="300" step="1" placeholder="nicht gesetzt" autocomplete="off">
+          <small>Gemeldeter Grundwind unter diesem Wert: Stunde wird nicht vorgeschlagen.</small></div>
+        <div class="field"><label for="sitesMaxWind">Maximale Windstärke (km/h)</label>
+          <input type="number" id="sitesMaxWind" min="0" max="300" step="1" placeholder="nicht gesetzt" autocomplete="off">
+          <small>Gemeldeter Grundwind über diesem Wert: «Wind/Böen zu stark».</small></div>
+        <div class="field"><label for="sitesMaxGust">Maximale Böe (km/h)</label>
+          <input type="number" id="sitesMaxGust" min="0" max="300" step="1" placeholder="nicht gesetzt" autocomplete="off">
+          <small>Gemeldete Böe über diesem Wert: keine Empfehlung. Fehlende Böenwerte zählen nie als null.</small></div>
+      </div>
+      <p class="hint">Ohne gesetzte Windgrenzen zeigt die Seite «Windgrenzen einstellen» und schlägt
+        keine Gelände vor. Alle drei Werte zusammen eintragen und speichern. Die Grenzen gelten
+        allgemein, nicht je Gelände.</p>
+      <details class="settings-group" name="sites-settings" id="sitesNearbyDetails">
+        <summary><strong>Gelände im Umkreis</strong><span id="sitesNearbyCount" class="settings-count"></span></summary>
+        <div class="settings-content">
+          <p class="hint">Alle Gelände der Datenbank im eingestellten Umkreis, nach Entfernung sortiert
+            (das nächste zuerst). Nur angehakte Gelände werden beobachtet; zunächst ist keines angehakt.
+            Neue Gelände nach einem Datenbank-Update bleiben abgehakt.</p>
+          <div id="sitesNearbyList"><p class="hint">Liste wird geladen …</p></div>
+          <div class="btn-row"><button type="button" id="sitesNearbyMoreBtn" hidden>Weitere Gelände laden</button></div>
+          <button type="button" class="settings-close" data-close-settings>Umkreis schliessen</button>
+        </div>
+      </details>
+      <details class="settings-group" name="sites-settings" id="sitesFavoritesDetails">
+        <summary><strong>Favoriten ausserhalb des Umkreises</strong><span id="sitesFavoriteCount" class="settings-count"></span></summary>
+        <div class="settings-content">
+          <p class="hint">Bis zu 24 beliebte Startplätze aus derselben Datenbank, die unabhängig von der
+            Entfernung beobachtet werden. Suche nach Namensteil (mindestens zwei Zeichen).</p>
+          <div class="form-grid">
+            <div class="field"><label for="sitesSearchInput">Fluggelände nach Namen suchen</label>
+              <input type="text" id="sitesSearchInput" maxlength="40" placeholder="z.B. Brauneck" autocomplete="off">
+              <small>Namensteil genügt; Gross-/Kleinschreibung und Umlaute (Müller = Mueller) sind egal.
+                Ergebnisse nach Entfernung sortiert; «Hinzufügen» setzt den Favoriten. Nur Gelände aus der
+                geladenen Datenbank sind wählbar - freie Texte legen nichts an.</small></div>
+          </div>
+          <div class="btn-row"><button type="button" id="sitesSearchBtn">Suchen</button></div>
+          <div id="sitesSearchResults"></div>
+          <div class="section-title">Ausgewählte Favoriten</div>
+          <div id="sitesFavoritesList"><p class="hint">Keine Favoriten ausgewählt.</p></div>
+          <button type="button" class="settings-close" data-close-settings>Favoriten schliessen</button>
+        </div>
+      </details>
+      <div class="btn-row display-actions"><button type="button" class="primary" id="saveSitesBtn">Fluggelände speichern</button></div>
+    </div>
+
     <div class="card">
       <div class="card-head"><h2>DHV-XC</h2></div>
       <p class="hint">Mein Verein: ein oder zwei Vereine. Je Verein zeigt das E-Paper auf eigenen Seiten die

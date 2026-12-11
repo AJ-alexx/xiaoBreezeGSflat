@@ -445,9 +445,119 @@ static void checkDhvPages(const char* examples) {
   assert(empty != refused && !rows(empty) && ink(empty, 0, 180, 800, 60) > 1500);
 }
 
+// "Windprognose & Fluggelände": fixture view only, no real forecast or site.
+static void checkSitesRender(const char* examples) {
+  flat::Snapshot frame;
+  frame.config.widgets.forecast = false;
+  strcpy(frame.station, "BEISPIEL");
+  strcpy(frame.updated, "BEISPIEL");
+  flat::SitesView& view = frame.sites;
+  view.enabled = true;
+  frame.manualPage = 0;
+  const int pages = flat::displayPage(frame).pages;
+  int sitesIndex = -1;
+  for (int i = 0; i < pages && sitesIndex < 0; ++i) {
+    frame.manualPage = i;
+    if (flat::displayPage(frame).kind == flat::DisplayPageKind::Sites) sitesIndex = i;
+  }
+  assert(sitesIndex >= 0);
+  frame.manualPage = sitesIndex;
+  const auto shows = [](const Pixels& pixels, int x, int y, int scale, const char* cp437) {
+    Pixels expected;
+    PanelCanvas panel(expected.data());
+    panel.fillScreen(0xFFFF);
+    panel.cp437(true);
+    panel.setTextColor(0x0000);
+    panel.setTextSize(scale);
+    panel.setCursor(x, y);
+    panel.print(cp437);
+    return sameArea(pixels, expected, x, y, int(strlen(cp437))*6*scale, 8*scale);
+  };
+
+  // Guidance before data: station first, then the empty selection.
+  const Pixels noStation = image(frame);
+  assert(ink(noStation, 0, 0, 800, 54) > 2000);  // heading bar present
+  view.stationValid = true;
+  const Pixels unselected = image(frame);
+  assert(unselected != noStation);
+  assert(shows(unselected, 35, 266, 1,
+               "WLAN-Einstellungen: unter Fluggel\204nde die Gel\204nde ankreuzen,"));
+
+  // Three day bands from a fully populated fixture view.
+  view.limitsConfigured = true;
+  view.radiusKm = 30;
+  view.watched = 3;
+  view.unknownDirection = 1;
+  view.forecastAvailable = true;
+  std::tm stamp = {};
+  stamp.tm_year = 126;
+  stamp.tm_mon = 6;
+  stamp.tm_mday = 12;
+  stamp.tm_hour = 6;
+  view.forecastFetchedAt = timegm(&stamp);
+  for (int day = 0; day < 3; ++day) {
+    flat::SitesDay& data = view.days[day];
+    snprintf(data.date, sizeof(data.date), "2026-07-%02d", 12+day);
+    for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) {
+      data.slots[slot].valid = true;
+      data.slots[slot].hasGust = true;
+      data.slots[slot].direction = 180;
+      data.slots[slot].speed = 18;
+      data.slots[slot].gust = 30;
+      data.slots[slot].state = flat::SlotState::Eligible;
+    }
+  }
+  flat::SitesDay& today = view.days[0];
+  today.matched = 3;
+  today.rowCount = 2;
+  today.rows[0] = {"Hangwiese S\u00fcd", 3.4f, 0x0100, flat::SITE_SLOPE, false, 0x7};
+  today.rows[1] = {"Winde Nord", 12.0f, 0xFFFF, flat::SITE_TOWING, true, 0x1};
+  view.days[2].rowCount = 0;
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot)
+    view.days[2].slots[slot].state = flat::SlotState::GustHigh;
+  const Pixels full = image(frame);
+  assert(full != unselected);
+  assert(shows(full, 12, 60, 1, "Umkreis 30 km | 3 Gel\204nde beobachtet | 1 ohne Richtungsangabe"));
+  assert(shows(full, 12, 94, 2, "3.4"));
+  assert(shows(full, 84, 94, 2, "Hangstart"));
+  assert(shows(full, 204, 94, 2, "Hangwiese S\201d"));
+  assert(shows(full, 84, 112, 2, "Schlepp"));
+  assert(shows(full, 204, 112, 2, "*Winde Nord"));          // favorite marker
+  assert(shows(full, 462, 112, 2, "alle"));                 // 0xFFFF directions
+  assert(shows(full, 12, 130, 1, "+1 weitere Gel\204nde im Umkreis passend"));
+  assert(shows(full, 12, 360, 2, "Wind/B\224en zu stark")); // day 3, gusts over limit
+  assert(shows(full, 14, 470, 1, "Stationsprognose (DWD/Open-Meteo) | "
+               "regionaler Richtungs-/Staerkevergleich | keine Flugfreigabe"));
+  // The day bands are inverted headers with the slot summaries.
+  for (int day = 0; day < 3; ++day) assert(ink(full, 0, 74+day*130, 800, 14) > 8000);
+
+  // A renamed row changes the name column only, not the distance column.
+  today.rows[0].name = "Felskante Ost";
+  const Pixels renamed = image(frame);
+  assert(!sameArea(full, renamed, 204, 92, 252, 20));
+  assert(sameArea(full, renamed, 12, 92, 60, 20));
+  today.rows[0].name = "Hangwiese S\u00fcd";
+
+  // Unconfigured limits and a stale forecast each say so instead of matching.
+  view.limitsConfigured = false;
+  assert(shows(image(frame), 12, 360, 2, "Windgrenzen einstellen (WLAN: Fluggel\204nde)"));
+  view.limitsConfigured = true;
+  view.forecastStale = true;
+  assert(shows(image(frame), 12, 360, 2, "Prognose veraltet - keine Auswertung"));
+  view.forecastStale = false;
+
+  if (examples) {
+    std::ofstream output(std::string(examples)+"/bedienung-fluggelaende.pbm", std::ios::binary);
+    output << "P4\n800 480\n";
+    for (uint8_t byte : full) output.put(static_cast<char>(~byte));
+    assert(output.good());
+  }
+}
+
 int main(int argc, char** argv) {
   checkRefreshSignature();
   checkDhvPages(argc > 1 ? argv[1] : nullptr);
+  checkSitesRender(argc > 1 ? argv[1] : nullptr);
   checkPageBackground();
   checkReceptionHeaders();
   {

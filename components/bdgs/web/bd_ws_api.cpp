@@ -17,7 +17,9 @@
 #include "bd_repeat.h"
 #include "bd_state.h"
 #include "display_gs.h"
+#include "display_model.h"
 #include "dhv.h"
+#include "sites.h"
 #include "bd_storage.h"
 #include "bd_web.h"
 #include "esp_chip_info.h"
@@ -675,6 +677,12 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     resp["authRequired"] = bd_auth_required();
     displayReadSettings(resp);
     dhvReadSettings(resp);
+    {
+      settings_lock();
+      const double latitude = settings.latitude, longitude = settings.longitude;
+      settings_unlock();
+      sitesReadSettings(resp, latitude, longitude, flat::validPosition(latitude, longitude));
+    }
     ntfyReadSettings(resp, allowed);
     reply(fd, resp);
     bd_ws_send(fd, bd_fwupdate_channels_json());
@@ -749,6 +757,55 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     JsonDocument response;
     response["type"] = "dhv_status";
     dhvReadStatus(response);
+    reply(fd, response);
+  }
+
+  else if (strcmp(cmd, "save_sites") == 0) {
+    char error[160] = {};
+    JsonDocument response;
+    const bool saved = sitesSaveSettings(doc.as<JsonVariantConst>(), error, sizeof(error));
+    if (!saved) response["error"] = error;
+    else {
+      displaySitesChanged();
+      response["type"] = "sites_config";
+      response["msg"] = "Fluggelaende-Einstellungen gespeichert";
+      settings_lock();
+      const double latitude = settings.latitude, longitude = settings.longitude;
+      settings_unlock();
+      sitesReadSettings(response, latitude, longitude, flat::validPosition(latitude, longitude));
+    }
+    reply(fd, response);
+    save_result(fd, doc, saved, saved ? nullptr : error);
+  }
+
+  // Read-only: database sites around the station for the checkbox list.
+  else if (strcmp(cmd, "sites_nearby") == 0) {
+    JsonDocument response;
+    response["type"] = "sites_nearby";
+    settings_lock();
+    const double latitude = settings.latitude, longitude = settings.longitude;
+    settings_unlock();
+    sitesNearby(doc.as<JsonVariantConst>(), response, latitude, longitude,
+                flat::validPosition(latitude, longitude));
+    reply(fd, response);
+  }
+
+  // Read-only: name search over the whole database for favorites.
+  else if (strcmp(cmd, "sites_search") == 0) {
+    JsonDocument response;
+    response["type"] = "sites_search";
+    settings_lock();
+    const double latitude = settings.latitude, longitude = settings.longitude;
+    settings_unlock();
+    sitesSearch(doc.as<JsonVariantConst>(), response, latitude, longitude,
+                flat::validPosition(latitude, longitude));
+    reply(fd, response);
+  }
+
+  else if (strcmp(cmd, "sites_status") == 0) {
+    JsonDocument response;
+    response["type"] = "sites_status";
+    sitesReadStatus(response);
     reply(fd, response);
   }
 

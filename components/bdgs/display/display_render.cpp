@@ -1175,6 +1175,112 @@ static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage&
   }
 }
 
+// "Windprognose & Fluggelände": the reported wind of one forecast hour, e.g.
+// "8h SW 15 B25" (B = Böe); "!" marks hours outside the configured limits.
+static void sitesSlotText(const SitesSlot& slot, int hour, char* out, size_t size) {
+  if (!slot.valid) { snprintf(out, size, "%dh --", hour); return; }
+  char gust[16];
+  if (slot.hasGust) snprintf(gust, sizeof(gust), " B%.0f", double(slot.gust));
+  else snprintf(gust, sizeof(gust), " B?");
+  snprintf(out, size, "%dh %s %.0f%s%s", hour,
+           siteSectorName(siteWindSector(slot.direction)), double(slot.speed), gust,
+           slot.state == SlotState::Eligible ? "" : "!");
+}
+
+// Why a day band has no recommendation rows; empty when rows exist.
+static const char* sitesDayMessage(const SitesView& view, const SitesDay& day) {
+  if (day.rowCount) return "";
+  if (!view.forecastAvailable) return "Keine Wetterprognose verf\u00fcgbar";
+  if (view.forecastStale) return "Prognose veraltet - keine Auswertung";
+  if (!view.limitsConfigured) return "Windgrenzen einstellen (WLAN: Fluggel\u00e4nde)";
+  bool valid = false, eligible = false, strong = false, weak = false, gustless = false;
+  for (const auto& slot : day.slots) {
+    valid = valid || slot.valid;
+    eligible = eligible || slot.state == SlotState::Eligible;
+    strong = strong || slot.state == SlotState::WindHigh || slot.state == SlotState::GustHigh;
+    weak = weak || slot.state == SlotState::WindLow;
+    gustless = gustless || slot.state == SlotState::GustMissing;
+  }
+  if (!valid) return "Keine Winddaten";
+  if (eligible) return "Keine passende Windrichtung";
+  if (strong) return "Wind/B\u00f6en zu stark";
+  if (weak) return "Wind zu schwach";
+  if (gustless) return "B\u00f6enwert fehlt - keine Auswertung";
+  return "Keine auswertbare Windstunde";
+}
+
+static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot) {
+  const SitesView& view = snapshot.sites;
+  char line[160];
+  if (!view.stationValid) {
+    titleText(g, 35, 241, "Stationsposition fehlt");
+    smallText(g, 35, 266, "Bitte im WLAN Stationsdaten speichern.");
+    return;
+  }
+  if (!view.watched) {
+    titleText(g, 35, 241, "Keine Gel\u00e4nde ausgew\u00e4hlt");
+    smallText(g, 35, 266, "WLAN-Einstellungen: unter Fluggel\u00e4nde die Gel\u00e4nde ankreuzen,");
+    smallText(g, 35, 285, "die beobachtet werden sollen (Umkreis oder Favoriten).");
+    return;
+  }
+  char stand[24] = "unbekannt";
+  struct tm local;
+  const time_t fetched = view.forecastFetchedAt;
+  if (view.forecastAvailable && localtime_r(&fetched, &local))
+    strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
+  snprintf(line, sizeof(line),
+           "Umkreis %u km | %u Gel\u00e4nde beobachtet | %u ohne Richtungsangabe | Prognose Stand %s%s",
+           unsigned(view.radiusKm), unsigned(view.watched), unsigned(view.unknownDirection),
+           stand, view.forecastStale ? " (veraltet)" : "");
+  smallText(g, 12, 60, line, 1);
+  static const char* const kDayNames[3] = {"HEUTE", "MORGEN", "\u00dcBERMORGEN"};
+  for (int day = 0; day < 3; ++day) {
+    const SitesDay& data = view.days[day];
+    const int top = 74 + day*130;
+    g.fillRect(0, top, 800, 14, BLACK);
+    char date[12] = "";
+    if (data.date[0])
+      snprintf(date, sizeof(date), " %.2s.%.2s.", data.date + 8, data.date + 5);
+    char slots[3][24];
+    for (int slot = 0; slot < SITES_SLOTS; ++slot)
+      sitesSlotText(data.slots[slot], FORECAST_PERIOD_HOURS[slot], slots[slot], sizeof(slots[slot]));
+    snprintf(line, sizeof(line), "%s%s  |  %s  |  %s  |  %s", kDayNames[day], date,
+             slots[0], slots[1], slots[2]);
+    fitText(g, 12, top+3, line, 700, 1, WHITE);
+    const char* message = sitesDayMessage(view, data);
+    if (message[0]) {
+      smallText(g, 12, top+26, message, 2);
+      continue;
+    }
+    for (int i = 0; i < data.rowCount; ++i) {
+      const SiteRow& row = data.rows[i];
+      const int y = top + 20 + i*18;
+      snprintf(line, sizeof(line), "%.1f", double(row.km));
+      smallText(g, 12, y, line, 2);
+      smallText(g, 84, y, siteKindText(row.kind), 2);
+      snprintf(line, sizeof(line), "%s%s", row.favorite ? "*" : "", row.name);
+      fitText(g, 204, y, line, 252, 2);
+      char directions[48];
+      siteDirectionsText(row.directions, directions, sizeof(directions));
+      fitText(g, 462, y, directions, 188, 2);
+      char hours[16] = "";
+      for (int slot = 0; slot < SITES_SLOTS; ++slot)
+        if (row.slots & (1u << slot)) {
+          const size_t used = strlen(hours);
+          snprintf(hours + used, sizeof(hours) - used, "%s%d", used ? "/" : "",
+                   FORECAST_PERIOD_HOURS[slot]);
+        }
+      snprintf(line, sizeof(line), "%sh", hours);
+      smallText(g, 656, y, line, 2);
+    }
+    if (data.matched > data.rowCount) {
+      snprintf(line, sizeof(line), "+%u weitere Gel\u00e4nde im Umkreis passend",
+               unsigned(data.matched - data.rowCount));
+      smallText(g, 12, top + 20 + data.rowCount*18, line, 1);
+    }
+  }
+}
+
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
   const WidgetPage page = displayPage(snapshot);
   const bool radarPage = page.kind == DisplayPageKind::Radar;
@@ -1198,6 +1304,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
       page.kind == DisplayPageKind::Clouds ? "Wolkenverteilung" :
       page.kind == DisplayPageKind::Ogn ? "OGN Favoriten" :
       page.kind == DisplayPageKind::Dhv ? "DHV-XC | Mein Verein" :
+      page.kind == DisplayPageKind::Sites ? "Windprognose & Fluggel\u00e4nde" :
       page.kind == DisplayPageKind::Status ? "Stationsuebersicht" :
       snapshot.config.title[0] ? snapshot.config.title : snapshot.station;
   char heading[65];
@@ -1223,7 +1330,9 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   encodedSmallText(g, 526, 13, line, 1, WHITE);
   snprintf(line, sizeof(line), "Stand %s  |  %s", snapshot.updated,
            page.kind == DisplayPageKind::Status ? "MANUELL" :
-           page.kind == DisplayPageKind::Dhv ? "DHV-XC" : forecast || extra ? "Ortszeit" : "NORD OBEN");
+           page.kind == DisplayPageKind::Dhv ? "DHV-XC" :
+           page.kind == DisplayPageKind::Sites ? "Prognose" :
+           forecast || extra ? "Ortszeit" : "NORD OBEN");
   if (reception.radarCount) {
     snprintf(line, sizeof(line), "%d Piloten", reception.radarCount);
     receptionBadge(g, 526, 29, 258, "RADAR", line, true);
@@ -1247,6 +1356,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
     ognList(g, snapshot, false);
   } else if (page.kind == DisplayPageKind::Dhv) {
     dhvPage(g, snapshot, page);
+  } else if (page.kind == DisplayPageKind::Sites) {
+    sitesPage(g, snapshot);
   } else if (page.kind == DisplayPageKind::Status) {
     statusDashboard(g, snapshot);
   } else {
@@ -1263,6 +1374,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
       "DWD / Open-Meteo (CC BY 4.0) | Modelldaten, keine Flugwetterberatung" :
       page.kind == DisplayPageKind::Dhv ?
       "Quelle: DHV-XC (api.dhv.de) | * XC-Schnitt = XC-km / Flugdauer, berechnet; keine Fluggeschwindigkeit | Zeiten wie geliefert" :
+      page.kind == DisplayPageKind::Sites ?
+      "Stationsprognose (DWD/Open-Meteo) | regionaler Richtungs-/Staerkevergleich | keine Flugfreigabe" :
       "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");
 }
 

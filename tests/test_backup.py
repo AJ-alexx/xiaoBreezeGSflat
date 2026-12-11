@@ -86,6 +86,10 @@ async function main() {
     [`widgetMinutes${i}`]:360,[`widgetTimezone${i}`]:'Europe/Berlin'});
   // Example club IDs only; no club is built into the firmware.
   Object.assign(c, {dhvClub1:'12852',dhvLabel1:'Mein Verein',dhvClub2:'-77',dhvLabel2:''});
+  // Example site IDs only; no selection is built into the firmware.
+  Object.assign(c, {sitesEnabled:true,sitesRadius:30,sitesLimitsConfigured:true,
+    sitesMinWind:5,sitesMaxWind:25,sitesMaxGust:40,
+    sitesChecked:[305419896],sitesFavorites:[19088743,2309737967]});
   server = structuredClone(c);
   state.config = structuredClone(c);
   const backup = backupData(c);
@@ -94,6 +98,8 @@ async function main() {
   assert.equal(backup.displayLabel6, 'Pilot 6');
   assert.equal(backup.dhvClub1, '12852');
   assert.equal(backup.dhvClub2, '-77');
+  assert.deepEqual(backup.sitesChecked, [305419896]);
+  assert.deepEqual(backup.sitesFavorites, [19088743,2309737967]);
   assert(!('dhvClub3' in backup));
   // A station that cannot report its club settings must not export "no clubs".
   const unavailable = structuredClone(c);
@@ -101,10 +107,10 @@ async function main() {
   assert.throws(() => backupData(unavailable), /dhvClub1/);
   // Full roundtrip includes every persistent public configuration field.
   await restoreBackup(JSON.parse(JSON.stringify(backup)));
-  assert.deepEqual(savedGroups,['save_settings','save_display','save_dhv','save_ntfy','save_wifi']);
+  assert.deepEqual(savedGroups,['save_settings','save_display','save_dhv','save_sites','save_ntfy','save_wifi']);
   assert($('importStatus').textContent.includes('NVS gespeichert und zurueckgelesen'));
   server = structuredClone(disk); // reboot, then read the configuration again
-  for (const key of BACKUP_FIELDS) assert.equal(server[key],c[key],key);
+  for (const key of BACKUP_FIELDS) assert.deepEqual(server[key],c[key],key);
   assert(sent.every(p => JSON.stringify(p).length < 8192));
   // Old/partial backups preserve all absent newer fields and tokens.
   const legacy = {displayEnabled:false,widgetId1:'w47800',displayFavorite1:'fanet:abc123',
@@ -136,6 +142,13 @@ async function main() {
   // One club alone is a complete configuration; the second can be switched off again.
   await restoreBackup({dhvClub2:'',dhvLabel2:''});
   assert.deepEqual([server.dhvClub1,server.dhvClub2,server.dhvLabel2],['12852','','']);
+  // Partial site backups restore through save_sites and keep absent lists.
+  savedGroups.length=0;
+  await restoreBackup({sitesChecked:[7],sitesRadius:50});
+  assert.deepEqual(savedGroups,['save_sites']);
+  assert.equal(server.sitesRadius,50);
+  assert.deepEqual(server.sitesChecked,[7]);
+  assert.deepEqual(server.sitesFavorites,[19088743,2309737967]);
   await restoreBackup({ntfyTopic:'other-test'});
   assert.equal(server.ntfyToken,'test-only-token');
   await restoreBackup({ntfyToken:''});

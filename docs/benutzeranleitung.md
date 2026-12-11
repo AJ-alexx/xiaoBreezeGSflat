@@ -23,6 +23,7 @@ frei von Flugverkehr ist.
 - [Bis zu zwoelf Wetterstation-Widgets einrichten](#bis-zu-zwoelf-wetterstation-widgets-einrichten)
 - [Seitenwechsel ohne angezeigte Piloten](#seitenwechsel-ohne-angezeigte-piloten)
 - [Wetterbericht lesen](#wetterbericht-lesen)
+- [Windprognose & Fluggelände](#windprognose--fluggelände)
 - [DHV-XC: Fluege des eigenen Vereins](#dhv-xc-fluege-des-eigenen-vereins)
 - [Weitere WLAN-Funktionen](#weitere-wlan-funktionen)
 - [Haeufige Fragen](#haeufige-fragen)
@@ -667,7 +668,8 @@ Sind keine mehr vorhanden, gelten die Einstellungen im Untermenue
 **Seitenwechsel ohne angezeigte Piloten (Sekunden)** bestimmt die
 Anzeigedauer einer Seite: 10-120 Sekunden in 10er-Schritten.
 Die Widgets erscheinen in der Reihenfolge ihrer Eintraege, danach folgen
-gegebenenfalls Wetterbericht und Wolkenverteilung.
+gegebenenfalls Wetterbericht, Wolkenverteilung und - wenn eingeschaltet -
+die Seite **Windprognose & Fluggelände**.
 Alle Wetterseiten werden gemeinsam ein- und ausgeschaltet. Bei nur einer
 eingetragenen Wetterstation ohne Wetterseiten bleibt deren Widget stehen.
 
@@ -765,6 +767,65 @@ Passende Piloten und
 ntfy-Nachrichten behalten ihren bisherigen Vorrang.
 Alle Werte stammen aus offenen Modelldaten, nicht aus DWD-Flugwetterberichten,
 XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
+
+## Windprognose & Fluggelände
+
+![Beispiel: Seite Windprognose & Fluggelände mit Beispieldaten](images/bedienung-fluggelaende.png)
+
+*Beispielwerte zur Darstellung, keine echten Gelaende-Empfehlungen.*
+
+**Neu seit flat.27-testneobeta2.** Die Station traegt eine fest eingebaute
+Gelaendeliste aus der DHV-Garmin-CSV in sich: 982 Gleitschirmgelaende
+(551 Hangstartplaetze, 431 Schleppgelaende; Landeplaetze und reine
+Drachengelaende sind aussortiert) mit Name, Koordinaten und zugelassenen
+Startrichtungen. Die Seite erscheint im Seitenwechsel direkt **nach der
+Wolkenverteilung** und vergleicht die **Stationsprognose** (DWD/Open-Meteo,
+dieselben Daten wie der Wetterbericht) fuer heute, morgen und uebermorgen
+mit den Startrichtungen der beobachteten Gelaende.
+
+Beim Aufruf der Seite - automatisch wie von Hand - zeigt das Display zuerst
+**fuenf Sekunden lang ein Startbild** (Pilot beim Hangstart), danach die
+eigentliche Seite. ntfy-Nachrichten und das Werbebild behalten ihren Vorrang;
+Tastenklicks waehrend des Startbilds gehen nicht verloren.
+
+Jede Tageszeile nennt die gemeldete **Windrichtung, -staerke und Boee** der
+Stunden 8, 12 und 18 Uhr. Darunter stehen die passenden Gelaende, **nach
+Entfernung sortiert - das naechste zuerst, das entfernteste zuletzt**: km,
+Hangstart oder Schlepp, Name (Favoriten mit `*`), Startrichtungen und die
+Stunden, deren Windrichtung passt. Passen nur einzelne Stunden, zaehlt auch
+nur deren Richtung - ein "passender Tag" wird nicht erfunden.
+
+Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
+**Fluggelände** direkt unter den Displayeinstellungen:
+
+- **Seite anzeigen** schaltet die Seite im Wechsel ein oder aus.
+- **Umkreis** (5-100 km, Standard 30 km) bestimmt, welche Gelaende zur
+  Auswahl stehen. Anfangs ist **kein Gelaende angehakt** - beobachtet wird
+  nur, was ausdruecklich angekreuzt wurde.
+- **Favoriten ausserhalb des Umkreises** findet man ueber die
+  **Namenssuche**: Teil des Namens eintippen, echten Datenbanktreffer
+  auswaehlen, uebernehmen. Freitext ohne Treffer legt nie ein neues Gelaende
+  an; "Kein passendes GS-Gelände in der geladenen DHV-Datenbank gefunden"
+  heisst nur, dass der Eintrag in diesem Datenstand fehlt.
+- **Windgrenzen**: minimale und maximale Windstaerke sowie maximale Boee in
+  km/h. Ohne diese Grenzen zeigt die Seite bewusst keine Vorschlaege,
+  sondern "Windgrenzen einstellen" - es gibt keine eingebauten
+  "sicheren" Werte. Meldet die Prognose z. B. 70 km/h bei erlaubten
+  0-40 km/h, erscheint "Wind/Böen zu stark". Stunden ohne Boeenwert werden
+  nie als passend gewertet.
+
+Die Auswahl und die Grenzen wandern mit der Konfigurationssicherung.
+Neue Wetterdaten werden **nicht zusaetzlich abgerufen**; die Seite nutzt die
+ohnehin geladene Stationsprognose und rechnet nur neu, wenn sich dort
+Richtung, Staerke, Boee oder Gueltigkeit aendern.
+
+**Wichtig:** Die Prognose gilt fuer den Stationsort. Wind kann an einem
+100 km entfernten Hang voellig anders wehen; Gebirge und Taeler bildet der
+Vergleich nicht ab. Die Seite ist ein regionaler
+Richtungs- und Staerkevergleich, **keine Flugfreigabe** und kein Ersatz fuer
+Wetterbriefing, Gelaenderegeln und eigene Beurteilung vor Ort. Ob ein
+Gelaende aktuell geoeffnet, genehmigt oder bespielbar ist, weiss die
+Datenbank nicht.
 
 ## DHV-XC: Fluege des eigenen Vereins
 

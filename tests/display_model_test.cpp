@@ -243,9 +243,81 @@ static void checkDhvPages() {
          displayPage(frame).kind == DisplayPageKind::Ogn);
 }
 
+static void checkSitesPages() {
+  // The launch-sites page follows the weather pages (forecast, then clouds).
+  Snapshot frame;
+  frame.config.widgets.slots[0].station = 47800;
+  frame.sites.enabled = true;
+  frame.dhv.pages[0] = 1;
+  frame.config.widgets.clock = true;
+  const DisplayPageKind order[] = {DisplayPageKind::Widgets, DisplayPageKind::Forecast,
+                                   DisplayPageKind::Clouds, DisplayPageKind::Sites,
+                                   DisplayPageKind::Dhv, DisplayPageKind::Clock};
+  for (int step = 0; step < 12; ++step) {
+    frame.elapsedMs = step*30000;
+    const auto page = displayPage(frame);
+    assert(page.pages == 6 && page.kind == order[step%6]);
+  }
+  // Disabled feature: no sites page anywhere in the rotation.
+  frame.sites.enabled = false;
+  for (int step = 0; step < 5; ++step) {
+    frame.elapsedMs = step*30000;
+    assert(displayPage(frame).pages == 5 && displayPage(frame).kind != DisplayPageKind::Sites);
+  }
+  // Without the forecast there are no weather pages; sites moves up like
+  // every optional page, directly after the widgets.
+  frame.sites.enabled = true;
+  frame.config.widgets.forecast = false;
+  frame.elapsedMs = 30000;
+  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+}
+
+static void checkSitesIntro() {
+  static_assert(SITES_INTRO_MS == 5000, "The user chose five seconds.");
+  SitesIntroSplash intro;
+  // Not on the sites page: nothing to show.
+  assert(!intro.update(DisplayPageKind::Forecast, false, 1000) && !intro.onPanel());
+  // Entering the page (manual and automatic paging run through the same
+  // update) starts exactly one intro; it stays due until presented.
+  assert(intro.update(DisplayPageKind::Sites, false, 2000));
+  assert(intro.update(DisplayPageKind::Sites, false, 2500));
+  intro.presented(true, 3000);
+  assert(intro.onPanel());
+  // New snapshots keep it without refreshing; 5 s run from the presentation.
+  assert(intro.update(DisplayPageKind::Sites, false, 7999));
+  assert(!intro.update(DisplayPageKind::Sites, false, 8000));
+  assert(intro.onPanel());  // shown until the ordinary page replaces it
+  intro.presented(false, 8100);
+  // Staying on the page never replays the intro.
+  assert(!intro.update(DisplayPageKind::Sites, false, 9000));
+  assert(!intro.update(DisplayPageKind::Sites, false, 1000000));
+  // Leaving and re-entering shows it again.
+  assert(!intro.update(DisplayPageKind::Clock, false, 1100000));
+  assert(intro.update(DisplayPageKind::Sites, false, 1200000));
+  intro.presented(true, 1201000);
+  // Paging away while the intro is visible ends it immediately, without an
+  // extra wait, and the next entry starts over.
+  assert(!intro.update(DisplayPageKind::Dhv, false, 1202000));
+  intro.presented(false, 1202500);
+  assert(intro.update(DisplayPageKind::Sites, false, 1203000));
+  intro.presented(true, 1204000);
+  assert(!intro.update(DisplayPageKind::Sites, false, 1209000));
+  intro.presented(false, 1209100);
+  // A notice keeps its priority: never covered by the intro, and after the
+  // page was already shown there is no replay once the notice clears.
+  assert(!intro.update(DisplayPageKind::Sites, true, 1210000));
+  assert(!intro.update(DisplayPageKind::Sites, false, 1211000));
+  // Entered while a notice was visible: the intro waits for the notice.
+  assert(!intro.update(DisplayPageKind::Clock, false, 1300000));
+  assert(!intro.update(DisplayPageKind::Sites, true, 1301000));
+  assert(intro.update(DisplayPageKind::Sites, false, 1302000));
+}
+
 int main() {
   checkReceptionNavigation();
   checkDhvPages();
+  checkSitesPages();
+  checkSitesIntro();
   {
     Snapshot frame;
     frame.config.widgets.forecast = false;

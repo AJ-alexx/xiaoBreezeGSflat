@@ -8,6 +8,7 @@
 #include "ogn_model.h"
 #include "map_model.h"
 #include "dhv_model.h"
+#include "sites_model.h"
 
 namespace flat {
 
@@ -154,6 +155,7 @@ struct Snapshot {
   WidgetImage widgets[MAX_WIDGETS];
   MapImage map;
   DhvView dhv;
+  SitesView sites;
   int targetCount = 0, weatherCount = 0;
   Target targets[MAX_TARGETS];
   Weather weather[MAX_WEATHER];
@@ -201,6 +203,24 @@ class AdvertisingSplash {
   void presented(bool advertising, uint32_t now);
  private:
   bool active_ = false, onPanel_ = false;
+  uint32_t presentedAt_ = 0;
+};
+
+// Full-screen photo intro when the "Windprognose & Fluggelände" page is
+// entered, by manual paging and by the automatic rotation alike: one panel
+// refresh, then the ordinary page after SITES_INTRO_MS measured from the
+// successful presentation. Leaving the page ends it at once, and it does not
+// replay while the page stays the shown one (new snapshots, notices).
+constexpr uint32_t SITES_INTRO_MS = 5000;
+class SitesIntroSplash {
+ public:
+  // kind is the page about to be rendered; overlay = a notice currently
+  // replaces the ordinary page content, so the intro must not cover it.
+  bool update(DisplayPageKind kind, bool overlay, uint32_t now);
+  bool onPanel() const { return onPanel_; }
+  void presented(bool intro, uint32_t now);
+ private:
+  bool active_ = false, onPanel_ = false, entered_ = false;
   uint32_t presentedAt_ = 0;
 };
 

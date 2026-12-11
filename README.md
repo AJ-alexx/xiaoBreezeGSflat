@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.26-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.27-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -30,8 +30,9 @@ Vorgaenger testneobeta auf seiner Hardware als funktionierend bestaetigt und
 mit flat.22 gemeldet, dass der DHV-XC-Abruf mit der richtigen Vereins-ID
 Fluege anzeigt. Das Seitenlayout von flat.23, das Werbebild von flat.24,
 die schnellere OGN-Karte, die OGN-Dashboardkarte und der verschobene
-Werbeschalter von flat.25 sowie das Karten-Vorladen und das 525-ms-Klickfenster
-von flat.26
+Werbeschalter von flat.25, das Karten-Vorladen und das 525-ms-Klickfenster
+von flat.26 sowie die Fluggelaende-Datenbank, die Seite
+**Windprognose & Fluggelände** und das Startbild von flat.27
 sind am Board noch nicht gesehen; Heap und Dauerbetrieb sind nicht gemessen.
 Die Hardware ist nicht mit dieser Buildumgebung verbunden.
 `main`, `neobeta`, `newbeta` und `testneobeta` bleiben unveraendert.
@@ -238,6 +239,61 @@ WLAN zuletzt. Erfolg erst nach Ruecklesevergleich, nicht bereits nach
 Websocket-Versand. Nach Verbindungsabbruch kann der Import teilweise
 angewendet sein: neu verbinden/pruefen und ggf. erneut importieren.
 Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
+
+## flat.27: Fluggelaende-Datenbank, Windprognose & Fluggelände, Startbild
+
+- **Eigene Fluggelaende-Datenbank aus der DHV-CSV.** Der unveraenderte
+  Original-Upload `dhvgelaende_garmincsv_de.csv` (87.857 Bytes, 1616
+  Datenzeilen) wird von `tools/generate_sites_db.py` deterministisch in eine
+  schreibgeschuetzte Flash-Tabelle uebersetzt
+  (`components/bdgs/display/sites_db.inc`, 982 Gelaende, 38.763 Bytes
+  Nutzdaten). Regeln laut Nutzerentscheidung: nur GS-Gelaende (auch
+  "GS und HG"), reine HG-Zeilen und Landeplaetze (LP) entfallen; SP mit GS
+  wird **Hangstart** (551), GS ohne SP/LP wird **Schleppgelaende** (431).
+  Namen bleiben unveraendertes UTF-8 (z. B. "Weingartshälde"), die
+  Originalklassifikation steht als Kommentar neben jedem Datensatz. 4
+  Gelaende ohne Richtungsangabe werden nie als passend gewertet, nur als
+  "ohne Richtungsangabe" gezaehlt; 21 Gelaende sind Rundumstarter
+  (Vollkreis-Angaben wie "NNO-N" an Flugplaetzen/Windenstarts). Die 16
+  deutschen Kompasspunkte (N bis NNW, O statt E) werden als Sektoren von
+  22,5 Grad verglichen; Bereiche laufen im Uhrzeigersinn und duerfen ueber
+  Nord wickeln.
+- **Neue E-Paper-Seite "Windprognose & Fluggelände".** Direkt nach der
+  Wolkenverteilung (vor OGN/DHV/Uhr) zeigt eine Seite alle drei Prognosetage
+  untereinander: pro Tag die gemeldete Windrichtung, -staerke und Boee der
+  Stunden 8/12/18 Uhr und darunter die passenden beobachteten Gelaende mit
+  Entfernung (aufsteigend, naechstes zuerst), Art (Hangstart/Schlepp), Name,
+  Startrichtungen und passenden Stunden. Grundlage ist ausschliesslich die
+  **vorhandene Stationsprognose** (DWD/Open-Meteo) - es gibt keine neuen
+  Wetterabrufe und keinen eigenen Zeitplan; neu gerechnet wird nur, wenn sich
+  die relevanten Prognosefelder (Richtung/Staerke/Boee/Gueltigkeit/Datum),
+  die Auswahl, die Grenzen oder die Stationsposition aendern
+  (Fingerprint-Pruefung). Die Fusszeile stellt klar: regionaler
+  Richtungs-/Staerkevergleich, **keine Flugfreigabe**. Ohne auswertbare
+  Stunde nennt die Seite den Grund ("Wind/Böen zu stark", "Windgrenzen
+  einstellen", "Prognose veraltet", ...) statt leer zu wirken.
+- **Einstellungsbereich "Fluggelände"** als eigene Karte direkt unter
+  **Display**: Seitenschalter, Umkreis (5-100 km, Standard 30 km),
+  Checkboxliste aller Gelaende im Umkreis (naechstes zuerst, anfangs **keins**
+  angehakt), Favoritensuche nach Namen (umlauttolerant, nur echte
+  Datenbanktreffer lassen sich uebernehmen - Freitext legt nie ein
+  Phantomgelaende an) sowie getrennte Grenzen **minimale/maximale
+  Windstaerke und maximale Boee** in km/h. Ohne gesetzte Grenzen gibt es
+  bewusst keine Vorschlaege ("Windgrenzen einstellen"); es gibt keine
+  eingebauten "sicheren" Vorgabewerte. Stunden ohne Boeenwert gelten nicht
+  als passend. Die Auswahl liegt im NVS (Namespace `flat_sites`) und wandert
+  mit Export/Import der Konfigurationssicherung.
+- **Fuenfsekuendiges Startbild.** Beim Wechsel auf die Fluggelaende-Seite
+  (automatisch wie manuell) erscheint einmalig fuer fuenf Sekunden ein
+  Vollbildfoto (Pilot beim Hangstart, `launch_sites_intro_image.inc`,
+  erzeugt aus `docs/images/fluggelaende-startbild.png` ueber
+  `tools/generate_advertising_image.py --symbol`), danach die eigentliche
+  Seite. ntfy-Hinweise und das Werbebild behalten Vorrang; beim
+  Weiterblaettern waehrend des Startbilds geht kein Tastendruck verloren.
+  Das bestehende Werbebild und sein Schalter bleiben unveraendert.
+- Keine Aenderung an Funkprotokollen, Radar, Widgets, OGN, DHV-XC, ntfy,
+  Backup-Format oder Partitionslayout. Regen-/Schneegrenzen sind bewusst
+  noch nicht enthalten (spaeter vom Nutzer zu definieren).
 
 ## flat.26: Karten-Vorladen, schnelleres Nachzentrieren, 525-ms-Klickfenster
 
@@ -564,8 +620,12 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.26-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
-liegt direkt im Repository unter `firmware/usb/`. Es enthaelt das
+Das fertig gebaute [USB-Testimage flat.27-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+liegt direkt im Repository unter `firmware/usb/`. Es enthaelt die neue
+Fluggelaende-Datenbank aus der DHV-CSV samt der E-Paper-Seite
+**Windprognose & Fluggelände** mit fuenfsekuendigem Startbild, den
+Einstellungsbereich **Fluggelände** (Umkreis, Gelaendeauswahl, Namenssuche,
+Windgrenzen), dazu weiterhin das
 Karten-Vorladen im Hintergrund samt Nachbarkachelring fuer schnelles
 Nachzentrieren, das 525-ms-Mehrfachklickfenster des Seiten-Tasters, die
 schnellere Kartenladung (alle fehlenden Kacheln einer Ansicht ueber eine
@@ -586,7 +646,7 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.26-testneobeta2** im
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.27-testneobeta2** im
 GitHub-Actions-Workflow des Repositories gebaut.
 Quellstand des mitgelieferten Images: Commit `868d83a` (flat.25: `9857fa9`);
 der folgende Publikationscommit enthaelt nur Image, Pruefsumme und diese
@@ -597,7 +657,11 @@ GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
 Auch der Python-Constraints-Server war nicht erreichbar; die Python-
 Buildwerkzeuge wurden ohne diesen externen Constraints-Abgleich installiert.
 Es wurden keine Firmware-Abhaengigkeitsversionen im Projekt geaendert.
-Alle **61 Host-Tests** einschliesslich der sieben DHV-XC-Tests (Anfrage
+Alle **65 Host-Tests** einschliesslich der vier neuen Fluggelaende-Tests
+(deterministische CSV-Konvertierung gegen die eingecheckte Datenbank samt
+Byte-Pruefung des Original-Uploads, Sektor-/Richtungs-/Grenzwertmodell,
+NVS-Persistenz/Suche/Cache gegen die echte Datenbank, Seitenrendering mit
+Startbild-Ablauf) und der sieben DHV-XC-Tests (Anfrage
 zeichengenau wie die offizielle Komponente, langsame und ausbleibende
 Antworten, Verbindungsfehler,
 Feldbedeutung, Vereinsschutz, Auffuellen, Zwoelfergrenze, Cache/Fehler/NVS,

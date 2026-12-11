@@ -26,6 +26,7 @@
 #include "ogn.h"
 #include "maps.h"
 #include "dhv.h"
+#include "sites.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pm.h"
@@ -206,6 +207,12 @@ static void setPanelState(PanelState state) {
 static_assert(sizeof(kAdvertisingImage) == 48000,
               "Advertising splash must cover the full 800x480 framebuffer.");
 
+// Photo intro of the launch-sites page, same format as the advertising
+// splash: copied verbatim into the framebuffer, no second runtime buffer.
+#include "launch_sites_intro_image.inc"
+static_assert(sizeof(kLaunchSitesIntroImage) == 48000,
+              "Launch-sites intro must cover the full 800x480 framebuffer.");
+
 static uint32_t advertisingIntervalMs(const flat::Snapshot& frame) {
   return std::max(10u, unsigned(frame.config.widgets.intervalSeconds)) * 1000u;
 }
@@ -219,6 +226,7 @@ static void runPanel(void*) {
   flat::DisplayBackgroundState background;
   flat::PageNavigation navigation;
   flat::AdvertisingSplash advertising;
+  flat::SitesIntroSplash sitesIntro;
   flat::ReceptionHeader lastHeader;
   uint64_t lastSignature = 0;
   uint32_t noticeRevision = 0;
@@ -238,10 +246,14 @@ static void runPanel(void*) {
   for (;;) {
     displayTick();
     if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) {
-      // The splash interval can end between snapshots; redraw the last
-      // ordinary frame then instead of waiting for the next publish.
-      if (faulted || !frame.config.enabled || !advertising.onPanel() ||
-          advertising.update(millis(), advertisingIntervalMs(frame))) continue;
+      // The splash or intro interval can end between snapshots; redraw the
+      // last ordinary frame then instead of waiting for the next publish.
+      if (faulted || !frame.config.enabled) continue;
+      const bool advertisingEnded = advertising.onPanel() &&
+          !advertising.update(millis(), advertisingIntervalMs(frame));
+      const bool introEnded = sitesIntro.onPanel() &&
+          !sitesIntro.update(flat::displayPage(frame).kind, frame.notice.visible, millis());
+      if (!advertisingEnded && !introEnded) continue;
     }
     if (!frame.config.enabled) {
       mapsRequest(frame);
@@ -256,6 +268,7 @@ static void runPanel(void*) {
       clockShown = false;
       background = flat::DisplayBackgroundState();
       advertising = flat::AdvertisingSplash();
+      sitesIntro = flat::SitesIntroSplash();
       setPanelState(PanelState::Off);
       continue;
     }
@@ -316,6 +329,38 @@ static void runPanel(void*) {
       setPanelState(PanelState::Ready);
       continue;
     }
+    if (sitesIntro.update(flat::displayPage(frame).kind, frame.notice.visible, now)) {
+      if (sitesIntro.onPanel()) {
+        // The unchanged intro stays as presented; no refresh per snapshot.
+        navigation.presented(frame);
+        continue;
+      }
+      setPanelState(PanelState::Updating);
+      esp_pm_lock_acquire(awake);
+      if (!initialized) initialized = flat_epaper_init();
+      bool shown = initialized;
+      if (shown) {
+        memcpy(pixels, kLaunchSitesIntroImage, sizeof(kLaunchSitesIntroImage));
+        shown = flat_epaper_present(pixels, true);
+      }
+      esp_pm_lock_release(awake);
+      faulted = !shown;
+      if (faulted) {
+        ESP_LOGE("epaper", "Display failed. Check wiring; toggle display off/on to retry.");
+        setPanelState(PanelState::Error);
+        continue;
+      }
+      sitesIntro.presented(true, millis());
+      navigation.presented(frame);
+      // The panel no longer shows a tracked page; force a clean full redraw
+      // of the launch-sites page once the intro ends.
+      background = flat::DisplayBackgroundState();
+      lastSignature = 0;
+      noticeShown = false;
+      clockShown = false;
+      setPanelState(PanelState::Ready);
+      continue;
+    }
     if (noticeShown && frame.notice.visible && noticeRevision == frame.notice.revision &&
         !headerChanged && background.mode == frame.config.background &&
         !background.staticRefreshDue(now)) continue;
@@ -368,6 +413,7 @@ static void runPanel(void*) {
                            fullRefresh, millis());
       navigation.presented(frame);
       advertising.presented(false, millis());
+      sitesIntro.presented(false, millis());
       noticeShown = frame.notice.visible;
       clockShown = clockVisible;
       clockMinute = minute;
@@ -381,6 +427,7 @@ static void runPanel(void*) {
 
 void displayBegin(bool resetSettings) {
   dhvBegin(resetSettings);
+  sitesBegin(resetSettings);
   panelConfigMutex = xSemaphoreCreateMutex();
   if (!panelConfigMutex) {
     Serial.println("E-Paper: cannot allocate configuration mutex.");
@@ -524,6 +571,11 @@ void displayAdvertisingChanged() {
     return;
   ++panelConfigRevision;
   xSemaphoreGive(panelConfigMutex);
+}
+
+void displaySitesChanged() {
+  // Saved launch-site settings reach the panel without the periodic delay.
+  displayAdvertisingChanged();
 }
 
 bool displayWidgetSettings(flat::WidgetSettings& config, bool& enabled) {
@@ -882,6 +934,8 @@ void displayTick() {
     status.signal[i].ageMs = signal[i].ageMs;
   }
   forecastRead(snapshot.forecast, snapshot.lat, snapshot.lon);
+  sitesRead(snapshot.sites, snapshot.lat, snapshot.lon, snapshot.stationValid,
+            snapshot.forecast);
   const time_t epoch = time(nullptr);
   snapshot.now = epoch;
   struct tm local;
