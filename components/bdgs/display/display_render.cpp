@@ -1092,7 +1092,7 @@ static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage&
   const time_t fetched = club.fetched;
   if (list && localtime_r(&fetched, &local)) strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
   const char* warning = club.error[0] ? club.error :
-      list && list->count && !named ? "Vereinsname von DHV-XC nicht geliefert - Zuordnung nur ueber die ID" : "";
+      list && list->count && !named ? "Vereinsname von DHV-XC nicht geliefert - Zuordnung nur \u00fcber die ID" : "";
   if (!list) {
     smallText(g, 12, 86, club.loading ? "Flugliste wird geladen" : "Noch keine Flugliste", 2);
     snprintf(line, sizeof(line), "Vereins-ID %s", club.id);
@@ -1102,14 +1102,14 @@ static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage&
     return;
   }
   char date[12];
-  if (!list->count) snprintf(line, sizeof(line), "Keine Fluege gefunden");
+  if (!list->count) snprintf(line, sizeof(line), "Keine Fl\u00fcge gefunden");
   else {
     dhvDate(list->flights[0].date, date, sizeof(date));
     // The day had more than twelve flights: said here, where the count stands.
     if (list->truncated) snprintf(line, sizeof(line), "Flugtag %s: beste 12 von mehr", date);
     else snprintf(line, sizeof(line), "%s%s: %u %s%s", list->shown > list->latest ? "" : "Flugtag ",
-                  date, unsigned(list->latest), list->latest == 1 ? "Flug" : "Fluege",
-                  list->shown > list->latest ? " + aeltere" : "");
+                  date, unsigned(list->latest), list->latest == 1 ? "Flug" : "Fl\u00fcge",
+                  list->shown > list->latest ? " + \u00e4ltere" : "");
   }
   smallText(g, 12, 86, line, 2);
   if (warning[0]) {
@@ -1117,13 +1117,13 @@ static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage&
     snprintf(line, sizeof(line), "Stand %s | %s", stand, warning);
     fitText(g, 12, 106, line, 776, 1, WHITE);
   } else {
-    snprintf(line, sizeof(line), "Vereins-ID %s | Stand %s | Abruf alle 30 min | hoechstens 12 Fluege des Tages",
+    snprintf(line, sizeof(line), "Vereins-ID %s | Stand %s | Abruf alle 30 min | h\u00f6chstens 12 Fl\u00fcge des Tages",
              club.id, stand);
     smallText(g, 12, 106, line, 1);
   }
   if (!list->count) {
-    wrappedText(g, 12, 186, "Fuer diese Vereins-ID liefert DHV-XC keine oeffentlichen Fluege. "
-                "Vereins-ID in den WLAN-Einstellungen pruefen.");
+    wrappedText(g, 12, 186, "F\u00fcr diese Vereins-ID liefert DHV-XC keine \u00f6ffentlichen Fl\u00fcge. "
+                "Vereins-ID in den WLAN-Einstellungen pr\u00fcfen.");
     return;
   }
   smallText(g, 56, 119, "Pilot / Startplatz", 1);
@@ -1140,14 +1140,22 @@ static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage&
   for (int row = 0; row < DHV_PAGE_FLIGHTS && first+row < list->shown; ++row) {
     const DhvFlight& flight = list->flights[first+row];
     const int y = 130+row*55;
-    g.drawFastHLine(0, y, 800, BLACK);
-    snprintf(line, sizeof(line), "%d", first+row+1);
+    int rank = 1;
+    for (int previous = first+row-1; previous >= 0 &&
+         !strcmp(list->flights[previous].date, flight.date); --previous) ++rank;
+    // A new day gets a heavier rule. It grows upwards into the free space above,
+    // so that the points badge keeps its distance from it.
+    const bool newDay = rank == 1 && first+row > 0;
+    g.fillRect(0, newDay ? y-2 : y, 800, newDay ? 3 : 1, BLACK);
+    snprintf(line, sizeof(line), "%d", rank);
     smallText(g, 12, y+6, line, 2);
     name(y+6, flight.pilot);
     name(y+28, flight.place);
-    if (flight.hasPoints) snprintf(line, sizeof(line), "%.2f", flight.points);
-    else snprintf(line, sizeof(line), "n.v.");
-    smallText(g, 396, y+6, line, 2);
+    if (flight.hasPoints) {
+      snprintf(line, sizeof(line), "%.2f", flight.points);
+      g.fillRoundRect(396, y+3, 124, 22, 3, BLACK);
+      smallText(g, 400, y+6, line, 2, WHITE);
+    } else smallText(g, 396, y+6, "n.v.", 2);
     dhvDate(flight.date, date, sizeof(date));
     smallText(g, 396, y+28, date, 2);
     if (flight.hasKm) snprintf(line, sizeof(line), "%.1f km", flight.km);

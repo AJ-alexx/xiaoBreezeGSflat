@@ -1,17 +1,17 @@
 # DHV-XC: Vereinsfluege auf dem E-Paper
 
-Stand flat.22-testneobeta2, 10.12.2026.
+Stand flat.23-testneobeta2, 11.12.2026.
 
-**Eingebaut, am Geraet bisher ohne Erfolg: flat.21 meldete dort
-`DHV-XC HTTP -1: HTTP-Fehler`.** flat.22 behebt die im Programm gefundene
-Ursache dieser Meldung und nennt Fehler ohne HTTP-Status genau; ob der Abruf
-damit am Geraet gelingt, ist noch offen (siehe
+**Der Nutzer hat den Abruf mit der richtigen Vereins-ID am Geraet als
+funktionierend bestaetigt.** flat.21 meldete dort noch
+`DHV-XC HTTP -1: HTTP-Fehler`; flat.22 behebt eine im Programm gefundene
+Ursache dieser Meldung und nennt Fehler ohne HTTP-Status genau (siehe
 [Fehlermeldung vom Geraet](#fehlermeldung-vom-geraet-http--1)). Die Firmware
 spricht den Dienst so an, wie es die offizielle Web-Komponente des DHV tut.
 Aus der Buildumgebung war kein DHV-Server erreichbar (der dortige Namensdienst
 loest nur wenige Entwicklerdomains auf; das ist keine Stoerung des DHV).
-Es gibt deshalb **keine einzige echte Antwort**, gegen die geprueft wurde.
-Geprueft wurde stattdessen gegen einen **lokalen Test-Server**, der Anfragen
+Aus dieser Umgebung wurde deshalb **keine echte Antwort** geprueft.
+Die automatischen Tests verwenden einen **lokalen Test-Server**, der Anfragen
 in der Form des offiziellen Widgets mit erfundenen Beispielfluegen beantwortet
 (siehe [Pruefung](#pruefung-mit-lokalem-test-server)).
 
@@ -33,6 +33,15 @@ in der Form des offiziellen Widgets mit erfundenen Beispielfluegen beantwortet
   Zeilen leer; es wird nichts erfunden.
 - Reihenfolge: Tage absteigend, innerhalb eines Tages XC-Punkte absteigend.
   **Jeder Flug traegt sein eigenes Datum.**
+- Seit flat.23 trennt eine **drei Pixel dicke Linie** verschiedene Flugtage;
+  innerhalb eines Tages ist die Linie einen Pixel duenn. Die **Nummerierung
+  beginnt pro Tag bei 1**, nicht pro Seite. XC-Punkte stehen **weiss auf
+  schwarzem Grund**, fehlende Werte dagegen unbetont als `n.v.`. Die dicke
+  Linie waechst nach oben, das Punktefeld behaelt seinen Abstand zu ihr.
+- Die Anzeige nutzt die vorhandenen Umlaute, etwa **„ältere“** beim
+  Auffuellen mit Fluegen vorheriger Tage. Keine neue Schrift oder Bildpuffer.
+  Fehlermeldungen des Abrufs stehen weiter mit `ae/oe/ue` da; sie sind
+  zugleich Statustexte der Web-API.
 - Je Flug: Pilot, Startplatz, XC-Punkte, XC-Strecke in km, XC-Schnitt in
   km/h, Start- und Landezeit, Flugdauer. Fehlt ein Wert in der Antwort,
   steht `n.v.` da.
@@ -192,7 +201,7 @@ Aus dem gebauten ESP32-S3-Programm, verglichen mit dem Vorgaenger
 flat.20 (`17c59f5`), der dafuer mit denselben Werkzeugen neu gebaut wurde.
 Das sind Werte aus der Programmdatei, **keine Messung am Geraet**:
 
-| Wo | flat.20 | flat.21 / flat.22 |
+| Wo | flat.20 | flat.21 bis flat.23 |
 |---|---|---|
 | Interner RAM, `.dram0.data` | 28.684 | 28.684 |
 | Interner RAM, `.dram0.bss` | 85.080 | **85.088** (+8: zwei Zeiger) |

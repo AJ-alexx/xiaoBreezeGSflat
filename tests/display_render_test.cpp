@@ -266,6 +266,29 @@ static void checkDhvPages(const char* examples) {
       count += ink(pixels, 0, 130+row*55, 800, 1) == 800 && ink(pixels, 50, 131+row*55, 740, 50) > 400;
     return count;
   };
+  const auto numbered = [](const Pixels& pixels, int row, int number) {
+    Pixels expected;
+    PanelCanvas panel(expected.data());
+    panel.fillScreen(0xFFFF);
+    panel.setTextColor(0x0000);
+    panel.setTextSize(2);
+    panel.setCursor(12, 136+row*55);
+    panel.print(number);
+    return sameArea(pixels, expected, 12, 136+row*55, 32, 16);
+  };
+  // Text as the panel font draws it; umlauts are given as their CP437 codes, so
+  // that "ae" in place of the real letter does not pass.
+  const auto shows = [](const Pixels& pixels, int x, int y, int scale, const char* cp437) {
+    Pixels expected;
+    PanelCanvas panel(expected.data());
+    panel.fillScreen(0xFFFF);
+    panel.cp437(true);
+    panel.setTextColor(0x0000);
+    panel.setTextSize(scale);
+    panel.setCursor(x, y);
+    panel.print(cp437);
+    return sameArea(pixels, expected, x, y, int(strlen(cp437))*6*scale, 8*scale);
+  };
   // Twelve flights of one day: six on each of the two pages, each with all its columns.
   Pixels pages[2];
   for (int page = 0; page < 2; ++page) {
@@ -273,9 +296,16 @@ static void checkDhvPages(const char* examples) {
     assert(flat::displayPage(frame).kind == flat::DisplayPageKind::Dhv);
     pages[page] = image(frame);
     assert(rows(pages[page]) == 6);
-    for (int row = 0; row < 6; ++row)
+    for (int row = 0; row < 6; ++row) {
+      // One day: numbered through across both pages, thin rules only.
+      assert(numbered(pages[page], row, page*6+row+1));
+      assert(ink(pages[page], 0, 128+row*55, 800, 5) == 800);
+      assert(ink(pages[page], 396, 133+row*55, 124, 22) > 1800);
+      assert(ink(pages[page], 400, 136+row*55, 108, 16) < 108*16);
       for (int column : {56, 396, 530, 682})
         for (int line : {6, 28}) assert(ink(pages[page], column, 130+row*55+line, 100, 16) > 40);
+    }
+    assert(shows(pages[page], 12, 86, 2, "Flugtag 12.07.2026: 12 Fl\201ge"));
     // No text reaches into the footer or the panel's right edge.
     assert(!ink(pages[page], 0, 461, 800, 3) && !ink(pages[page], 794, 60, 6, 44));
     for (int row = 0; row < 6; ++row) assert(!ink(pages[page], 794, 131+row*55, 6, 54));
@@ -313,7 +343,18 @@ static void checkDhvPages(const char* examples) {
   const flat::DhvFlight complete = sparse;
   sparse.hasPoints = sparse.hasKm = sparse.hasDuration = false;
   sparse.landing[0] = '\0';
-  assert(image(frame) != pages[0] && rows(image(frame)) == 6);
+  const Pixels missing = image(frame);
+  assert(missing != pages[0] && rows(missing) == 6);
+  assert(ink(missing, 396, 133, 124, 22) < 1000);
+  assert(shows(missing, 396, 136, 2, "n.v."));
+  sparse = complete;
+  // The largest value the parser lets through stays inside its badge and
+  // leaves the gap to the next column free.
+  sparse.points = 99999.99f;
+  const Pixels most = image(frame);
+  assert(ink(most, 396, 133, 124, 22) > 1800 && ink(most, 400, 136, 96, 16) < 96*16-200);
+  assert(ink(most, 496, 135, 20, 18) == 20*18 && !ink(most, 520, 131, 10, 50));
+  assert(sameArea(most, pages[0], 0, 185, 800, 275) && sameArea(most, pages[0], 396, 156, 124, 20));
   sparse = complete;
   strcpy(sparse.pilot, "Maximiliane-Alexandra von Beispielhausen");
   strcpy(sparse.place, "Startplatz mit einem sehr langen Namen 1");
@@ -325,15 +366,36 @@ static void checkDhvPages(const char* examples) {
   // Fewer than six flights on the newest day: older ones fill the single page.
   older = flat::DhvClub();
   strcpy(older.name, list.name);
-  fixtureFlights(older, "2027-01-02", 2, 40);
+  fixtureFlights(older, "2027-01-02", 1, 40);
   fixtureFlights(older, "2026-12-30", 3, 90);
   fixtureFlights(older, "2026-06-28", 5, 70);
-  older.latest = 2;
+  older.latest = 1;
   older.shown = 6;
   view.data = &older;
   frame.dhv.pages[0] = 1;
   const Pixels topped = image(frame);
   assert(rows(topped) == 6 && flat::displayPage(frame).pages == 1);
+  const int ranks[] = {1, 1, 2, 3, 1, 2};
+  for (int row = 0; row < 6; ++row) {
+    assert(numbered(topped, row, ranks[row]));
+    // A new day starts under a rule three pixels high, a further flight of the
+    // same day under one pixel. Either way two free pixel rows follow, so the
+    // black points badge never merges with the rule.
+    const bool newDay = row == 1 || row == 4;
+    assert(ink(topped, 0, 127+row*55, 800, 4) == (newDay ? 2400 : 800));
+    assert(ink(topped, 0, 128+row*55, 800, 2) == (newDay ? 1600 : 0));
+    assert(!ink(topped, 0, 131+row*55, 800, 2));
+    assert(ink(topped, 396, 133+row*55, 124, 22) > 1800);
+  }
+  assert(shows(topped, 12, 86, 2, "02.01.2027: 1 Flug + \204ltere"));
+  char note[120], fetchedAt[24];
+  std::tm fetchedLocal;
+  const time_t fetchedTime = view.fetched;
+  assert(localtime_r(&fetchedTime, &fetchedLocal));
+  strftime(fetchedAt, sizeof(fetchedAt), "%d.%m. %H:%M", &fetchedLocal);
+  snprintf(note, sizeof(note), "Vereins-ID 123 | Stand %s | Abruf alle 30 min | "
+           "h\224chstens 12 Fl\201ge des Tages", fetchedAt);
+  assert(shows(topped, 12, 106, 1, note));
   older.shown = 4;  // only four flights exist at all: no invented rows
   assert(rows(image(frame)) == 4);
   older.shown = 6;

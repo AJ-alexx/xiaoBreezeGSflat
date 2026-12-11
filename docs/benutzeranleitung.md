@@ -741,9 +741,8 @@ XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
 
 ## DHV-XC: Fluege des eigenen Vereins
 
-**Neu seit flat.21-testneobeta2. Am Geraet hat der Abruf bisher nicht
-funktioniert; flat.22 behebt eine gefundene Ursache und ist dort noch nicht
-erprobt.** Die Station
+**Neu seit flat.21-testneobeta2. Der Abruf wurde inzwischen mit der richtigen
+Vereins-ID am Geraet als funktionierend bestaetigt.** Die Station
 fragt die oeffentliche Flugliste des DHV-XC so ab wie das offizielle
 DHV-Widget fuer Vereinshomepages. Eine Anmeldung ist dafuer nicht vorgesehen.
 
@@ -789,8 +788,13 @@ solange Display, Internet und Uhrzeit vorhanden sind.
   Datum. Bei sieben bis zwoelf Fluegen kommen keine aelteren dazu.
 - Reihenfolge: neuester Tag zuerst, innerhalb eines Tages die meisten
   XC-Punkte zuerst.
+- **Beim Datumswechsel ist die Trennlinie dicker.** Die Nummerierung beginnt
+  an jedem Tag wieder bei **1**, auf einer Folgeseite desselben Tages laeuft
+  sie weiter. Darum koennen mehrere Fluege die Nummer 1 haben.
 - Je Flug zwei Zeilen: links Pilot und Startplatz, daneben XC-Punkte und
   Datum, XC-Strecke und Start-/Landezeit, XC-Schnitt und Flugdauer.
+- Die **XC-Punkte sind weiss auf schwarzem Grund hervorgehoben**. Die
+  Anzeige schreibt beispielsweise **„ältere“** mit Umlaut statt `aeltere`.
 - `n.v.` bedeutet: DHV-XC hat diesen Wert nicht geliefert.
 - **XC-Schnitt\*** in km/h ist von der Station berechnet: XC-Strecke geteilt
   durch die gesamte Flugdauer. Das ist keine tatsaechliche Fluggeschwindigkeit

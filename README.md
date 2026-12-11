@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.22-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.23-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -25,8 +25,11 @@ Wettervorhersage und Wolkenverteilung.
 **Die urspruenglichen Bodenstations-Firmwareupdates sind
 gesperrt**, damit keine Heltec-Firmware das XIAO ueberschreibt.
 
-**Status: neue, noch nicht am Board bestaetigte Beta.** Der Nutzer hat den
-Vorgaenger testneobeta auf seiner Hardware als funktionierend bestaetigt.
+**Status: Beta, nur teilweise am Board bestaetigt.** Der Nutzer hat den
+Vorgaenger testneobeta auf seiner Hardware als funktionierend bestaetigt und
+mit flat.22 gemeldet, dass der DHV-XC-Abruf mit der richtigen Vereins-ID
+Fluege anzeigt. Das neue Seitenlayout von flat.23 ist am Board noch nicht
+gesehen; Heap und Dauerbetrieb sind nicht gemessen.
 Die Hardware ist nicht mit dieser Buildumgebung verbunden.
 `main`, `neobeta`, `newbeta` und `testneobeta` bleiben unveraendert.
 Die folgenden Aenderungen liegen ausschliesslich auf **testneobeta2**.
@@ -226,10 +229,36 @@ Websocket-Versand. Nach Verbindungsabbruch kann der Import teilweise
 angewendet sein: neu verbinden/pruefen und ggf. erneut importieren.
 Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
 
+## flat.23: DHV-XC-Fluege nach Tagen klarer erkennen
+
+- Die Anzeige verwendet echte Umlaute, unter anderem **„ältere“** statt
+  `aeltere`; die vorhandenen Schriftzeichen genuegen.
+- Eine **drei Pixel dicke Linie** trennt verschiedene Flugtage. Zwischen
+  Fluegen desselben Tages bleibt die Linie einen Pixel duenn. Die dicke Linie
+  waechst nach oben in den freien Raum, damit das schwarze Punktefeld darunter
+  denselben Abstand behaelt und nicht mit ihr verschmilzt.
+- Die Nummerierung beginnt **an jedem Flugtag bei 1**. Auf der zweiten Seite
+  desselben Tages zaehlt sie dagegen weiter.
+- **XC-Punkte stehen weiss auf schwarzem Grund**; fehlende Werte bleiben
+  unbetont als `n.v.`. Alle sechs Fluege samt uebrigen Daten passen weiterhin
+  auf eine Seite. Keine neuen Schriften, Datenpuffer oder Tasks.
+- Speicher gegenueber flat.22 aus der Programmdatei: `.dram0.data` 28.684 und
+  `.dram0.bss` 85.088 Bytes unveraendert, Display-Stack in der statischen
+  Pruefung unveraendert 7.312 von 12.288. Keine Messung am Geraet.
+- **Noch ohne Umlaute:** Fehlermeldungen des Abrufs (z. B. `Netzwerk
+  beschaeftigt`) erscheinen auf der Seite weiter mit `ae/oe/ue`, weil
+  dieselben Texte auch Status der Web-API sind.
+
+Der Nutzer hat den DHV-XC-Abruf mit der richtigen Vereins-ID am Geraet
+inzwischen als funktionierend bestaetigt. Die tatsaechlich verwendete ID
+wurde nicht mitgeteilt; `12852` ist dadurch nicht bestaetigt. Das ist keine
+neue Laufzeit-Heapmessung oder Stabilitaetsgarantie.
+
 ## flat.22: DHV-XC wartet auf langsame Antworten und benennt Verbindungsfehler
 
 **Anlass:** Am Geraet zeigte flat.21 `DHV-XC HTTP -1: HTTP-Fehler`.
-**Ob der Abruf mit flat.22 gelingt, ist am Geraet noch nicht bestaetigt.**
+Der Abruf wurde inzwischen mit der richtigen Vereins-ID am Geraet bestaetigt
+(siehe flat.23).
 
 - `-1` war kein Status des Servers: Die Verbindung stand (Name, TLS,
   Zertifikat, Anfrage gesendet), aber es kam keine Antwort - entweder
