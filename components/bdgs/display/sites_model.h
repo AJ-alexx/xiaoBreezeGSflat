@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <new>
 #include "forecast_model.h"
 
 // DHV launch-site database and the "Windprognose & Fluggelände" page: watched
@@ -173,6 +174,18 @@ struct SitesView {
   int64_t forecastFetchedAt = 0;
   SitesDay days[3];
 };
+
+// In-place resets: SitesView and UserSitesDb are tens of kilobytes; a value
+// assignment from a default-constructed temporary would materialize that
+// temporary on the (small) task stack. Reconstructing in place does not.
+inline void sitesResetView(SitesView& view) {
+  view.~SitesView();
+  new (&view) SitesView();
+}
+inline void sitesResetUserDb(UserSitesDb& db) {
+  db.~UserSitesDb();
+  new (&db) UserSitesDb();
+}
 
 // 16-sector compass index (N = 0, clockwise) of a meteorological wind
 // direction in degrees (where the wind comes FROM, no inversion). Sector i

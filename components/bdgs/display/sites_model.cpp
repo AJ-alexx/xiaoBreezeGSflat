@@ -291,7 +291,7 @@ int sitesActive(const SitesSelection& selection, double lat, double lon,
 
 void sitesCompute(SitesView& view, const SitesSelection& selection, bool stationValid,
                   double lat, double lon, const Forecast& forecast) {
-  view = SitesView();
+  sitesResetView(view);
   view.enabled = selection.enabled;
   view.stationValid = stationValid;
   view.limitsConfigured = selection.limitsConfigured &&

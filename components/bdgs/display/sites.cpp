@@ -261,7 +261,7 @@ void sitesBegin(bool resetSettings) {
       else ESP_LOGE("sites", "Invalid stored configuration; defaults active (nothing watched)");
     }
     if (!loadUserDb(created->userDb, storage)) {
-      created->userDb = flat::UserSitesDb();
+      flat::sitesResetUserDb(created->userDb);
       ESP_LOGE("sites", "Invalid stored user sites; base database active");
     }
   }
@@ -275,7 +275,7 @@ void sitesBegin(bool resetSettings) {
 
 void sitesRead(flat::SitesView& view, double latitude, double longitude,
                bool stationValid, const flat::Forecast& forecast) {
-  if (!state) { view = flat::SitesView(); return; }
+  if (!state) { flat::sitesResetView(view); return; }
   // Never stall the snapshot publisher: on contention the page shows later.
   if (xSemaphoreTake(mutex, pdMS_TO_TICKS(50)) != pdTRUE) return;
   const uint32_t fingerprint = flat::sitesForecastFingerprint(forecast);
@@ -842,7 +842,7 @@ bool sitesImportUserDb(JsonVariantConst request, char* error, size_t errorSize) 
   if (offset == 0) {
     if (!state->staging) state->staging = overlayScratch();
     if (!state->staging) return finishError("Kein PSRAM fuer den Import.");
-    *state->staging = flat::UserSitesDb();
+    flat::sitesResetUserDb(*state->staging);
     state->stagingTotal = uint16_t(total);
     state->stagingReceived = 0;
   } else {
