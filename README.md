@@ -54,8 +54,7 @@ Namen und Details werden in kleinen Seiten nachgeladen. Auch die Umkreisliste
 wird in kleineren Seiten uebertragen. Aendert sich waehrend des Startbilds der
 Seitenplan, wird die angehaltene Rotation wieder freigegeben.
 
-Bis zum neuen Firmware-Build enthaelt das eingecheckte USB-Image noch flat.30
-und damit diese beiden Korrekturen nicht.
+Das eingecheckte USB-Image enthaelt flat.31 und diese Korrekturen.
 
 ## flat.30: Startbild und Verweildauer der Fluggeländeseite
 
@@ -748,7 +747,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.30-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Testimage flat.31-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt die
 **einzige feste Dreitagesseite** der E-Paper-Anzeige
 **Windprognose & Fluggelände** (Schriftgroesse nach Eintraegen, bis vier
@@ -782,8 +781,8 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.30-testneobeta2** im
-GitHub-Actions-Workflow gebaut (Quellstand `a269c01`). Der Firmware-Build
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.31-testneobeta2** im
+GitHub-Actions-Workflow gebaut (Quellstand `22c9a87`). Der Firmware-Build
 war erfolgreich; der separate allgemeine Testjob scheiterte an zwei
 DHV-Hosttests wegen GCC-Warnungen zu bestehendem Code. Die gezielten
 Fluggelände-, Display- und Prognosetests liefen lokal erfolgreich.
