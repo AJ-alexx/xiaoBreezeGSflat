@@ -706,7 +706,7 @@ Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
 mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.28-testneobeta2** im
 GitHub-Actions-Workflow des Repositories gebaut.
-Quellstand des mitgelieferten Images: siehe Publikationscommit (flat.27:
+Quellstand des mitgelieferten Images: `da8dc0a` (flat.28; zuvor flat.27:
 `572d536`, flat.26: `868d83a`);
 der folgende Publikationscommit enthaelt nur Image, Pruefsumme und diese
 Angaben.
