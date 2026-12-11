@@ -418,6 +418,17 @@ function renderKpis() {
   setText('kpiTraffic', String(state.tracking.size));
   setText('kpiTrafficSub', state.tracking.size ? `${flying} flying` : 'nothing in the last 5 min');
 
+  // OGN favourites currently shown on the external display (fresh for at most
+  // 3 minutes and not received locally), mirrored from the station's snapshot.
+  const ognEnabled = s && Number.isInteger(s.ognFavoritesEnabled) ? s.ognFavoritesEnabled : 0;
+  $('kpiOgnCard').hidden = !ognEnabled;
+  if (ognEnabled) {
+    setText('kpiOgn', String(s.ognFavorites));
+    setText('kpiOgnSub', s.ognFavorites
+      ? 'im Display sichtbar · max. 3 min alt'
+      : `0 von ${ognEnabled} aktiven empfangen`);
+  }
+
   if (s) {
     setText('kpiUptime', durationText(s.uptime));
     setText('kpiUptimeSub', s.sleep ? `power: ${s.sleep}` : '');
@@ -1565,8 +1576,7 @@ const SETTINGS_FIELDS = ['deviceName', 'lat', 'lon', 'elevation', 'sendAPRS', 'a
   'solarPowered', 'sleepScheduleEnabled', 'sleepOffTime', 'sleepOnTime', 'nightSaving'];
 // Saved with save_settings too, but immediately, from the System tab.
 const UPDATE_FIELDS = ['autoUpdate', 'updateBranch'];
-const WIFI_FIELDS = ['sta_ssid', 'sta_password', 'ap_ssid', 'ap_password', 'keepAP', 'apAutoOff',
-  'showAdvertising'];
+const WIFI_FIELDS = ['sta_ssid', 'sta_password', 'ap_ssid', 'ap_password', 'keepAP', 'apAutoOff'];
 const NTFY_FIELDS = ['ntfyEnabled', 'ntfyServer', 'ntfyTopic'];
 let ntfyPending = null;
 
@@ -1631,7 +1641,7 @@ $('saveNtfyBtn').addEventListener('click', () => {
   catch (error) { ntfyPending = null; toast(error.message, 'error'); }
 });
 
-const DISPLAY_FIELDS = ['displayEnabled', 'displayBackground', 'forecastView', 'displayClock', 'displayTitle', 'displayFanet', 'displayFlarm', 'displayAdsl',
+const DISPLAY_FIELDS = ['displayEnabled', 'displayBackground', 'forecastView', 'displayClock', 'showAdvertising', 'displayTitle', 'displayFanet', 'displayFlarm', 'displayAdsl',
   'displayParagliders', 'displayAircraft', 'displayPedestrians', 'displayOtherTargets',
   'displayFavoritesOnly', 'displayRadarWeather', ...Array.from({ length: 6 }, (_, i) =>
   [`displayFavorite${i + 1}`, `displayLabel${i + 1}`, `displayOgn${i + 1}`, `displayOgnId${i + 1}`]).flat(),
@@ -1729,8 +1739,8 @@ function displayPayload(source) {
     data[field] = typeof value === 'string' ? value.trim() : value;
   });
   const encoder = new TextEncoder();
-  if (typeof data.displayClock !== 'boolean') {
-    throw new Error('Uhrseite: Schalter muss ein oder aus sein.');
+  if (typeof data.displayClock !== 'boolean' || typeof data.showAdvertising !== 'boolean') {
+    throw new Error('Uhrseite / Werbung: Schalter muss ein oder aus sein.');
   }
   if (!['black', 'white', 'alternating'].includes(data.displayBackground) || ![0, 1, 2].includes(data.forecastView)) {
     throw new Error('Display-Hintergrund oder Wetteransicht ungueltig.');
@@ -1804,7 +1814,7 @@ $('saveDisplayBtn').addEventListener('click', () => {
   }
 });
 const NUMERIC_FIELDS = new Set(['lat', 'lon', 'elevation', 'aprsPort', 'flarmDutyProfile',
-  'forecastView', 'widgetRadar', 'widgetInterval', 'showAdvertising', ...Array.from({ length: 12 }, (_, i) =>
+  'forecastView', 'widgetRadar', 'widgetInterval', ...Array.from({ length: 12 }, (_, i) =>
     ['widgetStyle', 'widgetMinutes', 'widgetUnit'].map(prefix => `${prefix}${i + 1}`)).flat()]);
 
 function readField(id) {
@@ -3099,6 +3109,8 @@ function backupData(config) {
 function backupPlan(data, current) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Keine Konfigurationsdatei.');
   if (data._backupVersion !== undefined && data._backupVersion !== 1) throw new Error('Unbekannte Sicherungsversion.');
+  // Backups from before flat.25 stored the advertising choice as 0/1 under WLAN.
+  if (typeof data.showAdvertising === 'number') data.showAdvertising = data.showAdvertising !== 0;
   const provided = BACKUP_FIELDS.filter(f => Object.hasOwn(data, f));
   if (!provided.length) throw new Error('Keine bekannten Einstellungen enthalten.');
   for (const field of Object.keys(data)) {

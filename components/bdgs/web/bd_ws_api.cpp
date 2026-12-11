@@ -671,7 +671,6 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     }
     resp["keepAP"] = settings.keepAP;
     resp["apAutoOff"] = settings.apAutoOff;
-    resp["showAdvertising"] = settings.disableAdvertising ? 0 : 1;
     settings_unlock();
     resp["authRequired"] = bd_auth_required();
     displayReadSettings(resp);
@@ -702,12 +701,32 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
       reply(fd, response);
       save_result(fd, doc, false, error.c_str());
     } else {
+      // The advertising splash is saved with the display options; absent in
+      // requests from older clients or backups, which keep the stored choice.
+      bool advertisingChanged = false, advertisingSaved = true;
+      if (!doc["showAdvertising"].isNull()) {
+        const bool show = doc["showAdvertising"].as<bool>();
+        settings_lock();
+        advertisingChanged = settings.disableAdvertising == show;
+        settings.disableAdvertising = !show;
+        settings_unlock();
+        if (advertisingChanged) {
+          advertisingSaved = save_preferences();
+          if (advertisingSaved) displayAdvertisingChanged();
+        }
+      }
       JsonDocument response;
-      response["type"] = "display_config";
-      response["msg"] = "Displayeinstellungen gespeichert";
-      displayReadSettings(response);
-      reply(fd, response);
-      save_result(fd, doc, true);
+      if (!advertisingSaved) {
+        response["error"] = "Werbeeinstellung konnte nicht in NVS gespeichert werden.";
+        reply(fd, response);
+        save_result(fd, doc, false, "Werbeeinstellung konnte nicht in NVS gespeichert werden.");
+      } else {
+        response["type"] = "display_config";
+        response["msg"] = "Displayeinstellungen gespeichert";
+        displayReadSettings(response);
+        reply(fd, response);
+        save_result(fd, doc, true);
+      }
     }
   }
 

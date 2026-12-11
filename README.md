@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.24-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.25-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -28,7 +28,9 @@ gesperrt**, damit keine Heltec-Firmware das XIAO ueberschreibt.
 **Status: Beta, nur teilweise am Board bestaetigt.** Der Nutzer hat den
 Vorgaenger testneobeta auf seiner Hardware als funktionierend bestaetigt und
 mit flat.22 gemeldet, dass der DHV-XC-Abruf mit der richtigen Vereins-ID
-Fluege anzeigt. Das Seitenlayout von flat.23 und das Werbebild von flat.24
+Fluege anzeigt. Das Seitenlayout von flat.23, das Werbebild von flat.24 und
+die schnellere OGN-Karte, die OGN-Dashboardkarte und der verschobene
+Werbeschalter von flat.25
 sind am Board noch nicht gesehen; Heap und Dauerbetrieb sind nicht gemessen.
 Die Hardware ist nicht mit dieser Buildumgebung verbunden.
 `main`, `neobeta`, `newbeta` und `testneobeta` bleiben unveraendert.
@@ -92,10 +94,14 @@ oder Account. Attribution: [OpenFreeMap](https://openfreemap.org/),
 sie steht auch auf dem Panel. Keine Verfuegbarkeitsgarantie.
 Keine Voraus-/Massenabrufe: nur die aktuell benoetigten maximal neun Kacheln.
 
-Der vorhandene Widget-Worker bearbeitet hoechstens **eine Kachel pro Durchlauf**,
+Der vorhandene Widget-Worker laedt seit flat.25 **alle fehlenden Kacheln einer
+Ansicht in einem Durchlauf ueber eine gehaltene HTTPS-Verbindung** (zuvor eine
+Kachel samt eigenem TLS-Handshake pro Durchlauf mit je einer Sekunde Pause),
 ohne neue Task oder neuen Task-Stack. HTTPS laeuft wie Widgets/Vorhersage ueber
 den serialisierten Netzwerkdienst. Zwischen den Karten-Datenbloecken werden
-OGN/APRS und der Netzwerk-Watchdog bedient. Neue Abrufe warten bei OTA.
+OGN/APRS und der Netzwerk-Watchdog bedient. Neue Abrufe warten bei OTA; ein
+belegter Netzwerkdienst oder laufendes OTA zaehlt nicht mehr als Dienstfehler
+und loest keine 5-Minuten-Pause aus, sondern nur der naechste Durchlauf.
 Ein Abruf hat 3 s Socket-Zeitlimit, 12 s Gesamtpruefung und 256 KiB Antwortlimit;
 DNS/TLS koennen trotzdem voruebergehend den Netzwerkdienst belegen.
 Nach Fehlern mindestens fuenf Minuten Pause; bereits geladene Karten bleiben
@@ -228,6 +234,39 @@ WLAN zuletzt. Erfolg erst nach Ruecklesevergleich, nicht bereits nach
 Websocket-Versand. Nach Verbindungsabbruch kann der Import teilweise
 angewendet sein: neu verbinden/pruefen und ggf. erneut importieren.
 Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
+
+## flat.25: Schnellere OGN-Karte, OGN-Dashboardkarte, Werbeschalter beim Display
+
+- **Die OGN-Favoritenkarte laedt deutlich schneller.** Alle fehlenden Kacheln
+  einer Ansicht (maximal neun) laden jetzt in **einem Durchlauf** ueber **eine
+  gehaltene HTTPS-Verbindung** (TLS-Handshake einmal pro Aufbau statt pro
+  Kachel). Zuvor holte jeder Durchlauf genau eine Kachel mit eigenem
+  TLS-Handshake und mindestens einer Sekunde Pause dazwischen; ein Aufbau mit
+  neun Kacheln brauchte so grob 20-40 s, jetzt typischerweise wenige Sekunden.
+  Faellt die gehaltene Verbindung zwischen zwei Kacheln weg, wird einmal still
+  neu verbunden. Ein kurzzeitig belegter Netzwerkdienst oder laufendes OTA
+  zaehlt nicht mehr als Dienstfehler mit 5-Minuten-Pause, sondern versucht es
+  im naechsten Durchlauf erneut; echte HTTP-/Dienstfehler behalten die
+  5-Minuten-Pause. Aufloesung, Kartendaten, Cache-/304-Verhalten, Zeitlimits
+  und das 256-KiB-Antwortlimit sind unveraendert; alle Puffer bleiben im
+  PSRAM, es kommt kein interner Puffer hinzu.
+- **Neue Dashboard-Kaestchenkarte "OGN Favoriten"** neben Live traffic /
+  Weather stations / Uptime: zaehlt die OGN-Favoriten, die das externe Display
+  gerade aus OGN-Daten anzeigt (Position hoechstens 3 Minuten alt, nicht
+  gleichzeitig selbst per Funk empfangen, keine doppelten Rufzeichen -
+  dieselbe Zaehlung wie die OGN-Displayseiten). Sichtbar nur, wenn mindestens
+  ein OGN-Favorit eingeschaltet ist; keine zusaetzliche Netzwerkabfrage, der
+  Wert stammt aus dem vorhandenen Anzeige-Snapshot (zwei zusaetzliche Bytes
+  interner statischer RAM, zwei kleine Felder im vorhandenen Status-JSON).
+- **"Werbung anzeigen" ist in die Displayeinstellungen umgezogen**, als
+  Haken direkt unter **Uhrseite anzeigen** (vorher Ja/Nein-Auswahl im
+  WLAN-Bereich). Gespeichert wird mit **Display speichern**; ein
+  WLAN-Speichern ist dafuer nicht mehr noetig und beruehrt die
+  WLAN-Verbindung nicht. Die gespeicherte Wahl bleibt beim Update erhalten
+  (weiter `disableAdvertising` in den Stationseinstellungen, Standard Ja);
+  alte Sicherungen mit `showAdvertising` 0/1 aus dem WLAN-Bereich werden beim
+  Import weiterhin uebernommen, fehlende Angaben behalten die gespeicherte
+  Wahl. Ausloeser, Dauer und Bild des Werbebilds sind unveraendert.
 
 ## flat.24: Werbebild nach Seitenfreigabe und Automatik-Wechsel
 
@@ -662,8 +701,10 @@ Werbebild (Gleitschirm-Wingover mit den Schriftzuegen *Breezedude* und
 *AJ976*), gemessen ab fertig gezeichnetem Bild, danach die normale Ansicht.
 Ein kurzer Klick blaettert sofort weiter, erneutes Ausloesen startet das
 Intervall neu; beim Start oder durch Funkempfang erscheint das Bild nie.
-Der Ja/Nein-Schalter **Werbung anzeigen** in den WLAN-Einstellungen
-(Standard **Ja**) schaltet das Verhalten ab und beendet auch ein gerade
+Der Haken **Werbung anzeigen** in den Displayeinstellungen, direkt unter
+**Uhrseite anzeigen** (Standard gesetzt; seit flat.25 dort statt im
+WLAN-Bereich, gespeichert mit **Display speichern**), schaltet das Verhalten
+ab und beendet auch ein gerade
 sichtbares Werbebild. Die Bildquelle `docs/images/werbung.png` und die
 eingebettete Ressource `components/bdgs/display/advertising_image.inc`
 werden reproduzierbar mit Pillow erzeugt:

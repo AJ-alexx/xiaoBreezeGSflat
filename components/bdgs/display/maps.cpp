@@ -51,9 +51,16 @@ struct Response {
   bool noStore = false, hasMaxAge = false, hasEtag = false, hasModified = false;
 };
 
+// One kept-alive HTTPS connection serves every tile of an assembly: the TLS
+// handshake dominated the per-tile cost. Only the net task touches it, and
+// mapsTick (a single task) is the only driver, so no lock is needed. The
+// handler reads through this slot because the client outlives one response.
+esp_http_client_handle_t connection = nullptr;
+Response* currentResponse = nullptr;
+
 esp_err_t header(esp_http_client_event_t* event) {
   if (event->event_id != HTTP_EVENT_ON_HEADER) return ESP_OK;
-  auto& response = *static_cast<Response*>(event->user_data);
+  auto& response = **static_cast<Response**>(event->user_data);
   const char* value = event->header_value;
   if (!strcasecmp(event->header_key, "ETag")) {
     response.hasEtag = true;
@@ -104,73 +111,108 @@ esp_err_t header(esp_http_client_event_t* event) {
   return ESP_OK;
 }
 
+// Drops the kept-alive connection; from the net task only.
+void dropConnection() {
+  if (!connection) return;
+  esp_http_client_close(connection);
+  esp_http_client_cleanup(connection);
+  connection = nullptr;
+}
+
+// Closes the kept-alive connection between assemblies. When the net task is
+// busy the handle simply stays; the next mapsTick tries again or reuses it.
+void disconnect() {
+  if (!connection) return;
+  bd_net_run([]() { dropConnection(); }, 250);
+}
+
 bool download(Tile& tile, uint8_t*& body, size_t& bodySize, Response& response,
               bool& unchanged, char* error, size_t size) {
   char url[128];
   snprintf(url, sizeof(url), "https://tiles.openfreemap.org/planet/latest/%d/%d/%d.pbf",
            tile.zoom, tile.x, tile.y);
-  esp_http_client_config_t options = {};
-  options.url = url;
-  options.user_agent = "xiaoBreezeGSflat/0.7.5-flat.23-testneobeta2 (+https://github.com/AJ-alexx/xiaoBreezeGSflat)";
-  options.crt_bundle_attach = esp_crt_bundle_attach;
-  options.timeout_ms = 3000;
-  options.buffer_size = options.buffer_size_tx = 1024;
-  options.disable_auto_redirect = true;
-  options.event_handler = header;
-  options.user_data = &response;
-  auto client = esp_http_client_init(&options);
-  if (!client) { snprintf(error, size, "Kein Speicher fuer Karten-HTTPS"); return false; }
-  if (tile.pixels && tile.etag[0]) esp_http_client_set_header(client, "If-None-Match", tile.etag);
-  if (tile.pixels && tile.modified[0])
-    esp_http_client_set_header(client, "If-Modified-Since", tile.modified);
-  const int64_t began = esp_timer_get_time();
-  esp_err_t result = esp_http_client_open(client, 0);
-  bool ok = false;
-  int http = 0;
-  const char* failure = nullptr;
-  if (result == ESP_OK) {
-    const int64_t length = esp_http_client_fetch_headers(client);
-    http = esp_http_client_get_status_code(client);
-    bd_net_receive_tick();
-    unchanged = http == 304 && tile.pixels;
-    if (response.noStore) failure = "Dienst erlaubt keinen Kartencache";
-    else if (unchanged) ok = true;
-    else if (length >= 0 && length <= int64_t(MAX_BODY) && http == 200) {
-      const size_t capacity = length ? size_t(length) : MAX_BODY;
-      body = static_cast<uint8_t*>(
-          heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-      if (!body) failure = "Kein PSRAM fuer Karten-Download";
-      else {
-        int count = 0;
-        bool tooLarge = false;
-        do {
-          if (otaUploadInProgress || ota_gs_busy()) {
-            failure = "Karte wartet auf OTA-Ende";
-            count = -1;
-            break;
-          }
-          const size_t room = capacity-bodySize;
-          char extra = 0;
-          char* target = room ? reinterpret_cast<char*>(body+bodySize) : &extra;
-          count = esp_http_client_read(client, target, room ? std::min(room, size_t(1024)) : 1);
-          bd_net_receive_tick();
-          if (count > 0) {
-            if (!room || size_t(count) > room) { tooLarge = true; break; }
-            bodySize += count;
-          }
-        } while (count > 0 && esp_timer_get_time()-began < 12000000);
-        ok = !tooLarge && count >= 0 && esp_timer_get_time()-began < 12000000 &&
-            esp_http_client_is_complete_data_received(client) && bodySize;
-        if (!ok && !failure) failure = tooLarge ? "Kachel groesser als Antwortlimit" :
-            "Kachel unvollstaendig / Zeitlimit";
-      }
-    } else failure = http == 200 ? "Kachel groesser als 256 KiB / Headerfehler" : "HTTP-Fehler";
+  currentResponse = &response;
+  for (int attempt = 0; ; ++attempt) {
+    const bool reused = connection != nullptr;
+    if (!reused) {
+      esp_http_client_config_t options = {};
+      options.url = url;
+      options.user_agent = "xiaoBreezeGSflat/0.7.5-flat.25-testneobeta2 (+https://github.com/AJ-alexx/xiaoBreezeGSflat)";
+      options.crt_bundle_attach = esp_crt_bundle_attach;
+      options.timeout_ms = 3000;
+      options.buffer_size = options.buffer_size_tx = 1024;
+      options.disable_auto_redirect = true;
+      options.event_handler = header;
+      options.user_data = &currentResponse;
+      connection = esp_http_client_init(&options);
+      if (!connection) { snprintf(error, size, "Kein Speicher fuer Karten-HTTPS"); return false; }
+    } else if (esp_http_client_set_url(connection, url) != ESP_OK) {
+      snprintf(error, size, "Karten-URL abgelehnt");
+      dropConnection();
+      return false;
+    }
+    // Conditional headers stick to the reused client; absent values must clear them.
+    if (tile.pixels && tile.etag[0])
+      esp_http_client_set_header(connection, "If-None-Match", tile.etag);
+    else esp_http_client_delete_header(connection, "If-None-Match");
+    if (tile.pixels && tile.modified[0])
+      esp_http_client_set_header(connection, "If-Modified-Since", tile.modified);
+    else esp_http_client_delete_header(connection, "If-Modified-Since");
+    const int64_t began = esp_timer_get_time();
+    esp_err_t result = esp_http_client_open(connection, 0);
+    if (result != ESP_OK && reused && attempt == 0) {
+      // The server dropped the kept-alive connection between tiles: reconnect once.
+      dropConnection();
+      continue;
+    }
+    bool ok = false;
+    int http = 0;
+    const char* failure = nullptr;
+    if (result == ESP_OK) {
+      const int64_t length = esp_http_client_fetch_headers(connection);
+      http = esp_http_client_get_status_code(connection);
+      bd_net_receive_tick();
+      unchanged = http == 304 && tile.pixels;
+      if (response.noStore) failure = "Dienst erlaubt keinen Kartencache";
+      else if (unchanged) ok = true;
+      else if (length >= 0 && length <= int64_t(MAX_BODY) && http == 200) {
+        const size_t capacity = length ? size_t(length) : MAX_BODY;
+        body = static_cast<uint8_t*>(
+            heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (!body) failure = "Kein PSRAM fuer Karten-Download";
+        else {
+          int count = 0;
+          bool tooLarge = false;
+          do {
+            if (otaUploadInProgress || ota_gs_busy()) {
+              failure = "Karte wartet auf OTA-Ende";
+              count = -1;
+              break;
+            }
+            const size_t room = capacity-bodySize;
+            char extra = 0;
+            char* target = room ? reinterpret_cast<char*>(body+bodySize) : &extra;
+            count = esp_http_client_read(connection, target,
+                                         room ? std::min(room, size_t(1024)) : 1);
+            bd_net_receive_tick();
+            if (count > 0) {
+              if (!room || size_t(count) > room) { tooLarge = true; break; }
+              bodySize += count;
+            }
+          } while (count > 0 && esp_timer_get_time()-began < 12000000);
+          ok = !tooLarge && count >= 0 && esp_timer_get_time()-began < 12000000 &&
+              esp_http_client_is_complete_data_received(connection) && bodySize;
+          if (!ok && !failure) failure = tooLarge ? "Kachel groesser als Antwortlimit" :
+              "Kachel unvollstaendig / Zeitlimit";
+        }
+      } else failure = http == 200 ? "Kachel groesser als 256 KiB / Headerfehler" : "HTTP-Fehler";
+    }
+    if (ok) return true;  // keep the connection alive for the next tile
+    snprintf(error, size, "Karte HTTP %d: %s", http,
+             failure ? failure : esp_err_to_name(result));
+    dropConnection();
+    return false;
   }
-  if (!ok) snprintf(error, size, "Karte HTTP %d: %s", http,
-                    failure ? failure : esp_err_to_name(result));
-  esp_http_client_close(client);
-  esp_http_client_cleanup(client);
-  return ok;
 }
 
 bool active() {
@@ -203,17 +245,23 @@ Tile& tileFor(int zoom, int x, int y) {
   return *tile;
 }
 
-bool fetch(Tile& tile, uint32_t generation, char* error, size_t size) {
+enum class Fetch { Ok, Failed, Transient };
+
+Fetch fetch(Tile& tile, uint32_t generation, char* error, size_t size) {
   uint8_t* body = nullptr;
   size_t length = 0;
   Response response;
-  bool ok = false, unchanged = false;
+  bool ok = false, unchanged = false, transient = false;
   const bool ran = bd_net_run([&]() {
-    if (ota_gs_busy() || otaUploadInProgress) snprintf(error, size, "Karte wartet auf OTA-Ende");
-    else if (wanted(generation))
+    if (ota_gs_busy() || otaUploadInProgress) {
+      snprintf(error, size, "Karte wartet auf OTA-Ende");
+      transient = true;
+    } else if (wanted(generation))
       ok = download(tile, body, length, response, unchanged, error, size);
+    else
+      transient = true;  // the view moved on; no service failure to back off from
   }, 250);
-  if (!ran) snprintf(error, size, "Karte: Netzwerk beschaeftigt");
+  if (!ran) { snprintf(error, size, "Karte: Netzwerk beschaeftigt"); transient = true; }
   uint8_t* pixels = nullptr;
   // Decoded apart from the cache: a failed refresh keeps the old roads and labels together.
   flat::MapPlaces places;
@@ -223,7 +271,7 @@ bool fetch(Tile& tile, uint32_t generation, char* error, size_t size) {
     else ok = flat::decodeVectorMap(body, length, pixels, places, error, size);
   }
   free(body);
-  if (!ok) { free(pixels); return false; }
+  if (!ok) { free(pixels); return transient ? Fetch::Transient : Fetch::Failed; }
   if (!unchanged) { free(tile.pixels); tile.pixels = pixels; tile.places = places; }
   const auto now = time(nullptr);
   if (unchanged && !response.hasMaxAge && response.expires < 0)
@@ -235,7 +283,7 @@ bool fetch(Tile& tile, uint32_t generation, char* error, size_t size) {
   if (!unchanged || response.hasEtag) snprintf(tile.etag, sizeof(tile.etag), "%s", response.etag);
   if (!unchanged || response.hasModified)
     snprintf(tile.modified, sizeof(tile.modified), "%s", response.modified);
-  return true;
+  return Fetch::Ok;
 }
 }
 
@@ -281,6 +329,7 @@ void mapsRequest(const flat::Snapshot& snapshot) {
 
 void mapsTick() {
   if (!mutex) return;
+  disconnect();  // left over when the net task was busy at the end of a batch
   xSemaphoreTake(mutex, portMAX_DELAY);
   if (!state || !active() || !wifiConnected || time(nullptr) <= 1700000000 ||
       otaUploadInProgress || ota_gs_busy() ||
@@ -307,28 +356,38 @@ void mapsTick() {
   const int lastY = int(floor((view.top+(flat::MAP_HEIGHT-1)*view.step)/256));
   Tile* tiles[3][3] = {};
   int64_t expires = INT64_MAX;
+  // All missing or expired tiles load in this one pass over a shared
+  // kept-alive connection; previously each tick fetched a single tile with
+  // its own TLS handshake and the panel waited seconds per tile.
   for (int ty = firstY; ty <= lastY; ++ty) {
     if (ty < 0 || ty >= (1 << view.zoom)) continue;
     for (int tx = firstX; tx <= lastX; ++tx) {
-      if (!wanted(generation)) return;
+      if (!wanted(generation)) { disconnect(); return; }
       auto& tile = tileFor(view.zoom, tx, ty);
       tiles[ty-firstY][tx-firstX] = &tile;
       if (!tile.pixels || (tile.expires <= time(nullptr) && tile.checked != generation)) {
         char error[96] = {};
-        const bool ok = fetch(tile, generation, error, sizeof(error));
-        xSemaphoreTake(mutex, portMAX_DELAY);
-        if (!ok && active() && state->generation == generation) {
-          state->failed = true;
-          state->failedAt = millis();
-          snprintf(state->error, sizeof(state->error), "%s", error);
-          ESP_LOGW("maps", "%s; neuer Versuch in 5min", error);
+        const Fetch result = fetch(tile, generation, error, sizeof(error));
+        if (result != Fetch::Ok) {
+          disconnect();
+          // Transient local waits (busy net task, OTA, changed view) retry on
+          // the next tick; only answers from the service earn the 5min pause.
+          if (result == Fetch::Transient) return;
+          xSemaphoreTake(mutex, portMAX_DELAY);
+          if (active() && state->generation == generation) {
+            state->failed = true;
+            state->failedAt = millis();
+            snprintf(state->error, sizeof(state->error), "%s", error);
+            ESP_LOGW("maps", "%s; neuer Versuch in 5min", error);
+          }
+          xSemaphoreGive(mutex);
+          return;
         }
-        xSemaphoreGive(mutex);
-        return;
       }
       expires = std::min(expires, tile.expires);
     }
   }
+  disconnect();
   constexpr size_t imageBytes = flat::MAP_STRIDE*flat::MAP_HEIGHT;
   auto* output = static_cast<uint8_t*>(heap_caps_calloc(
       1, imageBytes+sizeof(flat::MapPlaces), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));

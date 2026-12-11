@@ -72,6 +72,11 @@
       <div class="kpi-value" id="kpiTraffic">-</div>
       <div class="kpi-sub" id="kpiTrafficSub">&nbsp;</div>
     </div>
+    <div class="card kpi" id="kpiOgnCard" hidden>
+      <div class="kpi-label">OGN Favoriten</div>
+      <div class="kpi-value" id="kpiOgn">-</div>
+      <div class="kpi-sub" id="kpiOgnSub">&nbsp;</div>
+    </div>
     <div class="card kpi">
       <div class="kpi-label">Reception</div>
       <div class="kpi-value" id="kpiSnr">-</div>
@@ -355,14 +360,6 @@
         <span class="text">Turn on the AP for 3 minutes after a reboot or button press<small>It stays on as long as a device is connected</small></span>
       </label>
       <p class="hint">Without either option the AP opens only while the WiFi connection is down.</p>
-      <div class="field">
-        <label for="showAdvertising">Werbung anzeigen</label>
-        <select id="showAdvertising">
-          <option value="1">Ja</option>
-          <option value="0">Nein</option>
-        </select>
-        <small>Zeigt nach der Seitenfreigabe (Taste laenger als 3 Sekunden) oder dem Wechsel in die Automatik (Dreifachklick) das Werbebild fuer ein Seitenintervall auf dem Display.</small>
-      </div>
     </div>
 
     <div class="card">
@@ -503,6 +500,10 @@
       <label class="check">
         <input type="checkbox" id="displayClock">
         <span class="text">Uhrseite anzeigen<small>Analoge Uhr, digitale Ortszeit und Datum; bei Empfang mit OGN-/RADAR-Hinweisen oben rechts. Während Empfang zuerst mit mehr als 3 Sekunden Tastendruck alle Seiten freigeben. Mit Display speichern übernehmen.</small></span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="showAdvertising">
+        <span class="text">Werbung anzeigen<small>Zeigt nach der Seitenfreigabe (Taste laenger als 3 Sekunden) oder dem Wechsel in die Automatik (Dreifachklick) das Werbebild fuer ein Seitenintervall auf dem Display. Mit Display speichern übernehmen.</small></span>
       </label>
       <div class="form-grid">
         <div class="field"><label for="displayBackground">Display-Hintergrund</label>

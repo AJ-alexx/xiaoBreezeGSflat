@@ -10,10 +10,11 @@
 #include <string>
 
 using esp_err_t = int;
-constexpr int ESP_OK = 0, HTTP_EVENT_ON_HEADER = 1;
+constexpr int ESP_OK = 0, ESP_FAIL = -1, HTTP_EVENT_ON_HEADER = 1;
 constexpr int MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8BIT = 2, portMAX_DELAY = -1;
 using SemaphoreHandle_t = int*;
-static int semaphore = 0, lockDepth = 0, downloads = 0, cleanups = 0, receiveTicks = 0;
+static int semaphore = 0, lockDepth = 0, downloads = 0, connections = 0, cleanups = 0,
+    receiveTicks = 0, failOpens = 0;
 static bool wifiConnected = true, otaUploadInProgress = false, otaBusy = false;
 static bool complete = true, decodeOk = true, failAlloc = false, runNetwork = true;
 static uint32_t clockMs = 1000;
@@ -61,22 +62,36 @@ struct Client {
   esp_http_client_config_t options;
   size_t offset = 0;
 };
+using esp_http_client_handle_t = Client*;
 static esp_err_t esp_crt_bundle_attach(void*) { return ESP_OK; }
 static const char* esp_err_to_name(esp_err_t) { return "ESP_FAIL"; }
+static void checkUrl(const std::string& url) {
+  assert(url.find("https://tiles.openfreemap.org/planet/latest/") == 0);
+  assert(url.find(".pbf") != std::string::npos);
+}
 static Client* esp_http_client_init(const esp_http_client_config_t* options) {
   assert(options->crt_bundle_attach && options->disable_auto_redirect);
   assert(options->timeout_ms == 3000 && options->buffer_size == 1024);
-  assert(std::string(options->url).find("https://tiles.openfreemap.org/planet/latest/") == 0);
-  assert(std::string(options->url).find(".pbf") != std::string::npos);
+  checkUrl(options->url);
   assert(std::string(options->user_agent).find("xiaoBreezeGSflat/") == 0);
   sent.clear();
-  ++downloads;
+  ++connections;
   return new Client{*options};
+}
+static esp_err_t esp_http_client_set_url(Client*, const char* url) {
+  checkUrl(url);
+  return ESP_OK;
 }
 static void esp_http_client_set_header(Client*, const char* key, const char* value) {
   sent[key] = value;
 }
-static esp_err_t esp_http_client_open(Client*, int) { return ESP_OK; }
+static void esp_http_client_delete_header(Client*, const char* key) { sent.erase(key); }
+static esp_err_t esp_http_client_open(Client* client, int) {
+  if (failOpens > 0) { --failOpens; return ESP_FAIL; }
+  client->offset = 0;
+  ++downloads;
+  return ESP_OK;
+}
 static int64_t esp_http_client_fetch_headers(Client* client) {
   for (const auto& pair : headers) {
     esp_http_client_event_t event{HTTP_EVENT_ON_HEADER, client->options.user_data,
@@ -141,6 +156,8 @@ static void reset() {
     trackedFree(state);
     state = nullptr;
   }
+  dropConnection();
+  assert(connections == cleanups);
   assert(allocations.empty() && lockDepth == 0);
   headers.clear();
   sent.clear();
@@ -150,6 +167,7 @@ static void reset() {
   complete = decodeOk = wifiConnected = runNetwork = true;
   otaBusy = otaUploadInProgress = failAlloc = false;
   responseLength = -2;
+  failOpens = 0;
   http = 200;
   payload = "PNG";
 }
@@ -168,13 +186,15 @@ static flat::Snapshot favorite(double lat = 50, double lon = 8) {
 }
 
 static void ready() {
-  for (int i = 0; i < 12 && !state->front; ++i) {
-    const int before = downloads;
-    mapsTick();
-    assert(downloads-before <= 1);
-    clockMs += 1000;
-  }
+  const int before = downloads, links = connections;
+  mapsTick();
+  clockMs += 1000;
   assert(state->front && state->front[100] == 0xff);
+  // Every missing tile loads in one pass over a single kept-alive connection,
+  // which is closed once the assembly is done. This view spans one tile.
+  assert(downloads-before >= 1);
+  assert(connections-links == 1);
+  assert(connections == cleanups);
 }
 
 int main() {
@@ -227,7 +247,7 @@ int main() {
   otaBusy = false;
   assert(downloads == networkBefore);
   ready();
-  assert(receiveTicks > 0 && downloads == cleanups);
+  assert(receiveTicks > 0 && connections == cleanups);
   for (auto& tile : state->cache) tile.places.count = 0;
   for (int i = 0; i < 6; ++i) {
     const int wx = int(state->ready.left+(i%2 ? 262 : 90)*state->ready.step);
@@ -296,6 +316,19 @@ int main() {
   assert(downloads == initialDownloads);
   reset();
 
+  // A view across tile borders: four tiles in one tick over one connection,
+  // instead of a second of waiting plus a TLS handshake per tile.
+  s = favorite(46.03, 7.0);
+  mapsRequest(s);
+  {
+    const int before = downloads, links = connections;
+    mapsTick();
+    assert(state->front);
+    assert(downloads-before == 4 && connections-links == 1);
+    assert(connections == cleanups);
+  }
+  reset();
+
   Tile tile;
   tile.zoom = 12;
   tile.x = 1;
@@ -309,9 +342,10 @@ int main() {
     char error[96] = {};
     assert(download(tile, body, size, response, unchanged, error, sizeof(error)) == expected);
     if (expected) assert(response.maxAge == 42 && response.age == 2);
-    else assert(error[0]);
+    else assert(error[0] && !connection);  // failures tear the connection down
     trackedFree(body);
-    assert(downloads == cleanups);
+    dropConnection();
+    assert(connections == cleanups);
   };
   direct(true);
   responseLength = MAX_BODY+1;
@@ -389,6 +423,45 @@ int main() {
   mapsRequest(s);
   mapsTick();
   assert(downloads == failed+1);
+  reset();
+
+  // A busy net task is no service failure: no 5min pause, the next tick loads.
+  s = favorite();
+  mapsRequest(s);
+  runNetwork = false;
+  mapsTick();
+  assert(state && !state->failed && !state->front);
+  runNetwork = true;
+  ready();
+  reset();
+
+  // The server may drop the kept-alive connection between tiles: one silent
+  // reconnect finishes the batch instead of failing it.
+  {
+    Tile first, second;
+    first.zoom = second.zoom = 12;
+    first.x = 1;
+    second.x = 2;
+    first.y = second.y = 2;
+    uint8_t* body = nullptr;
+    size_t size = 0;
+    Response response;
+    bool unchanged = false;
+    char error[96] = {};
+    assert(download(first, body, size, response, unchanged, error, sizeof(error)));
+    trackedFree(body);
+    assert(connection);  // kept alive for the next tile
+    const int links = connections;
+    failOpens = 1;
+    body = nullptr;
+    size = 0;
+    Response retried;
+    assert(download(second, body, size, retried, unchanged, error, sizeof(error)));
+    trackedFree(body);
+    assert(connections == links+1);
+    dropConnection();
+    assert(connections == cleanups && !connection);
+  }
   reset();
   s = favorite();
   failAlloc = true;

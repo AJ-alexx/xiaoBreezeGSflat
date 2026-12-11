@@ -72,7 +72,7 @@ async function main() {
     sleepOffTime:'21:30',sleepOnTime:'06:15',sendAPRS:true,sendBreezedude:true,
     receiveFanet:true,receiveFlarm:true,receiveAdsl:true,sendDiagnostics:true,remoteConfig:true,
     sta_ssid:'Testnetz',sta_password:'test-only-password',ap_ssid:'XIAO-Test',ap_password:'example-only',
-    keepAP:false,apAutoOff:true,showAdvertising:1,
+    keepAP:false,apAutoOff:true,
     ntfyEnabled:true,ntfyServer:'https://ntfy.sh',ntfyTopic:'test-only',
     ntfyToken:'test-only-token'});
   DISPLAY_FIELDS.forEach(f => { c[f] = true; });
@@ -119,6 +119,15 @@ async function main() {
   assert.equal(server.widgetId1,'47800');
   assert.equal(server.displayFavorite1,'FANET:ABC123');
   assert.equal(server.dhvClub1,'12852'); // backups from before DHV-XC keep the clubs
+  assert.equal(server.showAdvertising,true); // absent in old backups keeps the choice
+  // Backups from before flat.25 stored the advertising choice as 0/1 under
+  // WLAN; it now restores as a display checkbox through save_display.
+  savedGroups.length=0;
+  await restoreBackup({showAdvertising:0});
+  assert.deepEqual(savedGroups,['save_display']);
+  assert.equal(server.showAdvertising,false);
+  await restoreBackup({showAdvertising:1});
+  assert.equal(server.showAdvertising,true);
   savedGroups.length=0;
   await restoreBackup({dhvClub2:' 5 ',dhvLabel2:'Zweiter'});
   assert.deepEqual(savedGroups,['save_dhv']);

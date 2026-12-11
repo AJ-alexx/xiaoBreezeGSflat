@@ -102,12 +102,6 @@ Einstellungen.
 Die beiden Einschaltoptionen schliessen sich gegenseitig aus. Ein dauerhaftes
 Stations-WLAN erhoeht den Stromverbrauch.
 
-**Werbung anzeigen** (Ja/Nein, Standard Ja) steuert das Werbebild auf dem
-Display: Nach dem Freigeben aller Seiten (Taste laenger als 3 Sekunden) oder
-dem Wechsel zurueck in die Automatik (Dreifachklick) erscheint das Bild fuer
-genau ein eingestelltes Seitenintervall und danach wieder die normale
-Ansicht. **Nein** beendet auch ein gerade angezeigtes Werbebild.
-
 ## Nachrichten mit ntfy anzeigen
 
 Mit ntfy kannst du aus der ntfy-App oder ueber deinen ntfy-Server einen
@@ -260,6 +254,14 @@ beim Vollrefresh ist weiterhin normal.
 Nach dem Ausschalten kann das letzte Bild stehen bleiben. Das ist keine
 aktuelle Anzeige mehr.
 
+**Werbung anzeigen** (Haken direkt unter **Uhrseite anzeigen**, Standard
+gesetzt) steuert das Werbebild auf dem Display: Nach dem Freigeben aller
+Seiten (Taste laenger als 3 Sekunden) oder dem Wechsel zurueck in die
+Automatik (Dreifachklick) erscheint das Bild fuer genau ein eingestelltes
+Seitenintervall und danach wieder die normale Ansicht. Haken entfernen
+beendet auch ein gerade angezeigtes Werbebild. Mit **Display speichern**
+uebernehmen.
+
 Der **Displaytitel fuer Radar und Widgetseiten** ist frei waehlbar. Leer
 bedeutet: Stationsname verwenden. Die Vorhersageseite heisst unabhaengig davon
 immer **Wetterbericht**.
@@ -331,7 +333,9 @@ die Automatik.
 
 Internet, gueltige NTP-Uhrzeit und freier PSRAM sind erforderlich. Kacheln werden
 sparsam nachgeladen und im RAM zwischengespeichert, nicht pro Positionsmeldung.
-Der erste Aufbau kann mehrere Seitenwechsel dauern. Bei Fehlern steht ein
+Alle fehlenden Kacheln einer Ansicht laden in einem Durchlauf ueber eine
+gehaltene Verbindung; der erste Aufbau dauert damit meist nur wenige Sekunden
+statt mehrerer Seitenwechsel. Bei Fehlern steht ein
 Hinweis auf der Karte; die Favoritenliste funktioniert weiter. Ohne Kartenabruf
 steht dort keine erfundene Ersatzposition. Nach drei Minuten ohne neue
 OGN-Position bzw. bei geschuetzten Identitaeten verschwindet auch der Marker.
@@ -553,8 +557,8 @@ empfangene Piloten wieder die konfigurierten Widget-, Wetter- und Uhrseiten.
 Nach einem Neustart startet ebenfalls die Automatik.
 
 Nach der Seitenfreigabe und dem Dreifachklick erscheint zunaechst fuer ein
-Seitenintervall das Werbebild, sofern **Werbung anzeigen** in den
-WLAN-Einstellungen auf **Ja** steht; die Zeit laeuft ab dem fertig
+Seitenintervall das Werbebild, sofern der Haken **Werbung anzeigen** in den
+Displayeinstellungen gesetzt ist; die Zeit laeuft ab dem fertig
 gezeichneten Bild. Ein Klick blaettert sofort weiter, erneutes Ausloesen
 startet das Intervall neu. Die gewaehlte Betriebsart gilt dabei ab sofort;
 nur die Anzeige wartet das Intervall ab. Beim Start oder durch Empfang
@@ -861,6 +865,13 @@ Luftfeuchte stehen; auf den Displayseiten wird sie nicht dargestellt.
 **Live traffic** zeigt empfangene Luft- und Bodenziele samt Quelle, Zustand,
 Entfernung und weiteren Daten. Die Webliste und das Display koennen wegen
 der Displayfilter und unterschiedlicher Anzeigedauern voneinander abweichen.
+
+Die Karte **OGN Favoriten** erscheint oben im Dashboard, sobald mindestens ein
+OGN-Favorit in den Displayeinstellungen eingeschaltet ist. Sie zaehlt die
+Favoriten, die das externe Display gerade aus OGN-Daten anzeigt: Position
+hoechstens drei Minuten alt, nicht gleichzeitig selbst per Funk empfangen und
+keine doppelten Rufzeichen - dieselbe Zaehlung wie auf den OGN-Displayseiten,
+ohne zusaetzliche Abfrage.
 
 Die Uebersicht und Verlaufskurven helfen einzuschaetzen, ob Daten empfangen
 werden und die WLAN-Verbindung stabil ist. Empfangsaktivitaet und WLAN-Signal

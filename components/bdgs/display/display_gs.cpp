@@ -111,6 +111,11 @@ static TaskHandle_t panelTaskHandle = nullptr;
 static portMUX_TYPE panelStatusMux = portMUX_INITIALIZER_UNLOCKED;
 enum class PanelState { Starting, Off, Updating, Ready, Error };
 static PanelState panelState = PanelState::Starting;
+// Dashboard mirror of the OGN favourites page: how many favourites the
+// display currently shows from OGN, of how many switched-on ones. Two bytes
+// of internal RAM, written per published snapshot under panelStatusMux.
+static uint8_t ognShownCount = 0;
+static uint8_t ognEnabledCount = 0;
 static uint32_t panelConfigRevision = 1;
 static uint32_t publishedRevision = 0;
 static constexpr gpio_num_t PAGE_BUTTON_PIN = GPIO_NUM_3;
@@ -570,18 +575,26 @@ void displayReadSettings(JsonDocument& response) {
     }
     xSemaphoreGive(panelConfigMutex);
   }
+  // The advertising splash lives in the global settings (one NVS source of
+  // truth) but is edited and saved with the display options.
+  settings_lock();
+  response["showAdvertising"] = !settings.disableAdvertising;
+  settings_unlock();
   displayReadStatus(response);
 }
 
 void displayReadStatus(JsonDocument& response) {
   portENTER_CRITICAL(&panelStatusMux);
   const PanelState state = panelState;
+  const uint8_t ognShown = ognShownCount, ognEnabled = ognEnabledCount;
   portEXIT_CRITICAL(&panelStatusMux);
   const char* status = state == PanelState::Off ? "Aus (letztes Bild bleibt sichtbar)" :
       state == PanelState::Updating ? "Bild wird aktualisiert" :
       state == PanelState::Ready ? "Aktiv - Waveshare 7.5 V2" :
       state == PanelState::Error ? "Fehler - seriellen Monitor und Verkabelung pruefen" : "Startet";
   response["displayStatus"] = status;
+  response["ognFavorites"] = ognShown;
+  response["ognFavoritesEnabled"] = ognEnabled;
   char ognStatus[96];
   ognRead(nullptr, ognStatus, sizeof(ognStatus));
   response["ognStatus"] = ognStatus;
@@ -907,6 +920,17 @@ void displayTick() {
   flat::collectReceptionTargets(snapshot);
   ognRead(snapshot.ogn, nullptr, 0, snapshot.config.ogn);
   flat::collectOgnFavorites(snapshot);
+  {
+    // Same favourites the OGN pages show: enabled, fresh (max. 3 minutes),
+    // not received locally and not a duplicate callsign.
+    uint8_t enabled = 0;
+    for (const auto& favorite : snapshot.config.ogn)
+      enabled += snapshot.config.enabled && favorite.enabled;
+    portENTER_CRITICAL(&panelStatusMux);
+    ognShownCount = uint8_t(snapshot.ognCount);
+    ognEnabledCount = enabled;
+    portEXIT_CRITICAL(&panelStatusMux);
+  }
   dhvRead(snapshot.dhv);
   flat::mergeDisplayTargets(snapshot);
   flat::filterDisplayTargets(snapshot);
