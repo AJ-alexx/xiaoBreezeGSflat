@@ -514,8 +514,12 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.24-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
-liegt direkt im Repository unter `firmware/usb/`. Es enthaelt neobeta samt
+Das fertig gebaute [USB-Testimage flat.25-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+liegt direkt im Repository unter `firmware/usb/`. Es enthaelt die schnellere
+Kartenladung (alle fehlenden Kacheln einer Ansicht ueber eine gehaltene
+HTTPS-Verbindung), die Dashboard-Karte **OGN Favoriten**, den in die
+Display-Einstellungen verschobenen Haken **Werbung anzeigen** sowie
+weiterhin neobeta samt
 Websocket-PSRAM-Puffern und Watchdogs sowie die neue OGN-E-Paper-Karte und
 die oben beschriebene Auslagerung der Displaydaten ins PSRAM.
 Die unabhaengig gefundene PNG-Konvertierungsleckage bei Speichermangel ist
@@ -530,9 +534,9 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.24-testneobeta2** im
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.25-testneobeta2** im
 GitHub-Actions-Workflow des Repositories gebaut.
-Quellstand des mitgelieferten Images: Commit `e1ca67a` (flat.23: `5388698`);
+Quellstand des mitgelieferten Images: Commit `9857fa9` (flat.24: `e1ca67a`);
 der folgende Publikationscommit enthaelt nur Image, Pruefsumme und diese
 Angaben.
 Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
