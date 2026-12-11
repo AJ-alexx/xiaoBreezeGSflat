@@ -315,7 +315,11 @@ Flugliste des bisherigen Vereins.
 `dhv_status` (lesend, ohne Sitzung) liefert
 `{"type":"dhv_status","dhvStatus1":...,"dhvStatus2":...}`.
 Der Status nennt den von DHV-XC gelieferten Vereinsnamen, Flugtag, Anzahl,
-Stand und den letzten Fehler. Er steht bewusst nicht im zyklischen
+Stand und den letzten Fehler. Seit flat.22 lautet ein Fehler mit HTTP-Status
+`DHV-XC HTTP <Status>: <Bedeutung>`; ohne Status (keine Verbindung, keine
+Antwort) nennt er den Schritt und die Codes der Uebertragungsschicht, z. B.
+`DHV-XC: Verbindung endet ohne Antwort (esp 0x8008, tls -0x0000, cert 0x0,
+errno 0)`. Der Status steht bewusst nicht im zyklischen
 `status`-Frame, dessen Groesse begrenzt ist. Fluglisten werden ueber die
 Web-API nicht ausgegeben. Quelle, Grenzen und offene Punkte:
 [dhv-xc.md](dhv-xc.md).

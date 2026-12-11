@@ -1,8 +1,12 @@
 # DHV-XC: Vereinsfluege auf dem E-Paper
 
-Stand flat.21-testneobeta2, 10.12.2026.
+Stand flat.22-testneobeta2, 10.12.2026.
 
-**Eingebaut, aber nicht live und nicht am Geraet getestet.** Die Firmware
+**Eingebaut, am Geraet bisher ohne Erfolg: flat.21 meldete dort
+`DHV-XC HTTP -1: HTTP-Fehler`.** flat.22 behebt die im Programm gefundene
+Ursache dieser Meldung und nennt Fehler ohne HTTP-Status genau; ob der Abruf
+damit am Geraet gelingt, ist noch offen (siehe
+[Fehlermeldung vom Geraet](#fehlermeldung-vom-geraet-http--1)). Die Firmware
 spricht den Dienst so an, wie es die offizielle Web-Komponente des DHV tut.
 Aus der Buildumgebung war kein DHV-Server erreichbar (der dortige Namensdienst
 loest nur wenige Entwicklerdomains auf; das ist keine Stoerung des DHV).
@@ -167,8 +171,13 @@ Ortszeit am Startplatz, ist aber vom Betreiber nicht dokumentiert.
 - Liefert der Dienst weniger als verlangt, folgen weitere Anfragen hinter dem
   Erhaltenen, hoechstens 16 und hoechstens zwei Minuten je Abruf. Endet das
   nicht, gibt es eine Fehlermeldung und die vorherige Liste bleibt.
-- Antwort hoechstens 128 KiB, 5 s je Netzwerkschritt, 20 s je Anfrage,
-  hoechstens zwei Weiterleitungen, TLS mit dem vorhandenen Zertifikatsbuendel.
+- Antwort hoechstens 128 KiB, hoechstens zwei Weiterleitungen (nur HTTPS),
+  TLS mit dem vorhandenen Zertifikatsbuendel.
+- Eine Anfrage darf insgesamt 30 s dauern, wie der Widget-Abruf. Gewartet
+  wird in Schritten von 5 s, zwischen denen der Funkempfang bedient wird;
+  ein Schritt ohne Daten beendet die Anfrage nicht (seit flat.22).
+- Gesendet werden nur `User-Agent` mit Firmwareversion und
+  `Accept: application/json`; keine Cookies, keine Zugangsdaten.
 - Keine neue Task und kein neuer Stack: der vorhandene Widget-Dienst stoesst
   den Abruf an, HTTPS laeuft wie bei den Karten im Netzwerkdienst, der
   dazwischen weiter Funkdaten weiterreicht.
@@ -183,7 +192,7 @@ Aus dem gebauten ESP32-S3-Programm, verglichen mit dem Vorgaenger
 flat.20 (`17c59f5`), der dafuer mit denselben Werkzeugen neu gebaut wurde.
 Das sind Werte aus der Programmdatei, **keine Messung am Geraet**:
 
-| Wo | flat.20 | flat.21 |
+| Wo | flat.20 | flat.21 / flat.22 |
 |---|---|---|
 | Interner RAM, `.dram0.data` | 28.684 | 28.684 |
 | Interner RAM, `.dram0.bss` | 85.080 | **85.088** (+8: zwei Zeiger) |
@@ -230,9 +239,61 @@ Status sind keine Einstellungen und werden nicht gesichert.
 Nach dem Quelltext der offiziellen Komponente ist fuer oeffentliche
 Vereinsfluege **keine Anmeldung noetig**. Es gibt in der Firmware kein
 Feld fuer XC-Zugangsdaten und keinen Anmeldeweg. Sollte der Dienst am Geraet
-eine Anmeldung verlangen, erscheint ein HTTP-Fehler; dann waere eine
-Freigabe durch den Betreiber der naechste Schritt, nicht ein Passwort im
-Geraet.
+eine Anmeldung verlangen, erscheint `DHV-XC HTTP 401` oder `403: Zugriff
+verweigert`; dann waere eine Freigabe durch den Betreiber der naechste
+Schritt, nicht ein Passwort im Geraet.
+
+## Fehlermeldung vom Geraet: HTTP -1
+
+Mit flat.21 zeigte das Geraet `DHV-XC HTTP -1: HTTP-Fehler`. Was das im
+Programm bedeutet, laesst sich am Quelltext von ESP-IDF 5.5.6 belegen:
+
+- `-1` ist kein Status des Servers. `esp_http_client` setzt diesen Wert,
+  solange noch keine Statuszeile gelesen wurde.
+- Die Meldung entsteht nur, wenn die Verbindung **aufgebaut** war: Name
+  aufgeloest, TLS mit gueltigem Zertifikat ausgehandelt, Anfrage vollstaendig
+  gesendet. Scheitert einer dieser Schritte, lautete die Meldung `HTTP 0`.
+- Danach kam **keine Antwort**: entweder innerhalb von 5 s gar nichts, oder
+  die Verbindung endete vorher. flat.21 wertete das Ergebnis des
+  Kopf-Lesens nicht aus, deshalb sah beides gleich aus.
+
+**Der Fehler im Programm:** flat.21 gab nach einem einzigen 5-s-Schritt ohne
+Daten auf, obwohl ESP-IDF dafuer ausdruecklich "noch einmal versuchen" meldet
+und die Anfrage 20 s Zeit hatte. Die Wetter- und Widget-Abrufe derselben
+Firmware warten 12 und 10 s, die offizielle DHV-Komponente setzt gar keine
+Frist, ein oeffentliches Programm fuer denselben Dienst 30 s. Der Test-Server
+stellt das nach: Antwortet er erst nach 8 s, lieferte flat.21 genau
+`DHV-XC HTTP -1: HTTP-Fehler`; flat.22 erhaelt die Liste.
+
+**Nicht belegt ist, dass der DHV-Dienst wirklich so langsam war.** Die zweite
+moegliche Ursache - der Server beendet die Verbindung ohne Antwort - kann die
+Firmware nicht beheben, aber jetzt benennen. Die Meldungen ohne HTTP-Status:
+
+| Meldung | Bedeutung |
+|---|---|
+| `DHV-XC: Server per DNS nicht gefunden` | Name nicht aufloesbar (Router/Internet) |
+| `DHV-XC: Server nicht erreichbar` | keine TCP-Verbindung |
+| `DHV-XC: TLS-Handshake abgelehnt` | Verschluesselung oder Zertifikat; `cert` ungleich 0 = Zertifikat nicht anerkannt (auch bei falscher Uhrzeit) |
+| `DHV-XC: keine Verbindung` | anderer Fehler beim Aufbau |
+| `DHV-XC: keine Antwort des Servers nach 30 s` | Verbindung steht, der Dienst sendet nichts |
+| `DHV-XC: Verbindung endet ohne Antwort` | der Server oder ein Geraet dazwischen beendet die Verbindung, bevor eine Antwort kommt |
+
+In Klammern folgen, falls vorhanden, die Angaben der Uebertragungsschicht:
+`esp` (Schritt in ESP-TLS, z. B. `0x8008` = Gegenstelle hat sauber
+geschlossen, `0x801D` = TLS-Lesefehler), `tls` (mbedTLS-Code), `cert`
+(Ergebnis der Zertifikatspruefung) und `errno` des Sockets. Mit HTTP-Status
+heisst es `DHV-XC HTTP <Status>: <Bedeutung>` (400 Anfrage abgelehnt, 401/403
+Zugriff verweigert, 404 Adresse nicht gefunden, 429 zu viele Anfragen, ab 500
+Serverfehler). Dieselbe Angabe mit Dauer und Zahl der Weiterleitungen steht
+als Warnung `dhv` im seriellen Protokoll.
+
+Die Anfrage selbst wurde erneut mit der offiziellen Komponente verglichen:
+Die Adresse stimmt **Zeichen fuer Zeichen** mit dem ueberein, was deren
+Anweisungen (`new URL`, `URLSearchParams`) erzeugen, einschliesslich des
+doppelten Schraegstrichs in `/xc//fli/flights`, den auch ein Browser
+unveraendert sendet. Ein Test prueft das mit denselben Anweisungen in Node.
+Der doppelte Schraegstrich wurde deshalb nicht "bereinigt"; dafuer gibt es
+keinen Beleg, und ein falscher Pfad ergaebe einen HTTP-Status, nicht `-1`.
 
 ## Pruefung mit lokalem Test-Server
 
@@ -260,13 +321,18 @@ Geprueft wird dort unter anderem:
   beliebiger zwoelf,
 - fehlende Werte bleiben `n.v.`, eine Antwort ohne Laengenangabe, eine
   Weiterleitung per HTTPS,
-- HTTP-Fehler, kein JSON, zu grosse Antwort, haengender Dienst, ignorierter
+- HTTP-Fehler (403, 404, 500), kein JSON, zu grosse Antwort, ignorierter
   Vereinsfilter, Fehlermeldung des Dienstes, Weiterleitung auf HTTP,
-  nicht erreichbarer Dienst: jeweils Fehlertext, alte Liste bleibt.
+  nicht erreichbarer Dienst: jeweils Fehlertext, alte Liste bleibt,
+- ein Dienst, der erst nach 8 s antwortet oder mitten in der Antwort 8 s
+  pausiert, liefert die Liste; einer, der gar nicht antwortet, endet nach
+  30 s; einer, der die Verbindung ohne Antwort schliesst, wird so benannt.
 
 Der Test-Server schreibt jede Anfrage mit; der Test vergleicht Pfad, Host,
 Sortierung, Seitengroesse, Vereins-ID je Anfrage und dass keine Cookies oder
-Zugangsdaten gesendet werden.
+Zugangsdaten gesendet werden. Der Ersatz fuer `esp_http_client` verhaelt sich
+bei Wartezeit und Verbindungsende wie ESP-IDF (Status `-1` ohne Kopf, "noch
+einmal" nach einem Schritt ohne Daten), nicht guenstiger.
 
 **Was das nicht belegt:** dass `api.dhv.de` erreichbar ist, heute so
 antwortet, keine Anmeldung verlangt, die Felder dieselbe Bedeutung haben

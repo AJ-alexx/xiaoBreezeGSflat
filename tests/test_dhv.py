@@ -82,6 +82,52 @@ class DhvTest(unittest.TestCase):
     def test_parser_uses_psram_only_and_survives_every_failed_allocation(self):
         self.run_model(True)
 
+    def test_request_url_is_byte_for_byte_what_the_official_component_requests(self):
+        """The statements of widgets.js 1.1.4 that build the request, run by Node.
+
+        Node's URL and URLSearchParams follow the same standard as a browser, so
+        this is the address a browser asks for, including the double slash
+        (no slash is merged) and the form encoding of the JSON.
+        """
+        widget = r"""
+const b = {start: 0, sort: [{field: "FlightDate", dir: -1}, {field: "BestTaskPoints", dir: -1}]};
+const _apiDomain = "https://api.dhv.de/xc", _apiPath = "/fli/flights";
+const club = process.argv[1], limit = Number(process.argv[2]);
+// attributeChangedCallback("club"): this._clubId = parseInt(r, 10).toString()
+const _clubId = parseInt(club, 10).toString();
+// get params(): navpars unless given, then clubid
+const e = new URLSearchParams(undefined);
+e.has("navpars") || e.set("navpars", JSON.stringify(Object.assign({}, b, {limit})));
+_clubId && e.set("clubid", _clubId);
+// v(): new URL(path), every parameter appended, fetch(o.toString())
+const o = new URL(_apiDomain + "/" + _apiPath);
+for (const [key, value] of e.entries()) o.searchParams.append(key, value);
+process.stdout.write(o.toString());
+"""
+        program = r"""
+#include "dhv_model.h"
+#include <cstdio>
+int main(int, char** argv) {
+  char url[flat::DHV_URL_CAPACITY];
+  if (!flat::dhvUrl(argv[1], 0, url, sizeof(url))) return 1;
+  printf("%s %d", url, flat::DHV_FETCH_LIMIT);
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            (directory / "url.cpp").write_text(program)
+            binary = directory / "url"
+            subprocess.run([*FLAGS, "-I", str(DISPLAY), str(directory / "url.cpp"),
+                            str(DISPLAY / "dhv_model.cpp"), "-o", str(binary)], check=True)
+            for club in ("12852", "7", "-45"):
+                firmware, limit = subprocess.run(
+                    [str(binary), club], check=True, capture_output=True, text=True).stdout.split()
+                official = subprocess.run(["node", "-e", widget, "--", club, limit], check=True,
+                                          capture_output=True, text=True).stdout
+                self.assertEqual(firmware, official)
+                self.assertIn("https://api.dhv.de/xc//fli/flights?navpars=%7B%22start%22%3A0%2C",
+                              official)
+
     def test_refresh_cache_settings_and_network_limits(self):
         source = (DISPLAY / "dhv.cpp").read_text()
         with tempfile.TemporaryDirectory() as directory:
@@ -119,7 +165,7 @@ class DhvTest(unittest.TestCase):
                 "-o", str(binary),
             ], check=True)
             result = subprocess.run([str(binary), str(api.port)], check=True, timeout=120,
-                                    capture_output=True, text=True)
+                                    stdout=subprocess.PIPE, text=True)
             print(result.stdout, end="")
             requests = api.requests
         self.assertTrue(requests)
@@ -129,6 +175,7 @@ class DhvTest(unittest.TestCase):
             self.assertEqual(request["host"], "api.dhv.de")
             self.assertTrue(request["agent"].startswith("xiaoBreezeGSflat/"))
             self.assertEqual(request["secrets"], [])
+            self.assertEqual(request["accept"], "application/json")
             self.assertEqual(set(request["query"]), {"navpars", "clubid"})
             paging = json.loads(request["query"]["navpars"][0])
             self.assertEqual(paging["sort"], SORT)

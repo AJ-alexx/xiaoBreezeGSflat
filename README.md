@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.21-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.22-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -226,10 +226,40 @@ Websocket-Versand. Nach Verbindungsabbruch kann der Import teilweise
 angewendet sein: neu verbinden/pruefen und ggf. erneut importieren.
 Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
 
+## flat.22: DHV-XC wartet auf langsame Antworten und benennt Verbindungsfehler
+
+**Anlass:** Am Geraet zeigte flat.21 `DHV-XC HTTP -1: HTTP-Fehler`.
+**Ob der Abruf mit flat.22 gelingt, ist am Geraet noch nicht bestaetigt.**
+
+- `-1` war kein Status des Servers: Die Verbindung stand (Name, TLS,
+  Zertifikat, Anfrage gesendet), aber es kam keine Antwort - entweder
+  innerhalb von 5 s nichts, oder die Verbindung endete. flat.21 unterschied
+  das nicht.
+- **Behobener Fehler:** flat.21 gab nach einem einzigen 5-s-Schritt ohne Daten
+  auf. flat.22 wartet in 5-s-Schritten weiter, bis die Anfrage 30 s gedauert
+  hat (wie der Widget-Abruf); dazwischen wird der Funkempfang wie bisher
+  bedient. Ein Test-Server, der erst nach 8 s antwortet, ergab mit flat.21
+  genau die gemeldete Zeile und liefert mit flat.22 die Flugliste.
+- **Nicht belegt** ist, dass der DHV-Dienst tatsaechlich so langsam war.
+  Beendet stattdessen der Server die Verbindung, kann die Firmware das nicht
+  beheben; sie meldet dann `DHV-XC: Verbindung endet ohne Antwort` mit den
+  Codes der Uebertragungsschicht statt `HTTP -1`.
+- Neue Meldungen ohne HTTP-Status: `Server per DNS nicht gefunden`,
+  `Server nicht erreichbar`, `TLS-Handshake abgelehnt`,
+  `keine Antwort des Servers nach 30 s`, `Verbindung endet ohne Antwort`;
+  mit Status z. B. `DHV-XC HTTP 403: Zugriff verweigert`. Erklaerung:
+  [DHV-XC, Fehlermeldung vom Geraet](docs/dhv-xc.md#fehlermeldung-vom-geraet-http--1).
+- Die Anfrage stimmt Zeichen fuer Zeichen mit der offiziellen Komponente
+  ueberein (neuer Test); der doppelte Schraegstrich bleibt, weil ihn auch der
+  Browser sendet. Neu gesendet wird `Accept: application/json`.
+- Die Vereins-ID ist davon unberuehrt: Der Fehler sagt nichts ueber `12852`.
+- Speicher unveraendert gegenueber flat.21: `.dram0.data` 28.684,
+  `.dram0.bss` 85.088 Bytes, keine neue Task, gleiche Stackwerte.
+
 ## flat.21: DHV-XC-Vereinsfluege und zwei Kartenkorrekturen
 
-**DHV-XC ist eingebaut, aber weder gegen den echten Dienst noch am Geraet
-getestet.** Aus der Buildumgebung ist kein DHV-Server erreichbar. Grundlage
+**DHV-XC ist eingebaut, aber nicht gegen den echten Dienst getestet; am
+Geraet meldete flat.21 einen Fehler (siehe flat.22).** Aus der Buildumgebung ist kein DHV-Server erreichbar. Grundlage
 ist die offizielle DHV-Web-Komponente `@dhvde/widgets` 1.1.4 (MIT): Die
 Station stellt dieselbe oeffentliche Anfrage ohne Anmeldung
 (`https://api.dhv.de/xc//fli/flights` mit `navpars` und `clubid`).
@@ -401,7 +431,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.21-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Testimage flat.22-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt neobeta samt
 Websocket-PSRAM-Puffern und Watchdogs sowie die neue OGN-E-Paper-Karte und
 die oben beschriebene Auslagerung der Displaydaten ins PSRAM.
@@ -417,7 +447,7 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.21-testneobeta2** lokal gebaut.
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.22-testneobeta2** lokal gebaut.
 Quellstand des mitgelieferten Images: Commit `a44b54b` (flat.20: `b13f6cd`);
 der folgende Publikationscommit enthaelt nur Image, Pruefsumme und diese
 Angaben.
@@ -427,7 +457,9 @@ GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
 Auch der Python-Constraints-Server war nicht erreichbar; die Python-
 Buildwerkzeuge wurden ohne diesen externen Constraints-Abgleich installiert.
 Es wurden keine Firmware-Abhaengigkeitsversionen im Projekt geaendert.
-Alle **60 Host-Tests** einschliesslich der sechs neuen DHV-XC-Tests (Anfrage,
+Alle **61 Host-Tests** einschliesslich der sieben DHV-XC-Tests (Anfrage
+zeichengenau wie die offizielle Komponente, langsame und ausbleibende
+Antworten, Verbindungsfehler,
 Feldbedeutung, Vereinsschutz, Auffuellen, Zwoelfergrenze, Cache/Fehler/NVS,
 Webformular sowie der unveraenderte Abrufteil ueber echte HTTP-Verbindungen
 gegen einen lokalen Test-Server), Karten-Geometrie, Datumsgrenze, TTL/
@@ -451,7 +483,8 @@ HTTP-/Gzip-/MVT-Verarbeitung wurde mit Host-Fixtures getestet, nicht als
 erfolgreicher Liveabruf ausgegeben.
 Fuer DHV-XC gilt dasselbe: `api.dhv.de` war nicht erreichbar, geprueft wurde
 gegen einen lokalen Test-Server mit erfundenen Fluegen, nicht gegen den Dienst.
-**testneobeta2 ist noch nicht am Board bestaetigt.**
+**testneobeta2 ist noch nicht am Board bestaetigt; der DHV-XC-Abruf von
+flat.21 schlug dort fehl, flat.22 ist dort noch ungeprueft.**
 TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Fuer diesen PSRAM-Build fehlt weiterhin eine kalibrierte Messung

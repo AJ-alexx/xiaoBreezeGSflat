@@ -741,7 +741,9 @@ XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
 
 ## DHV-XC: Fluege des eigenen Vereins
 
-**Neu in flat.21-testneobeta2 und noch nicht am Geraet erprobt.** Die Station
+**Neu seit flat.21-testneobeta2. Am Geraet hat der Abruf bisher nicht
+funktioniert; flat.22 behebt eine gefundene Ursache und ist dort noch nicht
+erprobt.** Die Station
 fragt die oeffentliche Flugliste des DHV-XC so ab wie das offizielle
 DHV-Widget fuer Vereinshomepages. Eine Anmeldung ist dafuer nicht vorgesehen.
 
@@ -803,6 +805,29 @@ Die Vereinsseiten laufen im normalen Seitenwechsel mit, **solange keine
 Piloten empfangen werden**. Bei Empfang wechseln weiterhin nur Radar und
 OGN; die Vereinsseiten erreichst du dann, indem du die Taste laenger als
 3 Sekunden haeltst und danach blaetterst.
+
+### Wenn statt Fluegen eine Fehlermeldung erscheint
+
+Die Meldung steht auf der Vereinsseite und im WLAN-Menue unter dem Verein.
+Die Station versucht es nach fuenf Minuten von selbst erneut.
+
+| Meldung | Was sie bedeutet |
+|---|---|
+| `DHV-XC: Server per DNS nicht gefunden` | Die Station hat Internet-Probleme oder der Router loest den Namen nicht auf. |
+| `DHV-XC: Server nicht erreichbar` | Keine Verbindung zum DHV-Server. |
+| `DHV-XC: TLS-Handshake abgelehnt` | Die gesicherte Verbindung kam nicht zustande, zum Beispiel bei falscher Uhrzeit. |
+| `DHV-XC: keine Antwort des Servers nach 30 s` | Verbunden, aber der Dienst hat nichts gesendet. |
+| `DHV-XC: Verbindung endet ohne Antwort` | Der Server oder ein Geraet dazwischen hat die Verbindung beendet. |
+| `DHV-XC HTTP 403: Zugriff verweigert` (auch 401) | Der Dienst lehnt den Abruf ab. |
+| `DHV-XC HTTP 404: Adresse nicht gefunden` | Der Dienst kennt die Adresse nicht (mehr). |
+| `DHV-XC HTTP 429: zu viele Anfragen` | Der Dienst bremst; spaeter klappt es meist wieder. |
+| `DHV-XC HTTP 5xx: Serverfehler` | Stoerung beim Dienst. |
+
+Steht hinter der Meldung eine Klammer wie `(esp 0x8008, tls -0x0000, ...)`,
+gib sie bei einer Rueckfrage bitte **vollstaendig** weiter. Keine dieser
+Meldungen sagt etwas darueber, ob die Vereins-ID stimmt.
+`DHV-XC HTTP -1: HTTP-Fehler` gab es nur in flat.21; dafuer bitte flat.22
+aufspielen.
 
 Mehr zu Quelle, Grenzen und offenen Punkten: [DHV-XC](dhv-xc.md).
 

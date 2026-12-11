@@ -74,6 +74,8 @@ def fixtures():
                        FlightEndTime=None, TakeoffWaypointName="", FirstName=None),
                 flight(6501, "2026-07-12", "42.50")],
         "167": day("2026-07-12", 2, 6700, 30),
+        "181": day("2026-07-12", 3, 8100, 30),
+        "184": day("2026-07-12", 4, 8400, 30),
         "169": day("2026-07-12", 13, 1000, 150) + day("2026-07-05", 4, 1100, 90),
     }
     for count in (6, 7, 12, 13):
@@ -142,6 +144,7 @@ class MockApi:
         query = parse_qs(url.query, keep_blank_values=True)
         entry = {"path": url.path, "query": {key: value for key, value in query.items()},
                  "host": handler.headers.get("Host"), "agent": handler.headers.get("User-Agent"),
+                 "accept": handler.headers.get("Accept"),
                  "secrets": [name for name in handler.headers
                              if name.lower() in ("cookie", "authorization", "x-csrf-token")]}
         self.requests.append(entry)
@@ -167,7 +170,17 @@ class MockApi:
         if club in ("162", "172"):
             return self.send(handler, 200, b" "*400000, chunked=club == "172")
         if club == "163":
-            return self.send(handler, 200, b'{"success":true,"data":[]}', pause=1.0)
+            return self.send(handler, 200, b'{"success":true,"data":[]}', pause=2.0)
+        if club == "175":
+            return self.send(handler, 404, b"<html>Not Found</html>")
+        if club == "176":
+            return self.send(handler, 403, b"<html>Forbidden</html>")
+        if club == "181":
+            time.sleep(0.4)  # a slow database: nothing at all for 8 s of device time
+        if club in ("182", "183"):  # no answer in time / connection closed without one
+            time.sleep(2.0 if club == "182" else 0)
+            handler.close_connection = True
+            return
         if club == "166":
             return self.send(handler, 200, b'{"success":false,"message":"Zu viele Anfragen"}')
         if club == "167" and url.path == "/xc//fli/flights":
@@ -186,4 +199,5 @@ class MockApi:
         body = {"success": True, "message": "", "data": flights[start:start+limit]}
         if club != "151":
             body["meta"] = {"totalCount": len(flights)}
-        self.send(handler, 200, json.dumps(body).encode(), chunked=club == "169")
+        self.send(handler, 200, json.dumps(body).encode(), chunked=club == "169",
+                  pause=0.4 if club == "184" else 0.0)

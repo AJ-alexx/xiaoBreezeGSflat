@@ -14,6 +14,7 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_tls_errors.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -72,30 +73,63 @@ bool validConfig(flat::DhvConfig& config) {
   return true;
 }
 
+// What the transport knows when there is no HTTP status: the step ESP-TLS
+// failed in, the mbedTLS code, the certificate check and the socket errno.
+// Empty if none of them is set; the layer is returned for the wording.
+esp_err_t transportCause(esp_http_client_handle_t client, char* output, size_t size) {
+  const int socketError = esp_http_client_get_errno(client);  // before the next call clears it
+  int tls = 0, certificate = 0;
+  const esp_err_t layer = esp_http_client_get_and_clear_last_tls_error(client, &tls, &certificate);
+  output[0] = '\0';
+  if (layer != ESP_OK || tls || certificate || socketError > 0)
+    snprintf(output, size, " (esp 0x%X, tls -0x%04X, cert 0x%X, errno %d)", unsigned(layer),
+             unsigned(tls < 0 ? -tls : tls), unsigned(certificate), socketError > 0 ? socketError : 0);
+  return layer;
+}
+
+const char* statusMeaning(int http) {
+  return http == 400 ? "Anfrage abgelehnt" : http == 401 || http == 403 ? "Zugriff verweigert" :
+      http == 404 ? "Adresse nicht gefunden" : http == 429 ? "zu viele Anfragen" :
+      http >= 500 ? "Serverfehler" : "unerwartete Antwort";
+}
+
 bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, size_t size) {
   esp_http_client_config_t options = {};
   options.url = url;
   options.user_agent = "xiaoBreezeGSflat/" CONFIG_APP_PROJECT_VER
       " (+https://github.com/AJ-alexx/xiaoBreezeGSflat)";
   options.crt_bundle_attach = esp_crt_bundle_attach;
+  // One step: the reception service runs between steps. The whole request may
+  // take the 30 s the widget fetch has; the official component sets no limit.
   options.timeout_ms = 5000;
   options.buffer_size = options.buffer_size_tx = 1024;
   options.disable_auto_redirect = true;
   auto client = esp_http_client_init(&options);
   if (!client) { snprintf(error, size, "DHV-XC: kein Speicher fuer HTTPS"); return false; }
+  esp_http_client_set_header(client, "Accept", "application/json");
   const int64_t began = esp_timer_get_time();
-  constexpr int64_t deadline = 20000000;
+  constexpr int64_t deadline = 30000000;
+  enum { Connect, Header, Redirect, Answer } step = Connect;
   esp_err_t result = ESP_OK;
-  int http = 0;
+  int http = 0, redirects = 0;
   int64_t length = -1;
-  for (int redirects = 0; ; ++redirects) {
+  for (;; ++redirects) {
+    step = Connect;
     result = esp_http_client_open(client, 0);
     if (result != ESP_OK) break;
-    length = esp_http_client_fetch_headers(client);
+    step = Header;
+    // "Again" means that nothing arrived within one step, not that the request
+    // failed: a slow answer is waited for until the request's time is up.
+    do {
+      length = esp_http_client_fetch_headers(client);
+      bd_net_receive_tick();
+    } while (length == -ESP_ERR_HTTP_EAGAIN && esp_timer_get_time()-began < deadline);
+    if (length < 0) break;  // no status line: the status code is not valid
+    step = Answer;
     http = esp_http_client_get_status_code(client);
-    bd_net_receive_tick();
-    if (http != 301 && http != 302 && http != 307 && http != 308) break;
+    if (http != 301 && http != 302 && http != 303 && http != 307 && http != 308) break;
     // A browser follows these for the official widget. IDF refuses HTTPS downgrades.
+    step = Redirect;
     if (redirects >= 2 || esp_timer_get_time()-began >= deadline) { result = ESP_FAIL; break; }
     result = esp_http_client_set_redirection(client);
     if (result != ESP_OK) break;
@@ -105,10 +139,30 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
   }
   bool ok = false;
   const char* failure = nullptr;
-  if (result != ESP_OK) failure = http ? "Weiterleitung nicht moeglich" : esp_err_to_name(result);
-  else if (http != 200) failure = "HTTP-Fehler";
-  else if (length < 0 || length > int64_t(flat::DHV_BODY_LIMIT))
-    failure = "Antwort groesser als 128 KiB / Headerfehler";
+  if (step == Connect || step == Header) {
+    char cause[56];
+    const esp_err_t layer = transportCause(client, cause, sizeof(cause));
+    const bool silent = step == Header && length == -ESP_ERR_HTTP_EAGAIN;
+    snprintf(error, size, "DHV-XC: %s%s",
+             silent ? "keine Antwort des Servers nach 30 s" :
+             step == Header ? "Verbindung endet ohne Antwort" :
+             layer == ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME ? "Server per DNS nicht gefunden" :
+             layer == ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST ||
+             layer == ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT ? "Server nicht erreichbar" :
+             layer == ESP_ERR_MBEDTLS_SSL_HANDSHAKE_FAILED ? "TLS-Handshake abgelehnt" :
+             "keine Verbindung", cause);
+    ESP_LOGW("dhv", "%s after %d redirect(s), %d ms: %s, header result %lld%s",
+             step == Connect ? "connect failed" : "no answer header", redirects,
+             int((esp_timer_get_time()-began)/1000),
+             step == Connect ? esp_err_to_name(result) : silent ? "timeout" : "closed or read error",
+             static_cast<long long>(length), cause);
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+    return false;
+  }
+  if (step == Redirect) failure = "Weiterleitung nicht moeglich";
+  else if (http != 200) failure = statusMeaning(http);
+  else if (length > int64_t(flat::DHV_BODY_LIMIT)) failure = "Antwort groesser als 128 KiB";
   else {
     // Content-Length 0 also stands for a chunked answer of unknown size.
     const size_t capacity = length ? size_t(length) : flat::DHV_BODY_LIMIT;
@@ -132,14 +186,20 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
           if (!room || size_t(count) > room) { tooLarge = true; break; }
           bodySize += count;
         }
-      } while (count > 0 && esp_timer_get_time()-began < deadline);
+        // As above: a step without data is no failure while there is time left.
+      } while ((count > 0 || count == -ESP_ERR_HTTP_EAGAIN) && esp_timer_get_time()-began < deadline);
       ok = !tooLarge && count >= 0 && esp_timer_get_time()-began < deadline &&
           esp_http_client_is_complete_data_received(client) && bodySize;
       if (!ok && !failure) failure = !tooLarge ? "Antwort unvollstaendig / Zeitlimit" :
           length ? "Antwort laenger als angekuendigt" : "Antwort groesser als 128 KiB";
     }
   }
-  if (!ok) snprintf(error, size, "DHV-XC HTTP %d: %s", http, failure);
+  if (!ok) {
+    snprintf(error, size, "DHV-XC HTTP %d: %s", http, failure);
+    ESP_LOGW("dhv", "HTTP %d after %d redirect(s), %d ms, announced length %lld, read %u: %s", http,
+             redirects, int((esp_timer_get_time()-began)/1000), static_cast<long long>(length),
+             unsigned(bodySize), failure);
+  }
   esp_http_client_close(client);
   esp_http_client_cleanup(client);
   return ok;

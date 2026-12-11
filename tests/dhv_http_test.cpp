@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -29,8 +30,13 @@
 #define CONFIG_APP_PROJECT_VER "test"
 using esp_err_t = int;
 constexpr int ESP_OK = 0, ESP_FAIL = -1;
+// Values of ESP-IDF 5.5 (esp_http_client.h, esp_tls_errors.h).
+constexpr int ESP_ERR_HTTP_EAGAIN = 0x7007;
+constexpr int ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME = 0x8001,
+    ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST = 0x8004, ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT = 0x8006,
+    ESP_ERR_ESP_TLS_TCP_CLOSED_FIN = 0x8008, ESP_ERR_MBEDTLS_SSL_HANDSHAKE_FAILED = 0x801A;
 constexpr int portMAX_DELAY = -1, pdTRUE = 1;
-// Deadlines run 20 times faster than on the device: 250 ms per socket step, 1 s per request.
+// Deadlines run 20 times faster than on the device: 250 ms per socket step, 1.5 s per request.
 constexpr int TIME_SCALE = 20;
 using SemaphoreHandle_t = int*;
 int allocationLimit = -1, allocationCount = 0;
@@ -40,7 +46,7 @@ static int semaphore = 0, lockDepth = 0, port = 0, delays = 0, opened = 0, close
 static bool wifiConnected = true, otaUploadInProgress = false;
 static uint32_t clockMs = 1000;
 static const time_t clockTime = 1800000000;
-static char lastLog[400];
+static char lastLog[400], lastWarning[400];
 
 static uint32_t millis() { return clockMs; }
 static time_t mockTime(time_t*) { return clockTime; }
@@ -63,6 +69,7 @@ static bool bd_net_call(void (*fn)(void*), void* context, uint32_t timeout) {
 }
 #define ESP_LOGE(...) ((void)0)
 #define ESP_LOGI(tag, ...) snprintf(lastLog, sizeof(lastLog), __VA_ARGS__)
+#define ESP_LOGW(tag, ...) snprintf(lastWarning, sizeof(lastWarning), __VA_ARGS__)
 
 struct esp_http_client_config_t {
   const char* url;
@@ -72,17 +79,28 @@ struct esp_http_client_config_t {
   bool disable_auto_redirect;
 };
 struct Client {
-  std::string url, agent, raw, location;
-  int timeoutMs = 0, fd = -1, status = 0;
+  std::string url, agent, accept, raw, location;
+  int timeoutMs = 0, fd = -1, status = 0, layer = 0, socketError = 0;
   int64_t length = -1, received = 0, chunkLeft = -1;
   bool chunked = false, finished = false;
-  bool fill() {  // one socket step, false on timeout or end of stream
+  enum { TIMEOUT = -1, ENDED = 0, DATA = 1 };
+  int fill() {  // one socket step of at most timeoutMs, as esp_transport_read
     char buffer[2048];
     const ssize_t count = recv(fd, buffer, sizeof(buffer), 0);
-    if (count > 0) raw.append(buffer, size_t(count));
-    return count > 0;
+    if (count > 0) { raw.append(buffer, size_t(count)); return DATA; }
+    if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return TIMEOUT;
+    layer = count ? 0 : ESP_ERR_ESP_TLS_TCP_CLOSED_FIN;
+    socketError = count ? errno : 0;
+    return ENDED;
+  }
+  // As the body functions of esp_http_client: -ESP_ERR_HTTP_EAGAIN when a step
+  // passes without data, ESP_FAIL when the connection ends.
+  int wait() {
+    const int got = fill();
+    return got == DATA ? 1 : got == TIMEOUT ? -ESP_ERR_HTTP_EAGAIN : ESP_FAIL;
   }
 };
+using esp_http_client_handle_t = Client*;
 static esp_err_t esp_crt_bundle_attach(void*) { return ESP_OK; }
 static const char* esp_err_to_name(esp_err_t) { return "ESP_FAIL"; }
 static Client* esp_http_client_init(const esp_http_client_config_t* options) {
@@ -94,6 +112,21 @@ static Client* esp_http_client_init(const esp_http_client_config_t* options) {
   client->agent = options->user_agent;
   client->timeoutMs = options->timeout_ms;
   return client;
+}
+static esp_err_t esp_http_client_set_header(Client* client, const char* name, const char* value) {
+  assert(!strcmp(name, "Accept"));
+  client->accept = value;
+  return ESP_OK;
+}
+static int esp_http_client_get_errno(Client* client) {
+  const int value = client->socketError;
+  client->socketError = 0;
+  return value;
+}
+static esp_err_t esp_http_client_get_and_clear_last_tls_error(Client* client, int* code, int* flags) {
+  const int layer = client->layer;
+  *code = *flags = client->layer = 0;  // no TLS towards the local test server
+  return layer;
 }
 static void esp_http_client_close(Client* client) {
   if (client->fd >= 0) { close(client->fd); ++closed; }
@@ -109,16 +142,28 @@ static esp_err_t esp_http_client_open(Client* client, int) {
   address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   timeval timeout = {0, client->timeoutMs*1000/TIME_SCALE};
   setsockopt(client->fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-  if (connect(client->fd, reinterpret_cast<sockaddr*>(&address), sizeof(address))) return ESP_FAIL;
-  const std::string request = "GET "+client->url.substr(18)+" HTTP/1.1\r\nHost: api.dhv.de\r\n"
-      "User-Agent: "+client->agent+"\r\nConnection: close\r\n\r\n";
+  if (connect(client->fd, reinterpret_cast<sockaddr*>(&address), sizeof(address))) {
+    client->layer = ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST;
+    client->socketError = errno;
+    return ESP_FAIL;
+  }
+  // Only what the firmware sets; esp_http_client adds nothing else to a GET.
+  const std::string request = "GET "+client->url.substr(18)+" HTTP/1.1\r\nUser-Agent: "+
+      client->agent+"\r\nHost: api.dhv.de\r\n"+
+      (client->accept.empty() ? "" : "Accept: "+client->accept+"\r\n")+"\r\n";
   return send(client->fd, request.data(), request.size(), 0) == ssize_t(request.size()) ?
       ESP_OK : ESP_FAIL;
 }
 static int64_t esp_http_client_fetch_headers(Client* client) {
+  // As esp_http_client: status -1 until the header is complete; a step without
+  // data is reported as "again", the end of the connection as a failure.
+  client->status = -1;
   size_t end;
-  while ((end = client->raw.find("\r\n\r\n")) == std::string::npos)
-    if (!client->fill()) return -1;
+  while ((end = client->raw.find("\r\n\r\n")) == std::string::npos) {
+    const int got = client->fill();
+    if (got == Client::TIMEOUT) return -ESP_ERR_HTTP_EAGAIN;
+    if (got == Client::ENDED) return ESP_FAIL;
+  }
   const std::string original = client->raw.substr(0, end+2);
   std::string head = original;
   client->raw.erase(0, end+4);
@@ -153,7 +198,10 @@ static int esp_http_client_read(Client* client, char* output, int capacity) {
   if (client->finished) return 0;
   if (!client->chunked) {
     if (client->length > 0 && client->received == client->length) return 0;
-    if (client->raw.empty() && !client->fill()) return client->length > 0 ? -1 : 0;
+    if (client->raw.empty()) {
+      const int got = client->wait();
+      if (got < 0) return got == ESP_FAIL && client->length <= 0 ? 0 : got;
+    }
     size_t count = std::min(client->raw.size(), size_t(capacity));
     if (client->length > 0) count = std::min<size_t>(count, client->length-client->received);
     memcpy(output, client->raw.data(), count);
@@ -164,18 +212,25 @@ static int esp_http_client_read(Client* client, char* output, int capacity) {
   for (;;) {
     if (client->chunkLeft < 0) {  // next chunk header
       const size_t line = client->raw.find("\r\n");
-      if (line == std::string::npos) { if (!client->fill()) return -1; continue; }
+      if (line == std::string::npos) {
+        const int got = client->wait();
+        if (got < 0) return got;
+        continue;
+      }
       client->chunkLeft = strtol(client->raw.c_str(), nullptr, 16);
       client->raw.erase(0, line+2);
       if (!client->chunkLeft) { client->finished = true; return 0; }
     }
-    if (client->raw.empty() && !client->fill()) return -1;
+    if (client->raw.empty()) {
+      const int got = client->wait();
+      if (got < 0) return got;
+    }
     const size_t count = std::min({client->raw.size(), size_t(capacity), size_t(client->chunkLeft)});
     memcpy(output, client->raw.data(), count);
     client->raw.erase(0, count);
     client->chunkLeft -= count;
     if (!client->chunkLeft) {
-      while (client->raw.size() < 2) if (!client->fill()) return -1;
+      while (client->raw.size() < 2) if (client->fill() != Client::DATA) return ESP_FAIL;
       client->raw.erase(0, 2);
       client->chunkLeft = -1;
     }
@@ -249,6 +304,16 @@ static void expectError(const char* club, const char* text) {
   // Nothing of a refused answer is shown, and nothing of it stays in memory.
   assert(!shown.dhv.clubs[0].data && shown.dhv.pages[0] == 1 && psramAllocations.size() == 1);
   dhvUnlock();
+}
+
+static flat::Snapshot expectList(const char* club) {
+  configure(club, "");
+  const auto shown = refreshAll();
+  if (shown.dhv.clubs[0].error[0] || !shown.dhv.clubs[0].data) {
+    fprintf(stderr, "club %s: expected a list, got '%s'\n", club, shown.dhv.clubs[0].error);
+    assert(false);
+  }
+  return shown;
 }
 
 int main(int argc, char** argv) {
@@ -368,16 +433,27 @@ int main(int argc, char** argv) {
   dhvUnlock();
   assert(psramLargest == flat::DHV_BODY_LIMIT);  // the bounded buffer, never more
 
+  // What the board showed as "HTTP -1": the service needs longer than one
+  // socket step (8 s device time here) before it sends anything. Waiting on
+  // within the request's time gives the list.
+  shown = expectList("181");
+  assert(shown.dhv.clubs[0].data->latest == 3);
+  dhvUnlock();
+  // The same pause in the middle of the answer.
+  shown = expectList("184");
+  assert(shown.dhv.clubs[0].data->latest == 4);
+  dhvUnlock();
+
   // A failure after a good list: the list stays with its date, the status names the error.
   configure("160", "");
   shown = refreshAll();
   assert(shown.dhv.clubs[0].data->latest == 7 && !shown.dhv.clubs[0].error[0]);
   dhvUnlock();
   shown = refreshAll();
-  assert(shown.dhv.clubs[0].data->latest == 7 && !strcmp(shown.dhv.clubs[0].error, "DHV-XC HTTP 500: HTTP-Fehler"));
+  assert(shown.dhv.clubs[0].data->latest == 7 && !strcmp(shown.dhv.clubs[0].error, "DHV-XC HTTP 500: Serverfehler"));
   dhvUnlock();
   assert(status(1).find("7 Fluege am 12.07.2026") != std::string::npos);
-  assert(status(1).find("| Letzter Abruf: DHV-XC HTTP 500: HTTP-Fehler") != std::string::npos);
+  assert(status(1).find("| Letzter Abruf: DHV-XC HTTP 500: Serverfehler") != std::string::npos);
 
   // Answers that must not be shown at all.
   expectError("161", "kein gueltiges JSON");
@@ -388,10 +464,21 @@ int main(int argc, char** argv) {
   expectError("154", "nicht nach Punkten sortiert"); // more than twelve, best twelve unknown
   expectError("166", "meldet Fehler: Zu viele Anfragen");
   expectError("174", "Weiterleitung nicht moeglich");  // never from HTTPS to HTTP
+  expectError("175", "DHV-XC HTTP 404: Adresse nicht gefunden");
+  expectError("176", "DHV-XC HTTP 403: Zugriff verweigert");
+  // Without an HTTP status the message names the step that failed, never "HTTP -1".
+  expectError("182", "DHV-XC: keine Antwort des Servers nach 30 s");
+  assert(strstr(lastWarning, "no answer header") && strstr(lastWarning, "timeout"));
+  expectError("183", "DHV-XC: Verbindung endet ohne Antwort (esp 0x8008, tls -0x0000, cert 0x0, errno 0)");
   port = 1;  // nobody listens: the service is unreachable
-  expectError("101", "DHV-XC HTTP 0");
+  char refused[96];
+  snprintf(refused, sizeof(refused), "DHV-XC: Server nicht erreichbar (esp 0x8004, tls -0x0000, cert 0x0, errno %d)",
+           ECONNREFUSED);
+  expectError("101", refused);
   port = atoi(argv[1]);
-  assert(strstr(lastLog, "Club 101: DHV-XC HTTP 0") && strstr(lastLog, "Internal heap free"));
+  assert(strstr(lastLog, "Club 101: DHV-XC: Server nicht erreichbar") &&
+         strstr(lastLog, "Internal heap free"));
+  assert(strstr(lastWarning, "connect failed"));
 
   configure("", "");
   assert(psramLive == idle && psramAllocations.size() == 1);

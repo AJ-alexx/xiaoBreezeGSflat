@@ -19,6 +19,11 @@
 #define CONFIG_APP_PROJECT_VER "test"
 using esp_err_t = int;
 constexpr int ESP_OK = 0, ESP_FAIL = -1;
+// Values of ESP-IDF 5.5 (esp_http_client.h, esp_tls_errors.h).
+constexpr int ESP_ERR_HTTP_EAGAIN = 0x7007, ESP_ERR_HTTP_CONNECT = 0x7002;
+constexpr int ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME = 0x8001,
+    ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST = 0x8004, ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT = 0x8006,
+    ESP_ERR_MBEDTLS_SSL_HANDSHAKE_FAILED = 0x801A, ESP_ERR_MBEDTLS_SSL_READ_FAILED = 0x801D;
 constexpr int MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8BIT = 2, MALLOC_CAP_INTERNAL = 4;
 constexpr int portMAX_DELAY = -1, pdTRUE = 1;
 using SemaphoreHandle_t = int*;
@@ -54,16 +59,19 @@ static bool bd_net_call(void (*fn)(void*), void* context, uint32_t timeout) {
   fn(context);
   return true;
 }
-static char lastLog[400];
+static char lastLog[400], lastWarning[400];
 #define ESP_LOGE(...) ((void)0)
 #define ESP_LOGI(tag, ...) snprintf(lastLog, sizeof(lastLog), __VA_ARGS__)
-#define ESP_LOGW(...) ((void)0)
+#define ESP_LOGW(tag, ...) snprintf(lastWarning, sizeof(lastWarning), __VA_ARGS__)
 
 struct Answer {
   int http = 200;
   std::string body;
-  int64_t length = -2;  // -2 = Content-Length of body
+  int64_t length = -2;  // -2 = Content-Length of body, -1 = the connection ends before a header
   bool complete = true;
+  int waits = 0;        // socket steps of 5 s that pass before the header arrives
+  esp_err_t open = ESP_OK;
+  int layer = 0, tls = 0, certificate = 0, socketError = 0;  // what the transport recorded
 };
 static std::deque<Answer> answers;
 static std::vector<std::string> requested;
@@ -77,9 +85,13 @@ struct esp_http_client_config_t {
 struct Client {
   Answer answer;
   size_t offset = 0;
+  bool header = false;
 };
+using esp_http_client_handle_t = Client*;
 static esp_err_t esp_crt_bundle_attach(void*) { return ESP_OK; }
-static const char* esp_err_to_name(esp_err_t) { return "ESP_FAIL"; }
+static const char* esp_err_to_name(esp_err_t code) {
+  return code == ESP_ERR_HTTP_CONNECT ? "ESP_ERR_HTTP_CONNECT" : "ESP_FAIL";
+}
 static Client* esp_http_client_init(const esp_http_client_config_t* options) {
   assert(options->crt_bundle_attach && options->disable_auto_redirect);
   assert(options->timeout_ms == 5000 && options->buffer_size_tx == 1024);
@@ -88,12 +100,24 @@ static Client* esp_http_client_init(const esp_http_client_config_t* options) {
   requested.push_back(options->url);
   return new Client();
 }
+static esp_err_t esp_http_client_set_header(Client*, const char* name, const char* value) {
+  assert(!strcmp(name, "Accept") && !strcmp(value, "application/json"));
+  return ESP_OK;
+}
+static int esp_http_client_get_errno(Client* client) { return client->answer.socketError; }
+static esp_err_t esp_http_client_get_and_clear_last_tls_error(Client* client, int* code, int* flags) {
+  *code = client->answer.tls;
+  *flags = client->answer.certificate;
+  return client->answer.layer;
+}
 static esp_err_t esp_http_client_open(Client* client, int) {
   assert(lockDepth == 0);
   if (answers.empty()) return ESP_FAIL;
   client->answer = answers.front();
   client->offset = 0;
+  client->header = false;
   answers.pop_front();
+  if (client->answer.open != ESP_OK) return client->answer.open;
   if (duringDownload) {
     auto hook = duringDownload;
     duringDownload = nullptr;
@@ -102,9 +126,19 @@ static esp_err_t esp_http_client_open(Client* client, int) {
   return ESP_OK;
 }
 static int64_t esp_http_client_fetch_headers(Client* client) {
+  if (client->answer.waits) {  // as ESP-IDF: nothing arrived within timeout_ms
+    --client->answer.waits;
+    clockUs += 5000000;
+    return -ESP_ERR_HTTP_EAGAIN;
+  }
+  if (client->answer.length == -1) return ESP_FAIL;
+  client->header = true;
   return client->answer.length == -2 ? int64_t(client->answer.body.size()) : client->answer.length;
 }
-static int esp_http_client_get_status_code(Client* client) { return client->answer.http; }
+// As ESP-IDF: -1 until a status line has been read.
+static int esp_http_client_get_status_code(Client* client) {
+  return client->header ? client->answer.http : -1;
+}
 static esp_err_t esp_http_client_set_redirection(Client*) { ++redirections; return ESP_OK; }
 static esp_err_t esp_http_client_clear_response_buffer(Client*) { return ESP_OK; }
 static int esp_http_client_read(Client* client, char* output, int capacity) {
@@ -339,7 +373,7 @@ int main() {
   assert(requested.size() == 5 && requested[4].find("&clubid=12852") != std::string::npos);
   shown = locked();
   assert(shown.dhv.clubs[0].data && shown.dhv.clubs[0].data->latest == 7);
-  assert(!strcmp(shown.dhv.clubs[0].error, "DHV-XC HTTP 503: HTTP-Fehler"));
+  assert(!strcmp(shown.dhv.clubs[0].error, "DHV-XC HTTP 503: Serverfehler"));
   assert(shown.dhv.clubs[0].fetched == clockTime-1800);
   dhvUnlock();
   assert(setting("dhvStatus1").find("| Letzter Abruf: DHV-XC HTTP 503") != std::string::npos);
@@ -445,10 +479,53 @@ int main() {
   Answer wrongLength = list(flights("2026-07-17", 1, 6000, 9));
   wrongLength.length = 5;
   attempt(wrongLength, "laenger als angekuendigt");
-  Answer noLength = list(flights("2026-07-17", 1, 6000, 9));
-  noLength.length = -1;
-  attempt(noLength, "Headerfehler");
-  readUs = 21000000;
+  // No HTTP status at all. The board reported this as "HTTP -1: HTTP-Fehler";
+  // now the failed step and what the transport recorded are named.
+  Answer noHeader = list(flights("2026-07-17", 1, 6000, 9));
+  noHeader.length = -1;
+  attempt(noHeader, "Letzter Abruf: DHV-XC: Verbindung endet ohne Antwort");
+  assert(setting("dhvStatus1").find("HTTP -1") == std::string::npos);
+  noHeader.layer = ESP_ERR_MBEDTLS_SSL_READ_FAILED;
+  noHeader.tls = 0x7780;
+  attempt(noHeader, "DHV-XC: Verbindung endet ohne Antwort (esp 0x801D, tls -0x7780, cert 0x0, errno 0)");
+  // A header that takes three socket steps is waited for, with the reception
+  // service running in between; one that never comes ends after 30 s.
+  Answer slow = list(flights("2026-07-16", 1, 6100, 9), 1);
+  slow.waits = 3;
+  int ticks = receiveTicks;
+  attempt(slow, "1 Flug am 16.07.2026 | Stand");
+  assert(receiveTicks >= ticks+4 && setting("dhvStatus1").find("Letzter Abruf") == std::string::npos);
+  shown = locked();
+  assert(shown.dhv.clubs[0].data->flights[0].id == 6100 && !shown.dhv.clubs[0].error[0]);
+  dhvUnlock();
+  Answer silent = slow;
+  silent.waits = 1000;
+  ticks = receiveTicks;
+  attempt(silent, "Letzter Abruf: DHV-XC: keine Antwort des Servers nach 30 s");
+  assert(receiveTicks == ticks+6 && clockUs == 30000000);
+  // The connection itself: name resolution, reachability, certificate.
+  Answer offline;
+  offline.open = ESP_ERR_HTTP_CONNECT;
+  offline.layer = ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME;
+  attempt(offline, "DHV-XC: Server per DNS nicht gefunden (esp 0x8001, tls -0x0000, cert 0x0, errno 0)");
+  assert(strstr(lastWarning, "connect failed after 0 redirect(s)") &&
+         strstr(lastWarning, "ESP_ERR_HTTP_CONNECT"));
+  offline.layer = ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST;
+  offline.socketError = 113;
+  attempt(offline, "DHV-XC: Server nicht erreichbar (esp 0x8004, tls -0x0000, cert 0x0, errno 113)");
+  offline.layer = ESP_ERR_MBEDTLS_SSL_HANDSHAKE_FAILED;
+  offline.socketError = 0;
+  offline.tls = 0x2700;
+  offline.certificate = 8;
+  attempt(offline, "DHV-XC: TLS-Handshake abgelehnt (esp 0x801A, tls -0x2700, cert 0x8, errno 0)");
+  offline = Answer();
+  offline.open = ESP_FAIL;
+  attempt(offline, "Letzter Abruf: DHV-XC: keine Verbindung");
+  // Every message fits the status text of a club.
+  Answer denied;
+  denied.http = 403;
+  attempt(denied, "DHV-XC HTTP 403: Zugriff verweigert");
+  readUs = 31000000;
   attempt(list(flights("2026-07-17", 1, 6000, 9)), "Zeitlimit");
   readUs = 0;
   Answer empty;
