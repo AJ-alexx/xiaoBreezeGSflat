@@ -17,6 +17,7 @@ static int semaphore = 0, lockDepth = 0, downloads = 0, connections = 0, cleanup
     receiveTicks = 0, failOpens = 0;
 static bool wifiConnected = true, otaUploadInProgress = false, otaBusy = false;
 static bool complete = true, decodeOk = true, failAlloc = false, runNetwork = true;
+static int netAllowance = -1;  // >= 0: net-task jobs still allowed, then busy
 static uint32_t clockMs = 1000;
 static int64_t clockUs = 0, readUs = 0;
 static time_t clockTime = 1800000000;
@@ -37,7 +38,8 @@ static bool ota_gs_busy() { return otaBusy; }
 static void bd_net_receive_tick() { ++receiveTicks; }
 template<class F> bool bd_net_run(F&& f, uint32_t timeout) {
   assert(timeout == 250);
-  if (!runNetwork) return false;
+  if (!runNetwork || netAllowance == 0) return false;
+  if (netAllowance > 0) --netAllowance;
   f();
   return true;
 }
@@ -168,6 +170,7 @@ static void reset() {
   otaBusy = otaUploadInProgress = failAlloc = false;
   responseLength = -2;
   failOpens = 0;
+  netAllowance = -1;
   http = 200;
   payload = "PNG";
 }
@@ -188,12 +191,19 @@ static flat::Snapshot favorite(double lat = 50, double lon = 8) {
 static void ready() {
   const int before = downloads, links = connections;
   mapsTick();
-  clockMs += 1000;
   assert(state->front && state->front[100] == 0xff);
   // Every missing tile loads in one pass over a single kept-alive connection,
   // which is closed once the assembly is done. This view spans one tile.
-  assert(downloads-before >= 1);
+  const int core = downloads;
+  assert(core-before >= 1);
   assert(connections-links == 1);
+  // The next otherwise idle tick prefetches the spare one-tile ring around
+  // the view over one further connection, so a later recentre needs no
+  // download at all.
+  mapsTick();
+  clockMs += 1000;
+  assert(downloads > core);
+  assert(connections-links == 2);
   assert(connections == cleanups);
 }
 
@@ -308,7 +318,9 @@ int main() {
   mapsRequest(s);
   s.notice.visible = true;
   mapsRequest(s);
-  assert(!state->requested.valid);
+  // A visible notice no longer suppresses the map: it keeps loading behind
+  // the notice so the OGN page is ready once the notice is dismissed.
+  assert(state->requested.valid);
   s.notice.visible = false;
   mapsRequest(s);
   clockMs += 180001;
@@ -317,7 +329,8 @@ int main() {
   reset();
 
   // A view across tile borders: four tiles in one tick over one connection,
-  // instead of a second of waiting plus a TLS handshake per tile.
+  // instead of a second of waiting plus a TLS handshake per tile. The spare
+  // ring (12 neighbours) follows on the next otherwise idle tick.
   s = favorite(46.03, 7.0);
   mapsRequest(s);
   {
@@ -325,7 +338,128 @@ int main() {
     mapsTick();
     assert(state->front);
     assert(downloads-before == 4 && connections-links == 1);
+    mapsTick();
+    assert(downloads-before == 16 && connections-links == 2);
     assert(connections == cleanups);
+    mapsTick();
+    assert(downloads-before == 16);  // ring complete; ticks stay idle
+  }
+  reset();
+
+  // Preload: a fresh favourite starts loading while the radar page (or any
+  // other page) is on the panel; the OGN page then opens with the finished
+  // image and no further download.
+  s = favorite();
+  s.targetCount = 1;
+  s.elapsedMs = 0;
+  assert(flat::displayPage(s).kind == flat::DisplayPageKind::Radar);
+  mapsRequest(s);
+  assert(state->requested.valid);
+  ready();
+  {
+    const int preloaded = downloads;
+    s.targetCount = 0;
+    assert(flat::displayPage(s).kind == flat::DisplayPageKind::Ogn);
+    mapsRequest(s);
+    mapsTick();
+    assert(downloads == preloaded);
+    assert(mapsLock(s) && s.map.pixels && !s.map.error[0]);
+    mapsUnlock();
+    // A pilot far away requests a different view; the prefetched image is
+    // never presented for it.
+    s.ogn[0].lat = 47;
+    s.ogn[0].lon = 11;
+    mapsRequest(s);
+    assert(mapsLock(s) && !s.map.pixels);
+    mapsUnlock();
+  }
+  reset();
+
+  // Recentring on a pilot who leaves the central margin assembles entirely
+  // from the prefetched ring: no download before the new front is ready.
+  // This fails without the speculative ring.
+  s = favorite();
+  mapsRequest(s);
+  ready();
+  {
+    auto firstColumn = [](const flat::MapView& v) { return int(std::floor(v.left/256)); };
+    auto lastColumn = [](const flat::MapView& v) {
+      return int(std::floor((v.left+(flat::MAP_WIDTH-1)*v.step)/256));
+    };
+    const int oldFirst = firstColumn(state->ready), oldLast = lastColumn(state->ready);
+    double lon = 8;
+    // Move east (same quantised latitude keeps zoom and step identical)
+    // until the view needs a tile column it never displayed before.
+    while (firstColumn(state->requested) == oldFirst &&
+           lastColumn(state->requested) == oldLast) {
+      while (flat::mapContains(state->requested, 50, lon, 64)) lon += 0.005;
+      s.ogn[0].lon = lon;
+      mapsRequest(s);
+      const int cachedCore = downloads;
+      mapsTick();  // the shifted view assembles offline from cache and ring
+      assert(downloads == cachedCore);
+      assert(state->front && flat::sameMap(state->ready, state->requested));
+      mapsTick();  // the ring tops up eastwards for the next shift
+    }
+    assert(mapsLock(s) && s.map.pixels && !s.map.error[0]);
+    mapsUnlock();
+    // The ring tiles promoted into the view are no longer speculative.
+    for (auto& tile : state->cache)
+      if (tile.pixels && tile.zoom == state->ready.zoom &&
+          tile.x >= firstColumn(state->ready) && tile.x <= lastColumn(state->ready))
+        assert(!tile.speculative ||
+               tile.y < int(std::floor(state->ready.top/256)) ||
+               tile.y > int(std::floor((state->ready.top+
+                   (flat::MAP_HEIGHT-1)*state->ready.step)/256)));
+  }
+  reset();
+
+  // A busy net task or OTA interrupts the spare ring without any failure
+  // state or 5min backoff; later ticks resume and finish it. The published
+  // front stays available throughout.
+  s = favorite();
+  mapsRequest(s);
+  mapsTick();
+  assert(state->front);
+  {
+    const int core = downloads;
+    netAllowance = 2;  // two ring tiles, then the net task is busy
+    mapsTick();
+    assert(downloads == core+2 && !state->failed && !state->error[0]);
+    assert(mapsLock(s) && s.map.pixels);
+    mapsUnlock();
+    otaBusy = true;  // OTA pauses even speculative work
+    netAllowance = -1;
+    mapsTick();
+    assert(downloads == core+2);
+    otaBusy = false;
+    mapsTick();  // closes the leftover connection, resumes the ring
+    mapsTick();
+    const int ring = downloads;
+    assert(ring > core+2);
+    mapsTick();
+    assert(downloads == ring);  // complete; ticks stay idle
+  }
+  reset();
+
+  // Spare ring tiles only ever evict empty or other spare slots, never the
+  // recently assembled view of this or another favourite.
+  s = favorite();
+  mapsRequest(s);
+  ready();
+  {
+    int views = 0;
+    for (auto& tile : state->cache) views += tile.pixels && !tile.speculative;
+    assert(views >= 1);
+    for (int i = 0; i < CACHE_TILES+8; ++i) {
+      auto& spare = tileFor(10, 100+i, 200, true);
+      if (!spare.pixels)
+        spare.pixels = static_cast<uint8_t*>(
+            heap_caps_malloc(8192, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    }
+    int survivors = 0;
+    for (auto& tile : state->cache) survivors += tile.pixels && !tile.speculative;
+    assert(survivors == views);
   }
   reset();
 

@@ -29,6 +29,7 @@ struct Tile {
   flat::MapPlaces places;
   int64_t expires = 0, maxAge = 604800;
   uint32_t used = 0, checked = 0;
+  bool speculative = false;  // spare ring tile; first choice for eviction
   char etag[128] = {}, modified[64] = {};
 };
 struct MapState {
@@ -38,7 +39,7 @@ struct MapState {
   char error[96] = {};
   uint32_t generation = 1, useCounter = 0, requestedAt = 0, lifetimeMs = 0;
   uint32_t renderedAt = 0, failedAt = 0;
-  bool failed = false, rebuilding = false;
+  bool failed = false, rebuilding = false, ringDone = false;
   int64_t frontExpires = 0;
 };
 MapState* state = nullptr;
@@ -137,7 +138,7 @@ bool download(Tile& tile, uint8_t*& body, size_t& bodySize, Response& response,
     if (!reused) {
       esp_http_client_config_t options = {};
       options.url = url;
-      options.user_agent = "xiaoBreezeGSflat/0.7.5-flat.25-testneobeta2 (+https://github.com/AJ-alexx/xiaoBreezeGSflat)";
+      options.user_agent = "xiaoBreezeGSflat/0.7.5-flat.26-testneobeta2 (+https://github.com/AJ-alexx/xiaoBreezeGSflat)";
       options.crt_bundle_attach = esp_crt_bundle_attach;
       options.timeout_ms = 3000;
       options.buffer_size = options.buffer_size_tx = 1024;
@@ -226,22 +227,31 @@ bool wanted(uint32_t generation) {
   return same;
 }
 
-Tile& tileFor(int zoom, int x, int y) {
+Tile& tileFor(int zoom, int x, int y, bool speculative = false) {
   const int tiles = 1 << zoom;
   x = (x % tiles+tiles) % tiles;
   for (auto& tile : state->cache)
     if (tile.zoom == zoom && tile.x == x && tile.y == y) {
       tile.used = ++state->useCounter;
+      if (!speculative) tile.speculative = false;  // promoted into a view
       return tile;
     }
+  // Empty slots go first, then spare ring tiles, then the least recently used
+  // view tile: speculative work never evicts the assembled views, so several
+  // favourites keep their maps cached side by side.
   auto* tile = &*std::min_element(state->cache, state->cache+CACHE_TILES,
-      [](const Tile& a, const Tile& b) { return a.used < b.used; });
+      [](const Tile& a, const Tile& b) {
+        const int worthA = !a.pixels ? 0 : a.speculative ? 1 : 2;
+        const int worthB = !b.pixels ? 0 : b.speculative ? 1 : 2;
+        return worthA != worthB ? worthA < worthB : a.used < b.used;
+      });
   free(tile->pixels);
   *tile = Tile();
   tile->zoom = zoom;
   tile->x = x;
   tile->y = y;
   tile->used = ++state->useCounter;
+  tile->speculative = speculative;
   return *tile;
 }
 
@@ -285,6 +295,41 @@ Fetch fetch(Tile& tile, uint32_t generation, char* error, size_t size) {
     snprintf(tile.modified, sizeof(tile.modified), "%s", response.modified);
   return Fetch::Ok;
 }
+
+// Loads the one-tile ring around the finished view, so that re-centring on a
+// moving pilot (or the next zoom-identical request nearby) assembles from the
+// cache without any download. Purely speculative: it runs only after the
+// front is published and fresh, never touches the front or the 5min failure
+// backoff, pauses for OTA or a busy net task until the next tick, and gives
+// up for this generation on the first service error. Each tile is its own
+// net-task job, so OGN, ntfy, weather and reconnects interleave between tiles.
+void prefetchRing(const flat::MapView& view, uint32_t generation) {
+  const int firstX = int(floor(view.left/256)), firstY = int(floor(view.top/256));
+  const int lastX = int(floor((view.left+(flat::MAP_WIDTH-1)*view.step)/256));
+  const int lastY = int(floor((view.top+(flat::MAP_HEIGHT-1)*view.step)/256));
+  for (int ty = firstY-1; ty <= lastY+1; ++ty) {
+    if (ty < 0 || ty >= (1 << view.zoom)) continue;
+    for (int tx = firstX-1; tx <= lastX+1; ++tx) {
+      if (ty >= firstY && ty <= lastY && tx >= firstX && tx <= lastX) continue;
+      if (!wanted(generation)) { disconnect(); return; }
+      auto& tile = tileFor(view.zoom, tx, ty, true);
+      if (tile.pixels && !(tile.expires <= time(nullptr) && tile.checked != generation))
+        continue;
+      char error[96] = {};
+      const Fetch result = fetch(tile, generation, error, sizeof(error));
+      if (result == Fetch::Transient) { disconnect(); return; }  // next tick resumes
+      if (result == Fetch::Failed) {
+        ESP_LOGW("maps", "Vorladen einer Nachbarkachel beendet: %s", error);
+        ty = lastY+2;
+        break;
+      }
+    }
+  }
+  disconnect();
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  if (state->generation == generation) state->ringDone = true;
+  xSemaphoreGive(mutex);
+}
 }
 
 void mapsBegin() {
@@ -297,8 +342,10 @@ void mapsRequest(const flat::Snapshot& snapshot) {
   xSemaphoreTake(mutex, portMAX_DELAY);
   const int favorite = flat::ognMapFavorite(snapshot);
   flat::MapView next;
-  if (snapshot.config.enabled && !snapshot.notice.visible && favorite >= 0 &&
-      flat::displayPage(snapshot).kind == flat::DisplayPageKind::Ogn) {
+  // The map of the next displayable fresh favourite loads even while another
+  // page or a notice is on the panel, so opening the OGN page shows it at
+  // once. Without a fresh favourite (or with the display off) nothing loads.
+  if (snapshot.config.enabled && favorite >= 0) {
     const auto& p = snapshot.ogn[favorite];
     next = flat::favoriteMap(p.lat, p.lon);
     if (next.valid && !state) {
@@ -323,6 +370,7 @@ void mapsRequest(const flat::Snapshot& snapshot) {
     state->requested = next;
     ++state->generation;
     state->rebuilding = false;
+    state->ringDone = false;
   }
   xSemaphoreGive(mutex);
 }
@@ -341,13 +389,18 @@ void mapsTick() {
   const bool current = state->front && flat::sameMap(view, state->ready);
   if (current && !state->rebuilding &&
       (time(nullptr) < state->frontExpires || millis()-state->renderedAt < 60000)) {
+    // The displayed view is done; spend the otherwise idle tick on the ring.
+    const bool ring = !state->ringDone;
+    const uint32_t generation = state->generation;
     xSemaphoreGive(mutex);
+    if (ring) prefetchRing(view, generation);
     return;
   }
   if (current && !state->rebuilding) {
     // Expired tiles with no-cache must be revalidated for this assembly.
     ++state->generation;
     state->rebuilding = true;
+    state->ringDone = false;
   }
   const uint32_t generation = state->generation;
   xSemaphoreGive(mutex);

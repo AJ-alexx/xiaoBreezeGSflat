@@ -11,8 +11,9 @@ namespace flat {
 PageButtonAction PageButton::poll(bool pressed, uint32_t now) {
   PageButtonAction action = PageButtonAction::None;
   // A new edge inside the window belongs to this gesture, even if its
-  // debounce finishes after the click deadline.
-  if (clicks_ && !raw_ && !pressed_ && pressed && now-releasedAt_ > 350 &&
+  // debounce finishes after the click deadline. Clicks of one gesture may
+  // each follow within 525 ms; a recognised triple fires immediately.
+  if (clicks_ && !raw_ && !pressed_ && pressed && now-releasedAt_ > 525 &&
       now-changedAt_ >= 30) {
     action = clicks_ == 1 ? PageButtonAction::Next : PageButtonAction::Previous;
     clicks_ = 0;
@@ -44,7 +45,7 @@ PageButtonAction PageButton::poll(bool pressed, uint32_t now) {
     clicks_ = 0;
     return PageButtonAction::AllPages;
   }
-  if (clicks_ && !raw_ && !pressed_ && now-releasedAt_ >= 350 &&
+  if (clicks_ && !raw_ && !pressed_ && now-releasedAt_ >= 525 &&
       now-changedAt_ >= 30) {
     action = clicks_ == 1 ? PageButtonAction::Next : PageButtonAction::Previous;
     clicks_ = 0;

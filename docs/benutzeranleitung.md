@@ -335,7 +335,15 @@ Internet, gueltige NTP-Uhrzeit und freier PSRAM sind erforderlich. Kacheln werde
 sparsam nachgeladen und im RAM zwischengespeichert, nicht pro Positionsmeldung.
 Alle fehlenden Kacheln einer Ansicht laden in einem Durchlauf ueber eine
 gehaltene Verbindung; der erste Aufbau dauert damit meist nur wenige Sekunden
-statt mehrerer Seitenwechsel. Bei Fehlern steht ein
+statt mehrerer Seitenwechsel. Sobald ein frischer Favorit empfangen wird,
+laedt seine Karte bereits im Hintergrund, auch wenn gerade eine andere Seite
+oder eine Nachricht angezeigt wird: Beim Umblaettern auf die OGN-Seite steht
+die Karte dann sofort bereit. Danach werden in Ruhephasen die unmittelbaren
+Nachbarkacheln der Ansicht vorgeladen, damit das Nachzentrieren auf einen
+weiterfliegenden Piloten in der Regel ohne neuen Download auskommt. Dieses
+Vorladen bleibt eng begrenzt (nur die aktuelle Ansicht plus ein Kachelring),
+nutzt denselben Kachelspeicher im PSRAM und tritt hinter laufende Abrufe,
+OTA-Updates und den Kartenaufbau selbst zurueck. Bei Fehlern steht ein
 Hinweis auf der Karte; die Favoritenliste funktioniert weiter. Ohne Kartenabruf
 steht dort keine erfundene Ersatzposition. Nach drei Minuten ohne neue
 OGN-Position bzw. bei geschuetzten Identitaeten verschwindet auch der Marker.
@@ -529,7 +537,8 @@ Der BOOT-Taster auf GPIO0 ist nicht der Seiten-Taster.
 **Zweimal schnell:** genau eine Seite rueckwaerts und fixieren.
 Die Daten werden weiterhin aktualisiert; automatische Listen- und
 Teilseitenwechsel pausieren. Die Klicks muessen innerhalb von jeweils
-350 ms folgen. Einfach- und Doppelklick warten kurz auf moegliche weitere
+525 ms folgen; ein erkannter Dreifachklick wirkt sofort, ohne die restliche
+Wartezeit. Einfach- und Doppelklick warten kurz auf moegliche weitere
 Klicks. Ein Display-Refresh dauert zusaetzlich mehrere Sekunden.
 
 Beginnt passender Radar- oder OGN-Favoritenempfang, erscheint automatisch

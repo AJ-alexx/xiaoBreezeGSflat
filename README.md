@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.25-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.26-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -28,9 +28,10 @@ gesperrt**, damit keine Heltec-Firmware das XIAO ueberschreibt.
 **Status: Beta, nur teilweise am Board bestaetigt.** Der Nutzer hat den
 Vorgaenger testneobeta auf seiner Hardware als funktionierend bestaetigt und
 mit flat.22 gemeldet, dass der DHV-XC-Abruf mit der richtigen Vereins-ID
-Fluege anzeigt. Das Seitenlayout von flat.23, das Werbebild von flat.24 und
+Fluege anzeigt. Das Seitenlayout von flat.23, das Werbebild von flat.24,
 die schnellere OGN-Karte, die OGN-Dashboardkarte und der verschobene
-Werbeschalter von flat.25
+Werbeschalter von flat.25 sowie das Karten-Vorladen und das 525-ms-Klickfenster
+von flat.26
 sind am Board noch nicht gesehen; Heap und Dauerbetrieb sind nicht gemessen.
 Die Hardware ist nicht mit dieser Buildumgebung verbunden.
 `main`, `neobeta`, `newbeta` und `testneobeta` bleiben unveraendert.
@@ -92,7 +93,10 @@ oder Account. Attribution: [OpenFreeMap](https://openfreemap.org/),
 [(c) OpenMapTiles](https://openmaptiles.org/) und
 [OpenStreetMap-Mitwirkende, ODbL](https://www.openstreetmap.org/copyright);
 sie steht auch auf dem Panel. Keine Verfuegbarkeitsgarantie.
-Keine Voraus-/Massenabrufe: nur die aktuell benoetigten maximal neun Kacheln.
+Keine Massenabrufe: nur die aktuell benoetigte Ansicht (maximal neun Kacheln)
+und seit flat.26 zusaetzlich hoechstens der direkte Nachbarkachelring dieser
+einen Ansicht (maximal 16 weitere Kacheln), ausschliesslich solange ein
+frischer OGN-Favorit vorliegt.
 
 Der vorhandene Widget-Worker laedt seit flat.25 **alle fehlenden Kacheln einer
 Ansicht in einem Durchlauf ueber eine gehaltene HTTPS-Verbindung** (zuvor eine
@@ -234,6 +238,52 @@ WLAN zuletzt. Erfolg erst nach Ruecklesevergleich, nicht bereits nach
 Websocket-Versand. Nach Verbindungsabbruch kann der Import teilweise
 angewendet sein: neu verbinden/pruefen und ggf. erneut importieren.
 Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
+
+## flat.26: Karten-Vorladen, schnelleres Nachzentrieren, 525-ms-Klickfenster
+
+- **Die OGN-Favoritenkarte laedt jetzt im Hintergrund vor.** Sobald ein
+  frischer, darstellbarer OGN-Favorit vorliegt, beginnt der Kachelaufbau
+  seiner Karte auch dann, wenn gerade eine andere Seite (Widget, Radar, Uhr,
+  Station, Werbebild) oder eine ntfy-Nachricht angezeigt wird. Beim
+  Umblaettern auf die OGN-Seite steht die fertige Karte damit in der Regel
+  sofort bereit. Vorgeladen wird genau die Karte, die als naechste
+  OGN-Anzeige an der Reihe waere (gepinnter Favorit bzw. erster/rotierender
+  frischer Favorit); ohne frischen Favoriten, bei abgeschaltetem Display oder
+  abgelaufener Position (180 s) gibt es weiterhin keinerlei Kartenabrufe.
+  Eine falsche Karte kann nicht erscheinen: angezeigt wird nur ein fertiges
+  Bild, dessen Ansicht exakt der aktuell angeforderten entspricht.
+- **Nachzentrieren und Pilotwechsel in Kartennaehe kommen meist ohne neuen
+  Download aus.** Nach fertigem Kartenaufbau laedt der sonst unbeschaeftigte
+  Durchlauf den **direkten Nachbarkachelring** der Ansicht (maximal 16
+  Kacheln) ueber eine gehaltene HTTPS-Verbindung vor. Verlaesst der Pilot den
+  zentralen Bereich, setzt sich die verschobene Ansicht vollstaendig aus dem
+  Cache zusammen; ein Host-Test weist dafuer **null neue HTTP-Anfragen** nach
+  (zuvor mindestens eine neue Kachel samt TLS-Verbindungsaufbau).
+- **Begrenzt und nachrangig:** Es gibt weiterhin **nur eine**
+  Karten-HTTPS-Verbindung und keinen neuen Task. Der Ring einer Ansicht wird
+  hoechstens einmal pro Kartengeneration geladen, Kachel fuer Kachel als
+  einzelne Auftraege des serialisierten Netzwerkdienstes, zwischen denen
+  OGN/APRS, ntfy, Wetter und Reconnects bedient werden. Ein belegter
+  Netzwerkdienst oder OTA unterbricht das Vorladen sofort (Fortsetzung im
+  naechsten Durchlauf), ein Dienstfehler beendet es fuer diese Generation
+  still - ohne die 5-Minuten-Pause der sichtbaren Karte auszuloesen. Eine neue
+  Ansichts-Anforderung bricht das Vorladen ueber den Generationszaehler ab;
+  der sichtbare Kartenaufbau hat immer Vorrang und laeuft unveraendert zuerst.
+- **Speicher:** Es wird derselbe PSRAM-Kachelcache mit unveraendert **64
+  Kacheln** (je 8 KiB Pixel, maximal 512 KiB plus Ortslisten) genutzt;
+  Nachbarkacheln belegen nur freie oder andere spekulative Plaetze und
+  verdraengen **nie** die zuletzt aufgebauten Ansichten - auch nicht bei
+  mehreren Favoriten. Kein zusaetzlicher interner RAM, kein zweiter Puffer,
+  kein zusaetzlicher E-Paper-Refresh durch das Vorladen; waehrend einer
+  anderen Seite wird nichts neu gezeichnet. Heap-/Laufzeitwerte am Geraet
+  sind nicht gemessen; ein ungecachter Erstaufbau braucht weiterhin Internet.
+- **Der Seiten-Taster akzeptiert langsamere Mehrfachklicks.** Die Klicks
+  eines Doppel-/Dreifachklicks duerfen jetzt **jeweils bis zu 525 ms** (statt
+  350 ms) auseinanderliegen; schneller bleibt natuerlich erlaubt. Ein
+  erkannter Dreifachklick wirkt **sofort** mit dem dritten Klick, ohne die
+  restliche Wartezeit. Einfach- und Doppelklick warten weiterhin das Fenster
+  ab, damit kein weiterer Klick mehr dazukommt; Entprellung (30 ms),
+  3-Sekunden-Langdruck und alle Navigationsbedeutungen sind unveraendert.
 
 ## flat.25: Schnellere OGN-Karte, OGN-Dashboardkarte, Werbeschalter beim Display
 
@@ -664,7 +714,8 @@ seine bisherigen Funktionen.
 eine Seite rueckwaerts. Die ausgewaehlte Ansicht bleibt fixiert und wird
 weiter mit aktuellen Daten versorgt; automatische Listen-/Teilseitenwechsel
 pausieren. Fuer Mehrfachklicks muessen die kurzen Druecke innerhalb von
-350 ms folgen. Einfach- und Doppelklick warten dieses Erkennungsfenster ab.
+jeweils 525 ms folgen. Einfach- und Doppelklick warten dieses
+Erkennungsfenster ab; ein erkannter Dreifachklick wirkt sofort.
 
 Neuer passender Radar- oder OGN-Favoritenempfang fuehrt automatisch zur
 Empfangsanzeige, auch von einer vorher fixierten Widget- oder Wetterseite.
@@ -694,7 +745,7 @@ Automatik; geaenderte Seitenkonfigurationen koennen die manuelle Auswahl
 aendern. Ohne angeschlossenen Taster bleibt die Automatik aktiv.
 Das E-Paper braucht mehrere Sekunden pro Aktualisierung; Tastendruecke
 waehrend eines Refreshs werden fuer die naechste Ansicht gesammelt.
-Ein Folgedruck, der spaetestens nach 350 ms beginnt, bleibt Teil desselben
+Ein Folgedruck, der spaetestens nach 525 ms beginnt, bleibt Teil desselben
 Mehrfachklicks, auch wenn seine Entprellung erst danach endet. Ein gehaltener
 zweiter oder dritter Druck loest keinen vorzeitigen Einfach-/Doppelklick aus;
 ab 3000 ms gilt genau einmal der Langdruckbefehl.
