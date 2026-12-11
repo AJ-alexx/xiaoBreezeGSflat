@@ -599,7 +599,6 @@ static void checkSitesRender(const char* examples) {
   assert(showsBold(full, bandX(0)+242-6-66, bandY(0)+5, "aus S 18/30"));
   assert(showsBold(full, bandX(1)+242-6-90, bandY(0)+5, "keine Winddaten"));
   assert(shows(full, bandX(0)+6, bandY(1)+100, 1, "Weitere passende Gel\204nde: keine"));
-  // Unit mentioned unobtrusively in the page header, no subtitle text line.
   {
     char stand[24];
     struct tm local;
@@ -616,6 +615,14 @@ static void checkSitesRender(const char* examples) {
   assert(shows(full, 160, 184, 1, "12,0 km"));
   // Empty band of the third day names the truthful reason.
   assert(shows(full, bandX(2)+6, bandY(0)+26, 1, "B\224en zu stark"));
+  view.days[2].slots[0].state = flat::SlotState::WindHigh;
+  view.days[2].slots[1].state = flat::SlotState::Eligible;
+  view.days[2].slots[2].state = flat::SlotState::WindLow;
+  const Pixels noSites = image(frame);
+  assert(shows(noSites, bandX(2)+6, bandY(0)+26, 1, "Wind zu stark"));
+  assert(shows(noSites, bandX(2)+6, bandY(1)+26, 1, "Keine passende Startrichtung"));
+  assert(shows(noSites, bandX(2)+6, bandY(2)+26, 1, "Wind zu schwach"));
+  for (auto& slot : view.days[2].slots) slot.state = flat::SlotState::GustHigh;
 
   // Wind from the south: the thin arrow sits entirely OUTSIDE the ring on the
   // south side (where the wind comes from) and its tip points inward; the

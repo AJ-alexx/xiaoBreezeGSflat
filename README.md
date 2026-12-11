@@ -65,8 +65,8 @@ protokolliert `sites` jetzt freien/minimalen/groessten internen Heap und
 PSRAM sowie die Stack-Watermark des E-Paper-Tasks. Die Minima gelten seit
 dem Start, nicht nur fuer diese Seite.
 
-**Das eingecheckte USB-Image ist weiterhin flat.29 und enthaelt diese
-Korrekturen nicht.** Fuer flat.30 ist ein neuer Firmware-Build erforderlich.
+Das eingecheckte USB-Komplettimage enthaelt flat.30; beim Flashen werden
+gespeicherte Einstellungen geloescht. Vorher eine Sicherung exportieren.
 
 ## testneobeta2: ruhige OGN-Karte direkt auf dem E-Paper
 
@@ -737,7 +737,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.29-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Testimage flat.30-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt die
 **einzige feste Dreitagesseite** der E-Paper-Anzeige
 **Windprognose & Fluggelände** (Schriftgroesse nach Eintraegen, bis vier
@@ -771,19 +771,13 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.29-testneobeta2** im
-GitHub-Actions-Workflow des Repositories gebaut.
-Quellstand des mitgelieferten Images: `b4961a3` (flat.29; zuvor flat.28:
-`da8dc0a`, flat.27: `572d536`);
-der folgende Publikationscommit enthaelt nur Image, Pruefsumme und diese
-Angaben.
-Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
-LittleFS 1.23.4 und der festgeschriebene LunaSVG-Commit kamen direkt von
-GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
-Auch der Python-Constraints-Server war nicht erreichbar; die Python-
-Buildwerkzeuge wurden ohne diesen externen Constraints-Abgleich installiert.
-Es wurden keine Firmware-Abhaengigkeitsversionen im Projekt geaendert.
-Alle **65 Host-Tests** einschliesslich der erweiterten Fluggelaende-Tests
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.30-testneobeta2** im
+GitHub-Actions-Workflow gebaut (Quellstand `a269c01`). Der Firmware-Build
+war erfolgreich; der separate allgemeine Testjob scheiterte an zwei
+DHV-Hosttests wegen GCC-Warnungen zu bestehendem Code. Die gezielten
+Fluggelände-, Display- und Prognosetests liefen lokal erfolgreich.
+
+Beim vorherigen Image flat.29 wurden **65 Host-Tests** einschliesslich der erweiterten Fluggelaende-Tests
 (deterministische CSV-Konvertierung gegen die eingecheckte Datenbank samt
 Byte-Pruefung des Original-Uploads, Sektor-/Richtungs-/Grenzwertmodell,
 NVS-Persistenz/Suche/Cache gegen die echte Datenbank, Editor-Speichern/

@@ -306,6 +306,76 @@ void checkViewAndInvalidation() {
   assert(view.watched == 0);  // checked, but not a favorite: radius applies
 }
 
+void checkFullSelection() {
+  sitesBegin(true);
+  constexpr double lat = 48.0, lon = 10.0;
+  JsonDocument request;
+  request["sitesEnabled"] = true;
+  request["sitesRadius"] = 100;
+  request["sitesMinWind"] = 5;
+  request["sitesMaxWind"] = 40;
+  request["sitesMaxGust"] = 60;
+  JsonArray checked = request["sitesChecked"].to<JsonArray>();
+  JsonArray favorites = request["sitesFavorites"].to<JsonArray>();
+  int chosen[flat::SITES_MAX_ACTIVE];
+  int count = 0;
+  bool selected[982] = {};
+  for (int i = 0; i < flat::kSiteDbCount && count < flat::SITES_MAX_CHECKED; ++i) {
+    const auto& site = flat::kSiteDb[i];
+    if (flat::siteDistanceKm(lat, lon, site.latE6 / 1e6, site.lonE6 / 1e6) > 100) continue;
+    checked.add(site.id);
+    selected[i] = true;
+    chosen[count++] = i;
+  }
+  assert(count == flat::SITES_MAX_CHECKED);
+  for (int i = 0; i < flat::kSiteDbCount && count < flat::SITES_MAX_ACTIVE; ++i) {
+    if (selected[i]) continue;
+    favorites.add(flat::kSiteDb[i].id);
+    chosen[count++] = i;
+  }
+  assert(count == flat::SITES_MAX_ACTIVE);
+  char error[160];
+  assert(save(request, error, sizeof(error)));
+  sitesBegin(false);
+
+  flat::Forecast forecast;
+  forecast.available = true;
+  for (int day = 0; day < 3; ++day) {
+    snprintf(forecast.days[day].date, sizeof(forecast.days[day].date),
+             "2024-05-%02d", day + 1);
+    for (int slot = 0; slot < 3; ++slot) {
+      auto& wind = forecast.days[day].winds[slot];
+      wind.valid = true;
+      wind.direction = slot * 90.0f;
+      wind.speed = 20;
+      wind.gust = 30;
+    }
+  }
+  int expected[3] = {}, unionCount = 0;
+  for (int i = 0; i < count; ++i) {
+    const uint16_t directions = flat::kSiteDb[chosen[i]].directions;
+    if (directions & 0x0111) ++unionCount;
+    for (int slot = 0; slot < 3; ++slot)
+      if (directions & (1u << (slot * 4))) ++expected[slot];
+  }
+  flat::SitesView view;
+  const size_t before = psramLive;
+  for (int iteration = 0; iteration < 20; ++iteration) {
+    sitesRead(view, lat, lon, true, forecast);
+    assert(view.watched == flat::SITES_MAX_ACTIVE);
+    for (const auto& day : view.days) {
+      assert(day.matched == unionCount && day.rowCount == unionCount);
+      for (int slot = 0; slot < 3; ++slot) {
+        assert(expected[slot] > flat::SITES_BAND_ROWS_MAX);
+        assert(flat::sitesSlotRows(day, slot) == expected[slot]);
+      }
+      for (int i = 1; i < day.rowCount; ++i)
+        assert(day.rows[i - 1].km <= day.rows[i].km);
+    }
+  }
+  assert(psramLive == before);
+}
+
 int searchTotal(const char* text) {
   JsonDocument query, out;
   query["query"] = text;
@@ -586,6 +656,7 @@ int main() {
   checkSelectionPersistenceAndInfo();
   checkNearbyAndSearch();
   checkViewAndInvalidation();
+  checkFullSelection();
   checkEditorPersistence();
   checkDeleteAndImport();
   // Bounded PSRAM state (selection + user overlay + the cached full view with
