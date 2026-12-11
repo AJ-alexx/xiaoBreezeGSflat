@@ -19,7 +19,7 @@ constexpr int SITES_MAX_ACTIVE = SITES_MAX_CHECKED + SITES_MAX_FAVORITES;
 // can show all of them; nothing is silently dropped.
 constexpr int SITES_DAY_ROWS = SITES_MAX_ACTIVE;
 constexpr int SITES_SLOTS = 3;           // forecast wind hours 8/12/18
-constexpr uint8_t SITES_RADIUS_DEFAULT = 30, SITES_RADIUS_MIN = 5, SITES_RADIUS_MAX = 100;
+constexpr uint16_t SITES_RADIUS_DEFAULT = 30, SITES_RADIUS_MIN = 5, SITES_RADIUS_MAX = 300;
 constexpr float SITES_WIND_LIMIT_MAX = 300;  // km/h, sanity bound for settings
 
 // kind values of SiteRecord
@@ -107,8 +107,7 @@ struct SitesSelection {
   // The wind limits have no invented defaults: until the user saves valid
   // values, no site is ever recommended ("Windgrenzen einstellen").
   bool limitsConfigured = false;
-  uint8_t radiusKm = SITES_RADIUS_DEFAULT;
-  uint8_t reserved = 0;
+  uint16_t radiusKm = SITES_RADIUS_DEFAULT;  // uses the former zeroed reserved byte
   float minWind = 0, maxWind = 0, maxGust = 0;  // km/h, inclusive bounds
   uint16_t checkedCount = 0, favoriteCount = 0;
   uint32_t checked[SITES_MAX_CHECKED] = {};    // watched while within the radius
@@ -116,6 +115,9 @@ struct SitesSelection {
 };
 static_assert(sizeof(SitesSelection) == 24 + 4*SITES_MAX_CHECKED + 4*SITES_MAX_FAVORITES,
               "Keep the stored launch-site settings layout.");
+static_assert(offsetof(SitesSelection, radiusKm) == 6 &&
+              offsetof(SitesSelection, minWind) == 8,
+              "Preserve the little-endian stored selection layout.");
 
 // An active (watched) site resolved against the database.
 struct ActiveSite {
@@ -166,7 +168,7 @@ struct SitesView {
   bool enabled = false;
   bool stationValid = false;
   bool limitsConfigured = false;
-  uint8_t radiusKm = SITES_RADIUS_DEFAULT;
+  uint16_t radiusKm = SITES_RADIUS_DEFAULT;
   float minWind = 0, maxWind = 0, maxGust = 0;
   uint16_t watched = 0;           // checked within radius + favorites
   uint16_t unknownDirection = 0;  // of these without source launch directions

@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include <map>
+#include <set>
 #include <string>
 
 #include "esp_heap_caps.h"
@@ -67,6 +68,19 @@ bool save(JsonDocument& request, char* error, size_t size) {
 }
 
 void checkDefaultsAndValidation() {
+  // The old layout stored an 8-bit radius followed by a zero reserved byte.
+  flat::SitesSelection legacy;
+  legacy.radiusKm = 100;
+  legacy.checkedCount = 1;
+  legacy.checked[0] = flat::kSiteDb[0].id;
+  nvsStore["config"] = std::string(reinterpret_cast<const char*>(&legacy), sizeof(legacy));
+  assert(static_cast<unsigned char>(nvsStore["config"][6]) == 100);
+  assert(static_cast<unsigned char>(nvsStore["config"][7]) == 0);
+  sitesBegin(false);
+  JsonDocument migrated;
+  sitesReadSettings(migrated);
+  assert(migrated["sitesRadius"] == 100 && migrated["sitesChecked"].size() == 1);
+  assert(migrated["sitesChecked"][0].as<uint32_t>() == legacy.checked[0]);
   sitesBegin(true);
   JsonDocument settings;
   sitesReadSettings(settings);
@@ -83,9 +97,15 @@ void checkDefaultsAndValidation() {
   assert(!save(request, error, sizeof(error)) && strstr(error, "Anzeige an/aus"));
   request["sitesEnabled"] = true;
   request["sitesRadius"] = 4;
-  assert(!save(request, error, sizeof(error)) && strstr(error, "5 bis 100"));
-  request["sitesRadius"] = 101;
-  assert(!save(request, error, sizeof(error)) && strstr(error, "5 bis 100"));
+  assert(!save(request, error, sizeof(error)) && strstr(error, "5 bis 300"));
+  request["sitesRadius"] = 301;
+  assert(!save(request, error, sizeof(error)) && strstr(error, "5 bis 300"));
+  request["sitesRadius"] = 300;
+  assert(save(request, error, sizeof(error)));
+  sitesBegin(false);
+  JsonDocument wideRadius;
+  sitesReadSettings(wideRadius);
+  assert(wideRadius["sitesRadius"] == 300);
   request["sitesRadius"] = 30;
   // Unknown IDs never create phantom sites - a hard error, not a skip.
   request["sitesChecked"].to<JsonArray>().add(unknownId());
@@ -194,6 +214,38 @@ void checkNearbyAndSearch() {
   const auto list = response["sitesList"];
   for (size_t i = 1; i < list.size(); ++i)  // ascending distance, nearest first
     assert(list[i - 1]["km"].as<double>() <= list[i]["km"].as<double>());
+
+  // A preview radius does not alter the stored selection.
+  JsonDocument preview, previewOut, unchanged;
+  preview["radius"] = 300;
+  preview["generation"] = 7;
+  sitesNearby(preview.as<JsonVariantConst>(), previewOut, LAT, LON, true);
+  assert(previewOut["sitesRadius"] == 300 && previewOut["generation"] == 7);
+  assert(previewOut["sitesTotal"].as<int>() > total);
+  int expectedWide = 0;
+  for (int i = 0; i < flat::kSiteDbCount; ++i) if (km(i) <= 300) ++expectedWide;
+  assert(previewOut["sitesTotal"] == expectedWide);
+  std::set<uint32_t> ids;
+  int offset = 0;
+  while (offset < expectedWide) {
+    preview["offset"] = offset;
+    previewOut.clear();
+    sitesNearby(preview.as<JsonVariantConst>(), previewOut, LAT, LON, true);
+    assert(previewOut["sitesOffset"] == offset && measureJson(previewOut) < 8192);
+    JsonArrayConst entries = previewOut["sitesList"].as<JsonArrayConst>();
+    assert(!entries.isNull() && entries.size() > 0 && entries.size() <= 20);
+    for (JsonVariantConst entry : entries) {
+      assert(ids.insert(entry["id"].as<uint32_t>()).second);
+      ++offset;
+    }
+  }
+  assert(ids.size() == size_t(expectedWide));
+  sitesReadSettings(unchanged);
+  assert(unchanged["sitesRadius"] == 30);
+  preview["radius"] = 301;
+  previewOut.clear();
+  sitesNearby(preview.as<JsonVariantConst>(), previewOut, LAT, LON, true);
+  assert(!previewOut["sitesError"].isNull());
 
   // Paging: the second page starts where the first ended.
   if (total > 20) {

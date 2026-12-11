@@ -393,8 +393,8 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
   const JsonVariantConst radius = request["sitesRadius"];
   if (!radius.is<int>() || radius.as<int>() < flat::SITES_RADIUS_MIN ||
       radius.as<int>() > flat::SITES_RADIUS_MAX)
-    return fail("Fluggelaende: Umkreis 5 bis 100 km angeben.");
-  next.radiusKm = uint8_t(radius.as<int>());
+    return fail("Fluggelaende: Umkreis 5 bis 300 km angeben.");
+  next.radiusKm = uint16_t(radius.as<int>());
   if (!readIdList(request["sitesChecked"], "sitesChecked", next.checked, next.checkedCount,
                   flat::SITES_MAX_CHECKED, error, errorSize) ||
       !readIdList(request["sitesFavorites"], "sitesFavorites", next.favorites,
@@ -437,15 +437,24 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
 
 void sitesNearby(JsonVariantConst request, JsonDocument& response,
                  double latitude, double longitude, bool stationValid) {
+  response["generation"] = request["generation"].as<uint32_t>();
   if (!state) { response["sitesError"] = "Fluggelaende nicht verfuegbar (PSRAM / NVS)."; return; }
   if (!stationValid) {
     response["sitesError"] = "Stationskoordinaten fehlen; bitte zuerst Position setzen.";
     return;
   }
+  const JsonVariantConst requestedRadius = request["radius"];
+  if (!requestedRadius.isNull() &&
+      (!requestedRadius.is<int>() || requestedRadius.as<int>() < flat::SITES_RADIUS_MIN ||
+       requestedRadius.as<int>() > flat::SITES_RADIUS_MAX)) {
+    response["sitesError"] = "Fluggelaende: Umkreis 5 bis 300 km angeben.";
+    return;
+  }
   Candidate* list = scratch(flat::sitesEffectiveCount());
   if (!list) { response["sitesError"] = "Kein PSRAM fuer die Gelaendeliste."; return; }
   xSemaphoreTake(mutex, portMAX_DELAY);
-  const float radius = float(state->selection.radiusKm);
+  const int radius = requestedRadius.isNull() ? state->selection.radiusKm :
+      requestedRadius.as<int>();
   const int total = flat::sitesEffectiveCount();
   int count = 0;
   for (int i = 0; i < total; ++i) {
@@ -462,7 +471,7 @@ void sitesNearby(JsonVariantConst request, JsonDocument& response,
   offset = std::max(0, std::min(offset, count));
   response["sitesTotal"] = count;
   response["sitesOffset"] = offset;
-  response["sitesRadius"] = state->selection.radiusKm;
+  response["sitesRadius"] = radius;
   JsonArray entries = response["sitesList"].to<JsonArray>();
   for (int i = offset; i < count && i < offset + NEARBY_PAGE; ++i)
     describeSite(entries.add<JsonObject>(), flat::sitesEffectiveByIndex(list[i].index),

@@ -836,10 +836,11 @@ Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 **Fluggelände** direkt unter den Displayeinstellungen:
 
 - **Seite anzeigen** schaltet die Seite im Wechsel ein oder aus.
-- **Umkreis** (5-100 km, Standard 30 km) bestimmt, welche Gelaende zur
+- **Umkreis** (5-300 km, Standard 30 km) bestimmt, welche Gelaende zur
   Auswahl stehen. Anfangs ist **kein Gelaende angehakt** - beobachtet wird
-  nur, was ausdruecklich angekreuzt wurde. Die Umkreisliste wird in
-  Abschnitten geladen; mit **Mehr laden** erscheinen weitere Eintraege.
+  nur, was ausdruecklich angekreuzt wurde. Die Umkreisliste wird automatisch
+  vollstaendig geladen und zeigt den eingegebenen Radius bereits vor dem
+  Speichern. Bis zu 120 Gelaende lassen sich gleichzeitig ankreuzen.
   Gespeicherte Auswahlen und Favoriten werden ebenfalls abschnittsweise
   nachgeladen.
 - **Favoriten ausserhalb des Umkreises** findet man ueber die

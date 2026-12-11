@@ -1864,6 +1864,7 @@ const sitesUi = {
   checked: new Set(), favorites: new Set(),   // edited selection (numeric IDs)
   meta: new Map(),                             // id -> {name, km, kind, dir, lat, lon}
   nearby: [], nearbyTotal: null, nearbyLoading: false,
+  nearbyGeneration: 0, nearbyRadius: null, nearbyTimer: null, nearbyError: '',
   selectedGeneration: 0,
   pending: null,
 };
@@ -1908,8 +1909,8 @@ function sitesPayload(source) {
   const read = f => (source ? source[f] : readField(f));
   data.sitesEnabled = !!read('sitesEnabled');
   const radius = Number(read('sitesRadius'));
-  if (!Number.isInteger(radius) || radius < 5 || radius > 100) {
-    throw new Error('Fluggelände: Umkreis als ganze Zahl von 5 bis 100 km angeben.');
+  if (!Number.isInteger(radius) || radius < 5 || radius > 300) {
+    throw new Error('Fluggelände: Umkreis als ganze Zahl von 5 bis 300 km angeben.');
   }
   data.sitesRadius = radius;
   const ids = source
@@ -1951,7 +1952,7 @@ function renderSitesCounts() {
   const total = sitesUi.nearbyTotal;
   const checkedNearby = sitesUi.nearby.filter(e => sitesUi.checked.has(e.id)).length;
   setText('sitesNearbyCount', total === null ? '' :
-    `${checkedNearby} angehakt / ${total} im Umkreis`);
+    `${checkedNearby} angehakt / ${total} im Umkreis${sitesUi.nearbyLoading ? ' · wird geladen …' : ''}`);
   setText('sitesFavoriteCount', `${sitesUi.favorites.size} / ${SITES_MAX_FAVORITES}`);
 }
 
@@ -1967,6 +1968,7 @@ function renderSitesNearby() {
   const rows = sitesUi.nearby.map(entry => `
     <label class="check"><input type="checkbox" data-site-check="${entry.id}"${sitesUi.checked.has(entry.id) ? ' checked' : ''}>
       ${sitesEntryHtml(entry)}<button type="button" data-site-edit="${entry.id}">Bearbeiten</button></label>`);
+  if (sitesUi.nearbyError) rows.push(`<p class="hint">${esc(sitesUi.nearbyError)}</p>`);
   // Checked earlier but no longer inside the radius (e.g. station moved):
   // still shown so the checkmark can be removed; watched only while inside.
   const nearbyIds = new Set(sitesUi.nearby.map(e => e.id));
@@ -1984,7 +1986,7 @@ function renderSitesNearby() {
   }
   container.innerHTML = rows.join('') ||
     '<p class="hint">Keine Gelände der Datenbank im eingestellten Umkreis.</p>';
-  $('sitesNearbyMoreBtn').hidden = sitesUi.nearby.length >= (sitesUi.nearbyTotal || 0);
+  $('sitesNearbyMoreBtn').hidden = !sitesUi.nearbyError;
   renderSitesCounts();
 }
 
@@ -2003,8 +2005,35 @@ function renderSitesFavorites() {
 
 function sitesRequestNearby(offset) {
   if (!connected) return;
+  if (!offset) {
+    clearTimeout(sitesUi.nearbyTimer);
+    sitesUi.nearbyGeneration = (sitesUi.nearbyGeneration % 2147483647) + 1;
+    const radius = Number($('sitesRadius').value);
+    if (!Number.isInteger(radius) || radius < 5 || radius > 300) {
+      sitesUi.nearbyLoading = false;
+      sitesUi.nearbyError = 'Bitte einen Umkreis von 5 bis 300 km eingeben.';
+      sitesUi.nearbyTotal = 0;
+      sitesUi.nearby = [];
+      renderSitesNearby();
+      return;
+    }
+    sitesUi.nearbyRadius = radius;
+    sitesUi.nearby = [];
+    sitesUi.nearbyTotal = null;
+  }
+  clearTimeout(sitesUi.nearbyTimer);
+  sitesUi.nearbyError = '';
   sitesUi.nearbyLoading = true;
-  send({ cmd: 'sites_nearby', offset: offset || 0 });
+  const generation = sitesUi.nearbyGeneration;
+  sitesUi.nearbyTimer = setTimeout(() => {
+    if (generation !== sitesUi.nearbyGeneration) return;
+    sitesUi.nearbyLoading = false;
+    sitesUi.nearbyError = 'Liste unvollständig geladen. Bitte erneut versuchen.';
+    if (sitesUi.nearbyTotal === null) sitesUi.nearbyTotal = 0;
+    renderSitesNearby();
+  }, 15000);
+  renderSitesNearby();
+  send({ cmd: 'sites_nearby', offset: offset || 0, radius: sitesUi.nearbyRadius, generation });
 }
 
 function onSitesStatus(data) {
@@ -2028,6 +2057,8 @@ function onSitesConfig(data, keepEdits) {
     sitesUi.favorites = new Set(data.sitesFavorites || []);
     renderSitesNearby();
     renderSitesFavorites();
+    if (connected && sitesUi.nearbyTotal !== null &&
+        sitesUi.nearbyRadius !== Number($('sitesRadius').value)) sitesRequestNearby(0);
   }
   if (data.sitesEnabled !== undefined && connected) {
     sitesUi.selectedGeneration = (sitesUi.selectedGeneration % 2147483647) + 1;
@@ -2055,16 +2086,33 @@ function onSitesSelected(data) {
 }
 
 function onSitesNearby(data) {
+  if (data.generation !== sitesUi.nearbyGeneration) return;
+  clearTimeout(sitesUi.nearbyTimer);
   sitesUi.nearbyLoading = false;
   if (data.sitesError) {
-    $('sitesNearbyList').innerHTML = `<p class="hint">${esc(data.sitesError)}</p>`;
+    sitesUi.nearbyError = data.sitesError;
+    if (sitesUi.nearbyTotal === null) sitesUi.nearbyTotal = 0;
+    renderSitesNearby();
     return;
   }
-  const entries = data.sitesList || [];
+  const entries = data.sitesList;
+  if (!Array.isArray(entries) || !Number.isInteger(data.sitesTotal) ||
+      data.sitesOffset !== sitesUi.nearby.length ||
+      data.sitesRadius !== sitesUi.nearbyRadius ||
+      data.sitesTotal < data.sitesOffset + entries.length ||
+      (data.sitesOffset < data.sitesTotal && !entries.length)) {
+    sitesUi.nearbyError = 'Liste unvollständig geladen. Bitte erneut versuchen.';
+    if (sitesUi.nearbyTotal === null) sitesUi.nearbyTotal = 0;
+    renderSitesNearby();
+    return;
+  }
   entries.forEach(sitesRemember);
-  if (!data.sitesOffset) sitesUi.nearby = entries;
-  else sitesUi.nearby = sitesUi.nearby.slice(0, data.sitesOffset).concat(entries);
-  sitesUi.nearbyTotal = data.sitesTotal ?? entries.length;
+  sitesUi.nearby = sitesUi.nearby.concat(entries);
+  sitesUi.nearbyTotal = data.sitesTotal;
+  if (sitesUi.nearby.length < sitesUi.nearbyTotal) {
+    sitesRequestNearby(sitesUi.nearby.length);
+    return;
+  }
   renderSitesNearby();
 }
 
@@ -2106,6 +2154,10 @@ $('sitesNearbyList').addEventListener('click', (event) => {
 $('sitesNearbyList').addEventListener('change', (event) => {
   const id = Number(event.target.dataset.siteCheck);
   if (!Number.isInteger(id)) return;
+  if (event.target.checked && !sitesUi.checked.has(id) && sitesUi.checked.size >= 120) {
+    event.target.checked = false;
+    return toast('Höchstens 120 Gelände gleichzeitig auswählen.', 'error');
+  }
   if (event.target.checked) sitesUi.checked.add(id);
   else sitesUi.checked.delete(id);
   renderSitesNearby();
@@ -2141,7 +2193,10 @@ $('sitesFavoritesList').addEventListener('click', (event) => {
   renderSitesFavorites();
 });
 
-$('sitesNearbyMoreBtn').addEventListener('click', () => sitesRequestNearby(sitesUi.nearby.length));
+$('sitesNearbyMoreBtn').addEventListener('click', () => sitesRequestNearby(0));
+$('sitesRadius').addEventListener('change', () => {
+  if ($('sitesNearbyDetails').open || sitesUi.nearbyTotal !== null) sitesRequestNearby(0);
+});
 
 $('sitesSearchBtn').addEventListener('click', () => {
   if (!connected) return toast('Keine Verbindung zur Station.', 'error');

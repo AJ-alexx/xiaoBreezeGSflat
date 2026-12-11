@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.31-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.32-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -45,6 +45,18 @@ Software-Build und Tests ersetzen keinen Versuch am eigenen Board.
 Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
+
+## flat.32: vollständige Umkreisliste
+
+Im WLAN-Menü lädt die Geländeauswahl alle Datenbankeinträge im eingegebenen
+Umkreis von 5 bis 300 km automatisch in kleinen Seiten. Der eingegebene Radius wird schon
+vor dem Speichern als Vorschau verwendet; die Beobachtung übernimmt ihn erst
+mit **Fluggelände speichern**. Bei Ladefehlern kann erneut geladen werden.
+Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
+wird sofort angezeigt. Favoriten bleiben unverändert.
+
+Bis zum erfolgreichen Neubau und der Veröffentlichung enthält das USB-Image
+noch flat.31.
 
 ## flat.31: grosse Geländeauswahl und Seitenwechsel
 

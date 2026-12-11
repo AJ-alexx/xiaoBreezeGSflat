@@ -58,6 +58,7 @@ const context = {
     sel.includes("site-dir") ? dirBoxes : [] },
   SITES_SCALAR_FIELDS: ["sitesEnabled", "sitesRadius", "sitesMinWind", "sitesMaxWind", "sitesMaxGust"],
   readField: () => null, writeField: () => {},
+  setTimeout: () => 1, clearTimeout: () => {},
   TextEncoder,
 };
 vm.createContext(context);
@@ -69,7 +70,8 @@ const ctx = vm.runInContext(
 
 // Radius list delivered by the station: one unwatched base DHV record and
 // one custom record. BOTH rows must offer the visible "Bearbeiten" action.
-ctx.onSitesNearby({ sitesList: [
+ctx.sitesUi.nearbyRadius = 30;
+ctx.onSitesNearby({ generation: 0, sitesRadius: 30, sitesOffset: 0, sitesList: [
   { id: 42, name: "Adelberg", km: 3.2, kind: "Hangstart", kindId: 1,
     dir: "N NO", dirs: 0x5, lat: 48.76, lon: 9.59 },
   { id: 4203, name: "Eigene Wiese", km: 7.7, kind: "Schleppgelände", kindId: 0,
@@ -108,24 +110,30 @@ const deletes = messages.filter(m => m.cmd === "delete_site");
 assert.equal(JSON.stringify(deletes), JSON.stringify([{ cmd: "delete_site", id: 42 }]));
 
 // Server failure surfaces visibly and removes nothing locally.
-ctx.onSitesNearby({ sitesList: [], sitesError: "Speicher voll" });
+ctx.onSitesNearby({ generation: 0, sitesList: [], sitesError: "Speicher voll" });
 assert($("sitesNearbyList").innerHTML.includes("Speicher voll"));
 
 // Successful server reply: entry vanishes from nearby rows, meta, selection
 // and favorites; lists refresh from the station.
-ctx.onSitesNearby({ sitesList: [
+ctx.sitesUi.nearby = [];
+ctx.onSitesNearby({ generation: 0, sitesRadius: 30, sitesOffset: 0, sitesList: [
   { id: 42, name: "Adelberg", km: 3.2, kind: "Hangstart", dir: "N", lat: 48.76, lon: 9.59 },
   { id: 4203, name: "Eigene Wiese", km: 7.7, kind: "Schleppgelände", dir: "alle",
     lat: 48.5, lon: 9.4, custom: true },
 ], sitesTotal: 2 });
 ctx.sitesUi.checked.add(42);
 ctx.sitesUi.favorites.add(42);
+$("sitesRadius").value = "30";
 const before = messages.length;
 ctx.onSiteDeleted({ sitesDeletedId: 42, msg: "Gelände gelöscht." });
 assert(!ctx.sitesUi.checked.has(42));
 assert(!ctx.sitesUi.favorites.has(42));
 assert(!ctx.sitesUi.meta.has(42));
 assert(!$("sitesNearbyList").innerHTML.includes("Adelberg"));
+ctx.onSitesNearby({ generation: ctx.sitesUi.nearbyGeneration, sitesRadius: 30,
+  sitesOffset: 0, sitesTotal: 1, sitesList: [
+    { id: 4203, name: "Eigene Wiese", kind: "Schleppgelände", dir: "alle", lat: 48.5, lon: 9.4 },
+  ] });
 assert($("sitesNearbyList").innerHTML.includes("Eigene Wiese"));
 assert(toasts.includes("Gelände gelöscht."));
 // Lists are re-requested so suggestions cannot resurrect the entry.
@@ -171,6 +179,31 @@ assert($("sitesFavoritesList").innerHTML.includes("Favorit"));
 assert.equal(messages.length, pagesBefore + 1);
 ctx.onSitesSelected({ generation: 9, sitesOffset: 0, sitesTotal: 1, sitesList: [] });
 assert(toasts.some(t => t.includes("nicht vollständig geladen")));
+
+// All pages are requested automatically, without mixing old radius responses.
+$("sitesRadius").value = "300";
+$("sitesNearbyDetails").open = true;
+$("sitesRadius").fire("change", {});
+const generation = ctx.sitesUi.nearbyGeneration;
+assert.equal(messages.at(-1).radius, 300);
+ctx.onSitesNearby({ generation: generation - 1, sitesOffset: 0, sitesTotal: 1,
+  sitesRadius: 30, sitesList: [{ id: 99, name: "alt" }] });
+assert(!ctx.sitesUi.meta.has(99));
+ctx.onSitesNearby({ generation, sitesOffset: 0, sitesTotal: 2, sitesRadius: 300,
+  sitesList: [{ id: 101, name: "Eins", kind: "Hangstart", dir: "N" }] });
+assert.equal(messages.at(-1).offset, 1);
+ctx.onSitesNearby({ generation, sitesOffset: 1, sitesTotal: 2, sitesRadius: 300,
+  sitesList: [{ id: 102, name: "Zwei", kind: "Hangstart", dir: "S" }] });
+assert.equal(ctx.sitesUi.nearby.length, 2);
+assert($("sitesNearbyList").innerHTML.includes("Eins"));
+assert($("sitesNearbyList").innerHTML.includes("Zwei"));
+assert($("sitesNearbyMoreBtn").hidden);
+ctx.sitesUi.checked = new Set(Array.from({ length: 120 }, (_, i) => i + 1000));
+const checkbox = { dataset: { siteCheck: "101" }, checked: true };
+$("sitesNearbyList").fire("change", { target: checkbox });
+assert.equal(checkbox.checked, false);
+assert.equal(ctx.sitesUi.checked.size, 120);
+assert(toasts.some(t => t.includes("120 Gelände")));
 
 console.log("sites web delete tests passed");
 '''
