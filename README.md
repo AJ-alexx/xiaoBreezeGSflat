@@ -460,7 +460,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.22-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Testimage flat.23-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt neobeta samt
 Websocket-PSRAM-Puffern und Watchdogs sowie die neue OGN-E-Paper-Karte und
 die oben beschriebene Auslagerung der Displaydaten ins PSRAM.
@@ -476,8 +476,8 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.22-testneobeta2** lokal gebaut.
-Quellstand des mitgelieferten Images: Commit `f3793d2` (flat.21: `a44b54b`);
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.23-testneobeta2** lokal gebaut.
+Quellstand des mitgelieferten Images: Commit `5388698` (flat.22: `f3793d2`);
 der folgende Publikationscommit enthaelt nur Image, Pruefsumme und diese
 Angaben.
 Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
@@ -512,8 +512,10 @@ HTTP-/Gzip-/MVT-Verarbeitung wurde mit Host-Fixtures getestet, nicht als
 erfolgreicher Liveabruf ausgegeben.
 Fuer DHV-XC gilt dasselbe: `api.dhv.de` war nicht erreichbar, geprueft wurde
 gegen einen lokalen Test-Server mit erfundenen Fluegen, nicht gegen den Dienst.
-**testneobeta2 ist noch nicht am Board bestaetigt; der DHV-XC-Abruf von
-flat.21 schlug dort fehl, flat.22 ist dort noch ungeprueft.**
+**Am Board bestaetigt hat der Nutzer bisher nur, dass der DHV-XC-Abruf mit
+flat.22 und der richtigen Vereins-ID Fluege anzeigt (flat.21 schlug dort
+fehl). Das Seitenlayout von flat.23 und alles Uebrige von testneobeta2 ist
+dort nicht geprueft; Heap und Dauerbetrieb sind nicht gemessen.**
 TLS verwendet PSRAM; CPU-Power-Down im Light Sleep ist
 deaktiviert, normales automatisches Light Sleep bleibt aktiviert.
 Fuer diesen PSRAM-Build fehlt weiterhin eine kalibrierte Messung
