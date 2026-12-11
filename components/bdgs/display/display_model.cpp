@@ -126,7 +126,9 @@ static WidgetPage receptionDisplayPage(const Snapshot& snapshot, uint32_t elapse
   WidgetPage page;
   page.pages = radar+snapshot.ognCount;
   // Club flights rotate only while nothing is received; reception stays radar + OGN.
-  if (!page.pages) return widgetPage(snapshot.config.widgets, 0, snapshot.elapsedMs, 0,
+  if (!page.pages) return widgetPage(snapshot.config.widgets, 0,
+                                     snapshot.widgetClock ? snapshot.widgetElapsedMs :
+                                         snapshot.elapsedMs, 0,
                                      dhvPageCount(snapshot.dhv),
                                      snapshot.sites.enabled ? sitesPageCount(snapshot.sites) : 0);
   const uint32_t interval = std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds))*1000;
@@ -139,6 +141,43 @@ WidgetPage displayPage(const Snapshot& snapshot) {
   if (snapshot.manualPage >= 0) return manualDisplayPage(snapshot, snapshot.manualPage);
   return receptionDisplayPage(snapshot, snapshot.receptionClock ?
       snapshot.receptionElapsedMs : snapshot.elapsedMs);
+}
+
+void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
+  const bool automatic = snapshot.config.enabled && snapshot.manualPage < 0 &&
+      !snapshot.targetCount && !snapshot.ognCount;
+  if (!automatic && pending_) {
+    offset_ += now - started_;
+    pending_ = false;
+  }
+  snapshot.widgetClock = true;
+  snapshot.widgetElapsedMs = pending_ ? heldElapsed_ : now - offset_;
+  if (!automatic) {
+    inSites_ = false;
+    return;
+  }
+  const bool sites = displayPage(snapshot).kind == DisplayPageKind::Sites;
+  if (sites && !inSites_ && !snapshot.notice.visible) {
+    const uint32_t interval =
+        std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds)) * 1000u;
+    const uint32_t phase = snapshot.widgetElapsedMs % interval;
+    offset_ += phase;
+    heldElapsed_ = snapshot.widgetElapsedMs - phase;
+    snapshot.widgetElapsedMs = heldElapsed_;
+    started_ = now;
+    pending_ = true;
+    inSites_ = true;
+  } else if (!sites) {
+    inSites_ = false;
+  }
+}
+
+void SitesPageTimer::presented(const Snapshot& snapshot, uint32_t now) {
+  if (!pending_ || snapshot.notice.visible || snapshot.manualPage >= 0 ||
+      snapshot.targetCount || snapshot.ognCount ||
+      displayPage(snapshot).kind != DisplayPageKind::Sites) return;
+  offset_ += now - started_;
+  pending_ = false;
 }
 
 int ognMapFavorite(const Snapshot& snapshot) {

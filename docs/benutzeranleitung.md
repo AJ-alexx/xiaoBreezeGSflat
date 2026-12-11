@@ -793,15 +793,16 @@ Beim Aufruf der Seite - automatisch wie von Hand - zeigt das Display zuerst
 **fuenf Sekunden lang ein Startbild**, danach die eigentliche Seite. Welches
 Bild erscheint, entscheidet **ausschliesslich der heutige Tag**: Passt heute
 zu irgendeiner der drei Stunden ein beobachtetes Gelaende, kommt das Foto
-eines startenden Piloten; wurden alle drei Stunden von heute mit gueltigen
-Winddaten gegen die eingestellten Grenzen geprueft und passt trotzdem kein
-Gelaende, sitzt stattdessen ein Pilot mit Gleitschirmrucksack am Startplatz.
-Morgen und uebermorgen beeinflussen die Bildwahl nicht. **Fehlende oder
-veraltete Wetterdaten zeigen nie das Sitz-Bild** - sie taeuschen keinen
-schlechten Flugtag vor, die normale Fehler- bzw. Hinweisanzeige bleibt. Das
+eines startenden Piloten; ohne angezeigten Treffer heute sitzt stattdessen ein
+Pilot mit Gleitschirmrucksack am Startplatz.
+Das Sitz-Bild erscheint auch, wenn heute wegen fehlender oder veralteter
+Daten kein Gelaende angezeigt wird; es ist **keine Flugwetterbewertung**.
+Morgen und uebermorgen beeinflussen die Bildwahl nicht. Das
 Startbild kommt nur beim Betreten des Bereichs, nicht bei jeder
 Datenaktualisierung. ntfy-Nachrichten und das Werbebild behalten ihren
-Vorrang; Tastenklicks waehrend des Startbilds gehen nicht verloren.
+Vorrang; Tastenklicks waehrend des Startbilds gehen nicht verloren. In der
+Automatik beginnt das eingestellte Seitenintervall erst, wenn die eigentliche
+Dreitagesansicht nach dem Startbild auf dem Display angekommen ist.
 
 Die Seite ist wie ein Wetterbericht aufgebaut: **drei Tagesspalten**
 (HEUTE links, MORGEN mittig, UEBERMORGEN rechts, jeweils mit Wochentag und

@@ -146,6 +146,8 @@ struct Snapshot {
   char updated[16] = "--:--:--";
   uint32_t sequence = 0;
   uint32_t elapsedMs = 0;
+  uint32_t widgetElapsedMs = 0;
+  bool widgetClock = false;
   uint32_t receptionElapsedMs = 0;
   bool receptionClock = false;
   int8_t ognFavorite = -1;
@@ -222,6 +224,17 @@ class SitesIntroSplash {
  private:
   bool active_ = false, onPanel_ = false, entered_ = false;
   uint32_t presentedAt_ = 0;
+};
+
+// Give the ordinary automatic sites page a full interval after its intro and
+// panel refresh, without delaying manual paging or reception pages.
+class SitesPageTimer {
+ public:
+  void update(Snapshot& snapshot, uint32_t now);
+  void presented(const Snapshot& snapshot, uint32_t now);
+ private:
+  uint32_t offset_ = 0, started_ = 0, heldElapsed_ = 0;
+  bool pending_ = false, inSites_ = false;
 };
 
 struct ReceptionHeader {

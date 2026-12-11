@@ -223,6 +223,19 @@ static uint32_t advertisingIntervalMs(const flat::Snapshot& frame) {
   return std::max(10u, unsigned(frame.config.widgets.intervalSeconds)) * 1000u;
 }
 
+static void logSitesMemory(const char* phase) {
+  const uint32_t internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  const uint32_t external = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+  ESP_LOGI("sites", "%s: internal free/min/largest=%u/%u/%u; PSRAM=%u/%u/%u; epaper stack min=%u",
+           phase, unsigned(heap_caps_get_free_size(internal)),
+           unsigned(heap_caps_get_minimum_free_size(internal)),
+           unsigned(heap_caps_get_largest_free_block(internal)),
+           unsigned(heap_caps_get_free_size(external)),
+           unsigned(heap_caps_get_minimum_free_size(external)),
+           unsigned(heap_caps_get_largest_free_block(external)),
+           unsigned(uxTaskGetStackHighWaterMark(nullptr)));
+}
+
 static void runPanel(void*) {
   flat::Snapshot& frame = panelMemory->frame;
   bool initialized = false, faulted = false;
@@ -233,6 +246,7 @@ static void runPanel(void*) {
   flat::PageNavigation navigation;
   flat::AdvertisingSplash advertising;
   flat::SitesIntroSplash sitesIntro;
+  flat::SitesPageTimer sitesTimer;
   flat::ReceptionHeader lastHeader;
   uint64_t lastSignature = 0;
   uint32_t noticeRevision = 0;
@@ -275,10 +289,12 @@ static void runPanel(void*) {
       background = flat::DisplayBackgroundState();
       advertising = flat::AdvertisingSplash();
       sitesIntro = flat::SitesIntroSplash();
+      sitesTimer = flat::SitesPageTimer();
       setPanelState(PanelState::Off);
       continue;
     }
     if (faulted) continue;
+    sitesTimer.update(frame, millis());
     const auto notice = frame.notice;
     const uint32_t sequence = frame.sequence;
     bool buttonChanged = false;
@@ -297,6 +313,7 @@ static void runPanel(void*) {
       buttonChanged = true;
     }
     if (!buttonChanged) navigation.apply(frame);
+    sitesTimer.update(frame, millis());
     if (!frame.status.showAdvertising) advertising.stop();
     mapsRequest(frame);
     const auto header = flat::receptionHeader(frame);
@@ -342,13 +359,12 @@ static void runPanel(void*) {
         continue;
       }
       setPanelState(PanelState::Updating);
+      logSitesMemory("intro");
       esp_pm_lock_acquire(awake);
       if (!initialized) initialized = flat_epaper_init();
       bool shown = initialized;
       if (shown) {
-        // Image choice by TODAY only: a fully assessed day without any match
-        // shows the sitting pilot; otherwise (including missing or invalid
-        // data, which never fakes a bad day) the launch photo.
+        // The image follows today's displayed matches, not a flight verdict.
         memcpy(pixels, flat::sitesTodayAssessedNoMatch(frame.sites) ?
                    kLaunchSitesNoMatchImage : kLaunchSitesIntroImage, 48000);
         shown = flat_epaper_present(pixels, true);
@@ -421,6 +437,10 @@ static void runPanel(void*) {
     } else {
       background.presented(frame.config.background, currentPage, nextDarkBackground,
                            fullRefresh, millis());
+      if (sitesIntro.onPanel() && !frame.notice.visible &&
+          flat::displayPage(frame).kind == flat::DisplayPageKind::Sites)
+        logSitesMemory("page");
+      sitesTimer.presented(frame, millis());
       navigation.presented(frame);
       advertising.presented(false, millis());
       sitesIntro.presented(false, millis());

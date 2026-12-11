@@ -233,11 +233,8 @@ int sitesSlotRows(const SitesDay& day, int slot);  // rows matching this time ba
 int sitesMaxBandRows(const SitesView& view);       // fullest of the nine bands
 int sitesPageCount(const SitesView& view);         // always 1: single fixed page
 
-// Intro image choice, decided by TODAY only (tomorrow and the day after never
-// influence it): true when today's three forecast hours were all validly
-// assessed against the configured limits and no watched site matched any of
-// them. Missing/invalid wind or gust data, missing limits, a stale or absent
-// forecast and guidance states never pretend a bad flying day.
+// The sitting image means no site is currently displayed for today; it is
+// not a verdict that flying conditions are bad.
 bool sitesTodayAssessedNoMatch(const SitesView& view);
 
 // UTF-8 safe bounded copy (never cuts inside a multi-byte sequence).

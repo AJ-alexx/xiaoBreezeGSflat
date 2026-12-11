@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.29-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.30-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -45,6 +45,28 @@ Software-Build und Tests ersetzen keinen Versuch am eigenen Board.
 Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
+
+## flat.30: Startbild und Verweildauer der Fluggeländeseite
+
+Das Startbild folgt ausschliesslich den tatsaechlich fuer heute angezeigten
+Treffern: ohne Treffer sitzt der Pilot, sonst startet er. Auch fehlende
+Prognosedaten ergeben keine angezeigten Treffer; das Bild ist keine
+Flugwetterbewertung. Die Seite bleibt eine Dreitagesansicht mit bis zu vier
+Eintraegen pro Zeitband und `+N` fuer weitere Treffer. Das eingestellte
+Automatikintervall beginnt erst nach dem fuenfsekundigen Startbild und dem
+erfolgreichen Zeichnen der Seite. Das Layout folgt der Bildvorlage.
+
+Die Auswahl wird im NVS gespeichert und nach Neustart wieder eingelesen;
+nur angehakte Gelaende im Umkreis und ausgewaehlte Favoriten werden geprueft.
+Der grosse Gelaendezustand und die drei Display-Snapshots liegen im PSRAM;
+das Bild selbst liegt im Flash. Ob das konkrete Geraet an Speichermangel
+leidet, ist ohne Messung nicht belegbar. Beim Intro und nach dem Zeichnen
+protokolliert `sites` jetzt freien/minimalen/groessten internen Heap und
+PSRAM sowie die Stack-Watermark des E-Paper-Tasks. Die Minima gelten seit
+dem Start, nicht nur fuer diese Seite.
+
+**Das eingecheckte USB-Image ist weiterhin flat.29 und enthaelt diese
+Korrekturen nicht.** Fuer flat.30 ist ein neuer Firmware-Build erforderlich.
 
 ## testneobeta2: ruhige OGN-Karte direkt auf dem E-Paper
 
@@ -266,12 +288,12 @@ Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
   sortiert) und nennt die uebrigen als `+N` im Bandkopf. Jede Stunde
   filtert weiterhin mit ihren eigenen Richtungs-/Wind-/Boeenwerten.
 - **Neue Startbilder, Wahl nur nach HEUTE.** Das Fuenf-Sekunden-Intro beim
-  Betreten des Bereichs zeigt das neue freigegebene Startfoto; wurden alle
-  drei Stunden von heute mit gueltigen Daten gegen die Grenzen geprueft und
-  passt kein Gelaende, stattdessen das freigegebene Bild eines sitzenden
+  Betreten des Bereichs zeigt bei einem Treffer heute das Startfoto; ohne
+  angezeigten Treffer heute stattdessen das Bild eines sitzenden
   Piloten mit Gleitschirmrucksack (`launch_sites_nomatch_image.inc`).
-  Morgen/uebermorgen beeinflussen die Wahl nicht; fehlende, veraltete oder
-  unvollstaendige Daten zeigen nie das Sitz-Bild. Ablauf (einmal pro
+  Morgen/uebermorgen beeinflussen die Wahl nicht. Seit dieser Korrektur
+  zeigt auch ein leerer heutiger Tag wegen fehlender oder veralteter Daten
+  das Sitz-Bild; es ist keine Aussage ueber die Flugbedingungen. Ablauf (einmal pro
   Betreten, kein Neuzeigen bei Datenupdates, ntfy/Werbung behalten Vorrang)
   unveraendert.
 - **Loeschen eingebauter Gelaende jetzt auffindbar.** Jede Zeile der

@@ -253,6 +253,7 @@ void checkViewAndInvalidation() {
   request["sitesMaxWind"] = 40;
   request["sitesMaxGust"] = 60;
   assert(save(request, error, sizeof(error)));
+  sitesBegin(false);  // the saved selection must also drive the page after reboot
 
   flat::Forecast forecast;
   forecast.available = true;
@@ -267,6 +268,7 @@ void checkViewAndInvalidation() {
   sitesRead(view, LAT, LON, true, forecast);
   assert(view.watched == 1 && view.days[0].matched == 1);
   assert(!strcmp(view.days[0].rows[0].name, site.name));
+  assert(!flat::sitesTodayAssessedNoMatch(view));
 
   // A re-fetch with identical weather: the cached view is reused, only the
   // "as of" time moves.
@@ -280,6 +282,7 @@ void checkViewAndInvalidation() {
   sitesRead(view, LAT, LON, true, forecast);
   assert(view.days[0].matched == 0);
   assert(view.days[0].slots[0].state == flat::SlotState::GustHigh);
+  assert(flat::sitesTodayAssessedNoMatch(view));
   forecast.days[0].winds[0].gust = 30;
 
   // Unchecking promptly invalidates: saved selection empties the view.

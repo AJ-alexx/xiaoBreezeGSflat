@@ -308,8 +308,7 @@ void testFingerprint() {
 }
 
 // Single fixed display page: sitesPageCount never grows, the fullest band
-// drives the adaptive row grid, and the intro image choice looks at TODAY
-// only and never treats missing data as a bad flying day.
+// drives the adaptive row grid, and the intro image choice looks at TODAY only.
 void testSinglePage() {
   SitesView view;
   view.enabled = true;
@@ -345,35 +344,34 @@ void testSinglePage() {
   view.days[0].slots[2].state = SlotState::GustHigh;
   assert(sitesTodayAssessedNoMatch(view));
 
-  // Missing or unassessable data today never fakes a bad day.
+  // An empty displayed day uses the sitting image even if data is missing.
   view.days[0].slots[1].state = SlotState::Missing;
-  assert(!sitesTodayAssessedNoMatch(view));
+  assert(sitesTodayAssessedNoMatch(view));
   view.days[0].slots[1].state = SlotState::GustMissing;
-  assert(!sitesTodayAssessedNoMatch(view));
+  assert(sitesTodayAssessedNoMatch(view));
   view.days[0].slots[1].state = SlotState::NoLimits;
-  assert(!sitesTodayAssessedNoMatch(view));
+  assert(sitesTodayAssessedNoMatch(view));
   view.days[0].slots[1].state = SlotState::WindLow;
   assert(sitesTodayAssessedNoMatch(view));
 
-  // Stale forecast, missing forecast, no limits, no watched sites, station or
-  // feature off: never the bad-day verdict.
+  // The image represents displayed matches, not a weather verdict.
   view.forecastStale = true;
-  assert(!sitesTodayAssessedNoMatch(view));
+  assert(sitesTodayAssessedNoMatch(view));
   view.forecastStale = false;
   view.forecastAvailable = false;
-  assert(!sitesTodayAssessedNoMatch(view));
+  assert(sitesTodayAssessedNoMatch(view));
   view.forecastAvailable = true;
   view.limitsConfigured = false;
-  assert(!sitesTodayAssessedNoMatch(view));
+  assert(sitesTodayAssessedNoMatch(view));
   view.limitsConfigured = true;
   view.watched = 0;
-  assert(!sitesTodayAssessedNoMatch(view));
+  assert(sitesTodayAssessedNoMatch(view));
   view.watched = 3;
   view.stationValid = false;
-  assert(!sitesTodayAssessedNoMatch(view));
+  assert(sitesTodayAssessedNoMatch(view));
   view.stationValid = true;
   view.enabled = false;
-  assert(!sitesTodayAssessedNoMatch(view));
+  assert(sitesTodayAssessedNoMatch(view));
   view.enabled = true;
   assert(sitesTodayAssessedNoMatch(view));
 }

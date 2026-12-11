@@ -138,7 +138,7 @@ bool download(Tile& tile, uint8_t*& body, size_t& bodySize, Response& response,
     if (!reused) {
       esp_http_client_config_t options = {};
       options.url = url;
-      options.user_agent = "xiaoBreezeGSflat/0.7.5-flat.29-testneobeta2 (+https://github.com/AJ-alexx/xiaoBreezeGSflat)";
+      options.user_agent = "xiaoBreezeGSflat/0.7.5-flat.30-testneobeta2 (+https://github.com/AJ-alexx/xiaoBreezeGSflat)";
       options.crt_bundle_attach = esp_crt_bundle_attach;
       options.timeout_ms = 3000;
       options.buffer_size = options.buffer_size_tx = 1024;

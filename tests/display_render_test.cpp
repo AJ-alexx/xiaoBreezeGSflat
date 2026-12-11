@@ -570,6 +570,7 @@ static void checkSitesRender(const char* examples) {
   assert(sitesCount == 1);  // the single fixed page
   const Pixels full = image(frame);
   assert(full != unselected);
+  assert(shows(full, 14, 34, 1, "Ausgew\204hlte Gel\204nde \372 nach Entfernung \372 Wind / B\224e in km/h"));
   // No footer rule or text anywhere below the column frames and in the
   // bottom margins - the page ends with the band boxes themselves.
   assert(ink(full, 0, 477, 800, 3) == 0);
@@ -597,6 +598,7 @@ static void checkSitesRender(const char* examples) {
   assert(shows(full, bandX(0)+64, bandY(2)+5, 1, "18:00"));
   assert(showsBold(full, bandX(0)+242-6-66, bandY(0)+5, "aus S 18/30"));
   assert(showsBold(full, bandX(1)+242-6-90, bandY(0)+5, "keine Winddaten"));
+  assert(shows(full, bandX(0)+6, bandY(1)+100, 1, "Weitere passende Gel\204nde: keine"));
   // Unit mentioned unobtrusively in the page header, no subtitle text line.
   {
     char stand[24];
@@ -750,6 +752,34 @@ static void checkSitesRender(const char* examples) {
     calm << "P4\n800 480\n";
     for (uint8_t byte : full) calm.put(static_cast<char>(~byte));
     assert(calm.good());
+    const char* names[] = {"Sonnenhang", "Talblick", "Bergwiese", "Westhang"};
+    for (flat::SitesDay& day : view.days) {
+      day.matched = day.rowCount = 4;
+      for (int i = 0; i < 4; ++i) {
+        snprintf(day.rows[i].name, sizeof(day.rows[i].name), "%s", names[i]);
+        day.rows[i].km = 4.2f + i * 5.3f;
+        day.rows[i].directions = 0x0110;
+        day.rows[i].kind = flat::SITE_SLOPE;
+        day.rows[i].slots = 0x7;
+      }
+      for (flat::SitesSlot& slot : day.slots) {
+        slot.valid = slot.hasGust = true;
+        slot.direction = 180;
+        slot.speed = 18;
+        slot.gust = 30;
+        slot.state = flat::SlotState::Eligible;
+      }
+    }
+    const Pixels maximal = image(frame);
+    for (int day = 0; day < 3; ++day)
+      for (int slot = 0; slot < 3; ++slot)
+        for (int i = 0; i < 4; ++i)
+          assert(shows(maximal, bandX(day)+6, bandY(slot)+18+12+25*i-4, 1, names[i]));
+    std::ofstream maximum(std::string(examples)+"/fluggelaende-maximal.pbm",
+                          std::ios::binary);
+    maximum << "P4\n800 480\n";
+    for (uint8_t byte : maximal) maximum.put(static_cast<char>(~byte));
+    assert(maximum.good());
   }
 }
 

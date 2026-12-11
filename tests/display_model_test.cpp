@@ -313,11 +313,44 @@ static void checkSitesIntro() {
   assert(intro.update(DisplayPageKind::Sites, false, 1302000));
 }
 
+static void checkSitesPageTimer() {
+  Snapshot frame;
+  frame.config.enabled = true;
+  frame.config.widgets.forecast = false;
+  frame.config.widgets.clock = true;
+  frame.config.widgets.intervalSeconds = 10;
+  frame.sites.enabled = true;
+  SitesPageTimer timer;
+  timer.update(frame, 3500);
+  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  timer.update(frame, 9000);
+  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  timer.update(frame, 20000);  // slow e-paper refresh must not skip the page
+  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  timer.presented(frame, 22000);
+  timer.update(frame, 31999);
+  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  timer.update(frame, 32000);
+  assert(displayPage(frame).kind == DisplayPageKind::Clock);
+
+  // An incoming reception or a manual page always interrupts the hold.
+  timer.update(frame, 42000);
+  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  frame.targetCount = 1;
+  timer.update(frame, 43000);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar);
+  frame.targetCount = 0;
+  frame.manualPage = 0;
+  timer.update(frame, 44000);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar);
+}
+
 int main() {
   checkReceptionNavigation();
   checkDhvPages();
   checkSitesPages();
   checkSitesIntro();
+  checkSitesPageTimer();
   {
     Snapshot frame;
     frame.config.widgets.forecast = false;

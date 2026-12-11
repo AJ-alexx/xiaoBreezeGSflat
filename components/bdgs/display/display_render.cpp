@@ -1427,6 +1427,8 @@ static void sitesColumns(Adafruit_GFX& g, const SitesView& view) {
       }
       if (!shown)
         fitText(g, bx + 6, by + 26, sitesSlotMessage(view, data.slots[slot]), bw - 12, 1);
+      else if (matching == 1)
+        fitText(g, bx + 6, by + 100, "Weitere passende Gel\u00e4nde: keine", bw - 12, 1);
     }
   }
 }
@@ -1438,7 +1440,8 @@ static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPag
   // Own white page header exactly like the approved sample: bold title left,
   // unobtrusive station / page / forecast date and the unit right - no
   // explanatory subtitle and no footer anywhere on this page.
-  titleText(g, 14, 34, "Windprognose & Fluggel\u00e4nde", 18);
+  titleText(g, 14, 24, "Windprognose & Fluggel\u00e4nde");
+  smallText(g, 14, 34, "Ausgew\u00e4hlte Gel\u00e4nde \u00b7 nach Entfernung \u00b7 Wind / B\u00f6e in km/h");
   if (reception.radarCount || reception.ognNames[0]) {
     specialReceptionHeader(g, reception, 460);
   } else {

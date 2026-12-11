@@ -406,22 +406,7 @@ int sitesPageCount(const SitesView&) {
 }
 
 bool sitesTodayAssessedNoMatch(const SitesView& view) {
-  if (!view.enabled || !view.stationValid || !view.watched) return false;
-  if (!view.forecastAvailable || view.forecastStale || !view.limitsConfigured) return false;
-  const SitesDay& today = view.days[0];
-  if (today.matched) return false;  // some site matches today: a flyable day
-  for (const SitesSlot& slot : today.slots) {
-    switch (slot.state) {
-      case SlotState::WindLow:
-      case SlotState::WindHigh:
-      case SlotState::GustHigh:
-      case SlotState::Eligible:
-        break;  // a real verdict against the configured limits
-      default:
-        return false;  // missing or unassessable data never fakes a bad day
-    }
-  }
-  return true;
+  return view.days[0].matched == 0;
 }
 
 }  // namespace flat
