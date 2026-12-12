@@ -803,6 +803,7 @@ void sitesUserList(JsonVariantConst request, JsonDocument& response) {
   response["sitesUserTotal"] = total;
   response["sitesUserOffset"] = offset;
   response["sitesUserMax"] = flat::SITES_USER_MAX;
+  response["sitesUserRevision"] = state->revision;
   JsonArray entries = response["sitesUserDb"].to<JsonArray>();
   for (int i = offset; i < total && i < offset + PAGE; ++i) {
     const flat::UserSiteRecord& record = state->userDb.records[i];

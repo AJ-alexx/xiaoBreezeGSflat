@@ -817,6 +817,26 @@ passende Gelaende erscheint** - nichts wird stillschweigend abgeschnitten.
 Stunden ohne Treffer nennen den Grund (keine passende Startrichtung,
 Wind/Boeen zu stark, keine Winddaten, Windgrenzen einstellen usw.).
 
+### Hangstart-Windrose
+
+Nach der Tagesprognose folgt eine neue Windrosenseite. Sie zeigt alle
+ausgewaehlten Hangstartgelaende im Umkreis sowie Hangstart-Favoriten,
+unabhaengig von Prognose, Windgrenzen und Gelaendearten-Filtern der
+Tagesprognose. Schleppgelaende werden nicht dargestellt.
+
+Die Bodenstation steht in der Mitte. Schwarze Boegen zeigen die gespeicherten
+Startrichtungen; der Abstand zur Mitte entspricht der Entfernung. Die Richtung
+zeigt, **woher der Wind kommen muss**, nicht die geografische Lage des Gelaendes.
+Leere Richtungen bleiben frei, ohne zusaetzliche Meldungen.
+
+Bei mehreren Gelaenden in derselben Richtung folgen weitere Teilseiten, damit
+die Namen lesbar bleiben. Duenn gezeichnete Boegen zeigen auf allen Teilseiten
+die gesamte Auswahl, dicke Boegen gehoeren zu den Namen der aktuellen Seite.
+Alle Teilseiten benutzen dieselbe Entfernungsskala, mindestens den eingestellten
+Umkreis und bei weiter entfernten Favoriten deren Entfernung. Gelaende ohne
+Richtungsangabe stehen auf separaten Listenseiten. Der Schalter **Seite anzeigen**
+schaltet Tagesprognose und Windrose gemeinsam ein oder aus. Keine Flugfreigabe.
+
 Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 **Fluggelände** direkt unter den Displayeinstellungen:
 
@@ -1094,6 +1114,12 @@ Speichern und Ruecklesen erscheint Erfolg. Bei Abbruch/Verbindungsverlust
 kann ein Teil bereits uebernommen sein; es gibt kein automatisches
 Zuruecksetzen. Ergebnis pruefen, ggf. neu mit dem wiederhergestellten WLAN
 verbinden und erneut importieren.
+
+Das Ruecklesen umfasst auch die komplette Gelaende-Datenbank: feste IDs,
+Namen, Koordinaten, Art, Startrichtungen und Loeschmarken. Bei einer Aenderung
+zwischen den Export-Teilseiten wird keine gemischte Datei ausgegeben.
+Sicherungsdateien duerfen bis zu 256 KiB gross sein; die einzelnen
+WebSocket-Abschnitte bleiben unter 8 KiB.
 
 **Achtung beim USB-Flashen:** Das vollstaendige 8-MiB-USB-Image
 ueberschreibt den gesamten Einstellungsspeicher (NVS) - alle hier

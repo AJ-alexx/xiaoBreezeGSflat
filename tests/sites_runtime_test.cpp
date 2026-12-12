@@ -606,6 +606,50 @@ void checkDeleteAndImport() {
   assert(flat::sitesEffectiveIndexById(deleteId) < 0);
 }
 
+void checkFullBackupRoundtrip() {
+  sitesBegin(true);
+  char error[160];
+  int index = -1;
+  for (int i = 0; i < flat::kSiteDbCount; ++i)
+    if (strlen(flat::kSiteDb[i].name) >= flat::SITE_NAME_BYTES) { index = i; break; }
+  assert(index >= 0);
+  const auto& base = flat::kSiteDb[index];
+  JsonDocument edit, edited;
+  edit["id"] = base.id;
+  fillSiteFields(edit, base.name, base.latE6 / 1e6, base.lonE6 / 1e6,
+                 base.kind, base.directions ^ 1);
+  assert(sitesSaveSite(edit.as<JsonVariantConst>(), edited, error, sizeof(error)));
+  JsonDocument create, created;
+  fillSiteFields(create, "Eigene Wiese", LAT, LON, 1, 7);
+  assert(sitesSaveSite(create.as<JsonVariantConst>(), created, error, sizeof(error)));
+  const uint32_t customId = created["sitesSavedId"].as<uint32_t>();
+  const uint32_t deletedId = flat::kSiteDb[(index + 1) % flat::kSiteDbCount].id;
+  JsonDocument remove, removed;
+  remove["id"] = deletedId;
+  assert(sitesDeleteSite(remove.as<JsonVariantConst>(), removed, error, sizeof(error)));
+  JsonDocument request, backup;
+  sitesUserList(request.as<JsonVariantConst>(), backup);
+  assert(backup["sitesUserTotal"] == 3);
+  std::string file;
+  serializeJson(backup["sitesUserDb"], file);
+  JsonDocument fromFile;
+  assert(!deserializeJson(fromFile, file));
+  sitesBegin(true);
+  JsonDocument restore;
+  restore["sitesUserTotal"] = 3;
+  restore["sitesUserOffset"] = 0;
+  restore["sitesUserDb"].set(fromFile);
+  assert(sitesImportUserDb(restore.as<JsonVariantConst>(), error, sizeof(error)));
+  sitesBegin(false);
+  flat::EffectiveSite restored;
+  assert(flat::sitesEffectiveById(base.id, restored));
+  assert(!strcmp(restored.name, base.name));
+  assert(restored.directions == (base.directions ^ 1));
+  assert(flat::sitesEffectiveById(customId, restored));
+  assert(!strcmp(restored.name, "Eigene Wiese") && restored.directions == 7);
+  assert(flat::sitesEffectiveIndexById(deletedId) < 0);
+}
+
 }  // namespace
 
 int main() {
@@ -616,6 +660,7 @@ int main() {
   checkViewAndInvalidation();
   checkEditorPersistence();
   checkDeleteAndImport();
+  checkFullBackupRoundtrip();
   // Bounded PSRAM state (selection + user overlay + the cached full view with
   // every match travelling in it) and all request scratch returned.
   assert(psramLive < 160*1024);

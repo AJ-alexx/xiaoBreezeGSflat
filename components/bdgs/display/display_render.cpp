@@ -1396,11 +1396,134 @@ static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPag
   else sitesDayPage(g, view, plan);
 }
 
+static void roseBand(Adafruit_GFX& g, const SiteRow& row, float scale, int thickness) {
+  constexpr double rad = 3.14159265358979323846 / 180.0;
+  const int radius = std::max(1, int(lround(130 * row.km / scale)));
+  for (int sector = 0; sector < 16; ++sector) {
+    if (!(row.directions & (1u << sector))) continue;
+    for (int step = 0; step <= 45; ++step) {
+      const double a = (sector * 22.5 - 11.25 + step * 0.5) * rad;
+      const int inner = std::max(0, radius - thickness), outer = radius + thickness;
+      g.drawLine(400 + int(lround(inner * sin(a))), 261 - int(lround(inner * cos(a))),
+                 400 + int(lround(outer * sin(a))), 261 - int(lround(outer * cos(a))), BLACK);
+    }
+  }
+}
+
+static void sitesRosePage(Adafruit_GFX& g, const SitesView& view, int page) {
+  if (!view.stationValid) {
+    titleText(g, 35, 241, "Stationsposition fehlt");
+    return;
+  }
+  char line[160];
+  snprintf(line, sizeof(line), "%u Hangstartgel\u00e4nde | Teil %d/%d",
+           unsigned(view.roseCount), page + 1, sitesRosePageCount(view));
+  smallText(g, 12, 60, line);
+  if (page >= sitesRoseDirectionalPages(view) && view.roseCount) {
+    titleText(g, 20, 110, "Hangstartgel\u00e4nde ohne Richtungsangabe");
+    for (int slot = 0; slot < SITES_ROSE_SLOTS; ++slot) {
+      const int index = sitesRoseRowIndex(view, page, slot);
+      if (index < 0) continue;
+      const SiteRow& row = view.rose[index];
+      snprintf(line, sizeof(line), "%s  %.1f km", row.name, double(row.km));
+      fitText(g, 20, 140 + slot * 35, line, 760, 2);
+    }
+    return;
+  }
+  constexpr double rad = 3.14159265358979323846 / 180.0;
+  static const int x[] = {312, 505, 555, 505, 312, 124, 69, 124};
+  static const int y[] = {76, 130, 239, 349, 411, 349, 239, 130};
+  static const int edgeX[] = {400, 505, 555, 505, 400, 300, 245, 300};
+  static const int edgeY[] = {118, 152, 261, 371, 411, 371, 261, 152};
+  static const int labelX[] = {397, 493, 535, 493, 397, 294, 254, 294};
+  static const int labelY[] = {120, 159, 258, 357, 397, 357, 258, 159};
+  float scale = std::max(1.0f, float(view.radiusKm));
+  for (int i = 0; i < std::min<int>(view.roseCount, SITES_MAX_ACTIVE); ++i)
+    if (view.rose[i].directions) scale = std::max(scale, view.rose[i].km);
+  for (int ring = 1; ring <= 3; ++ring) g.drawCircle(400, 261, 130 * ring / 3, BLACK);
+  for (int sector = 0; sector < 16; ++sector) {
+    const double a = sector * 22.5 * rad;
+    g.drawLine(400 + int(lround(127 * sin(a))), 261 - int(lround(127 * cos(a))),
+               400 + int(lround(133 * sin(a))), 261 - int(lround(133 * cos(a))), BLACK);
+  }
+  for (int slot = 0; slot < SITES_ROSE_SLOTS; ++slot) {
+    const double a = slot * 45 * rad;
+    g.drawLine(400, 261, 400 + int(lround(130 * sin(a))), 261 - int(lround(130 * cos(a))), BLACK);
+    g.fillRect(labelX[slot] - 1, labelY[slot] - 1, 20, 10, WHITE);
+    smallText(g, labelX[slot], labelY[slot], siteSectorName(slot * 2));
+  }
+  // Every selected site's coverage stays visible on every part page.
+  for (int i = 0; i < std::min<int>(view.roseCount, SITES_MAX_ACTIVE); ++i)
+    roseBand(g, view.rose[i], scale, 0);
+  for (int slot = 0; slot < SITES_ROSE_SLOTS; ++slot) {
+    const int index = sitesRoseRowIndex(view, page, slot);
+    if (index < 0) continue;
+    const SiteRow& row = view.rose[index];
+    const int sector = slot * 2;
+    int anchor = sector;
+    for (int offset = 0; offset <= 8; ++offset) {
+      const int clockwise = (sector + offset) % 16;
+      const int counter = (sector - offset + 16) % 16;
+      if (row.directions & (1u << clockwise)) { anchor = clockwise; break; }
+      if (row.directions & (1u << counter)) { anchor = counter; break; }
+    }
+    const double a = anchor * 22.5 * rad;
+    const int r = std::max(1, int(lround(130 * row.km / scale)));
+    g.drawLine(edgeX[slot], edgeY[slot], 400 + int(lround(r * sin(a))),
+               261 - int(lround(r * cos(a))), BLACK);
+    roseBand(g, row, scale, 3);
+  }
+  g.fillRoundRect(361, 242, 78, 38, 4, BLACK);
+  smallText(g, 367, 249, "BODEN-", 1, WHITE);
+  smallText(g, 367, 262, "STATION", 1, WHITE);
+  for (int slot = 0; slot < SITES_ROSE_SLOTS; ++slot) {
+    const int index = sitesRoseRowIndex(view, page, slot);
+    if (index < 0) continue;
+    const SiteRow& row = view.rose[index];
+    g.fillRoundRect(x[slot], y[slot], 176, 42, 4, WHITE);
+    g.drawRoundRect(x[slot], y[slot], 176, 42, 4, BLACK);
+    g.fillRect(x[slot] + 1, y[slot] + 1, 37, 40, BLACK);
+    smallText(g, x[slot] + 7, y[slot] + 6, siteSectorName(slot * 2), 1, WHITE);
+    const double a = slot * 45 * rad;
+    const int dx = int(lround(7 * sin(a))), dy = -int(lround(7 * cos(a)));
+    const int cx = x[slot] + 19, cy = y[slot] + 28;
+    g.drawLine(cx + dx, cy + dy, cx - dx, cy - dy, WHITE);
+    g.fillCircle(cx - dx, cy - dy, 2, WHITE);
+    char name[128];
+    panelText(name, sizeof(name), row.name, PanelEncoding::Fixed);
+    const size_t length = strlen(name);
+    if (length <= 11) encodedSmallText(g, x[slot] + 42, y[slot] + 5, name, 2);
+    else {
+      size_t split = std::min<size_t>(length, 22);
+      if (length > 22) {
+        for (size_t i = split; i > 8; --i)
+          if (name[i] == ' ') { split = i; break; }
+      }
+      char first[23];
+      memcpy(first, name, split);
+      first[split] = '\0';
+      encodedSmallText(g, x[slot] + 42, y[slot] + 5, first);
+      const char* rest = name + split;
+      while (*rest == ' ') ++rest;
+      char second[23];
+      snprintf(second, sizeof(second), "%s", rest);
+      if (strlen(rest) > 22) memcpy(second + 19, "...", 3);
+      encodedSmallText(g, x[slot] + 42, y[slot] + 15, second);
+    }
+    char directions[64];
+    siteDirectionsText(row.directions, directions, sizeof(directions));
+    snprintf(line, sizeof(line), "%s%.1f km | %s", row.favorite ? "*" : "", double(row.km), directions);
+    fitText(g, x[slot] + 42, y[slot] + 29, line, 132);
+  }
+}
+
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
   const WidgetPage page = displayPage(snapshot);
   const bool radarPage = page.kind == DisplayPageKind::Radar;
   const bool forecast = page.kind == DisplayPageKind::Forecast;
   const bool extra = page.kind == DisplayPageKind::Clouds;
+  const bool rose = page.kind == DisplayPageKind::Sites &&
+      page.sites >= sitesPageCount(snapshot.sites);
   const auto reception = receptionHeader(snapshot);
   g.setTextWrap(false);
   g.fillScreen(WHITE);
@@ -1419,7 +1542,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
       page.kind == DisplayPageKind::Clouds ? "Wolkenverteilung" :
       page.kind == DisplayPageKind::Ogn ? "OGN Favoriten" :
       page.kind == DisplayPageKind::Dhv ? "DHV-XC | Mein Verein" :
-      page.kind == DisplayPageKind::Sites ? "Windprognose & Fluggel\u00e4nde" :
+      page.kind == DisplayPageKind::Sites ? (rose ? "Hangstart | Windrose" : "Windprognose & Fluggel\u00e4nde") :
       page.kind == DisplayPageKind::Status ? "Stationsuebersicht" :
       snapshot.config.title[0] ? snapshot.config.title : snapshot.station;
   char heading[65];
@@ -1446,7 +1569,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   snprintf(line, sizeof(line), "Stand %s  |  %s", snapshot.updated,
            page.kind == DisplayPageKind::Status ? "MANUELL" :
            page.kind == DisplayPageKind::Dhv ? "DHV-XC" :
-           page.kind == DisplayPageKind::Sites ? "Prognose" :
+           page.kind == DisplayPageKind::Sites ? (rose ? "Startrichtungen" : "Prognose") :
            forecast || extra ? "Ortszeit" : "NORD OBEN");
   if (reception.radarCount) {
     snprintf(line, sizeof(line), "%d Piloten", reception.radarCount);
@@ -1472,7 +1595,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   } else if (page.kind == DisplayPageKind::Dhv) {
     dhvPage(g, snapshot, page);
   } else if (page.kind == DisplayPageKind::Sites) {
-    sitesPage(g, snapshot, page);
+    if (rose) sitesRosePage(g, snapshot.sites, page.sites - sitesPageCount(snapshot.sites));
+    else sitesPage(g, snapshot, page);
   } else if (page.kind == DisplayPageKind::Status) {
     statusDashboard(g, snapshot);
   } else {
@@ -1490,7 +1614,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
       page.kind == DisplayPageKind::Dhv ?
       "Quelle: DHV-XC (api.dhv.de) | * XC-Schnitt = XC-km / Flugdauer, berechnet; keine Fluggeschwindigkeit | Zeiten wie geliefert" :
       page.kind == DisplayPageKind::Sites ?
-      "Stationsprognose (DWD/Open-Meteo) | regionaler Richtungs-/Staerkevergleich | keine Flugfreigabe" :
+      (rose ? "Boegen: Wind kommt von dort | Abstand: Entfernung | duenn: alle, fett: Teilseite | keine Flugfreigabe" :
+      "Stationsprognose (DWD/Open-Meteo) | regionaler Richtungs-/Staerkevergleich | keine Flugfreigabe") :
       "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");
 }
 

@@ -308,8 +308,17 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
   ActiveSite active[SITES_MAX_ACTIVE];
   const int count = sitesActive(selection, lat, lon, active, SITES_MAX_ACTIVE);
   view.watched = uint16_t(count);
-  for (int i = 0; i < count; ++i)
-    if (!sitesEffectiveByIndex(active[i].index).directions) ++view.unknownDirection;
+  for (int i = 0; i < count; ++i) {
+    const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
+    if (!site.directions) ++view.unknownDirection;
+    if (site.kind != SITE_SLOPE) continue;
+    SiteRow& row = view.rose[view.roseCount++];
+    siteCopyName(row.name, sizeof(row.name), site.name);
+    row.km = active[i].km;
+    row.directions = site.directions;
+    row.kind = site.kind;
+    row.favorite = active[i].favorite;
+  }
   for (int day = 0; day < 3; ++day) {
     SitesDay& target = view.days[day];
     const ForecastDay& source = forecast.days[day];
@@ -436,6 +445,51 @@ SitesPagePlan sitesPagePlan(const SitesView& view, int subpage) {
   plan.parts = sitesDayParts(view.days[2]);
   plan.part = plan.parts - 1;
   return plan;
+}
+
+int sitesRoseOctant(uint16_t directions) {
+  if (!directions) return -1;
+  if (directions == 0xFFFF) return 0;
+  int start = 0, longest = 0;
+  for (int sector = 0; sector < 16; ++sector) {
+    if (!(directions & (1u << sector)) ||
+        (directions & (1u << ((sector + 15) % 16)))) continue;
+    int length = 1;
+    while (length < 16 && (directions & (1u << ((sector + length) % 16)))) ++length;
+    if (length > longest) { start = sector; longest = length; }
+  }
+  return ((start * 2 + longest - 1 + 2) / 4) % SITES_ROSE_SLOTS;
+}
+
+int sitesRoseDirectionalPages(const SitesView& view) {
+  int counts[SITES_ROSE_SLOTS] = {};
+  for (int i = 0; i < std::min<int>(view.roseCount, SITES_MAX_ACTIVE); ++i) {
+    const int octant = sitesRoseOctant(view.rose[i].directions);
+    if (octant >= 0) ++counts[octant];
+  }
+  return *std::max_element(counts, counts + SITES_ROSE_SLOTS);
+}
+
+int sitesRosePageCount(const SitesView& view) {
+  if (!view.stationValid) return 1;
+  int unknown = 0;
+  for (int i = 0; i < std::min<int>(view.roseCount, SITES_MAX_ACTIVE); ++i)
+    if (!view.rose[i].directions) ++unknown;
+  return std::max(1, sitesRoseDirectionalPages(view) +
+                    (unknown + SITES_ROSE_SLOTS - 1) / SITES_ROSE_SLOTS);
+}
+
+int sitesRoseRowIndex(const SitesView& view, int page, int slot) {
+  if (page < 0 || slot < 0 || slot >= SITES_ROSE_SLOTS) return -1;
+  const int directional = sitesRoseDirectionalPages(view);
+  int remaining = page < directional ? page : (page - directional) * SITES_ROSE_SLOTS + slot;
+  for (int i = 0; i < std::min<int>(view.roseCount, SITES_MAX_ACTIVE); ++i) {
+    const int octant = sitesRoseOctant(view.rose[i].directions);
+    if ((page < directional && octant == slot) || (page >= directional && octant < 0)) {
+      if (!remaining--) return i;
+    }
+  }
+  return -1;
 }
 
 }  // namespace flat
