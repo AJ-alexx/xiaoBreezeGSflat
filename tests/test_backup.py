@@ -323,7 +323,7 @@ async function main() {
     ntfyToken:'test-only-token'});
   DISPLAY_FIELDS.forEach(f => { c[f] = true; });
   Object.assign(c, {displayBackground:'alternating',forecastView:1,displayClock:true,
-    displayClouds:true,displaySitesRose:false,
+    displayClouds:true,displaySitesRose:false,displaySitesIntro:false,displayDhvIntro:true,
     displayTitle:'Mein Display',widgetRadar:12,widgetInterval:120,widgetGrid:true,widgetForecast:false});
   for (let i=1;i<=6;++i) Object.assign(c, {
     [`displayFavorite${i}`]:`FANET:11000${i}`, [`displayLabel${i}`]:`Pilot ${i}`,
@@ -419,6 +419,8 @@ async function main() {
   assert.equal(server.displayClock,true);
   assert.equal(server.displayClouds,true);
   assert.equal(server.displaySitesRose,false);
+  assert.equal(server.displaySitesIntro,false);
+  assert.equal(server.displayDhvIntro,true);
   assert.equal(server.displayBackground,'alternating');
   assert.equal(server.displayOgn6,true);
   assert.equal(server.widgetId12,'47012');
@@ -509,6 +511,7 @@ async function main() {
   assert.equal(server.ntfyToken,'');
   const before = savedGroups.length;
   for (const invalid of [{displayClock:'true'},{displayClouds:null},{displaySitesRose:'yes'},
+      {displaySitesIntro:1},{displayDhvIntro:null},
       {displayClock:true,widgetMinutes12:31},
       {unknown:1},{_backupVersion:999,displayClock:true},[],null,{widgetId1:null},
       {flarmDutyProfile:4},{sta_password:'x'.repeat(64)},{dhvClub1:'Gleitschirmclub'},

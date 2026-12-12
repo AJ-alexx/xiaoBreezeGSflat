@@ -66,8 +66,8 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
       config.forecastView == ForecastView::Alternating ? 2 : 1;
   const int weatherPages = forecastPages + ((config.hiddenPages & HIDE_CLOUDS) ? 0 : 1);
   const int ognPages = ognCount ? 1 : 0;
-  const int sitesIntro = sitesPages ? 1 : 0;
-  const int dhvIntro = dhvPages ? 1 : 0;
+  const int sitesIntro = sitesPages && !(config.hiddenPages & HIDE_SITES_INTRO) ? 1 : 0;
+  const int dhvIntro = dhvPages && !(config.hiddenPages & HIDE_DHV_INTRO) ? 1 : 0;
   // The launch-sites page follows the weather pages (forecast, then cloud
   // layers); with the forecast disabled it simply moves up like every other
   // optional page.
@@ -84,18 +84,18 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   } else if (page.index == dhvFirst+dhvIntro+dhvPages && config.clock) {
     page.kind = DisplayPageKind::Clock;
   } else if (page.index >= dhvFirst && dhvPages) {
-    if (page.index == dhvFirst) page.kind = DisplayPageKind::DhvIntro;
+    if (dhvIntro && page.index == dhvFirst) page.kind = DisplayPageKind::DhvIntro;
     else {
       page.kind = DisplayPageKind::Dhv;
-      page.dhv = page.index-dhvFirst-1;
+      page.dhv = page.index-dhvFirst-dhvIntro;
     }
   } else if (page.index >= ognFirst && ognCount) {
     page.kind = DisplayPageKind::Ogn;
   } else if (page.index >= sitesFirst && sitesPages) {
-    if (page.index == sitesFirst) page.kind = DisplayPageKind::SitesIntro;
+    if (sitesIntro && page.index == sitesFirst) page.kind = DisplayPageKind::SitesIntro;
     else {
       page.kind = DisplayPageKind::Sites;
-      page.sites = page.index-sitesFirst-1;
+      page.sites = page.index-sitesFirst-sitesIntro;
     }
   } else if (weatherPages) {
     const int index = page.index-widgetPages;

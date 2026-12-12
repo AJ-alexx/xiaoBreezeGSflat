@@ -50,6 +50,8 @@ Flugwetterberatung.
 
 Die DHV-XC-Bildseite zeigt das freigegebene helle Motiv mit Streckenfliegern.
 Fuer das schwarzweisse E-Paper wurde es auf 800 x 480 Pixel umgewandelt.
+Im WLAN-Menue unter **Display / Werbung und Bildseiten** lassen sich die
+Bildseiten vor Gelaendewetter und DHV-XC getrennt ein- und ausschalten.
 
 ## flat.40: Eigene Bildseiten
 

@@ -839,7 +839,9 @@ zaehlen wie andere Treffer. Das Bild ist **keine Flugwetterbewertung**.
 Morgen und uebermorgen beeinflussen die Bildwahl nicht. ntfy-Nachrichten und
 das Werbebild behalten ihren Vorrang; per Taste kann normal weiter- oder
 zurueckgeblaettert werden. Auch vor den DHV-XC-Ansichten liegt eine eigene
-Bildseite mit Streckenfliegern.
+Bildseite mit Streckenfliegern. Beide Bildseiten lassen sich im WLAN-Menue
+unter **Display / Werbung und Bildseiten** einzeln ein- und ausschalten; die
+Wetterbericht- und DHV-XC-Seiten selbst bleiben davon unberuehrt.
 
 Die Seite ist wie ein Wetterbericht aufgebaut: **drei Tagesspalten**
 (HEUTE links, MORGEN mittig, UEBERMORGEN rechts, jeweils mit Wochentag und

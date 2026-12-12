@@ -90,6 +90,11 @@ then reads all records back and compares IDs, names, coordinates, directions,
 types and deletions before confirming success. The JSON import limit is 256 KiB;
 WebSocket slices stay below 8 KiB.
 
+The display settings `displaySitesIntro` and `displayDhvIntro` are independent
+booleans for the image pages before site forecasts and DHV-XC. Missing fields
+in older `save_display` requests or backups preserve the existing choices.
+The settings do not disable the forecast or DHV-XC content pages.
+
 ### ntfy display messages
 
 `save_ntfy` is protected like `save_display`. Required fields:

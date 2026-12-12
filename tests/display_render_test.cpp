@@ -1146,6 +1146,9 @@ int main(int argc, char** argv) {
   assert(restored.widgets.slots[11].station == 47800);
   assert(restored.version == 8 && restored.widgets.clock && restored.ogn[0].enabled &&
          !strcmp(restored.ogn[0].callsign, "FNTABC123"));
+  config.widgets.hiddenPages |= flat::HIDE_SITES_INTRO | flat::HIDE_DHV_INTRO;
+  assert(loadConfig(&config, sizeof(config)).widgets.hiddenPages ==
+         (flat::HIDE_CLOUDS | flat::HIDE_SITES_INTRO | flat::HIDE_DHV_INTRO));
   config.version = 6;
   const auto migratedV6 = loadConfig(&config, sizeof(config));
   assert(migratedV6.version == 8 && !migratedV6.widgets.clock);

@@ -22,7 +22,8 @@ struct WidgetConfig {
 };
 
 enum class ForecastView : uint8_t { Daily = 0, Alternating = 1, Periods = 2 };
-constexpr uint8_t HIDE_CLOUDS = 1, HIDE_SITES_ROSE = 2;
+constexpr uint8_t HIDE_CLOUDS = 1, HIDE_SITES_ROSE = 2,
+    HIDE_SITES_INTRO = 4, HIDE_DHV_INTRO = 8;
 
 struct WidgetSettings {
   WidgetConfig slots[MAX_WIDGETS];

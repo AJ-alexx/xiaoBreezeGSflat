@@ -350,6 +350,37 @@ static void checkIndependentPages() {
   }
 }
 
+static void checkPicturePageSwitches() {
+  Snapshot frame;
+  frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages = HIDE_CLOUDS | HIDE_SITES_ROSE;
+  frame.config.widgets.intervalSeconds = 10;
+  frame.sites.enabled = true;
+  frame.dhv.pages[0] = 1;
+  for (int mask = 0; mask < 4; ++mask) {
+    frame.config.widgets.hiddenPages = HIDE_CLOUDS | HIDE_SITES_ROSE |
+        ((mask & 1) ? HIDE_SITES_INTRO : 0) |
+        ((mask & 2) ? HIDE_DHV_INTRO : 0);
+    for (int manual = 0; manual < 2; ++manual) {
+      int sitesIntro = 0, dhvIntro = 0, sites = 0, dhv = 0;
+      frame.manualPage = manual ? 0 : -1;
+      frame.elapsedMs = 0;
+      const int pages = displayPage(frame).pages;
+      for (int i = 0; i < pages; ++i) {
+        if (manual) frame.manualPage = i;
+        else frame.elapsedMs = i * 10000;
+        const auto page = displayPage(frame);
+        sitesIntro += page.kind == DisplayPageKind::SitesIntro;
+        dhvIntro += page.kind == DisplayPageKind::DhvIntro;
+        sites += page.kind == DisplayPageKind::Sites;
+        dhv += page.kind == DisplayPageKind::Dhv;
+      }
+      assert(sitesIntro == !(mask & 1) && dhvIntro == !(mask & 2));
+      assert(sites == 1 && dhv == 1);
+    }
+  }
+}
+
 static void checkSitesPageTimer() {
   Snapshot frame;
   frame.config.enabled = true;
@@ -470,6 +501,7 @@ int main() {
   checkOrderedPages();
   checkSitesPages();
   checkIndependentPages();
+  checkPicturePageSwitches();
   checkSitesPageTimer();
   {
     Snapshot frame;

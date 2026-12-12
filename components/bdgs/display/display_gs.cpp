@@ -663,6 +663,8 @@ void displayReadSettings(JsonDocument& response) {
     response["widgetForecast"] = panelConfig.widgets.forecast;
     response["displayClouds"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_CLOUDS);
     response["displaySitesRose"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_SITES_ROSE);
+    response["displaySitesIntro"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_SITES_INTRO);
+    response["displayDhvIntro"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_DHV_INTRO);
     response["displayClock"] = panelConfig.widgets.clock;
     response["widgetInterval"] = panelConfig.widgets.intervalSeconds;
     for (int i = 0; i < flat::MAX_WIDGETS; ++i) {
@@ -795,7 +797,7 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
   next.widgets.intervalSeconds = request["widgetInterval"].as<int>();
   next.widgets.grid = request["widgetGrid"].as<bool>();
   next.widgets.forecast = request["widgetForecast"].as<bool>();
-  for (const char* field : {"displayClouds", "displaySitesRose"}) {
+  for (const char* field : {"displayClouds", "displaySitesRose", "displaySitesIntro", "displayDhvIntro"}) {
     if (!request[field].isUnbound() && !request[field].is<bool>()) {
       error = "Displayseiten: Schalter muss ein oder aus sein.";
       return false;
@@ -899,6 +901,14 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
   if (!request["displaySitesRose"].isUnbound()) {
     if (request["displaySitesRose"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_SITES_ROSE;
     else next.widgets.hiddenPages |= flat::HIDE_SITES_ROSE;
+  }
+  if (!request["displaySitesIntro"].isUnbound()) {
+    if (request["displaySitesIntro"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_SITES_INTRO;
+    else next.widgets.hiddenPages |= flat::HIDE_SITES_INTRO;
+  }
+  if (!request["displayDhvIntro"].isUnbound()) {
+    if (request["displayDhvIntro"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_DHV_INTRO;
+    else next.widgets.hiddenPages |= flat::HIDE_DHV_INTRO;
   }
   Preferences storage;
   const bool opened = storage.begin("flat_display", false);
