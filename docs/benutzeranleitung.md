@@ -797,6 +797,7 @@ abgerufen. Bei Tracking, OTA oder weniger als 64 KiB freiem internem RAM
 wird der Wetterabruf zurueckgestellt oder an einem Pruefpunkt abgebrochen;
 dadurch kann die Aktualisierung laenger dauern. Fehlende, unvollstaendige
 oder ueber drei Stunden alte Ortsdaten werden nicht als Treffer gewertet.
+Begrenzt der Dienst Anfragen (HTTP 429), pausieren alle Wetterabrufe eine Stunde.
 Die Zahl fehlender oder unvollstaendiger Ortsprognosen steht im Kopf.
 Die Speicherschwelle ist keine Reservierung und garantiert keinen
 ueberlastungsfreien Betrieb.

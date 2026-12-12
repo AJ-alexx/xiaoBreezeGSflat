@@ -36,7 +36,7 @@ bool deferForecast(char* error, size_t size) {
 }
 
 bool download(double lat, double lon, flat::Forecast& result, char* error, size_t errorSize,
-              bool& deferred) {
+              bool& deferred, bool& throttled) {
   if (deferForecast(error, errorSize)) { deferred = true; return false; }
   char url[flat::FORECAST_URL_CAPACITY];
   if (!flat::forecastUrl(lat, lon, url, sizeof(url))) {
@@ -89,6 +89,7 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
         snprintf(error, errorSize, "Wetterantwort unvollstaendig oder zu gross");
       }
     } else if (!deferred) {
+      if (http == 429) throttled = true;
       snprintf(error, errorSize, "Wetterdienst: HTTP %d, Laenge %lld", http,
                static_cast<long long>(length));
     }
@@ -108,6 +109,8 @@ void runForecast(void*) {
   bool wasOnline = false;
   uint32_t lastSiteAttempt = 0;
   uint32_t sitePollInterval = 3000;
+  uint32_t rateLimitAt = 0;
+  bool rateLimited = false;
   for (;;) {
     settings_lock();
     const double lat = settings.latitude, lon = settings.longitude;
@@ -117,7 +120,8 @@ void runForecast(void*) {
     const bool enabled = displayIsEnabled();
     const bool changed = lat != requestedLat || lon != requestedLon;
     const uint32_t now = millis();
-    if (enabled && ready && online &&
+    if (rateLimited && now - rateLimitAt >= 3600000) rateLimited = false;
+    if (!rateLimited && enabled && ready && online &&
         (changed || !wasOnline || now - lastAttempt >= interval)) {
       requestedLat = lat;
       requestedLon = lon;
@@ -131,9 +135,9 @@ void runForecast(void*) {
       flat::Forecast next;
       char error[112] = {};
       bool ok = false;
-      bool deferred = false;
+      bool deferred = false, throttled = false;
       const bool ran = bd_net_run([&]() {
-        ok = download(lat, lon, next, error, sizeof(error), deferred);
+        ok = download(lat, lon, next, error, sizeof(error), deferred, throttled);
       });
       if (!ran) snprintf(error, sizeof(error), "Wetterabruf: Netzwerk beschaeftigt");
       settings_lock();
@@ -146,11 +150,12 @@ void runForecast(void*) {
         else snprintf(cache.error, sizeof(cache.error), "%s", error);
       }
       xSemaphoreGive(mutex);
-      interval = ok ? 10800000 : deferred ? 15000 : 300000;
+      if (throttled) { rateLimited = true; rateLimitAt = millis(); }
+      interval = ok ? 10800000 : throttled ? 3600000 : deferred ? 15000 : 300000;
       if (ok) ESP_LOGI("forecast", "Updated ICON weather/clouds at %.6f, %.6f", lat, lon);
       else ESP_LOGE("forecast", "%s", error);
     }
-    if (enabled && ready && online && now - lastSiteAttempt >= sitePollInterval) {
+    if (!rateLimited && enabled && ready && online && now - lastSiteAttempt >= sitePollInterval) {
       lastSiteAttempt = now;
       char error[112] = {};
       if (!deferForecast(error, sizeof(error))) {
@@ -158,14 +163,15 @@ void runForecast(void*) {
         if (sitesNextForecast(lat, lon, true, now, request)) {
           sitePollInterval = 3000;
           flat::Forecast next;
-          bool ok = false, deferred = false;
+          bool ok = false, deferred = false, throttled = false;
           const bool ran = bd_net_run([&]() {
             ok = download(request.latE6 / 1e6, request.lonE6 / 1e6, next,
-                          error, sizeof(error), deferred);
+                          error, sizeof(error), deferred, throttled);
           });
           if (!ran) snprintf(error, sizeof(error), "Gelaendewetter: Netzwerk beschaeftigt");
+          if (throttled) { rateLimited = true; rateLimitAt = millis(); }
           sitesFinishForecast(request, ok ? &next : nullptr,
-                              ok ? 10800000 : deferred ? 15000 : 300000);
+                              ok ? 10800000 : throttled ? 3600000 : deferred ? 15000 : 300000);
           if (!ok) ESP_LOGW("forecast", "Gelaende %lu: %s",
                             static_cast<unsigned long>(request.id), error);
         } else sitePollInterval = 30000;
