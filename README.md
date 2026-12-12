@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.40-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.41-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -45,6 +45,11 @@ Software-Build und Tests ersetzen keinen Versuch am eigenen Board.
 Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
+
+## flat.41: Neues DHV-XC-Bild
+
+Die DHV-XC-Bildseite zeigt das freigegebene helle Motiv mit Streckenfliegern.
+Fuer das schwarzweisse E-Paper wurde es auf 800 x 480 Pixel umgewandelt.
 
 ## flat.40: Eigene Bildseiten
 
