@@ -682,6 +682,15 @@ static void checkRoseRender(const char* examples) {
   frame.sites.rose[0].km = 12;
   assert(image(frame) != first);
   frame.sites.rose[0].km = 24;
+  frame.sites.rose[0].favorite = true;
+  frame.sites.rose[0].km = 45;
+  const Pixels outside = image(frame);
+  frame.sites.rose[0].km = 75;
+  const Pixels farther = image(frame);
+  assert(sameArea(outside, farther, 267, 129, 266, 268));  // fixed outer rim, no rescaling
+  assert(!sameArea(outside, farther, 354, 105, 132, 10));  // actual distance in the label
+  frame.sites.rose[0].favorite = false;
+  frame.sites.rose[0].km = 24;
   frame.manualPage = rose + 1;
   assert(flat::displayPage(frame).sites == flat::sitesPageCount(frame.sites) + 1);
   assert(image(frame) != first);

@@ -832,8 +832,10 @@ Leere Richtungen bleiben frei, ohne zusaetzliche Meldungen.
 Bei mehreren Gelaenden in derselben Richtung folgen weitere Teilseiten, damit
 die Namen lesbar bleiben. Duenn gezeichnete Boegen zeigen auf allen Teilseiten
 die gesamte Auswahl, dicke Boegen gehoeren zu den Namen der aktuellen Seite.
-Alle Teilseiten benutzen dieselbe Entfernungsskala, mindestens den eingestellten
-Umkreis und bei weiter entfernten Favoriten deren Entfernung. Gelaende ohne
+Alle Teilseiten benutzen den eingestellten Umkreis als feste Entfernungsskala.
+Zusaetzlich ausgewaehlte Favoriten ausserhalb dieses Umkreises liegen am
+aeussersten Ring; ihre tatsaechliche Entfernung bleibt beim Namen sichtbar.
+Gelaende ohne
 Richtungsangabe stehen auf separaten Listenseiten. Der Schalter **Seite anzeigen**
 schaltet Tagesprognose und Windrose gemeinsam ein oder aus. Keine Flugfreigabe.
 
