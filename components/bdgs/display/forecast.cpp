@@ -128,7 +128,7 @@ void runForecast(void*) {
         else snprintf(cache.error, sizeof(cache.error), "%s", error);
       }
       xSemaphoreGive(mutex);
-      interval = ok ? 3600000 : 300000;
+      interval = ok ? 10800000 : 300000;
       if (ok) ESP_LOGI("forecast", "Updated ICON weather/clouds at %.6f, %.6f", lat, lon);
       else ESP_LOGE("forecast", "%s", error);
     }

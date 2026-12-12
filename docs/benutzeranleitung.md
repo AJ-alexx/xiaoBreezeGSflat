@@ -738,7 +738,7 @@ In der Tagesansicht steht stattdessen ein zusammengefasstes Wettersymbol
 mit Wettertext ueber den drei Windzeilen.
 
 Die Vorhersage benoetigt Internet, aktuelle Uhrzeit und den eingerichteten
-Stationsstandort. Normalerweise wird sie stuendlich erneuert, nach Fehlern
+Stationsstandort. Normalerweise wird sie alle drei Stunden erneuert, nach Fehlern
 fruehestens nach fuenf Minuten erneut versucht. Nach drei Stunden ohne
 erfolgreiche Aktualisierung gilt sie als veraltet.
 
