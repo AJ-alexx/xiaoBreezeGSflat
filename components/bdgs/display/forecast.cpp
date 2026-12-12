@@ -92,7 +92,7 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
       snprintf(error, errorSize, "Wetterdienst: HTTP %d, Laenge %lld", http,
                static_cast<long long>(length));
     }
-  } else {
+  } else if (!deferred) {
     snprintf(error, errorSize, "Wetterverbindung: %s", esp_err_to_name(status));
   }
   esp_http_client_close(client);

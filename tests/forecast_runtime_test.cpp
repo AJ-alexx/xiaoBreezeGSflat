@@ -115,7 +115,7 @@ int main() {
   otaUploadInProgress = false;
   ticks = 0; triggerAt = 1; deferred = false;
   assert(!download(47, 11, forecast, error, sizeof(error), deferred) && deferred);
-  assert(!allocated && closed == 1 && cleaned == 1 && !parsed);
+  assert(!allocated && closed == 1 && cleaned == 1 && !parsed && strstr(error, "Tracking"));
   tracking = false; ticks = 0; triggerAt = 3; deferred = false;
   assert(!download(47, 11, forecast, error, sizeof(error), deferred) && deferred);
   assert(!allocated && closed == 2 && cleaned == 2 && !parsed);
