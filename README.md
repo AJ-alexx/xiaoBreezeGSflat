@@ -50,7 +50,7 @@ Flugwetterberatung.
 
 Feste DHV-Einstellungsschlüssel vermeiden die GCC-Warnung beim Kompilieren
 der Hosttests. Das OGN-Prüfskript bindet die benötigten Geländemodelle ein.
-Das USB-Image enthält bis zur Veröffentlichung des Neubaus noch flat.33.
+Das veröffentlichte USB-Image enthält flat.34.
 
 ## flat.33: vollständigere Sicherung und Wiederherstellung
 
@@ -70,7 +70,7 @@ mit **Fluggelände speichern**. Bei Ladefehlern kann erneut geladen werden.
 Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
-Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.33. Der
+Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.34. Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 
@@ -83,7 +83,7 @@ wird in kleineren Seiten uebertragen. Aendert sich waehrend des Startbilds der
 Seitenplan, wird die angehaltene Rotation wieder freigegeben.
 
 Diese Korrekturen wurden mit dem USB-Image flat.31 veroeffentlicht und sind
-im aktuellen Image flat.33 weiterhin enthalten.
+im aktuellen Image flat.34 weiterhin enthalten.
 
 ## flat.30: Startbild und Verweildauer der Fluggeländeseite
 
@@ -788,7 +788,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.33-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Testimage flat.34-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt die
 **vollstaendige Umkreisliste mit Suchradius von 5 bis 300 km** und bis zu
 120 gleichzeitig angehakten Gelaenden, die Korrekturen von flat.31, die
@@ -824,15 +824,11 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.33-testneobeta2** im
-GitHub-Actions-Workflow gebaut (Quellstand `d3f3211`, Lauf 48907066869). Der
-Firmware-Build war erfolgreich. **Einschraenkung:** Der separate allgemeine
-Testjob `logic` desselben Laufs ist fehlgeschlagen: Von 67 Host-Tests brachen
-zwei DHV-Hosttests beim Kompilieren ab, weil GCC `format-truncation`-Warnungen
-zu bestehendem Code als Fehler wertet; die nachfolgenden Schritte
-(JavaScript-Syntax, OGN- und Prognose-API-Pruefung) wurden dadurch
-uebersprungen. Am veroeffentlichten Image wurden Pruefsumme, 8-MiB-Groesse und
-eingebettete Versionsnummer kontrolliert; am Board ist flat.33 nicht getestet.
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.34-testneobeta2** im
+GitHub-Actions-Workflow gebaut (Quellstand `65c8885`, Lauf 48910984144).
+Firmware-Build und Testjob `logic` waren erfolgreich. Am veroeffentlichten
+Image wurden Pruefsumme, 8-MiB-Groesse und eingebettete Versionsnummer
+kontrolliert; am Board ist flat.34 nicht getestet.
 
 Beim vorherigen Image flat.29 wurden **65 Host-Tests** einschliesslich der erweiterten Fluggelaende-Tests
 (deterministische CSV-Konvertierung gegen die eingecheckte Datenbank samt
