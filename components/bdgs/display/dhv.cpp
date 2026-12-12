@@ -48,6 +48,9 @@ struct DhvState {
 };
 DhvState* state = nullptr;
 SemaphoreHandle_t mutex = nullptr;
+constexpr const char* kDhvStatusKeys[flat::DHV_CLUBS] = {"dhvStatus1", "dhvStatus2"};
+constexpr const char* kDhvClubKeys[flat::DHV_CLUBS] = {"dhvClub1", "dhvClub2"};
+constexpr const char* kDhvLabelKeys[flat::DHV_CLUBS] = {"dhvLabel1", "dhvLabel2"};
 
 void* psram(size_t size) {
   return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -431,10 +434,9 @@ void dhvReadStatus(JsonDocument& response) {
   if (!state) { response["dhvStatus1"] = "DHV-XC nicht verfuegbar (PSRAM / NVS)"; return; }
   xSemaphoreTake(mutex, portMAX_DELAY);
   for (int i = 0; i < flat::DHV_CLUBS; ++i) {
-    char key[16], text[288];
-    snprintf(key, sizeof(key), "dhvStatus%d", i+1);
+    char text[288];
     describe(i, text, sizeof(text));
-    response[key] = text;
+    response[kDhvStatusKeys[i]] = text;
   }
   xSemaphoreGive(mutex);
 }
@@ -445,11 +447,8 @@ void dhvReadSettings(JsonDocument& response) {
   if (!state) return;
   xSemaphoreTake(mutex, portMAX_DELAY);
   for (int i = 0; i < flat::DHV_CLUBS; ++i) {
-    char key[16];
-    snprintf(key, sizeof(key), "dhvClub%d", i+1);
-    response[key] = state->config.clubs[i].id;
-    snprintf(key, sizeof(key), "dhvLabel%d", i+1);
-    response[key] = state->config.clubs[i].label;
+    response[kDhvClubKeys[i]] = state->config.clubs[i].id;
+    response[kDhvLabelKeys[i]] = state->config.clubs[i].label;
   }
   xSemaphoreGive(mutex);
 }
@@ -462,11 +461,8 @@ bool dhvSaveSettings(JsonVariantConst request, char* error, size_t errorSize) {
   if (!state) return fail("DHV-XC nicht verfuegbar (PSRAM / NVS).");
   flat::DhvConfig next;
   for (int i = 0; i < flat::DHV_CLUBS; ++i) {
-    char key[16];
-    snprintf(key, sizeof(key), "dhvClub%d", i+1);
-    const JsonVariantConst id = request[static_cast<const char*>(key)];
-    snprintf(key, sizeof(key), "dhvLabel%d", i+1);
-    const JsonVariantConst label = request[static_cast<const char*>(key)];
+    const JsonVariantConst id = request[kDhvClubKeys[i]];
+    const JsonVariantConst label = request[kDhvLabelKeys[i]];
     if (!id.is<const char*>() || !label.is<const char*>())
       return fail("DHV-XC: bitte beide Vereine uebertragen (leere Felder sind erlaubt).");
     auto& club = next.clubs[i];
