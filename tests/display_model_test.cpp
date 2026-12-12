@@ -98,8 +98,7 @@ static void checkReceptionNavigation() {
   navigation.presented(frame);
   navigation.apply(frame, PageButtonAction::AllPages);
   navigation.apply(frame, PageButtonAction::Next);
-  assert(displayPage(frame).kind != DisplayPageKind::Radar);
-  assert(displayPage(frame).kind != DisplayPageKind::Ogn);
+  assert(displayPage(frame).kind == DisplayPageKind::Ogn);
   navigation.apply(frame, PageButtonAction::Automatic);
   navigation.apply(frame, PageButtonAction::Previous); // A queued click after triple-click.
   assert(displayPage(frame).kind == DisplayPageKind::Ogn && ognMapFavorite(frame) == 2);
@@ -243,6 +242,36 @@ static void checkDhvPages() {
          displayPage(frame).kind == DisplayPageKind::Ogn);
 }
 
+static void checkOrderedPages() {
+  Snapshot frame;
+  configureOgn(frame);
+  frame.config.widgets.slots[0].station = 47800;
+  frame.config.widgets.slots[1].station = 47801;
+  frame.config.widgets.forecastView = ForecastView::Alternating;
+  frame.config.widgets.clock = true;
+  frame.sites.enabled = true;
+  frame.dhv.pages[0] = 1;
+  frame.dhv.pages[DHV_GENERAL] = 1;
+  const DisplayPageKind manual[] = {
+      DisplayPageKind::Radar, DisplayPageKind::Ogn,
+      DisplayPageKind::Widgets, DisplayPageKind::Widgets,
+      DisplayPageKind::Forecast, DisplayPageKind::Forecast, DisplayPageKind::Clouds,
+      DisplayPageKind::Sites, DisplayPageKind::Dhv, DisplayPageKind::Dhv,
+      DisplayPageKind::Clock, DisplayPageKind::Status};
+  for (int i = 0; i < int(sizeof(manual)/sizeof(manual[0])); ++i) {
+    frame.manualPage = i;
+    const auto page = displayPage(frame);
+    assert(page.kind == manual[i] && page.pages == int(sizeof(manual)/sizeof(manual[0])));
+    if (i == 2 || i == 3) assert(page.slots[0] == i-2);
+    if (i == 8 || i == 9) assert(page.dhv == i-8);
+  }
+  frame.manualPage = -1;
+  for (int i = 2; i < 11; ++i) {
+    frame.elapsedMs = uint32_t(i-2)*30000;
+    assert(displayPage(frame).kind == manual[i]);
+  }
+}
+
 static void checkSitesPages() {
   // The launch-sites page follows the weather pages (forecast, then clouds).
   Snapshot frame;
@@ -377,6 +406,7 @@ static void checkSitesPageTimer() {
 int main() {
   checkReceptionNavigation();
   checkDhvPages();
+  checkOrderedPages();
   checkSitesPages();
   checkSitesIntro();
   checkSitesPageTimer();
@@ -733,6 +763,8 @@ int main() {
     navigation.apply(frame, PageButtonAction::AllPages);
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
     navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Widgets);
     navigation.presented(frame);
     frame.targetCount = 0;
@@ -743,6 +775,8 @@ int main() {
     receiveOgn(frame);
     navigation.apply(frame);
     assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
     navigation.apply(frame, PageButtonAction::Previous);
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
     navigation.apply(frame, PageButtonAction::Previous);
@@ -855,13 +889,13 @@ int main() {
     frame.config.widgets.slots[0].station = 47800;
     frame.config.widgets.clock = true;
     frame.targetCount = 3;
-    frame.manualPage = 1;
+    frame.manualPage = 2;
     auto header = receptionHeader(frame);
     assert(header.radarCount == 3 && !strcmp(header.ognNames, "Alex"));
     frame.manualPage = 0;
     header = receptionHeader(frame);
     assert(!header.radarCount && !header.ognNames[0]);
-    frame.manualPage = 4;
+    frame.manualPage = 1;
     assert(displayPage(frame).kind == DisplayPageKind::Ogn);
     header = receptionHeader(frame);
     assert(header.radarCount == 3 && !header.ognNames[0]);
@@ -874,7 +908,7 @@ int main() {
     header = receptionHeader(frame);
     assert(header.radarCount == 3 && !strcmp(header.ognNames, "Alex"));
     frame.notice.visible = false;
-    frame.manualPage = 1;
+    frame.manualPage = 2;
     frame.config.favorites[0].label[0] = '\0';
     header = receptionHeader(frame);
     assert(!strcmp(header.ognNames, "FLARM:ABC123"));

@@ -542,6 +542,11 @@ Teilseitenwechsel pausieren. Die Klicks muessen innerhalb von jeweils
 Wartezeit. Einfach- und Doppelklick warten kurz auf moegliche weitere
 Klicks. Ein Display-Refresh dauert zusaetzlich mehrere Sekunden.
 
+Nach Freigabe aller Seiten ist die Reihenfolge: Radar, OGN-Favoriten,
+Wetterstationen, Wetterbericht, Wolken, Fluggelände, DHV-XC, Uhr und
+Stationsuebersicht. Nicht konfigurierte oder deaktivierte Seiten entfallen;
+mehrere Seiten eines Bereichs stehen direkt hintereinander.
+
 Beginnt passender Radar- oder OGN-Favoritenempfang, erscheint automatisch
 die entsprechende Empfangsseite, auch wenn vorher etwa ein Widget fixiert war.
 Bei Empfang kannst du zunaechst nur zwischen den verfuegbaren Pilotenseiten

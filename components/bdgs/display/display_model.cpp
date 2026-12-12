@@ -103,18 +103,21 @@ static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
   const int ogn = manualOgnPage(snapshot) ? 1 : 0;
   const int dhv = dhvPageCount(snapshot.dhv);
   const int sites = snapshot.sites.enabled ? sitesPageCount(snapshot.sites) : 0;
-  WidgetPage page = widgetPage(config, 0, 0, ogn, dhv, sites);
+  WidgetPage page = widgetPage(config, 0, 0, 0, dhv, sites);
   const int contentPages = page.kind == DisplayPageKind::Empty ? 0 : page.pages;
-  const int pages = contentPages+2;
+  const int pages = contentPages+ogn+2;
   const int index = selected % pages;
   if (index == 0) {
     page = WidgetPage();
     page.kind = DisplayPageKind::Radar;
+  } else if (ogn && index == 1) {
+    page = WidgetPage();
+    page.kind = DisplayPageKind::Ogn;
   } else if (index == pages-1) {
     page = WidgetPage();
     page.kind = DisplayPageKind::Status;
   } else {
-    page = widgetPage(config, 0, uint32_t(index-1)*interval, ogn, dhv, sites);
+    page = widgetPage(config, 0, uint32_t(index-1-ogn)*interval, 0, dhv, sites);
   }
   page.index = index;
   page.pages = pages;

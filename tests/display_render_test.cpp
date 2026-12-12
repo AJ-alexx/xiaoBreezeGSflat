@@ -70,7 +70,7 @@ static void checkReceptionHeaders() {
   frame.now = 1800000000;
   frame.ogn[0].available = true;
   frame.ogn[0].timestamp = frame.now;
-  for (int page : {1, 2, 3, 5, 6}) {
+  for (int page : {2, 3, 4, 5, 6}) {
     frame.manualPage = page;
     frame.ognCount = frame.targetCount = 0;
     const Pixels empty = image(frame);
@@ -101,7 +101,7 @@ static void checkReceptionHeaders() {
   const Pixels radar = image(frame);
   frame.ognCount = 1;
   assert(sameArea(radar, image(frame), 0, 0, 800, 54));
-  frame.manualPage = 4;
+  frame.manualPage = 1;
   assert(flat::displayPage(frame).kind == flat::DisplayPageKind::Ogn);
   const Pixels ognPage = image(frame);
   strcpy(frame.config.favorites[0].label, "Ben");
