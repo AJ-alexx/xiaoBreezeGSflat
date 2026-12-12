@@ -540,7 +540,7 @@ bool sitesTodayAssessedNoMatch(const SitesView& view) {
   return view.days[0].matched == 0;
 }
 
-int sitesRoseOctant(uint16_t directions) {
+int sitesRoseMidpoint(uint16_t directions) {
   if (!directions) return -1;
   if (directions == 0xFFFF) return 0;
   int start = 0, longest = 0;
@@ -551,38 +551,32 @@ int sitesRoseOctant(uint16_t directions) {
     while (length < 16 && (directions & (1u << ((sector + length) % 16)))) ++length;
     if (length > longest) { start = sector; longest = length; }
   }
-  return ((start * 2 + longest - 1 + 2) / 4) % SITES_ROSE_SLOTS;
+  return (start * 2 + longest - 1) % 32;
 }
 
-int sitesRoseDirectionalPages(const SitesView& view) {
-  int counts[SITES_ROSE_SLOTS] = {};
+void sitesRoseLabels(const SitesView& view, SitesRoseLabels& labels) {
+  labels = SitesRoseLabels();
   for (int i = 0; i < std::min<int>(view.roseCount, SITES_MAX_ACTIVE); ++i) {
-    const int octant = sitesRoseOctant(view.rose[i].directions);
-    if (octant >= 0) ++counts[octant];
+    const int angle = sitesRoseMidpoint(view.rose[i].directions);
+    int side = angle > 0 && angle < 16 ? 1 : angle > 16 ? 0 :
+        (labels.counts[0] <= labels.counts[1] ? 0 : 1);
+    if (labels.counts[side] == SITES_ROSE_LABELS_PER_SIDE) side = 1 - side;
+    if (labels.counts[side] == SITES_ROSE_LABELS_PER_SIDE) { ++labels.omitted; continue; }
+    labels.indices[side][labels.counts[side]++] = i;
   }
-  return *std::max_element(counts, counts + SITES_ROSE_SLOTS);
+  for (int side = 0; side < 2; ++side) {
+    std::sort(labels.indices[side], labels.indices[side] + labels.counts[side],
+              [&](int a, int b) {
+      const int left = sitesRoseMidpoint(view.rose[a].directions);
+      const int right = sitesRoseMidpoint(view.rose[b].directions);
+      if (left < 0 || right < 0) return left >= 0 && right < 0;
+      const int leftY = std::min(left, 32 - left);
+      const int rightY = std::min(right, 32 - right);
+      return leftY == rightY ? a < b : leftY < rightY;
+    });
+  }
 }
 
-int sitesRosePageCount(const SitesView& view) {
-  if (!view.stationValid) return 1;
-  int unknown = 0;
-  for (int i = 0; i < std::min<int>(view.roseCount, SITES_MAX_ACTIVE); ++i)
-    if (!view.rose[i].directions) ++unknown;
-  return std::max(1, sitesRoseDirectionalPages(view) +
-                    (unknown + SITES_ROSE_SLOTS - 1) / SITES_ROSE_SLOTS);
-}
-
-int sitesRoseRowIndex(const SitesView& view, int page, int slot) {
-  if (page < 0 || slot < 0 || slot >= SITES_ROSE_SLOTS) return -1;
-  const int directional = sitesRoseDirectionalPages(view);
-  int remaining = page < directional ? page : (page - directional) * SITES_ROSE_SLOTS + slot;
-  for (int i = 0; i < std::min<int>(view.roseCount, SITES_MAX_ACTIVE); ++i) {
-    const int octant = sitesRoseOctant(view.rose[i].directions);
-    if ((page < directional && octant == slot) || (page >= directional && octant < 0)) {
-      if (!remaining--) return i;
-    }
-  }
-  return -1;
-}
+int sitesRosePageCount(const SitesView&) { return 1; }
 
 }  // namespace flat

@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.37-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.38-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -46,6 +46,14 @@ Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
 
+## flat.38: Eine Windrose fuer alle Startbereiche
+
+Eine Seite zeigt alle Richtungsboegen und bis zu 36 lesbare Gelaendenamen mit
+Startbereich direkt dahinter, ohne schwarzen Richtungskasten. Die naechsten
+Namen haben Vorrang; nicht untergebrachte Namen werden gezaehlt. Linien
+beginnen mittig am laengsten zusammenhaengenden Startbereich. Die wirklichen
+Entfernungen und der feste Aussenring fuer ferne Favoriten bleiben erhalten.
+
 ## flat.37: Vereinfachte Windrose
 
 Die Hangstart-Windrose zeigt keine Richtungspfeile bei den Gelaendenamen und
@@ -61,9 +69,9 @@ Die zusaetzliche Displayseite folgt der Tagesprognose: Stationsposition als
 Mittelpunkt, ausgewaehlte Hangstartgelaende als Boegen ihrer Startrichtungen, radialer
 Abstand nach Entfernung. Schleppgelaende fehlen bewusst; leere Richtungen
 bekommen keine Textmeldung. Namen stehen aussen an ihren Startbereichen.
-Weitere Teilseiten vermeiden verdeckte Namen; duenne Boegen zeigen weiterhin
-die komplette Auswahl, dicke die aktuelle Teilseite. Keine neuen Netzwerkabrufe
-oder Tasks; die zusaetzlichen Snapshot-Daten liegen wie bisher im PSRAM.
+Alle Boegen bleiben sichtbar, auch wenn nicht alle Namen auf die Seite passen.
+Keine neuen Netzwerkabrufe oder Tasks; die zusaetzlichen Snapshot-Daten liegen
+wie bisher im PSRAM.
 Zusaetzliche Hangstart-Favoriten ausserhalb des Umkreises liegen am aeusseren
 Ring, mit ihrer wirklichen Entfernung beim Namen; die Skala bleibt fest.
 
@@ -77,7 +85,7 @@ stabilen IDs. Lange unveraenderte Basisnamen werden beim Import akzeptiert;
 eine veraenderte Datenbank waehrend des Exports bricht die Sicherung ab.
 Nach dem Import werden alle Gelaende einschliesslich Loeschmarken zurueckgelesen.
 Die neue Seite und die Speicherreserven sind noch nicht am Board bestaetigt.
-Das USB-Image enthaelt flat.37 einschliesslich aller bisherigen Aenderungen
+Das USB-Image enthaelt flat.38 einschliesslich aller bisherigen Aenderungen
 auf testneobeta2.
 
 ## flat.35: DHV-XC allgemein
@@ -123,7 +131,7 @@ mit **Fluggelände speichern**. Bei Ladefehlern kann erneut geladen werden.
 Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
-Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.37. Der
+Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.38. Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 

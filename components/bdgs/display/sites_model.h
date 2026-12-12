@@ -252,11 +252,16 @@ void sitesPagePosition(const SitesView& view, int page, int& day, int& part);
 // not a verdict that flying conditions are bad.
 bool sitesTodayAssessedNoMatch(const SitesView& view);
 
-constexpr int SITES_ROSE_SLOTS = 8;
-int sitesRoseOctant(uint16_t directions);
-int sitesRoseDirectionalPages(const SitesView& view);
+constexpr int SITES_ROSE_LABELS_PER_SIDE = 18;
+struct SitesRoseLabels {
+  int indices[2][SITES_ROSE_LABELS_PER_SIDE] = {};
+  int counts[2] = {};
+  int omitted = 0;
+};
+// Half-sector units (11.25 degrees), or -1 without a direction.
+int sitesRoseMidpoint(uint16_t directions);
+void sitesRoseLabels(const SitesView& view, SitesRoseLabels& labels);
 int sitesRosePageCount(const SitesView& view);
-int sitesRoseRowIndex(const SitesView& view, int page, int slot);
 
 // UTF-8 safe bounded copy (never cuts inside a multi-byte sequence).
 void siteCopyName(char* output, size_t capacity, const char* name);

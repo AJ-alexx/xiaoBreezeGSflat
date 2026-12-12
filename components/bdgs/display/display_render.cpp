@@ -1469,31 +1469,20 @@ static void roseBand(Adafruit_GFX& g, const SiteRow& row, float scale, int thick
   }
 }
 
-static void sitesRosePage(Adafruit_GFX& g, const SitesView& view, int page) {
+static void sitesRosePage(Adafruit_GFX& g, const SitesView& view) {
   if (!view.stationValid) {
     titleText(g, 35, 241, "Stationsposition fehlt");
     return;
   }
   char line[160];
-  snprintf(line, sizeof(line), "%u Hangstartgel\u00e4nde | Teil %d/%d",
-           unsigned(view.roseCount), page + 1, sitesRosePageCount(view));
+  SitesRoseLabels labels;
+  sitesRoseLabels(view, labels);
+  if (labels.omitted)
+    snprintf(line, sizeof(line), "%u Hangstartgel\u00e4nde | %d Namen ohne Platz",
+             unsigned(view.roseCount), labels.omitted);
+  else snprintf(line, sizeof(line), "%u Hangstartgel\u00e4nde", unsigned(view.roseCount));
   smallText(g, 12, 60, line);
-  if (page >= sitesRoseDirectionalPages(view) && view.roseCount) {
-    titleText(g, 20, 110, "Hangstartgel\u00e4nde ohne Richtungsangabe");
-    for (int slot = 0; slot < SITES_ROSE_SLOTS; ++slot) {
-      const int index = sitesRoseRowIndex(view, page, slot);
-      if (index < 0) continue;
-      const SiteRow& row = view.rose[index];
-      snprintf(line, sizeof(line), "%s  %.1f km", row.name, double(row.km));
-      fitText(g, 20, 140 + slot * 35, line, 760, 2);
-    }
-    return;
-  }
   constexpr double rad = 3.14159265358979323846 / 180.0;
-  static const int x[] = {312, 505, 555, 505, 312, 124, 69, 124};
-  static const int y[] = {76, 130, 239, 349, 411, 349, 239, 130};
-  static const int edgeX[] = {400, 505, 555, 505, 400, 300, 245, 300};
-  static const int edgeY[] = {118, 152, 261, 371, 411, 371, 261, 152};
   static const int labelX[] = {397, 493, 535, 493, 397, 294, 254, 294};
   static const int labelY[] = {120, 159, 258, 357, 397, 357, 258, 159};
   const float scale = std::max(1.0f, float(view.radiusKm));
@@ -1503,66 +1492,60 @@ static void sitesRosePage(Adafruit_GFX& g, const SitesView& view, int page) {
     g.drawLine(400 + int(lround(127 * sin(a))), 261 - int(lround(127 * cos(a))),
                400 + int(lround(133 * sin(a))), 261 - int(lround(133 * cos(a))), BLACK);
   }
-  for (int slot = 0; slot < SITES_ROSE_SLOTS; ++slot) {
+  for (int slot = 0; slot < 8; ++slot) {
     const double a = slot * 45 * rad;
     g.drawLine(400, 261, 400 + int(lround(130 * sin(a))), 261 - int(lround(130 * cos(a))), BLACK);
     g.fillRect(labelX[slot] - 1, labelY[slot] - 1, 20, 10, WHITE);
     smallText(g, labelX[slot], labelY[slot], siteSectorName(slot * 2));
   }
-  // Every selected site's coverage stays visible on every part page.
+  // All coverage remains visible even when the labels cannot all fit.
   for (int i = 0; i < std::min<int>(view.roseCount, SITES_MAX_ACTIVE); ++i)
     roseBand(g, view.rose[i], scale, 0);
-  for (int slot = 0; slot < SITES_ROSE_SLOTS; ++slot) {
-    const int index = sitesRoseRowIndex(view, page, slot);
-    if (index < 0) continue;
-    const SiteRow& row = view.rose[index];
-    const int sector = slot * 2;
-    int anchor = sector;
-    for (int offset = 0; offset <= 8; ++offset) {
-      const int clockwise = (sector + offset) % 16;
-      const int counter = (sector - offset + 16) % 16;
-      if (row.directions & (1u << clockwise)) { anchor = clockwise; break; }
-      if (row.directions & (1u << counter)) { anchor = counter; break; }
+  for (int side = 0; side < 2; ++side) {
+    for (int i = 0; i < labels.counts[side]; ++i) {
+      const SiteRow& row = view.rose[labels.indices[side][i]];
+      const int midpoint = sitesRoseMidpoint(row.directions);
+      if (midpoint < 0) continue;
+      const int slot = labels.counts[side] == 1 ? 8 :
+          (i * (SITES_ROSE_LABELS_PER_SIDE - 1) + (labels.counts[side] - 1) / 2) /
+              (labels.counts[side] - 1);
+      const double a = midpoint * 11.25 * rad;
+      const int r = std::max(1, int(lround(130 * std::min(row.km, scale) / scale)));
+      g.drawLine(side ? 565 : 235, 82 + slot * 20 + 9,
+                 400 + int(lround(r * sin(a))), 261 - int(lround(r * cos(a))), BLACK);
+      roseBand(g, row, scale, 2);
     }
-    const double a = anchor * 22.5 * rad;
-    const int r = std::max(1, int(lround(130 * std::min(row.km, scale) / scale)));
-    g.drawLine(edgeX[slot], edgeY[slot], 400 + int(lround(r * sin(a))),
-               261 - int(lround(r * cos(a))), BLACK);
-    roseBand(g, row, scale, 3);
   }
-  for (int slot = 0; slot < SITES_ROSE_SLOTS; ++slot) {
-    const int index = sitesRoseRowIndex(view, page, slot);
-    if (index < 0) continue;
-    const SiteRow& row = view.rose[index];
-    g.fillRoundRect(x[slot], y[slot], 176, 42, 4, WHITE);
-    g.drawRoundRect(x[slot], y[slot], 176, 42, 4, BLACK);
-    g.fillRect(x[slot] + 1, y[slot] + 1, 37, 40, BLACK);
-    smallText(g, x[slot] + 7, y[slot] + 6, siteSectorName(slot * 2), 1, WHITE);
-    char name[128];
-    panelText(name, sizeof(name), row.name, PanelEncoding::Fixed);
-    const size_t length = strlen(name);
-    if (length <= 11) encodedSmallText(g, x[slot] + 42, y[slot] + 5, name, 2);
-    else {
-      size_t split = std::min<size_t>(length, 22);
-      if (length > 22) {
-        for (size_t i = split; i > 8; --i)
-          if (name[i] == ' ') { split = i; break; }
+  for (int side = 0; side < 2; ++side) {
+    for (int i = 0; i < labels.counts[side]; ++i) {
+      const SiteRow& row = view.rose[labels.indices[side][i]];
+      const int slot = labels.counts[side] == 1 ? 8 :
+          (i * (SITES_ROSE_LABELS_PER_SIDE - 1) + (labels.counts[side] - 1) / 2) /
+              (labels.counts[side] - 1);
+      const int x = side ? 568 : 4, y = 82 + slot * 20;
+      char name[128], directions[64], encodedDirections[64];
+      panelText(name, sizeof(name), row.name, PanelEncoding::Fixed);
+      siteDirectionsText(row.directions, directions, sizeof(directions));
+      panelText(encodedDirections, sizeof(encodedDirections), directions, PanelEncoding::Fixed);
+      if (strlen(encodedDirections) > 33) {
+        memcpy(encodedDirections + 30, "...", 3);
+        encodedDirections[33] = '\0';
       }
-      char first[23];
-      memcpy(first, name, split);
-      first[split] = '\0';
-      encodedSmallText(g, x[slot] + 42, y[slot] + 5, first);
-      const char* rest = name + split;
-      while (*rest == ' ') ++rest;
-      char second[23];
-      snprintf(second, sizeof(second), "%s", rest);
-      if (strlen(rest) > 22) memcpy(second + 19, "...", 3);
-      encodedSmallText(g, x[slot] + 42, y[slot] + 15, second);
+      const size_t available = 37 - std::min<size_t>(strlen(encodedDirections), 33) - 1;
+      if (strlen(name) > available) {
+        name[available] = '\0';
+        if (available >= 3) memcpy(name + available - 3, "...", 3);
+      }
+      const bool large = labels.counts[side] <= 9 &&
+          strlen(name) + 1 + strlen(encodedDirections) <= 18;
+      const int fontSize = large ? 2 : 1;
+      g.fillRect(x, y, 228, large ? 26 : 18, WHITE);
+      encodedSmallText(g, x + 2, y + 1, name, fontSize);
+      encodedSmallText(g, x + 2 + 6 * fontSize * (strlen(name) + 1),
+                       y + 1, encodedDirections, fontSize);
+      snprintf(line, sizeof(line), "%s%.1f km", row.favorite ? "*" : "", double(row.km));
+      smallText(g, x + 2, y + (large ? 17 : 10), line);
     }
-    char directions[64];
-    siteDirectionsText(row.directions, directions, sizeof(directions));
-    snprintf(line, sizeof(line), "%s%.1f km | %s", row.favorite ? "*" : "", double(row.km), directions);
-    fitText(g, x[slot] + 42, y[slot] + 29, line, 132);
   }
 }
 
@@ -1650,7 +1633,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   } else if (page.kind == DisplayPageKind::Dhv) {
     dhvPage(g, snapshot, page);
   } else if (page.kind == DisplayPageKind::Sites) {
-    sitesRosePage(g, snapshot.sites, page.sites - sitesPageCount(snapshot.sites));
+    sitesRosePage(g, snapshot.sites);
   } else if (page.kind == DisplayPageKind::Status) {
     statusDashboard(g, snapshot);
   } else {
@@ -1668,7 +1651,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
       page.kind == DisplayPageKind::Dhv ?
       "Quelle: DHV-XC (api.dhv.de) | * XC-Schnitt = XC-km / Flugdauer, berechnet; keine Fluggeschwindigkeit | Zeiten wie geliefert" :
       page.kind == DisplayPageKind::Sites ?
-      (rose ? "Boegen: Wind kommt von dort | Abstand: Entfernung | duenn: alle, fett: Teilseite | keine Flugfreigabe" :
+      (rose ? "Boegen: Wind kommt von dort | Abstand: Entfernung | * Favorit | keine Flugfreigabe" :
       "Stationsprognose (DWD/Open-Meteo) | regionaler Richtungs-/Staerkevergleich | keine Flugfreigabe") :
       "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");
 }

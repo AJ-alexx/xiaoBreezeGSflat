@@ -306,22 +306,26 @@ void testRosePages() {
   view.rose[2].directions = 0x0004;
   view.rose[3].directions = 0;
   view.rose[4].directions = 0x0001;
-  assert(sitesRoseDirectionalPages(view) == 3);
-  assert(sitesRosePageCount(view) == 4);
-  assert(sitesRoseRowIndex(view, 0, 0) == 0);
-  assert(sitesRoseRowIndex(view, 1, 0) == 1);
-  assert(sitesRoseRowIndex(view, 2, 0) == 4);
-  assert(sitesRoseRowIndex(view, 0, 1) == 2);
-  assert(sitesRoseRowIndex(view, 1, 1) == -1);
-  assert(sitesRoseRowIndex(view, 3, 0) == 3);
-  assert(sitesRoseRowIndex(view, 3, 1) == -1);
-  assert(sitesRoseOctant(0xC001) == 0);
-  assert(sitesRoseOctant(0xFFFF) == 0);
+  assert(sitesRosePageCount(view) == 1);
+  assert(sitesRoseMidpoint(0) == -1);
+  assert(sitesRoseMidpoint(0xC001) == 30);  // NW, NNW, N -> NNW
+  assert(sitesRoseMidpoint(0x0003) == 1);   // N-NNO -> half-sector midpoint
+  assert(sitesRoseMidpoint(0xFFFF) == 0);
+  SitesRoseLabels labels;
+  sitesRoseLabels(view, labels);
+  assert(labels.counts[0] + labels.counts[1] == 5 && labels.omitted == 0);
   view.roseCount = SITES_MAX_ACTIVE;
   for (int i = 0; i < SITES_MAX_ACTIVE; ++i) view.rose[i].directions = 0x0001;
-  assert(sitesRosePageCount(view) == SITES_MAX_ACTIVE);
-  for (int i = 0; i < SITES_MAX_ACTIVE; ++i)
-    assert(sitesRoseRowIndex(view, i, 0) == i);
+  sitesRoseLabels(view, labels);
+  assert(sitesRosePageCount(view) == 1);
+  assert(labels.counts[0] == 18 && labels.counts[1] == 18 && labels.omitted == 108);
+  bool seen[36] = {};
+  for (int side = 0; side < 2; ++side)
+    for (int i = 0; i < labels.counts[side]; ++i) {
+      const int index = labels.indices[side][i];
+      assert(index >= 0 && index < 36 && !seen[index]);
+      seen[index] = true;
+    }
 }
 
 void testFingerprint() {

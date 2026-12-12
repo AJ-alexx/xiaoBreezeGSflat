@@ -853,14 +853,19 @@ Startrichtungen; der Abstand zur Mitte entspricht der Entfernung. Die Richtung
 zeigt, **woher der Wind kommen muss**, nicht die geografische Lage des Gelaendes.
 Leere Richtungen bleiben frei, ohne zusaetzliche Meldungen.
 
-Bei mehreren Gelaenden in derselben Richtung folgen weitere Teilseiten, damit
-die Namen lesbar bleiben. Duenn gezeichnete Boegen zeigen auf allen Teilseiten
-die gesamte Auswahl, dicke Boegen gehoeren zu den Namen der aktuellen Seite.
-Alle Teilseiten benutzen den eingestellten Umkreis als feste Entfernungsskala.
+Die Windrose umfasst genau eine Seite. Neben jedem angezeigten Namen steht
+der gespeicherte Startbereich, zum Beispiel `Neubuerg NO-SW`, ohne schwarzen
+Richtungskasten. Die Verbindungslinie beginnt in der Mitte des laengsten
+zusammenhaengenden Startbereichs. Bei mehreren getrennten Bereichen zeigen die
+Boegen weiterhin alle Bereiche; die Linie verweist auf den laengsten.
+Bis zu 36 Namen passen auf die Seite, bevorzugt die naechsten Gelaende.
+Weitere Namen werden als Anzahl gemeldet; ihre Boegen bleiben sichtbar.
+Lange Namen und sehr lange Richtungsangaben werden bei Platzmangel gekuerzt.
+Der eingestellte Umkreis bestimmt die feste Entfernungsskala.
 Zusaetzlich ausgewaehlte Favoriten ausserhalb dieses Umkreises liegen am
 aeussersten Ring; ihre tatsaechliche Entfernung bleibt beim Namen sichtbar.
-Gelaende ohne
-Richtungsangabe stehen auf separaten Listenseiten. Der Schalter **Fluggelände-Seite
+Gelaende ohne Richtungsangabe stehen ohne Verbindungslinie bei den Namen.
+Der Schalter **Fluggelände-Seite
 anzeigen** aktiviert die Geländeanzeigen. Unter **Displayseiten im Seitenwechsel**
 laesst sich die Windrose zusaetzlich getrennt ein- und ausschalten. Wetterbericht,
 Wolkenschichten und Uhr haben dort ebenfalls eigene Schalter. Keine Flugfreigabe.

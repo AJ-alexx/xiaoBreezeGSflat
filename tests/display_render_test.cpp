@@ -813,10 +813,6 @@ static void checkRoseRender(const char* examples) {
   }
   assert(rose >= 0);
   const Pixels first = image(frame);
-  assert(first[248 * 100 + 370 / 8] & (0x80 >> (370 % 8)));  // no centre box
-  for (int y = 99; y <= 112; ++y)
-    for (int x = 315; x <= 347; ++x)
-      assert(!(first[y * 100 + x / 8] & (0x80 >> (x % 8))));  // no arrow in badge
   frame.sites.rose[0].directions = 0x0001;
   assert(image(frame) != first);
   frame.sites.rose[0].directions = 0xC001;
@@ -829,11 +825,17 @@ static void checkRoseRender(const char* examples) {
   frame.sites.rose[0].km = 75;
   const Pixels farther = image(frame);
   assert(sameArea(outside, farther, 267, 129, 266, 268));  // fixed outer rim, no rescaling
-  assert(!sameArea(outside, farther, 354, 105, 132, 10));  // actual distance in the label
+  assert(!sameArea(outside, farther, 4, 82, 228, 358));  // actual distance in the label
   frame.sites.rose[0].favorite = false;
   frame.sites.rose[0].km = 24;
   frame.manualPage = rose + 1;
-  assert(flat::displayPage(frame).sites == flat::sitesPageCount(frame.sites) + 1);
+  assert(flat::displayPage(frame).kind != flat::DisplayPageKind::Sites);
+  frame.manualPage = rose;
+  frame.sites.roseCount = flat::SITES_MAX_ACTIVE;
+  for (int i = 3; i < flat::SITES_MAX_ACTIVE; ++i) {
+    frame.sites.rose[i] = frame.sites.rose[0];
+    frame.sites.rose[i].directions = 1u << (i % 16);
+  }
   assert(image(frame) != first);
   if (examples) {
     std::ofstream output(std::string(examples) + "/windrose.pbm", std::ios::binary);
