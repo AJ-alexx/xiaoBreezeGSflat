@@ -1655,7 +1655,7 @@ $('saveNtfyBtn').addEventListener('click', () => {
   catch (error) { ntfyPending = null; toast(error.message, 'error'); }
 });
 
-const DISPLAY_FIELDS = ['displayEnabled', 'displayBackground', 'forecastView', 'displayClock', 'showAdvertising', 'displayTitle', 'displayFanet', 'displayFlarm', 'displayAdsl',
+const DISPLAY_FIELDS = ['displayEnabled', 'displayBackground', 'forecastView', 'displayClock', 'displayClouds', 'displaySitesRose', 'showAdvertising', 'displayTitle', 'displayFanet', 'displayFlarm', 'displayAdsl',
   'displayParagliders', 'displayAircraft', 'displayPedestrians', 'displayOtherTargets',
   'displayFavoritesOnly', 'displayRadarWeather', ...Array.from({ length: 6 }, (_, i) =>
   [`displayFavorite${i + 1}`, `displayLabel${i + 1}`, `displayOgn${i + 1}`, `displayOgnId${i + 1}`]).flat(),
@@ -1753,8 +1753,8 @@ function displayPayload(source) {
     data[field] = typeof value === 'string' ? value.trim() : value;
   });
   const encoder = new TextEncoder();
-  if (typeof data.displayClock !== 'boolean' || typeof data.showAdvertising !== 'boolean') {
-    throw new Error('Uhrseite / Werbung: Schalter muss ein oder aus sein.');
+  if (['displayClock', 'displayClouds', 'displaySitesRose', 'showAdvertising'].some(field => typeof data[field] !== 'boolean')) {
+    throw new Error('Displayseiten / Werbung: Schalter muss ein oder aus sein.');
   }
   if (!['black', 'white', 'alternating'].includes(data.displayBackground) || ![0, 1, 2].includes(data.forecastView)) {
     throw new Error('Display-Hintergrund oder Wetteransicht ungueltig.');

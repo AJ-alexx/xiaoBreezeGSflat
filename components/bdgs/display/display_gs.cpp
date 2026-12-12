@@ -493,11 +493,12 @@ void displayBegin(bool resetSettings) {
     bool loaded = false;
     if (size == sizeof(panelConfig)) {
       loaded = storage.getBytes("config", &panelConfig, sizeof(panelConfig)) == sizeof(panelConfig);
-      loaded = loaded && (panelConfig.version == 6 || panelConfig.version == 7) &&
+      loaded = loaded && (panelConfig.version == 6 || panelConfig.version == 7 || panelConfig.version == 8) &&
           uint8_t(panelConfig.background) <= uint8_t(flat::DisplayBackground::Alternating);
-      if (loaded && panelConfig.version == 6) {
-        panelConfig.widgets.clock = false;
-        panelConfig.version = 7;
+      if (loaded && panelConfig.version < 8) {
+        if (panelConfig.version == 6) panelConfig.widgets.clock = false;
+        panelConfig.widgets.hiddenPages = panelConfig.widgets.forecast ? 0 : flat::HIDE_CLOUDS;
+        panelConfig.version = 8;
       }
     } else if (size == sizeof(LegacyDisplayConfigV5)) {
       LegacyDisplayConfigV5 legacy;
@@ -514,6 +515,7 @@ void displayBegin(bool resetSettings) {
         panelConfig.radarWeather = legacy.radarWeather;
         panelConfig.widgets = legacy.widgets;
         panelConfig.widgets.clock = false;
+        panelConfig.widgets.hiddenPages = panelConfig.widgets.forecast ? 0 : flat::HIDE_CLOUDS;
         panelConfig.background = legacy.background;
         ESP_LOGI("epaper", "Loaded display v4/v5; OGN favorites start disabled");
         loaded = true;
@@ -535,6 +537,7 @@ void displayBegin(bool resetSettings) {
         panelConfig.widgets.radarSlot = legacy.widgets.radarSlot;
         panelConfig.widgets.grid = legacy.widgets.grid;
         panelConfig.widgets.forecast = legacy.widgets.forecast;
+        panelConfig.widgets.hiddenPages = panelConfig.widgets.forecast ? 0 : flat::HIDE_CLOUDS;
         ESP_LOGI("epaper", "Loaded display v3; keeping white background and three weather symbols");
         loaded = true;
       }
@@ -654,6 +657,8 @@ void displayReadSettings(JsonDocument& response) {
     response["widgetRadar"] = panelConfig.widgets.radarSlot;
     response["widgetGrid"] = panelConfig.widgets.grid;
     response["widgetForecast"] = panelConfig.widgets.forecast;
+    response["displayClouds"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_CLOUDS);
+    response["displaySitesRose"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_SITES_ROSE);
     response["displayClock"] = panelConfig.widgets.clock;
     response["widgetInterval"] = panelConfig.widgets.intervalSeconds;
     for (int i = 0; i < flat::MAX_WIDGETS; ++i) {
@@ -786,6 +791,12 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
   next.widgets.intervalSeconds = request["widgetInterval"].as<int>();
   next.widgets.grid = request["widgetGrid"].as<bool>();
   next.widgets.forecast = request["widgetForecast"].as<bool>();
+  for (const char* field : {"displayClouds", "displaySitesRose"}) {
+    if (!request[field].isUnbound() && !request[field].is<bool>()) {
+      error = "Displayseiten: Schalter muss ein oder aus sein.";
+      return false;
+    }
+  }
   for (int i = 0; i < flat::MAX_WIDGETS; ++i) {
     const String number = String(i+1);
     auto& widget = next.widgets.slots[i];
@@ -875,6 +886,15 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
   if (xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) != pdTRUE) {
     error = "Display beschaeftigt. Bitte erneut speichern.";
     return false;
+  }
+  next.widgets.hiddenPages = panelConfig.widgets.hiddenPages;
+  if (!request["displayClouds"].isUnbound()) {
+    if (request["displayClouds"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_CLOUDS;
+    else next.widgets.hiddenPages |= flat::HIDE_CLOUDS;
+  }
+  if (!request["displaySitesRose"].isUnbound()) {
+    if (request["displaySitesRose"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_SITES_ROSE;
+    else next.widgets.hiddenPages |= flat::HIDE_SITES_ROSE;
   }
   Preferences storage;
   const bool opened = storage.begin("flat_display", false);

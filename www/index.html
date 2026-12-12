@@ -497,10 +497,25 @@
       <p class="hint" id="displayStatus">Display startet</p>
       <p class="hint" id="forecastStatus">Warte auf Wetterdaten</p>
       <p class="hint" id="ognStatus">OGN aus</p>
+      <div class="section-title">Displayseiten im Seitenwechsel</div>
+      <p class="hint">Gewünschte Seiten auswählen und unten mit <strong>Display speichern</strong> übernehmen.</p>
+      <label class="check">
+        <input type="checkbox" id="widgetForecast">
+        <span class="text">Wetterbericht anzeigen</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="displayClouds">
+        <span class="text">Wolkenschichten anzeigen</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="displaySitesRose">
+        <span class="text">Hangstart-Windrose anzeigen<small>Die Fluggelände-Seite muss zusätzlich im Bereich Fluggelände aktiviert sein.</small></span>
+      </label>
       <label class="check">
         <input type="checkbox" id="displayClock">
         <span class="text">Uhrseite anzeigen<small>Analoge Uhr, digitale Ortszeit und Datum; bei Empfang mit OGN-/RADAR-Hinweisen oben rechts. Während Empfang zuerst mit mehr als 3 Sekunden Tastendruck alle Seiten freigeben. Mit Display speichern übernehmen.</small></span>
       </label>
+      <div class="section-title">Darstellung und Seitenwechsel</div>
       <label class="check">
         <input type="checkbox" id="showAdvertising">
         <span class="text">Werbung anzeigen<small>Zeigt nach der Seitenfreigabe (Taste laenger als 3 Sekunden) oder dem Wechsel in die Automatik (Dreifachklick) das Werbebild fuer ein Seitenintervall auf dem Display. Mit Display speichern übernehmen.</small></span>
@@ -564,12 +579,11 @@
             <small>Die Pilotenliste darueber blaettert. Bei vielen Favoriten werden auch diese auf Seiten verteilt.</small></div>
         </div>
         <label class="check"><input type="checkbox" id="widgetGrid"><span class="text">Kachelansicht: bis zu vier Widgets je Seite statt einzeln nacheinander</span></label>
-        <label class="check"><input type="checkbox" id="widgetForecast"><span class="text">Wetterbericht und Wolken im Seitenwechsel anzeigen</span></label>
         <p class="hint">Bei Empfang wechseln in der Automatik nur Radar und OGN-Favoritenansicht.
           Einmal kurz blaettert vorwaerts, zweimal schnell rueckwaerts und fixiert die Seite.
           Mehr als 3 Sekunden Halten gibt alle Seiten frei; dreimal kurz aktiviert die Automatik.
           Ohne angezeigte Piloten erscheinen alle Widgets mit eingetragener Stations-ID automatisch
-          im Seitenwechsel, dazu optional Wetterbericht und Wolkenseite. Die Radar-Auswahl ist unabhaengig.
+          im Seitenwechsel, dazu die oben ausgewaehlten Displayseiten. Die Radar-Auswahl ist unabhaengig.
           Wolken: vor 12 Uhr heute, ab 12 Uhr morgen (Ortszeit). Die Wolkenraster zeigen Bedeckung,
           nicht Schichtdicke. Hoehen sind grobe Modellbereiche; fehlende Werte bleiben sichtbar.
           Internet und NTP-Uhrzeit erforderlich; Abruf hoechstens einmal pro Minute je Widget.

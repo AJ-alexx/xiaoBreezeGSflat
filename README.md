@@ -50,7 +50,10 @@ Flugwetterberatung.
 
 Die Hangstart-Windrose zeigt keine Richtungspfeile bei den Gelaendenamen und
 keine Bodenstationsbeschriftung in der Mitte. Richtung und Abstand bleiben
-durch Boegen und Entfernung angegeben.
+durch Boegen und Entfernung angegeben. Im WLAN-Bereich **Display** stehen die
+Schalter fuer Wetterbericht, Wolkenschichten, Windrose und Uhr uebersichtlich
+beisammen. Wolken und Wetterbericht lassen sich getrennt schalten; die
+Windrose benoetigt zusaetzlich die aktivierte Fluggelände-Seite.
 
 ## flat.36: Hangstart-Windrose und vollstaendige Gelaendesicherung
 

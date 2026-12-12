@@ -207,7 +207,7 @@ source labels are combined. No location/name heuristics are used for identity.
 
 ### Internet weather widgets
 
-Display NVS version 6 preserves version 1/2 favorites and filters, version 3
+Display NVS version 8 preserves version 1/2 favorites and filters, version 3
 widget settings, and version 4/5 background/page preferences. OGN starts
 disabled on migration. Versions 1-3 default to white background and three
 weather symbols per day. This describes NVS migration, not web backup import:
@@ -219,7 +219,9 @@ The protected save/config/export protocol adds:
 | `widgetRadar` | Integer 0 (none) or 1-12, referring to a configured slot |
 | `widgetInterval` | Integer 10-120 seconds, in steps of 10 |
 | `widgetGrid` | Boolean: four widgets per page instead of one |
-| `widgetForecast` | Boolean: include weather forecast and layered-cloud page in idle rotation |
+| `widgetForecast` | Boolean: include weather forecast in idle rotation |
+| `displayClouds` | Boolean: include the cloud-layers page independently |
+| `displaySitesRose` | Boolean: include the Hangstart wind rose when the launch-site page is enabled |
 | `displayBackground` | String: `white` (default), `black` or `alternating`; applies to all e-paper pages, including ntfy. Alternating starts white and defers page-triggered color changes until the next regular full refresh (at least 180 seconds apart). Intermediate updates use partial refresh. Manual fixed-color changes can force an immediate full refresh. |
 | `forecastView` | Integer 0 (one daily symbol with wind), 1 (both views in rotation), 2 (morning/midday/evening symbols, default) |
 | `widgetId1` ... `widgetId12` | String: empty, positive 32-bit numeric ID, or ID prefixed with `w` |
@@ -235,6 +237,9 @@ Legacy NVS page flags and old backup values no longer suppress configured
 stations. The per-widget page checkbox is removed from the web client.
 The retained NVS byte preserves the existing settings layout.
 
+Old stored display settings migrate the previous forecast switch to the cloud
+switch so existing page visibility is preserved. Omitted new fields in a
+`save_display` request retain the stored choices; backups include both fields.
 Thermal and visibility pages have been removed. The cloud page displays today
 before 12:00 local time and tomorrow from 12:00; it does not cycle forecast days.
 Layer labels are low, middle and high, without displayed or stored heights.

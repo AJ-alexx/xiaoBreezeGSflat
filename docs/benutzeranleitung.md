@@ -860,8 +860,10 @@ Alle Teilseiten benutzen den eingestellten Umkreis als feste Entfernungsskala.
 Zusaetzlich ausgewaehlte Favoriten ausserhalb dieses Umkreises liegen am
 aeussersten Ring; ihre tatsaechliche Entfernung bleibt beim Namen sichtbar.
 Gelaende ohne
-Richtungsangabe stehen auf separaten Listenseiten. Der Schalter **Seite anzeigen**
-schaltet Tagesprognose und Windrose gemeinsam ein oder aus. Keine Flugfreigabe.
+Richtungsangabe stehen auf separaten Listenseiten. Der Schalter **Fluggelände-Seite
+anzeigen** aktiviert die Geländeanzeigen. Unter **Displayseiten im Seitenwechsel**
+laesst sich die Windrose zusaetzlich getrennt ein- und ausschalten. Wetterbericht,
+Wolkenschichten und Uhr haben dort ebenfalls eigene Schalter. Keine Flugfreigabe.
 
 Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 **Fluggelände** direkt unter den Displayeinstellungen:

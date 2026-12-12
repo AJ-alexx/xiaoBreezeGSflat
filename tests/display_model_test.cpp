@@ -155,6 +155,7 @@ static void checkReceptionNavigation() {
 static void checkDhvPages() {
   Snapshot frame;
   frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   frame.config.widgets.slots[0].station = 47800;
   frame.dhv.pages[0] = 2;  // two pages for the first club,
   frame.dhv.pages[1] = 1;  // one for the second
@@ -300,8 +301,50 @@ static void checkSitesPages() {
   // every optional page, directly after the widgets.
   frame.sites.enabled = true;
   frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   frame.elapsedMs = 30000;
   assert(displayPage(frame).kind == DisplayPageKind::Sites);
+}
+
+static void checkIndependentPages() {
+  Snapshot frame;
+  frame.sites.enabled = true;
+  frame.sites.stationValid = true;
+  frame.config.widgets.intervalSeconds = 10;
+  for (int forecast = 0; forecast < 2; ++forecast) {
+    for (int clouds = 0; clouds < 2; ++clouds) {
+      for (int rose = 0; rose < 2; ++rose) {
+        frame.config.widgets.forecast = forecast;
+        frame.config.widgets.hiddenPages =
+            (clouds ? 0 : HIDE_CLOUDS) | (rose ? 0 : HIDE_SITES_ROSE);
+        int forecasts = 0, cloudPages = 0, roses = 0, sitePages = 0;
+        frame.manualPage = 0;
+        const int pages = displayPage(frame).pages;
+        for (int i = 0; i < pages; ++i) {
+          frame.manualPage = i;
+          auto page = displayPage(frame);
+          if (page.kind == DisplayPageKind::Forecast) ++forecasts;
+          if (page.kind == DisplayPageKind::Clouds) ++cloudPages;
+          if (page.kind == DisplayPageKind::Sites) {
+            if (page.sites < sitesPageCount(frame.sites)) ++sitePages;
+            else ++roses;
+          }
+        }
+        assert(forecasts == forecast && cloudPages == clouds && roses == rose);
+        assert(sitePages == sitesPageCount(frame.sites));
+        frame.manualPage = -1;
+        int autoForecast = 0, autoCloud = 0, autoRose = 0;
+        for (int i = 0; i < forecast + clouds + rose + sitePages; ++i) {
+          frame.elapsedMs = i * 10000;
+          const auto page = displayPage(frame);
+          autoForecast += page.kind == DisplayPageKind::Forecast;
+          autoCloud += page.kind == DisplayPageKind::Clouds;
+          autoRose += page.kind == DisplayPageKind::Sites && page.sites >= sitePages;
+        }
+        assert(autoForecast == forecast && autoCloud == clouds && autoRose == rose);
+      }
+    }
+  }
 }
 
 static void checkSitesIntro() {
@@ -349,6 +392,7 @@ static void checkSitesPageTimer() {
   Snapshot frame;
   frame.config.enabled = true;
   frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   frame.config.widgets.clock = true;
   frame.config.widgets.intervalSeconds = 10;
   frame.sites.enabled = true;
@@ -385,6 +429,7 @@ static void checkSitesPageTimer() {
   Snapshot multi;
   multi.config.enabled = true;
   multi.config.widgets.forecast = false;
+  multi.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   multi.config.widgets.clock = true;
   multi.config.widgets.intervalSeconds = 10;
   multi.sites.enabled = true;
@@ -410,6 +455,7 @@ static void checkSitesPageTimer() {
     changed.config.enabled = true;
     changed.config.widgets.intervalSeconds = 10;
     changed.config.widgets.forecast = false;
+    changed.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     changed.config.widgets.clock = true;
     changed.sites.enabled = true;
     SitesPageTimer clock;
@@ -423,6 +469,7 @@ static void checkSitesPageTimer() {
     if (scenario == 2) {
       // Move the held position away from Sites with a new interval and plan.
       changed.config.widgets.forecast = true;
+      changed.config.widgets.hiddenPages &= ~flat::HIDE_CLOUDS;
       changed.config.widgets.intervalSeconds = 15;
     }
     clock.update(changed, 3000);
@@ -439,11 +486,13 @@ int main() {
   checkDhvPages();
   checkOrderedPages();
   checkSitesPages();
+  checkIndependentPages();
   checkSitesIntro();
   checkSitesPageTimer();
   {
     Snapshot frame;
     frame.config.widgets.forecast = false;
+    frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     frame.config.widgets.clock = true;
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
     frame.manualPage = 1;
@@ -456,6 +505,7 @@ int main() {
     frame.targetCount = 0;
     frame.config.widgets.slots[0].station = 47800;
     frame.config.widgets.forecast = true;
+    frame.config.widgets.hiddenPages &= ~flat::HIDE_CLOUDS;
     frame.ognCount = 1;
     assert(widgetPage(frame.config.widgets, 0, 120000, 1).kind == DisplayPageKind::Clock);
     frame.config.widgets.clock = false;
@@ -677,6 +727,7 @@ int main() {
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Clouds);
     frame.config.widgets.forecast = false;
+    frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     frame.config.widgets.slots[0].station = 0;
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
@@ -722,6 +773,7 @@ int main() {
   {
     Snapshot frame;
     frame.config.widgets.forecast = false;
+    frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     frame.notice.visible = true;
     PageNavigation navigation;
     navigation.apply(frame, PageButtonAction::Next);
@@ -842,6 +894,7 @@ int main() {
     Snapshot frame;
     configureOgn(frame);
     frame.config.widgets.forecast = false;
+    frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     frame.config.widgets.clock = true;
     PageNavigation navigation;
     navigation.apply(frame);
@@ -981,12 +1034,14 @@ int main() {
       assert(page.count == 4 && page.slots[0] == 4*i && page.slots[3] == 4*i+3);
     }
     settings.forecast = false;
+    settings.hiddenPages |= HIDE_CLOUDS;
     for (auto& slot : settings.slots) slot.page = false;
     assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Widgets);
     assert(widgetPage(settings, 0, 0).count == 4);
     for (auto& slot : settings.slots) slot.station = 0;
     assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Empty);
     settings.forecast = true;
+    settings.hiddenPages &= ~HIDE_CLOUDS;
     settings.forecastView = ForecastView::Daily;
     assert(widgetPage(settings, 0, 0).forecastView == ForecastView::Daily);
     assert(widgetPage(settings, 0, 30000).kind == DisplayPageKind::Clouds);
@@ -1005,6 +1060,7 @@ int main() {
     assert(daily.pages == 4 && periods.pages == 4);
     assert(widgetPage(settings, 1, 60000).kind == DisplayPageKind::Radar);
     settings.forecast = false;
+    settings.hiddenPages |= HIDE_CLOUDS;
     assert(widgetPage(settings, 0, 60000).kind == DisplayPageKind::Widgets);
     uint32_t station;
     assert(widgetStationId("w47800", station) && station == 47800);

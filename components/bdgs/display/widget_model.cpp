@@ -64,7 +64,7 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   const int widgetPages = (count+size-1)/size;
   const int forecastPages = !config.forecast ? 0 :
       config.forecastView == ForecastView::Alternating ? 2 : 1;
-  const int weatherPages = forecastPages + (config.forecast ? 1 : 0);
+  const int weatherPages = forecastPages + ((config.hiddenPages & HIDE_CLOUDS) ? 0 : 1);
   const int ognPages = ognCount ? 1 : 0;
   // The launch-sites page follows the weather pages (forecast, then cloud
   // layers); with the forecast disabled it simply moves up like every other
@@ -89,7 +89,7 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   } else if (page.index >= sitesFirst && sitesPages) {
     page.kind = DisplayPageKind::Sites;
     page.sites = page.index-sitesFirst;
-  } else if (config.forecast) {
+  } else if (weatherPages) {
     const int index = page.index-widgetPages;
     if (index < forecastPages) {
       page.kind = DisplayPageKind::Forecast;

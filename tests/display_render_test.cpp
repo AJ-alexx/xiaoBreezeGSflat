@@ -22,6 +22,7 @@ static Pixels image(const flat::Snapshot& snapshot, flat::DisplayBackgroundState
 static void checkRefreshSignature() {
   flat::Snapshot frame;
   frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   strcpy(frame.updated, "12:00:00");
   const Pixels first = image(frame);
   const uint64_t signature = flat::displayFrameSignature(first.data(), frame);
@@ -241,6 +242,7 @@ static void fixtureFlights(flat::DhvClub& club, const char* date, int count, int
 static void checkDhvPages(const char* examples) {
   flat::Snapshot frame;
   frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   strcpy(frame.station, "BEISPIEL");
   strcpy(frame.updated, "BEISPIEL");
   std::tm stamp = {};
@@ -453,6 +455,7 @@ static void checkDhvPages(const char* examples) {
 static void checkSitesRender(const char* examples) {
   flat::Snapshot frame;
   frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   strcpy(frame.station, "BEISPIEL");
   strcpy(frame.updated, "BEISPIEL");
   flat::SitesView& view = frame.sites;
@@ -792,6 +795,7 @@ static void checkSitesRender(const char* examples) {
 static void checkRoseRender(const char* examples) {
   flat::Snapshot frame;
   frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   frame.sites.enabled = true;
   frame.sites.stationValid = true;
   frame.sites.roseCount = 3;
@@ -849,6 +853,7 @@ int main(int argc, char** argv) {
   {
     flat::Snapshot clock;
     clock.config.widgets.forecast = false;
+    clock.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     clock.config.widgets.clock = true;
     std::tm utc = {};
     utc.tm_year = 126;
@@ -881,6 +886,7 @@ int main(int argc, char** argv) {
   {
     flat::Snapshot snapshot;
     snapshot.config.widgets.forecast = false;
+    snapshot.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     snapshot.manualPage = 1;
     assert(flat::displayPage(snapshot).kind == flat::DisplayPageKind::Status);
     strcpy(snapshot.station, "Teststation");
@@ -929,6 +935,7 @@ int main(int argc, char** argv) {
   {
     flat::Snapshot ogn;
     ogn.config.widgets.forecast = false;
+    ogn.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     ogn.now = 1728043230;
     const Pixels empty = image(ogn);
     ogn.config.ogn[0].enabled = true;
@@ -1040,7 +1047,7 @@ int main(int argc, char** argv) {
   legacy.widgets.grid = true;
   legacy.widgets.forecast = false;
   auto config = loadConfig(&legacy, sizeof(legacy));
-  assert(config.version == 7 && config.enabled &&
+  assert(config.version == 8 && config.enabled &&
          config.background == flat::DisplayBackground::White);
   assert(config.widgets.forecastView == flat::ForecastView::Periods);
   assert(!strcmp(config.title, legacy.title));
@@ -1050,6 +1057,7 @@ int main(int argc, char** argv) {
   assert(!memcmp(config.widgets.slots, legacy.widgets.slots, sizeof(config.widgets.slots)));
   assert(config.widgets.intervalSeconds == 60 && config.widgets.radarSlot == 12);
   assert(config.widgets.grid && !config.widgets.forecast);
+  assert(config.widgets.hiddenPages == flat::HIDE_CLOUDS);
   LegacyDisplayConfigV5 old = {};
   old.enabled = config.enabled;
   memcpy(old.favorites, config.favorites, sizeof(old.favorites));
@@ -1065,8 +1073,9 @@ int main(int argc, char** argv) {
     old.version = mode == flat::DisplayBackground::Alternating ? 5 : 4;
     old.background = mode;
     const auto migrated = loadConfig(&old, sizeof(old));
-    assert(migrated.version == 7 && migrated.background == mode);
+    assert(migrated.version == 8 && migrated.background == mode);
     assert(!migrated.widgets.clock);
+    assert(migrated.widgets.hiddenPages == flat::HIDE_CLOUDS);
     assert(migrated.widgets.slots[11].station == 47800);
     assert(!strcmp(migrated.favorites[0].label, "Pilot"));
     assert(!migrated.ogn[0].enabled && !migrated.ogn[0].callsign[0]);
@@ -1080,12 +1089,18 @@ int main(int argc, char** argv) {
   assert(restored.background == flat::DisplayBackground::Alternating &&
          restored.widgets.forecastView == flat::ForecastView::Alternating);
   assert(restored.widgets.slots[11].station == 47800);
-  assert(restored.version == 7 && restored.widgets.clock && restored.ogn[0].enabled &&
+  assert(restored.version == 8 && restored.widgets.clock && restored.ogn[0].enabled &&
          !strcmp(restored.ogn[0].callsign, "FNTABC123"));
   config.version = 6;
   const auto migratedV6 = loadConfig(&config, sizeof(config));
-  assert(migratedV6.version == 7 && !migratedV6.widgets.clock);
+  assert(migratedV6.version == 8 && !migratedV6.widgets.clock);
   assert(migratedV6.ogn[0].enabled && migratedV6.widgets.slots[11].station == 47800);
+  config.version = 7;
+  config.widgets.hiddenPages = 255;  // old tail padding may contain arbitrary data
+  const auto migratedV7 = loadConfig(&config, sizeof(config));
+  assert(migratedV7.version == 8 && migratedV7.widgets.hiddenPages == flat::HIDE_CLOUDS);
+  config.widgets.forecast = true;
+  assert(loadConfig(&config, sizeof(config)).widgets.hiddenPages == 0);
   LegacyDisplayConfigV2 v2 = {};
   v2.version = 2;
   strcpy(v2.title, "Alt");
