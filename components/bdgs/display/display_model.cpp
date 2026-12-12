@@ -69,27 +69,6 @@ void AdvertisingSplash::presented(bool advertising, uint32_t now) {
   onPanel_ = advertising;
 }
 
-bool SitesIntroSplash::update(DisplayPageKind kind, bool overlay, uint32_t now) {
-  if (kind != DisplayPageKind::Sites) {
-    // Paging away ends the intro immediately and arms the next entry.
-    active_ = false;
-    entered_ = false;
-    return false;
-  }
-  if (!entered_) {
-    entered_ = true;
-    active_ = true;
-  }
-  if (overlay) return false;  // notices keep their priority; no replay after
-  if (active_ && onPanel_ && now - presentedAt_ >= SITES_INTRO_MS) active_ = false;
-  return active_;
-}
-
-void SitesIntroSplash::presented(bool intro, uint32_t now) {
-  if (intro && !onPanel_) presentedAt_ = now;
-  onPanel_ = intro;
-}
-
 static bool manualOgnPage(const Snapshot& snapshot) {
   if (snapshot.ognCount) return true;
   for (const auto& favorite : snapshot.config.ogn)
@@ -166,14 +145,15 @@ void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
     return;
   }
   const WidgetPage page = displayPage(snapshot);
-  const bool sites = page.kind == DisplayPageKind::Sites;
-  if (pending_ && (!sites || page.sites != sitePage_)) {
+  const bool sites = page.kind == DisplayPageKind::Sites ||
+      page.kind == DisplayPageKind::SitesIntro || page.kind == DisplayPageKind::DhvIntro;
+  if (pending_ && (!sites || page.kind != pageKind_ || page.sites != sitePage_)) {
     offset_ += now - started_;
     pending_ = false;
     snapshot.widgetElapsedMs = now - offset_;
     inSites_ = false;
   }
-  if (sites && (!inSites_ || page.sites != sitePage_) && !snapshot.notice.visible) {
+  if (sites && (!inSites_ || page.kind != pageKind_ || page.sites != sitePage_) && !snapshot.notice.visible) {
     const uint32_t interval =
         std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds)) * 1000u;
     const uint32_t phase = snapshot.widgetElapsedMs % interval;
@@ -184,6 +164,7 @@ void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
     pending_ = true;
     inSites_ = true;
     sitePage_ = page.sites;
+    pageKind_ = page.kind;
   } else if (!sites) {
     inSites_ = false;
     sitePage_ = -1;
@@ -193,7 +174,7 @@ void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
 void SitesPageTimer::presented(const Snapshot& snapshot, uint32_t now) {
   if (!pending_ || snapshot.notice.visible || snapshot.manualPage >= 0 ||
       snapshot.targetCount || snapshot.ognCount ||
-      displayPage(snapshot).kind != DisplayPageKind::Sites ||
+      displayPage(snapshot).kind != pageKind_ ||
       displayPage(snapshot).sites != sitePage_) return;
   offset_ += now - started_;
   pending_ = false;

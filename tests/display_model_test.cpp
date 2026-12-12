@@ -157,31 +157,33 @@ static void checkDhvPages() {
   frame.config.widgets.forecast = false;
   frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   frame.config.widgets.slots[0].station = 47800;
+  assert(displayPage(frame).kind == DisplayPageKind::Widgets && displayPage(frame).pages == 1);
   frame.dhv.pages[0] = 2;  // two pages for the first club,
   frame.dhv.pages[1] = 1;  // one for the second
   // Without reception every club page takes its turn in the automatic rotation.
   std::set<uint64_t> keys;
-  for (int step = 0; step < 8; ++step) {
+  for (int step = 0; step < 10; ++step) {
     frame.elapsedMs = step*30000;
     const auto page = displayPage(frame);
-    assert(page.pages == 4 && page.index == step%4);
-    if (step%4 == 0) assert(page.kind == DisplayPageKind::Widgets);
+    assert(page.pages == 5 && page.index == step%5);
+    if (step%5 == 0) assert(page.kind == DisplayPageKind::Widgets);
+    else if (step%5 == 1) assert(page.kind == DisplayPageKind::DhvIntro);
     else {
       int club = -1, sub = -1;
-      assert(page.kind == DisplayPageKind::Dhv && page.dhv == step%4-1);
+      assert(page.kind == DisplayPageKind::Dhv && page.dhv == step%5-2);
       assert(dhvLocate(frame.dhv, page.dhv, club, sub));
-      assert(club == (step%4 == 3 ? 1 : 0) && sub == (step%4 == 2 ? 1 : 0));
+      assert(club == (step%5 == 4 ? 1 : 0) && sub == (step%5 == 3 ? 1 : 0));
     }
     keys.insert(displayPageKey(frame, Layout()));
   }
-  assert(keys.size() == 4);
+  assert(keys.size() == 5);
   frame.config.widgets.clock = true;
-  frame.elapsedMs = 4*30000;
-  assert(displayPage(frame).kind == DisplayPageKind::Clock && displayPage(frame).pages == 5);
+  frame.elapsedMs = 5*30000;
+  assert(displayPage(frame).kind == DisplayPageKind::Clock && displayPage(frame).pages == 6);
   frame.config.widgets.clock = false;
   frame.config.widgets.slots[0].station = 0;
   frame.elapsedMs = 0;
-  assert(displayPage(frame).kind == DisplayPageKind::Dhv && displayPage(frame).pages == 3);
+  assert(displayPage(frame).kind == DisplayPageKind::DhvIntro && displayPage(frame).pages == 4);
 
   // Reception keeps its own rotation: radar and OGN only, never club flights.
   frame.config.widgets.slots[0].station = 47800;
@@ -208,7 +210,7 @@ static void checkDhvPages() {
   navigation.apply(frame, PageButtonAction::AllPages);
   navigation.presented(frame);
   const int pages = displayPage(frame).pages;
-  assert(pages == 7);  // radar, widget, OGN, three club pages, status
+  assert(pages == 8);  // radar, widget, OGN, intro, three club pages, status
   for (const auto action : {PageButtonAction::Next, PageButtonAction::Previous}) {
     int clubPages[3] = {}, others = 0;
     for (int step = 0; step < pages; ++step) {
@@ -257,18 +259,18 @@ static void checkOrderedPages() {
       DisplayPageKind::Radar, DisplayPageKind::Ogn,
       DisplayPageKind::Widgets, DisplayPageKind::Widgets,
       DisplayPageKind::Forecast, DisplayPageKind::Forecast, DisplayPageKind::Clouds,
-      DisplayPageKind::Sites, DisplayPageKind::Sites,
-      DisplayPageKind::Dhv, DisplayPageKind::Dhv,
+      DisplayPageKind::SitesIntro, DisplayPageKind::Sites, DisplayPageKind::Sites,
+      DisplayPageKind::DhvIntro, DisplayPageKind::Dhv, DisplayPageKind::Dhv,
       DisplayPageKind::Clock, DisplayPageKind::Status};
   for (int i = 0; i < int(sizeof(manual)/sizeof(manual[0])); ++i) {
     frame.manualPage = i;
     const auto page = displayPage(frame);
     assert(page.kind == manual[i] && page.pages == int(sizeof(manual)/sizeof(manual[0])));
     if (i == 2 || i == 3) assert(page.slots[0] == i-2);
-    if (i == 9 || i == 10) assert(page.dhv == i-9);
+    if (i == 11 || i == 12) assert(page.dhv == i-11);
   }
   frame.manualPage = -1;
-  for (int i = 2; i < 12; ++i) {
+  for (int i = 2; i < 14; ++i) {
     frame.elapsedMs = uint32_t(i-2)*30000;
     assert(displayPage(frame).kind == manual[i]);
   }
@@ -282,20 +284,21 @@ static void checkSitesPages() {
   frame.dhv.pages[0] = 1;
   frame.config.widgets.clock = true;
   const DisplayPageKind order[] = {DisplayPageKind::Widgets, DisplayPageKind::Forecast,
-                                   DisplayPageKind::Clouds, DisplayPageKind::Sites,
-                                   DisplayPageKind::Sites,
-                                   DisplayPageKind::Dhv, DisplayPageKind::Clock};
-  for (int step = 0; step < 14; ++step) {
+                                   DisplayPageKind::Clouds, DisplayPageKind::SitesIntro,
+                                   DisplayPageKind::Sites, DisplayPageKind::Sites,
+                                   DisplayPageKind::DhvIntro, DisplayPageKind::Dhv, DisplayPageKind::Clock};
+  for (int step = 0; step < 18; ++step) {
     frame.elapsedMs = step*30000;
     const auto page = displayPage(frame);
-    assert(page.pages == 7 && page.kind == order[step%7]);
-    if (step % 7 == 4) assert(page.sites == sitesPageCount(frame.sites));
+    assert(page.pages == 9 && page.kind == order[step%9]);
+    if (step % 9 == 5) assert(page.sites == sitesPageCount(frame.sites));
   }
   // Disabled feature: no sites page anywhere in the rotation.
   frame.sites.enabled = false;
   for (int step = 0; step < 5; ++step) {
     frame.elapsedMs = step*30000;
-    assert(displayPage(frame).pages == 5 && displayPage(frame).kind != DisplayPageKind::Sites);
+    assert(displayPage(frame).pages == 6 && displayPage(frame).kind != DisplayPageKind::Sites &&
+           displayPage(frame).kind != DisplayPageKind::SitesIntro);
   }
   // Without the forecast there are no weather pages; sites moves up like
   // every optional page, directly after the widgets.
@@ -303,7 +306,7 @@ static void checkSitesPages() {
   frame.config.widgets.forecast = false;
   frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   frame.elapsedMs = 30000;
-  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  assert(displayPage(frame).kind == DisplayPageKind::SitesIntro);
 }
 
 static void checkIndependentPages() {
@@ -334,7 +337,7 @@ static void checkIndependentPages() {
         assert(sitePages == sitesPageCount(frame.sites));
         frame.manualPage = -1;
         int autoForecast = 0, autoCloud = 0, autoRose = 0;
-        for (int i = 0; i < forecast + clouds + rose + sitePages; ++i) {
+        for (int i = 0; i < 1 + forecast + clouds + rose + sitePages; ++i) {
           frame.elapsedMs = i * 10000;
           const auto page = displayPage(frame);
           autoForecast += page.kind == DisplayPageKind::Forecast;
@@ -347,47 +350,6 @@ static void checkIndependentPages() {
   }
 }
 
-static void checkSitesIntro() {
-  static_assert(SITES_INTRO_MS == 5000, "The user chose five seconds.");
-  SitesIntroSplash intro;
-  // Not on the sites page: nothing to show.
-  assert(!intro.update(DisplayPageKind::Forecast, false, 1000) && !intro.onPanel());
-  // Entering the page (manual and automatic paging run through the same
-  // update) starts exactly one intro; it stays due until presented.
-  assert(intro.update(DisplayPageKind::Sites, false, 2000));
-  assert(intro.update(DisplayPageKind::Sites, false, 2500));
-  intro.presented(true, 3000);
-  assert(intro.onPanel());
-  // New snapshots keep it without refreshing; 5 s run from the presentation.
-  assert(intro.update(DisplayPageKind::Sites, false, 7999));
-  assert(!intro.update(DisplayPageKind::Sites, false, 8000));
-  assert(intro.onPanel());  // shown until the ordinary page replaces it
-  intro.presented(false, 8100);
-  // Staying on the page never replays the intro.
-  assert(!intro.update(DisplayPageKind::Sites, false, 9000));
-  assert(!intro.update(DisplayPageKind::Sites, false, 1000000));
-  // Leaving and re-entering shows it again.
-  assert(!intro.update(DisplayPageKind::Clock, false, 1100000));
-  assert(intro.update(DisplayPageKind::Sites, false, 1200000));
-  intro.presented(true, 1201000);
-  // Paging away while the intro is visible ends it immediately, without an
-  // extra wait, and the next entry starts over.
-  assert(!intro.update(DisplayPageKind::Dhv, false, 1202000));
-  intro.presented(false, 1202500);
-  assert(intro.update(DisplayPageKind::Sites, false, 1203000));
-  intro.presented(true, 1204000);
-  assert(!intro.update(DisplayPageKind::Sites, false, 1209000));
-  intro.presented(false, 1209100);
-  // A notice keeps its priority: never covered by the intro, and after the
-  // page was already shown there is no replay once the notice clears.
-  assert(!intro.update(DisplayPageKind::Sites, true, 1210000));
-  assert(!intro.update(DisplayPageKind::Sites, false, 1211000));
-  // Entered while a notice was visible: the intro waits for the notice.
-  assert(!intro.update(DisplayPageKind::Clock, false, 1300000));
-  assert(!intro.update(DisplayPageKind::Sites, true, 1301000));
-  assert(intro.update(DisplayPageKind::Sites, false, 1302000));
-}
-
 static void checkSitesPageTimer() {
   Snapshot frame;
   frame.config.enabled = true;
@@ -398,33 +360,54 @@ static void checkSitesPageTimer() {
   frame.sites.enabled = true;
   SitesPageTimer timer;
   timer.update(frame, 3500);
-  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  assert(displayPage(frame).kind == DisplayPageKind::SitesIntro);
   timer.update(frame, 9000);
-  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  assert(displayPage(frame).kind == DisplayPageKind::SitesIntro);
   timer.update(frame, 20000);  // slow e-paper refresh must not skip the page
-  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  assert(displayPage(frame).kind == DisplayPageKind::SitesIntro);
   timer.presented(frame, 22000);
   timer.update(frame, 31999);
-  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  assert(displayPage(frame).kind == DisplayPageKind::SitesIntro);
   timer.update(frame, 32000);
   assert(displayPage(frame).kind == DisplayPageKind::Sites &&
-         displayPage(frame).sites == sitesPageCount(frame.sites));
+         displayPage(frame).sites == 0);
   timer.presented(frame, 33000);
   timer.update(frame, 42999);
   assert(displayPage(frame).kind == DisplayPageKind::Sites);
   timer.update(frame, 43000);
+  assert(displayPage(frame).kind == DisplayPageKind::Sites &&
+         displayPage(frame).sites == sitesPageCount(frame.sites));
+  timer.presented(frame, 44000);
+  timer.update(frame, 54000);
   assert(displayPage(frame).kind == DisplayPageKind::Clock);
 
   // An incoming reception or a manual page always interrupts the hold.
-  timer.update(frame, 53000);
-  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  timer.update(frame, 64000);
+  assert(displayPage(frame).kind == DisplayPageKind::SitesIntro);
   frame.targetCount = 1;
-  timer.update(frame, 54000);
+  timer.update(frame, 65000);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
   frame.targetCount = 0;
   frame.manualPage = 0;
-  timer.update(frame, 55000);
+  timer.update(frame, 66000);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
+
+  Snapshot dhv;
+  dhv.config.enabled = true;
+  dhv.config.widgets.forecast = false;
+  dhv.config.widgets.hiddenPages |= HIDE_CLOUDS;
+  dhv.config.widgets.intervalSeconds = 10;
+  dhv.dhv.pages[0] = 1;
+  SitesPageTimer dhvTimer;
+  dhvTimer.update(dhv, 0);
+  assert(displayPage(dhv).kind == DisplayPageKind::DhvIntro);
+  dhvTimer.update(dhv, 20000);
+  assert(displayPage(dhv).kind == DisplayPageKind::DhvIntro);
+  dhvTimer.presented(dhv, 21000);
+  dhvTimer.update(dhv, 30999);
+  assert(displayPage(dhv).kind == DisplayPageKind::DhvIntro);
+  dhvTimer.update(dhv, 31000);
+  assert(displayPage(dhv).kind == DisplayPageKind::Dhv);
 
   Snapshot multi;
   multi.config.enabled = true;
@@ -437,17 +420,17 @@ static void checkSitesPageTimer() {
   for (int i = 0; i < 5; ++i) multi.sites.days[0].rows[i].slots = 1;
   SitesPageTimer multiTimer;
   multiTimer.update(multi, 0);
-  assert(displayPage(multi).sites == 0);
+  assert(displayPage(multi).kind == DisplayPageKind::SitesIntro);
   multiTimer.presented(multi, 1000);
   multiTimer.update(multi, 11000);
-  assert(displayPage(multi).sites == 1);
+  assert(displayPage(multi).kind == DisplayPageKind::Sites && displayPage(multi).sites == 0);
   multiTimer.update(multi, 30000);  // second page is held until presented too
-  assert(displayPage(multi).sites == 1);
+  assert(displayPage(multi).kind == DisplayPageKind::Sites && displayPage(multi).sites == 0);
   multiTimer.presented(multi, 31000);
   multiTimer.update(multi, 40999);
-  assert(displayPage(multi).sites == 1);
+  assert(displayPage(multi).sites == 0);
   multiTimer.update(multi, 41000);
-  assert(displayPage(multi).sites == 2);
+  assert(displayPage(multi).sites == 1);
 
   // Changing the page plan during the intro must not freeze rotation.
   for (int scenario = 0; scenario < 3; ++scenario) {
@@ -460,7 +443,7 @@ static void checkSitesPageTimer() {
     changed.sites.enabled = true;
     SitesPageTimer clock;
     clock.update(changed, 1000);
-    assert(displayPage(changed).kind == DisplayPageKind::Sites);
+    assert(displayPage(changed).kind == DisplayPageKind::SitesIntro);
     if (scenario == 0) {
       changed.sites.enabled = false;
       changed.config.widgets.slots[0].station = 123;
@@ -473,7 +456,7 @@ static void checkSitesPageTimer() {
       changed.config.widgets.intervalSeconds = 15;
     }
     clock.update(changed, 3000);
-    assert(displayPage(changed).kind != DisplayPageKind::Sites);
+    assert(displayPage(changed).kind != DisplayPageKind::SitesIntro);
     const auto first = displayPage(changed);
     clock.update(changed, 19000);
     assert(displayPage(changed).kind != first.kind ||
@@ -487,7 +470,6 @@ int main() {
   checkOrderedPages();
   checkSitesPages();
   checkIndependentPages();
-  checkSitesIntro();
   checkSitesPageTimer();
   {
     Snapshot frame;

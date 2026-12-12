@@ -294,7 +294,7 @@ static void checkDhvPages(const char* examples) {
   // Twelve flights of one day: six on each of the two pages, each with all its columns.
   Pixels pages[2];
   for (int page = 0; page < 2; ++page) {
-    frame.elapsedMs = page*30000;
+    frame.elapsedMs = (page+1)*30000;
     assert(flat::displayPage(frame).kind == flat::DisplayPageKind::Dhv);
     pages[page] = image(frame);
     assert(rows(pages[page]) == 6);
@@ -322,7 +322,7 @@ static void checkDhvPages(const char* examples) {
   assert(pages[0] != pages[1]);
   assert(flat::displayFrameSignature(pages[0].data(), frame) !=
          flat::displayFrameSignature(pages[1].data(), frame));
-  frame.elapsedMs = 0;
+  frame.elapsedMs = 30000;
   checkBackground(frame);
   // A day with more than twelve flights says that these are its best twelve.
   list.truncated = true;
@@ -332,13 +332,13 @@ static void checkDhvPages(const char* examples) {
   list.truncated = false;
   // Seven flights: the second page holds the seventh alone, and no older flight.
   // A list that shrank after the snapshot was taken shows its last page, not garbage.
-  frame.elapsedMs = 30000;
+  frame.elapsedMs = 60000;
   list.shown = list.latest = 7;
   assert(rows(image(frame)) == 1);
   list.shown = list.latest = 3;
   assert(rows(image(frame)) == 3);
   list.shown = list.latest = 12;
-  frame.elapsedMs = 0;
+  frame.elapsedMs = 30000;
 
   // Missing values and the longest names stay inside their columns.
   flat::DhvFlight& sparse = list.flights[0];
@@ -376,7 +376,7 @@ static void checkDhvPages(const char* examples) {
   view.data = &older;
   frame.dhv.pages[0] = 1;
   const Pixels topped = image(frame);
-  assert(rows(topped) == 6 && flat::displayPage(frame).pages == 1);
+  assert(rows(topped) == 6 && flat::displayPage(frame).pages == 2);
   const int ranks[] = {1, 1, 2, 3, 1, 2};
   for (int row = 0; row < 6; ++row) {
     assert(numbered(topped, row, ranks[row]));
@@ -414,9 +414,9 @@ static void checkDhvPages(const char* examples) {
     assert(output.good());
   }
   assert(!sameArea(firstOfTwo, topped, 480, 84, 316, 18));
-  frame.elapsedMs = 30000;
+  frame.elapsedMs = 60000;
   assert(flat::displayPage(frame).dhv == 1 && !sameArea(image(frame), firstOfTwo, 480, 84, 316, 18));
-  frame.elapsedMs = 0;
+  frame.elapsedMs = 30000;
   frame.dhv.pages[1] = 0;
 
   // Stale data keeps its date and shows the failure in an inverted bar.

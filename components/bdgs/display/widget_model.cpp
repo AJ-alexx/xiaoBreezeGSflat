@@ -66,29 +66,37 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
       config.forecastView == ForecastView::Alternating ? 2 : 1;
   const int weatherPages = forecastPages + ((config.hiddenPages & HIDE_CLOUDS) ? 0 : 1);
   const int ognPages = ognCount ? 1 : 0;
+  const int sitesIntro = sitesPages ? 1 : 0;
+  const int dhvIntro = dhvPages ? 1 : 0;
   // The launch-sites page follows the weather pages (forecast, then cloud
   // layers); with the forecast disabled it simply moves up like every other
   // optional page.
   const int sitesFirst = widgetPages + weatherPages;
-  const int ognFirst = sitesFirst + sitesPages;
+  const int ognFirst = sitesFirst + sitesIntro + sitesPages;
   const int dhvFirst = ognFirst + ognPages;
-  page.pages = std::max(1, dhvFirst + dhvPages + (config.clock ? 1 : 0));
+  page.pages = std::max(1, dhvFirst + dhvIntro + dhvPages + (config.clock ? 1 : 0));
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
   if (page.index < widgetPages) {
     page.kind = DisplayPageKind::Widgets;
     for (int i = page.index*size; i < std::min(count, (page.index+1)*size); ++i)
       page.slots[page.count++] = eligible[i];
-  } else if (page.index == dhvFirst+dhvPages && config.clock) {
+  } else if (page.index == dhvFirst+dhvIntro+dhvPages && config.clock) {
     page.kind = DisplayPageKind::Clock;
   } else if (page.index >= dhvFirst && dhvPages) {
-    page.kind = DisplayPageKind::Dhv;
-    page.dhv = page.index-dhvFirst;
+    if (page.index == dhvFirst) page.kind = DisplayPageKind::DhvIntro;
+    else {
+      page.kind = DisplayPageKind::Dhv;
+      page.dhv = page.index-dhvFirst-1;
+    }
   } else if (page.index >= ognFirst && ognCount) {
     page.kind = DisplayPageKind::Ogn;
   } else if (page.index >= sitesFirst && sitesPages) {
-    page.kind = DisplayPageKind::Sites;
-    page.sites = page.index-sitesFirst;
+    if (page.index == sitesFirst) page.kind = DisplayPageKind::SitesIntro;
+    else {
+      page.kind = DisplayPageKind::Sites;
+      page.sites = page.index-sitesFirst-1;
+    }
   } else if (weatherPages) {
     const int index = page.index-widgetPages;
     if (index < forecastPages) {

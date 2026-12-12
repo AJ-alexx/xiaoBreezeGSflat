@@ -228,12 +228,14 @@ static_assert(sizeof(kAdvertisingImage) == 48000,
 #include "launch_sites_intro_image.inc"
 static_assert(sizeof(kLaunchSitesIntroImage) == 48000,
               "Launch-sites intro must cover the full 800x480 framebuffer.");
-// Alternative intro when TODAY was fully assessed against the configured
-// limits and no watched site matches any of its three hours: a pilot sitting
-// it out. Missing or invalid weather data never selects this image.
+// Alternative when no site is displayed for today, including missing data.
+// This is not a verdict on actual flying conditions.
 #include "launch_sites_nomatch_image.inc"
 static_assert(sizeof(kLaunchSitesNoMatchImage) == 48000,
               "Launch-sites no-match intro must cover the full 800x480 framebuffer.");
+#include "dhv_xc_intro_image.inc"
+static_assert(sizeof(kDhvXcIntroImage) == 48000,
+              "DHV-XC intro must cover the full 800x480 framebuffer.");
 
 static uint32_t advertisingIntervalMs(const flat::Snapshot& frame) {
   return std::max(10u, unsigned(frame.config.widgets.intervalSeconds)) * 1000u;
@@ -261,8 +263,9 @@ static void runPanel(void*) {
   flat::DisplayBackgroundState background;
   flat::PageNavigation navigation;
   flat::AdvertisingSplash advertising;
-  flat::SitesIntroSplash sitesIntro;
   flat::SitesPageTimer sitesTimer;
+  flat::DisplayPageKind imageOnPanel = flat::DisplayPageKind::Empty;
+  bool noMatchOnPanel = false;
   flat::ReceptionHeader lastHeader;
   uint64_t lastSignature = 0;
   uint32_t noticeRevision = 0;
@@ -282,14 +285,12 @@ static void runPanel(void*) {
   for (;;) {
     displayTick();
     if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) {
-      // The splash or intro interval can end between snapshots; redraw the
+      // The splash interval can end between snapshots; redraw the
       // last ordinary frame then instead of waiting for the next publish.
       if (faulted || !frame.config.enabled) continue;
       const bool advertisingEnded = advertising.onPanel() &&
           !advertising.update(millis(), advertisingIntervalMs(frame));
-      const bool introEnded = sitesIntro.onPanel() &&
-          !sitesIntro.update(flat::displayPage(frame).kind, frame.notice.visible, millis());
-      if (!advertisingEnded && !introEnded) continue;
+      if (!advertisingEnded) continue;
     }
     if (!frame.config.enabled) {
       mapsRequest(frame);
@@ -304,8 +305,8 @@ static void runPanel(void*) {
       clockShown = false;
       background = flat::DisplayBackgroundState();
       advertising = flat::AdvertisingSplash();
-      sitesIntro = flat::SitesIntroSplash();
       sitesTimer = flat::SitesPageTimer();
+      imageOnPanel = flat::DisplayPageKind::Empty;
       setPanelState(PanelState::Off);
       continue;
     }
@@ -358,6 +359,7 @@ static void runPanel(void*) {
         continue;
       }
       advertising.presented(true, millis());
+      imageOnPanel = flat::DisplayPageKind::Empty;
       navigation.presented(frame);
       // The panel no longer shows a tracked page; force a clean full redraw
       // of the ordinary view once the splash interval ends.
@@ -368,9 +370,13 @@ static void runPanel(void*) {
       setPanelState(PanelState::Ready);
       continue;
     }
-    if (sitesIntro.update(flat::displayPage(frame).kind, frame.notice.visible, now)) {
-      if (sitesIntro.onPanel()) {
-        // The unchanged intro stays as presented; no refresh per snapshot.
+    const auto pageKind = flat::displayPage(frame).kind;
+    if (!frame.notice.visible && (pageKind == flat::DisplayPageKind::SitesIntro ||
+                                  pageKind == flat::DisplayPageKind::DhvIntro)) {
+      const bool noMatch = pageKind == flat::DisplayPageKind::SitesIntro &&
+          flat::sitesTodayAssessedNoMatch(frame.sites);
+      if (imageOnPanel == pageKind && noMatchOnPanel == noMatch) {
+        sitesTimer.presented(frame, millis());
         navigation.presented(frame);
         continue;
       }
@@ -380,9 +386,9 @@ static void runPanel(void*) {
       if (!initialized) initialized = flat_epaper_init();
       bool shown = initialized;
       if (shown) {
-        // The image follows today's displayed matches, not a flight verdict.
-        memcpy(pixels, flat::sitesTodayAssessedNoMatch(frame.sites) ?
-                   kLaunchSitesNoMatchImage : kLaunchSitesIntroImage, 48000);
+        const uint8_t* image = pageKind == flat::DisplayPageKind::DhvIntro ?
+            kDhvXcIntroImage : (noMatch ? kLaunchSitesNoMatchImage : kLaunchSitesIntroImage);
+        memcpy(pixels, image, 48000);
         shown = flat_epaper_present(pixels, true);
       }
       esp_pm_lock_release(awake);
@@ -392,10 +398,11 @@ static void runPanel(void*) {
         setPanelState(PanelState::Error);
         continue;
       }
-      sitesIntro.presented(true, millis());
+      imageOnPanel = pageKind;
+      noMatchOnPanel = noMatch;
+      sitesTimer.presented(frame, millis());
       navigation.presented(frame);
-      // The panel no longer shows a tracked page; force a clean full redraw
-      // of the launch-sites page once the intro ends.
+      advertising.presented(false, millis());
       background = flat::DisplayBackgroundState();
       lastSignature = 0;
       noticeShown = false;
@@ -453,13 +460,10 @@ static void runPanel(void*) {
     } else {
       background.presented(frame.config.background, currentPage, nextDarkBackground,
                            fullRefresh, millis());
-      if (sitesIntro.onPanel() && !frame.notice.visible &&
-          flat::displayPage(frame).kind == flat::DisplayPageKind::Sites)
-        logSitesMemory("page");
+      imageOnPanel = flat::DisplayPageKind::Empty;
       sitesTimer.presented(frame, millis());
       navigation.presented(frame);
       advertising.presented(false, millis());
-      sitesIntro.presented(false, millis());
       noticeShown = frame.notice.visible;
       clockShown = clockVisible;
       clockMinute = minute;

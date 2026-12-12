@@ -208,26 +208,7 @@ class AdvertisingSplash {
   uint32_t presentedAt_ = 0;
 };
 
-// Full-screen photo intro when the "Windprognose & Fluggelände" page is
-// entered, by manual paging and by the automatic rotation alike: one panel
-// refresh, then the ordinary page after SITES_INTRO_MS measured from the
-// successful presentation. Leaving the page ends it at once, and it does not
-// replay while the page stays the shown one (new snapshots, notices).
-constexpr uint32_t SITES_INTRO_MS = 5000;
-class SitesIntroSplash {
- public:
-  // kind is the page about to be rendered; overlay = a notice currently
-  // replaces the ordinary page content, so the intro must not cover it.
-  bool update(DisplayPageKind kind, bool overlay, uint32_t now);
-  bool onPanel() const { return onPanel_; }
-  void presented(bool intro, uint32_t now);
- private:
-  bool active_ = false, onPanel_ = false, entered_ = false;
-  uint32_t presentedAt_ = 0;
-};
-
-// Give the ordinary automatic sites page a full interval after its intro and
-// panel refresh, without delaying manual paging or reception pages.
+// Give sites and intro pages a full interval after the panel refresh.
 class SitesPageTimer {
  public:
   void update(Snapshot& snapshot, uint32_t now);
@@ -235,6 +216,7 @@ class SitesPageTimer {
  private:
   uint32_t offset_ = 0, started_ = 0, heldElapsed_ = 0;
   int sitePage_ = -1;
+  DisplayPageKind pageKind_ = DisplayPageKind::Empty;
   bool pending_ = false, inSites_ = false;
 };
 

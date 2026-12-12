@@ -826,8 +826,9 @@ Die Zahl fehlender oder unvollstaendiger Ortsprognosen steht im Kopf.
 Die Speicherschwelle ist keine Reservierung und garantiert keinen
 ueberlastungsfreien Betrieb.
 
-Beim Aufruf der Seite - automatisch wie von Hand - zeigt das Display zuerst
-**fuenf Sekunden lang ein Startbild**, danach die eigentliche Seite. Welches
+Vor der Wetterberichtseite liegt eine **eigene Bildseite**, automatisch wie
+von Hand erreichbar. In der Automatik gilt das eingestellte Seitenintervall
+auch fuer diese Bildseite. Welches
 Bild erscheint, entscheidet **ausschliesslich der heutige Tag**: Passt heute
 zu irgendeiner der drei Stunden ein beobachtetes Gelaende, kommt das Foto
 eines startenden Piloten; ohne angezeigten Treffer heute sitzt stattdessen ein
@@ -835,12 +836,10 @@ Pilot mit Gleitschirmrucksack am Startplatz.
 Das Sitz-Bild erscheint auch, wenn heute wegen fehlender Daten kein
 Gelaende angezeigt wird; mit `*` markierte Treffer aus aelteren Ortsprognosen
 zaehlen wie andere Treffer. Das Bild ist **keine Flugwetterbewertung**.
-Morgen und uebermorgen beeinflussen die Bildwahl nicht. Das
-Startbild kommt nur beim Betreten des Bereichs, nicht bei jeder
-Datenaktualisierung. ntfy-Nachrichten und das Werbebild behalten ihren
-Vorrang; Tastenklicks waehrend des Startbilds gehen nicht verloren. In der
-Automatik beginnt das eingestellte Seitenintervall erst, wenn die eigentliche
-Dreitagesansicht nach dem Startbild auf dem Display angekommen ist.
+Morgen und uebermorgen beeinflussen die Bildwahl nicht. ntfy-Nachrichten und
+das Werbebild behalten ihren Vorrang; per Taste kann normal weiter- oder
+zurueckgeblaettert werden. Auch vor den DHV-XC-Ansichten liegt eine eigene
+Bildseite mit Streckenfliegern.
 
 Die Seite ist wie ein Wetterbericht aufgebaut: **drei Tagesspalten**
 (HEUTE links, MORGEN mittig, UEBERMORGEN rechts, jeweils mit Wochentag und
