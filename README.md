@@ -99,9 +99,14 @@ nicht vor.
 Seitenarten und die Seitenwahl (automatisch und per Taster; 1536
 Schalterkombinationen ohne Empfang rechnerisch durchgespielt, ohne Befund),
 Wetter-, Gelaende-, Widget-, Karten- und DHV-Abrufe samt Sperren und
-Pufferlebensdauer sowie die Uebergabe an die Netzwerk-Task. Die Hosttests fuer
-Displaymodell, Rendering, Gelaende, Wetter, Karten, DHV und ntfy liefen
-zusaetzlich mit AddressSanitizer/UBSan ohne Befund. Behoben wurden ausserdem
+Pufferlebensdauer sowie die Uebergabe an die Netzwerk-Task. Mit aktivem
+AddressSanitizer/UBSan liefen nur die Hosttests fuer Displaymodell und
+Rendering, und zwar am Stand flat.38 vor den Aenderungen dieser Version, ohne
+Befund. Die Tests fuer Gelaende, Wetter, Karten, DHV und ntfy wurden dabei
+ohne Sanitizer ausgefuehrt; der geaenderte flat.39-Code ist nicht mit
+Sanitizer geprueft. (Korrektur: Eine fruehere Fassung dieses Absatzes und die
+Commit-Nachricht von `b107a7f` nannten faelschlich alle sieben Testgruppen.)
+Behoben wurden ausserdem
 zwei seit flat.37 fehlschlagende, veraltete Tests (OGN-Seitenwahl,
 Display-Webformular) und eine Neuberechnung der Gelaendeansicht bei jedem
 Snapshot, die mit angezeigten aelteren Prognosen entstanden waere.
