@@ -187,6 +187,8 @@ struct SitesView {
   bool forecastAvailable = false, forecastStale = false;
   int64_t forecastFetchedAt = 0;
   SitesDay days[3];
+  uint16_t roseCount = 0;
+  SiteRow rose[SITES_MAX_ACTIVE];  // selected slopes, independent of forecast eligibility
 };
 
 // In-place resets: SitesView and UserSitesDb are tens of kilobytes; a value
@@ -249,6 +251,12 @@ void sitesPagePosition(const SitesView& view, int page, int& day, int& part);
 // The sitting image means no site is currently displayed for today; it is
 // not a verdict that flying conditions are bad.
 bool sitesTodayAssessedNoMatch(const SitesView& view);
+
+constexpr int SITES_ROSE_SLOTS = 8;
+int sitesRoseOctant(uint16_t directions);
+int sitesRoseDirectionalPages(const SitesView& view);
+int sitesRosePageCount(const SitesView& view);
+int sitesRoseRowIndex(const SitesView& view, int page, int slot);
 
 // UTF-8 safe bounded copy (never cuts inside a multi-byte sequence).
 void siteCopyName(char* output, size_t capacity, const char* name);

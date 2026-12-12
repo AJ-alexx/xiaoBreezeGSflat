@@ -465,7 +465,8 @@ static void checkSitesRender(const char* examples) {
     const int pages = flat::displayPage(frame).pages;
     for (int i = 0; i < pages && sitesCount < 8; ++i) {
       frame.manualPage = i;
-      if (flat::displayPage(frame).kind == flat::DisplayPageKind::Sites)
+      const auto page = flat::displayPage(frame);
+      if (page.kind == flat::DisplayPageKind::Sites && page.sites < flat::sitesPageCount(view))
         sitesIdx[sitesCount++] = i;
     }
     assert(sitesCount > 0);
@@ -788,10 +789,48 @@ static void checkSitesRender(const char* examples) {
   }
 }
 
+static void checkRoseRender(const char* examples) {
+  flat::Snapshot frame;
+  frame.config.widgets.forecast = false;
+  frame.sites.enabled = true;
+  frame.sites.stationValid = true;
+  frame.sites.roseCount = 3;
+  frame.sites.rose[0] = {"Nordkante", 24, 0xC001, flat::SITE_SLOPE, false, 0};
+  frame.sites.rose[1] = {"Sonnenhang", 21, 0x0004, flat::SITE_SLOPE, false, 0};
+  frame.sites.rose[2] = {"Ohne Richtung", 12, 0, flat::SITE_SLOPE, false, 0};
+  frame.manualPage = 0;
+  const int pages = flat::displayPage(frame).pages;
+  int rose = -1;
+  for (int i = 0; i < pages; ++i) {
+    frame.manualPage = i;
+    const auto page = flat::displayPage(frame);
+    if (page.kind == flat::DisplayPageKind::Sites &&
+        page.sites == flat::sitesPageCount(frame.sites)) { rose = i; break; }
+  }
+  assert(rose >= 0);
+  const Pixels first = image(frame);
+  frame.sites.rose[0].directions = 0x0001;
+  assert(image(frame) != first);
+  frame.sites.rose[0].directions = 0xC001;
+  frame.sites.rose[0].km = 12;
+  assert(image(frame) != first);
+  frame.sites.rose[0].km = 24;
+  frame.manualPage = rose + 1;
+  assert(flat::displayPage(frame).sites == flat::sitesPageCount(frame.sites) + 1);
+  assert(image(frame) != first);
+  if (examples) {
+    std::ofstream output(std::string(examples) + "/windrose.pbm", std::ios::binary);
+    output << "P4\n800 480\n";
+    for (uint8_t byte : first) output.put(static_cast<char>(~byte));
+    assert(output.good());
+  }
+}
+
 int main(int argc, char** argv) {
   checkRefreshSignature();
   checkDhvPages(argc > 1 ? argv[1] : nullptr);
   checkSitesRender(argc > 1 ? argv[1] : nullptr);
+  checkRoseRender(argc > 1 ? argv[1] : nullptr);
   checkPageBackground();
   checkReceptionHeaders();
   {

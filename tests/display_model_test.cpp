@@ -281,11 +281,13 @@ static void checkSitesPages() {
   frame.config.widgets.clock = true;
   const DisplayPageKind order[] = {DisplayPageKind::Widgets, DisplayPageKind::Forecast,
                                    DisplayPageKind::Clouds, DisplayPageKind::Sites,
+                                   DisplayPageKind::Sites,
                                    DisplayPageKind::Dhv, DisplayPageKind::Clock};
-  for (int step = 0; step < 12; ++step) {
+  for (int step = 0; step < 14; ++step) {
     frame.elapsedMs = step*30000;
     const auto page = displayPage(frame);
-    assert(page.pages == 6 && page.kind == order[step%6]);
+    assert(page.pages == 7 && page.kind == order[step%7]);
+    if (step % 7 == 4) assert(page.sites == sitesPageCount(frame.sites));
   }
   // Disabled feature: no sites page anywhere in the rotation.
   frame.sites.enabled = false;

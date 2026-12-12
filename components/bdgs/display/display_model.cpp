@@ -102,7 +102,8 @@ static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   const int ogn = manualOgnPage(snapshot) ? 1 : 0;
   const int dhv = dhvPageCount(snapshot.dhv);
-  const int sites = snapshot.sites.enabled ? sitesPageCount(snapshot.sites) : 0;
+  const int sites = snapshot.sites.enabled
+      ? sitesPageCount(snapshot.sites) + sitesRosePageCount(snapshot.sites) : 0;
   WidgetPage page = widgetPage(config, 0, 0, 0, dhv, sites);
   const int contentPages = page.kind == DisplayPageKind::Empty ? 0 : page.pages;
   const int pages = contentPages+ogn+2;
@@ -133,7 +134,8 @@ static WidgetPage receptionDisplayPage(const Snapshot& snapshot, uint32_t elapse
                                      snapshot.widgetClock ? snapshot.widgetElapsedMs :
                                          snapshot.elapsedMs, 0,
                                      dhvPageCount(snapshot.dhv),
-                                     snapshot.sites.enabled ? sitesPageCount(snapshot.sites) : 0);
+                                     snapshot.sites.enabled
+                                         ? sitesPageCount(snapshot.sites) + sitesRosePageCount(snapshot.sites) : 0);
   const uint32_t interval = std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
   page.kind = page.index < radar ? DisplayPageKind::Radar : DisplayPageKind::Ogn;

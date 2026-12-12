@@ -196,6 +196,9 @@ void testCompute() {
   sitesCompute(view, s, true, LAT, LON, f);
   assert(view.enabled && view.stationValid && view.limitsConfigured);
   assert(view.watched == 5);
+  assert(view.roseCount == 3);
+  assert(!strcmp(view.rose[0].name, "Alpha"));
+  assert(view.rose[2].favorite && !strcmp(view.rose[2].name, "Charlie"));
   assert(view.unknownDirection == 1);  // Delta has no source directions
   assert(strcmp(view.days[0].date, "2024-05-01") == 0);
 
@@ -225,6 +228,7 @@ void testCompute() {
       assert(view.days[day].rows[i].kind == SITE_SLOPE);
   s.hiddenKinds = SITE_HIDE_SLOPE;
   sitesCompute(view, s, true, LAT, LON, f);
+  assert(view.roseCount == 3);
   assert(view.days[0].matched == 1 && view.days[1].matched == 1);
   assert(view.days[0].rows[0].kind == SITE_TOWING && view.days[0].rows[0].favorite);
   s.hiddenKinds = SITE_HIDE_SLOPE | SITE_HIDE_TOWING;
@@ -290,6 +294,34 @@ void testCompute() {
   assert(view.days[0].matched == 8);
   assert(view.days[0].rowCount == 8);
   assert(strcmp(view.days[0].rows[0].name, "R1") == 0);  // nearest of the batch
+}
+
+void testRosePages() {
+  SitesView view;
+  view.stationValid = true;
+  assert(sitesRosePageCount(view) == 1);
+  view.roseCount = 5;
+  view.rose[0].directions = 0x0001;
+  view.rose[1].directions = 0x8000;
+  view.rose[2].directions = 0x0004;
+  view.rose[3].directions = 0;
+  view.rose[4].directions = 0x0001;
+  assert(sitesRoseDirectionalPages(view) == 3);
+  assert(sitesRosePageCount(view) == 4);
+  assert(sitesRoseRowIndex(view, 0, 0) == 0);
+  assert(sitesRoseRowIndex(view, 1, 0) == 1);
+  assert(sitesRoseRowIndex(view, 2, 0) == 4);
+  assert(sitesRoseRowIndex(view, 0, 1) == 2);
+  assert(sitesRoseRowIndex(view, 1, 1) == -1);
+  assert(sitesRoseRowIndex(view, 3, 0) == 3);
+  assert(sitesRoseRowIndex(view, 3, 1) == -1);
+  assert(sitesRoseOctant(0xC001) == 0);
+  assert(sitesRoseOctant(0xFFFF) == 0);
+  view.roseCount = SITES_MAX_ACTIVE;
+  for (int i = 0; i < SITES_MAX_ACTIVE; ++i) view.rose[i].directions = 0x0001;
+  assert(sitesRosePageCount(view) == SITES_MAX_ACTIVE);
+  for (int i = 0; i < SITES_MAX_ACTIVE; ++i)
+    assert(sitesRoseRowIndex(view, i, 0) == i);
 }
 
 void testFingerprint() {
@@ -452,6 +484,7 @@ int main() {
   testSlotState();
   testActive();
   testCompute();
+  testRosePages();
   testFingerprint();
   testPages();
   testLocalForecasts();
