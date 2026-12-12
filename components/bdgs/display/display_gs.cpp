@@ -117,6 +117,22 @@ static PanelState panelState = PanelState::Starting;
 // of internal RAM, written per published snapshot under panelStatusMux.
 static uint8_t ognShownCount = 0;
 static uint8_t ognEnabledCount = 0;
+
+bool displayTrackingActive() {
+  portENTER_CRITICAL(&panelStatusMux);
+  const bool ognActive = ognShownCount != 0;
+  portEXIT_CRITICAL(&panelStatusMux);
+  if (ognActive) return true;
+  const uint32_t now = millis();
+  bool active = false;
+  store_lock();
+  for (int i = 0; i < MAX_DEVICES && !active; ++i) {
+    const trackingData& target = trackingStore[i];
+    active = flat::targetFresh(target.received, target.receivedMs, now);
+  }
+  store_unlock();
+  return active;
+}
 static uint32_t panelConfigRevision = 1;
 static uint32_t publishedRevision = 0;
 static constexpr gpio_num_t PAGE_BUTTON_PIN = GPIO_NUM_3;

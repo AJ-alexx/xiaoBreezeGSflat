@@ -8,6 +8,12 @@ gemeldeten Flugtages nach XC-Punkten. Sind es weniger, bleiben Zeilen leer;
 ältere Tage werden nicht beigemischt. Datum, Abrufstand und Fehler erscheinen
 auf der Seite. Der Abruf erfolgt wie bei den Vereinen alle 30 Minuten.
 Die allgemeine Anfrage ist am tatsächlichen DHV-Dienst noch nicht bestätigt.
+Der allgemeine Abruf wartet bei aktiven Trackingzielen oder knappem internem
+RAM und wird bei neuem Verkehr während des Abrufs an den Prüfpunkten
+abgebrochen. Ein vorhandener älterer Stand bleibt mit Warnung sichtbar.
+Das schützt nicht gegen jede Lastspitze; der Betrieb unter realer Funk- und
+OGN-Last muss am Gerät geprüft werden. Die bestehenden Vereinsabrufe sind
+von dieser zusätzlichen Aufschieberegel nicht betroffen.
 
 **Der Nutzer hat den Abruf mit der richtigen Vereins-ID am Geraet als
 funktionierend bestaetigt.** flat.21 meldete dort noch

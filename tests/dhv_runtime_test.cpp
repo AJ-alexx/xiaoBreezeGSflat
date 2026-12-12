@@ -30,6 +30,7 @@ using SemaphoreHandle_t = int*;
 static int semaphore = 0, lockDepth = 0, cleanups = 0, receiveTicks = 0, delays = 0, redirections = 0;
 static bool wifiConnected = true, otaUploadInProgress = false, otaBusy = false, displayOn = true;
 static bool runNetwork = true, takeMutex = true;
+static bool trackingActive = false, heapLow = false;
 static int failAllocation = -1, allocationCount = 0;
 static uint32_t clockMs = 1000;
 static int64_t clockUs = 0, readUs = 0;
@@ -52,6 +53,8 @@ static int xSemaphoreTake(SemaphoreHandle_t handle, int) {
 static void xSemaphoreGive(SemaphoreHandle_t handle) { assert(handle && --lockDepth == 0); }
 static bool ota_gs_busy() { return otaBusy; }
 static bool displayIsEnabled() { return displayOn; }
+static bool displayTrackingActive() { return trackingActive; }
+static bool bd_ws_heap_low() { return heapLow; }
 static void bd_net_receive_tick() { ++receiveTicks; }
 static bool bd_net_call(void (*fn)(void*), void* context, uint32_t timeout) {
   assert(timeout == 250 && lockDepth == 0);  // never wait for the network with the lock held
@@ -615,6 +618,21 @@ int main() {
   reboot(true);
   assert(nvs.empty() && setting("dhvClub1").empty());
 
+  // General requests wait without opening HTTPS while tracking or heap is busy.
+  const size_t beforeGeneral = requested.size();
+  trackingActive = true;
+  dhvGeneralTick();
+  assert(requested.size() == beforeGeneral);
+  shown = locked();
+  assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "Tracking / RAM"));
+  dhvUnlock();
+  trackingActive = false;
+  heapLow = true;
+  clockMs += flat::DHV_BUSY_MS;
+  dhvGeneralTick();
+  assert(requested.size() == beforeGeneral);
+  heapLow = false;
+  clockMs += flat::DHV_BUSY_MS;
   // The unfiltered page accepts different clubs and never fills up with older days.
   answers.push_back(list(flights("2026-07-22", 1, 20000, 50, "A") + "," +
                          flights("2026-07-22", 1, 20001, 40, "B") + "," +
@@ -638,8 +656,19 @@ int main() {
   assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[5].id == 21005);
   dhvUnlock();
 
-  // An incorrectly ordered large result is rejected; the old list is marked stale.
+  // Traffic arriving during a request interrupts it without replacing the cache.
   clockMs += flat::DHV_REFRESH_MS;
+  answers.push_back(list(flights("2026-07-24", 13, 23000, 100), 13));
+  duringDownload = []() { trackingActive = true; };
+  dhvGeneralTick();
+  shown = locked();
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[0].id == 21000);
+  assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "Tracking / RAM"));
+  dhvUnlock();
+  trackingActive = false;
+
+  // An incorrectly ordered large result is rejected; the old list is marked stale.
+  clockMs += flat::DHV_BUSY_MS;
   answers.push_back(list(flights("2026-07-24", 7, 22000, 50) + "," +
                          flights("2026-07-24", 6, 22100, 100), 13));
   dhvGeneralTick();

@@ -29,6 +29,7 @@ extern volatile bool otaUploadInProgress;
 bool ota_gs_busy();
 bool bd_net_call(void (*fn)(void*), void* arg, uint32_t startTimeoutMs);
 void bd_net_receive_tick();
+bool bd_ws_heap_low();
 
 namespace {
 static_assert(sizeof(flat::DhvConfig) == 128, "Keep the stored DHV-XC settings layout.");
@@ -97,7 +98,13 @@ const char* statusMeaning(int http) {
       http >= 500 ? "Serverfehler" : "unerwartete Antwort";
 }
 
-bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, size_t size) {
+bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, size_t size,
+              bool general, bool& deferred) {
+  if (general && (displayTrackingActive() || bd_ws_heap_low())) {
+    deferred = true;
+    snprintf(error, size, "DHV-XC wartet: Tracking / RAM hat Vorrang");
+    return false;
+  }
   esp_http_client_config_t options = {};
   options.url = url;
   options.user_agent = "xiaoBreezeGSflat/" CONFIG_APP_PROJECT_VER
@@ -118,6 +125,13 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
   int http = 0, redirects = 0;
   int64_t length = -1;
   for (;; ++redirects) {
+    if (general && (displayTrackingActive() || bd_ws_heap_low())) {
+      deferred = true;
+      snprintf(error, size, "DHV-XC wartet: Tracking / RAM hat Vorrang");
+      esp_http_client_close(client);
+      esp_http_client_cleanup(client);
+      return false;
+    }
     step = Connect;
     result = esp_http_client_open(client, 0);
     if (result != ESP_OK) break;
@@ -127,6 +141,13 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
     do {
       length = esp_http_client_fetch_headers(client);
       bd_net_receive_tick();
+      if (general && (displayTrackingActive() || bd_ws_heap_low())) {
+        deferred = true;
+        snprintf(error, size, "DHV-XC wartet: Tracking / RAM hat Vorrang");
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        return false;
+      }
     } while (length == -ESP_ERR_HTTP_EAGAIN && esp_timer_get_time()-began < deadline);
     if (length < 0) break;  // no status line: the status code is not valid
     step = Answer;
@@ -176,6 +197,12 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
       int count = 0;
       bool tooLarge = false;
       do {
+        if (general && (displayTrackingActive() || bd_ws_heap_low())) {
+          deferred = true;
+          failure = "Tracking / RAM hat Vorrang";
+          count = -1;
+          break;
+        }
         if (otaUploadInProgress || ota_gs_busy()) {
           failure = "wartet auf OTA-Ende";
           count = -1;
@@ -216,6 +243,8 @@ struct NetRequest {
   bool fetched;
   char* error;
   size_t errorSize;
+  bool general;
+  bool deferred;
 };
 
 // Runs in the net task, which owns the stack for TLS.
@@ -224,7 +253,7 @@ void dhvNetRequest(void* context) {
   if (ota_gs_busy() || otaUploadInProgress)
     snprintf(request.error, request.errorSize, "DHV-XC wartet auf OTA-Ende");
   else request.fetched = download(request.url, request.body, request.length,
-                                  request.error, request.errorSize);
+                                  request.error, request.errorSize, request.general, request.deferred);
 }
 
 struct Usage {
@@ -248,12 +277,13 @@ bool refresh(const char* id, flat::DhvClub& list, bool& busy, Usage& usage, char
       snprintf(error, size, "DHV-XC: Anfrage ungueltig");
       return false;
     }
-    NetRequest request = {url, nullptr, 0, false, error, size};
+    NetRequest request = {url, nullptr, 0, false, error, size, general, false};
     // Waits at most 250 ms for the net task; once started, until it has finished.
     if (!bd_net_call(dhvNetRequest, &request, 250)) {
       busy = true;
       snprintf(error, size, "DHV-XC: Netzwerk beschaeftigt, neuer Versuch folgt");
     }
+    if (request.deferred) busy = true;
     usage.requests = requests;
     usage.largestAnswer = std::max(usage.largestAnswer, request.length);
     flat::DhvBatch batch;
@@ -362,6 +392,15 @@ static void dhvTickList(bool general) {
   if (!general) state->next = (index+1) % flat::DHV_CLUBS;
   xSemaphoreGive(mutex);
 
+  if (general && (displayTrackingActive() || bd_ws_heap_low())) {
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    slot.loading = false;
+    slot.retryMs = flat::DHV_BUSY_MS;
+    snprintf(slot.error, sizeof(slot.error), "DHV-XC wartet: Tracking / RAM hat Vorrang");
+    xSemaphoreGive(mutex);
+    return;
+  }
+
   char error[96] = {};
   bool ok = false, busy = false;
   Usage usage;
@@ -386,7 +425,7 @@ static void dhvTickList(bool general) {
       slot.loaded = true;
       slot.fetched = time(nullptr);
       slot.error[0] = '\0';
-    } else if (!busy || !slot.loaded) {
+    } else if (!busy || !slot.loaded || general) {
       // A busy network is retried within seconds: no warning on a page that has its list.
       snprintf(slot.error, sizeof(slot.error), "%s", error);
     }
