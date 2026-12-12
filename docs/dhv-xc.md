@@ -2,6 +2,13 @@
 
 Stand flat.23-testneobeta2, 11.12.2026.
 
+**Ab flat.35:** Zusätzlich zu den Vereinsseiten gibt es eine allgemeine Seite
+ohne Vereinsfilter. Sie zeigt maximal sechs Flüge des letzten vom Dienst
+gemeldeten Flugtages nach XC-Punkten. Sind es weniger, bleiben Zeilen leer;
+ältere Tage werden nicht beigemischt. Datum, Abrufstand und Fehler erscheinen
+auf der Seite. Der Abruf erfolgt wie bei den Vereinen alle 30 Minuten.
+Die allgemeine Anfrage ist am tatsächlichen DHV-Dienst noch nicht bestätigt.
+
 **Der Nutzer hat den Abruf mit der richtigen Vereins-ID am Geraet als
 funktionierend bestaetigt.** flat.21 meldete dort noch
 `DHV-XC HTTP -1: HTTP-Fehler`; flat.22 behebt eine im Programm gefundene

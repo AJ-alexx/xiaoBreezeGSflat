@@ -269,7 +269,7 @@ int main() {
   assert(requested.empty());
   flat::DhvView view;
   dhvRead(view);
-  assert(!flat::dhvPageCount(view));
+  assert(flat::dhvPageCount(view) == 1 && view.pages[flat::DHV_GENERAL] == 1);
 
   // Invalid settings never reach NVS.
   std::string error;
@@ -601,7 +601,7 @@ int main() {
   takeMutex = true;
   assert(save("{\"dhvClub1\":\"\",\"dhvLabel1\":\"\",\"dhvClub2\":\"\",\"dhvLabel2\":\"\"}"));
   dhvRead(view);
-  assert(!flat::dhvPageCount(view) && allocations.size() == 1);
+  assert(flat::dhvPageCount(view) == 1 && view.pages[flat::DHV_GENERAL] == 1 && allocations.size() == 1);
 
   // Damaged or foreign NVS content configures nothing; a reset clears it.
   assert(save(both));
@@ -614,6 +614,39 @@ int main() {
   assert(save(both));
   reboot(true);
   assert(nvs.empty() && setting("dhvClub1").empty());
+
+  // The unfiltered page accepts different clubs and never fills up with older days.
+  answers.push_back(list(flights("2026-07-22", 1, 20000, 50, "A") + "," +
+                         flights("2026-07-22", 1, 20001, 40, "B") + "," +
+                         flights("2026-07-21", 1, 20002, 90, "C"), 3));
+  dhvGeneralTick();
+  assert(requested.back().find("&clubid=") == std::string::npos);
+  shown = locked();
+  assert(shown.dhv.pages[flat::DHV_GENERAL] == 1);
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data);
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->latest == 2);
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->shown == 2);
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[0].id == 20000);
+  dhvUnlock();
+
+  // A full latest day is capped at one page and ordered by points.
+  clockMs += flat::DHV_REFRESH_MS;
+  answers.push_back(list(flights("2026-07-23", 13, 21000, 100), 13));
+  dhvGeneralTick();
+  shown = locked();
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->shown == 6);
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[5].id == 21005);
+  dhvUnlock();
+
+  // An incorrectly ordered large result is rejected; the old list is marked stale.
+  clockMs += flat::DHV_REFRESH_MS;
+  answers.push_back(list(flights("2026-07-24", 7, 22000, 50) + "," +
+                         flights("2026-07-24", 6, 22100, 100), 13));
+  dhvGeneralTick();
+  shown = locked();
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[0].id == 21000);
+  assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "nicht nach Punkten sortiert"));
+  dhvUnlock();
 
   // Without PSRAM or settings storage the service reports itself unavailable:
   // no settings, so a backup cannot export "no clubs" by mistake.

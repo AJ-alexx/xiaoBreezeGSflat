@@ -44,6 +44,7 @@ struct Slot {
 struct DhvState {
   flat::DhvConfig config;
   Slot slots[flat::DHV_CLUBS];
+  Slot general;
   int next = 0;
 };
 DhvState* state = nullptr;
@@ -233,7 +234,7 @@ struct Usage {
 
 // One complete list for one club, or nothing: never a partly loaded flying day.
 bool refresh(const char* id, flat::DhvClub& list, bool& busy, Usage& usage, char* error,
-             size_t size) {
+             size_t size, bool general = false) {
   const int64_t began = esp_timer_get_time();
   int start = 0;
   for (int requests = 1; start >= 0; ++requests) {
@@ -242,7 +243,8 @@ bool refresh(const char* id, flat::DhvClub& list, bool& busy, Usage& usage, char
       return false;
     }
     char url[flat::DHV_URL_CAPACITY];
-    if (!flat::dhvUrl(id, start, url, sizeof(url))) {
+    if (!(general ? flat::dhvGeneralUrl(start, url, sizeof(url))
+                  : flat::dhvUrl(id, start, url, sizeof(url)))) {
       snprintf(error, size, "DHV-XC: Anfrage ungueltig");
       return false;
     }
@@ -257,7 +259,7 @@ bool refresh(const char* id, flat::DhvClub& list, bool& busy, Usage& usage, char
     flat::DhvBatch batch;
     const bool parsed = request.fetched &&
         flat::dhvParse(reinterpret_cast<const char*>(request.body), request.length, list, batch,
-                       error, size);
+                       error, size, general);
     free(request.body);
     if (!parsed) return false;
     start = flat::dhvNextStart(list, batch, start, requests);
@@ -271,6 +273,7 @@ bool refresh(const char* id, flat::DhvClub& list, bool& busy, Usage& usage, char
     if (start >= 0) vTaskDelay(pdMS_TO_TICKS(1000));
   }
   flat::dhvFinish(list);
+  if (general) list.shown = std::min<uint16_t>(list.latest, flat::DHV_PAGE_FLIGHTS);
   return true;
 }
 
@@ -328,30 +331,35 @@ void dhvBegin(bool resetSettings) {
   }
   storage.end();
   state = created;
-  ESP_LOGI("dhv", "DHV-XC: %u bytes in PSRAM for settings and both flight lists (no internal fallback)",
+  ESP_LOGI("dhv", "DHV-XC: %u bytes in PSRAM for settings and flight lists (no internal fallback)",
            unsigned(sizeof(DhvState)));
 }
 
-void dhvTick() {
+static void dhvTickList(bool general) {
   if (!state || !wifiConnected || time(nullptr) <= 1700000000 || otaUploadInProgress ||
       ota_gs_busy() || !displayIsEnabled()) return;
   xSemaphoreTake(mutex, portMAX_DELAY);
   const uint32_t now = millis();
   int index = -1;
-  for (int offset = 0; offset < flat::DHV_CLUBS && index < 0; ++offset) {
+  for (int offset = 0; !general && offset < flat::DHV_CLUBS && index < 0; ++offset) {
     const int i = (state->next+offset) % flat::DHV_CLUBS;
     const auto& slot = state->slots[i];
     if (state->config.clubs[i].id[0] &&
         (!slot.attempted || now-slot.attemptedMs >= slot.retryMs)) index = i;
   }
+  if (general) {
+    const Slot& slot = state->general;
+    if (!slot.attempted || now-slot.attemptedMs >= slot.retryMs) index = flat::DHV_GENERAL;
+  }
   if (index < 0) { xSemaphoreGive(mutex); return; }
-  Slot& slot = state->slots[index];
+  Slot& slot = general ? state->general : state->slots[index];
   slot.loading = slot.attempted = true;
   slot.attemptedMs = now;
   char id[flat::DHV_ID_CAPACITY];
-  memcpy(id, state->config.clubs[index].id, sizeof(id));
+  if (general) id[0] = '\0';
+  else memcpy(id, state->config.clubs[index].id, sizeof(id));
   const uint32_t generation = slot.generation;
-  state->next = (index+1) % flat::DHV_CLUBS;
+  if (!general) state->next = (index+1) % flat::DHV_CLUBS;
   xSemaphoreGive(mutex);
 
   char error[96] = {};
@@ -366,7 +374,7 @@ void dhvTick() {
   void* memory = psram(sizeof(flat::DhvClub));
   flat::DhvClub* list = memory ? new(memory) flat::DhvClub() : nullptr;
   if (!list) snprintf(error, sizeof(error), "Kein PSRAM fuer DHV-XC-Flugliste");
-  else ok = refresh(id, *list, busy, usage, error, sizeof(error));
+  else ok = refresh(id, *list, busy, usage, error, sizeof(error), general);
 
   xSemaphoreTake(mutex, portMAX_DELAY);
   // A club changed meanwhile owns this slot now; its own refresh follows.
@@ -388,12 +396,15 @@ void dhvTick() {
   if (busy) return;
   ESP_LOGI("dhv", "Club %s: %s; %d request(s), largest answer %u bytes. Internal heap free %u -> %u, "
            "lowest since boot %u -> %u, largest block %u. PSRAM lowest since boot %u -> %u.",
-           id, ok ? "list updated" : error, usage.requests, unsigned(usage.largestAnswer),
+           general ? "general" : id, ok ? "list updated" : error, usage.requests, unsigned(usage.largestAnswer),
            freeBefore, unsigned(heap_caps_get_free_size(internal)), lowBefore,
            unsigned(heap_caps_get_minimum_free_size(internal)),
            unsigned(heap_caps_get_largest_free_block(internal)), psramBefore,
            unsigned(heap_caps_get_minimum_free_size(external)));
 }
+
+void dhvTick() { dhvTickList(false); }
+void dhvGeneralTick() { dhvTickList(true); }
 
 void dhvRead(flat::DhvView& view) {
   if (!state) { view = flat::DhvView(); return; }
@@ -405,6 +416,8 @@ void dhvRead(flat::DhvView& view) {
         uint8_t(flat::dhvPages(slot.loaded ? slot.list.shown : 0)) : 0;
     view.clubs[i] = flat::DhvClubView();
   }
+  view.pages[flat::DHV_GENERAL] = 1;
+  view.clubs[flat::DHV_GENERAL] = flat::DhvClubView();
   xSemaphoreGive(mutex);
 }
 
@@ -425,6 +438,14 @@ bool dhvLock(flat::Snapshot& snapshot) {
     view.error = slot.error[0] ? slot.error : !wifiConnected ? "Keine Internetverbindung" :
         time(nullptr) <= 1700000000 ? "Warte auf NTP-Uhrzeit" : "";
   }
+  const auto& slot = state->general;
+  auto& general = snapshot.dhv.clubs[flat::DHV_GENERAL];
+  general.label = "DHV-XC allgemein";
+  general.data = slot.loaded ? &slot.list : nullptr;
+  general.loading = slot.loading;
+  general.fetched = slot.fetched;
+  general.error = slot.error[0] ? slot.error : !wifiConnected ? "Keine Internetverbindung" :
+      time(nullptr) <= 1700000000 ? "Warte auf NTP-Uhrzeit" : "";
   return true;
 }
 

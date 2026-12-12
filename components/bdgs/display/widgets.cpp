@@ -119,6 +119,7 @@ void runWidgets(void*) {
   for (;;) {
     mapsTick();
     dhvTick();
+    dhvGeneralTick();
     if (!fontsReady) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
     flat::WidgetSettings settings;
     bool enabled = false;

@@ -1060,6 +1060,7 @@ static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage&
   }
   const DhvClubView& club = snapshot.dhv.clubs[index];
   const DhvClub* list = club.data;
+  const bool general = index == DHV_GENERAL;
   int clubs = 0, ordinal = 0;
   for (int i = 0; i < DHV_CLUBS; ++i) {
     if (!snapshot.dhv.pages[i]) continue;
@@ -1069,7 +1070,8 @@ static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage&
   // The name the service delivered identifies the club; the own name is a stand-in.
   const bool named = list && list->name[0];
   char line[160], encoded[96];
-  if (named) snprintf(line, sizeof(line), "%s", list->name);
+  if (general) snprintf(line, sizeof(line), "Beste Fl\u00fcge allgemein");
+  else if (named) snprintf(line, sizeof(line), "%s", list->name);
   else if (club.label[0]) snprintf(line, sizeof(line), "%s", club.label);
   else snprintf(line, sizeof(line), "Vereins-ID %s", club.id);
   panelText(encoded, sizeof(encoded), line, PanelEncoding::Latin1);
@@ -1083,7 +1085,8 @@ static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage&
 
   const int pages = dhvPages(list ? list->shown : 0);
   sub = std::min(sub, pages-1);
-  if (clubs > 1) snprintf(line, sizeof(line), "Verein %d/%d | Flugseite %d/%d", ordinal, clubs, sub+1, pages);
+  if (general) snprintf(line, sizeof(line), "Allgemein");
+  else if (clubs > 1) snprintf(line, sizeof(line), "Verein %d/%d | Flugseite %d/%d", ordinal, clubs, sub+1, pages);
   else snprintf(line, sizeof(line), "Flugseite %d/%d", sub+1, pages);
   smallText(g, 788-int(strlen(line))*12, 86, line, 2);
 
@@ -1092,10 +1095,11 @@ static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage&
   const time_t fetched = club.fetched;
   if (list && localtime_r(&fetched, &local)) strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
   const char* warning = club.error[0] ? club.error :
-      list && list->count && !named ? "Vereinsname von DHV-XC nicht geliefert - Zuordnung nur \u00fcber die ID" : "";
+      !general && list && list->count && !named ? "Vereinsname von DHV-XC nicht geliefert - Zuordnung nur \u00fcber die ID" : "";
   if (!list) {
     smallText(g, 12, 86, club.loading ? "Flugliste wird geladen" : "Noch keine Flugliste", 2);
-    snprintf(line, sizeof(line), "Vereins-ID %s", club.id);
+    if (general) snprintf(line, sizeof(line), "Alle Vereine");
+    else snprintf(line, sizeof(line), "Vereins-ID %s", club.id);
     smallText(g, 12, 150, line, 2);
     wrappedText(g, 12, 186, club.error[0] ? club.error :
                 "Internet, NTP-Uhrzeit und aktives Display erforderlich.");
@@ -1106,7 +1110,8 @@ static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage&
   else {
     dhvDate(list->flights[0].date, date, sizeof(date));
     // The day had more than twelve flights: said here, where the count stands.
-    if (list->truncated) snprintf(line, sizeof(line), "Flugtag %s: beste 12 von mehr", date);
+    if (general) snprintf(line, sizeof(line), "Flugtag %s: beste %u", date, unsigned(list->shown));
+    else if (list->truncated) snprintf(line, sizeof(line), "Flugtag %s: beste 12 von mehr", date);
     else snprintf(line, sizeof(line), "%s%s: %u %s%s", list->shown > list->latest ? "" : "Flugtag ",
                   date, unsigned(list->latest), list->latest == 1 ? "Flug" : "Fl\u00fcge",
                   list->shown > list->latest ? " + \u00e4ltere" : "");
@@ -1117,12 +1122,14 @@ static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage&
     snprintf(line, sizeof(line), "Stand %s | %s", stand, warning);
     fitText(g, 12, 106, line, 776, 1, WHITE);
   } else {
-    snprintf(line, sizeof(line), "Vereins-ID %s | Stand %s | Abruf alle 30 min | h\u00f6chstens 12 Fl\u00fcge des Tages",
-             club.id, stand);
+    if (general) snprintf(line, sizeof(line), "Alle Vereine | Stand %s | Abruf alle 30 min", stand);
+    else snprintf(line, sizeof(line), "Vereins-ID %s | Stand %s | Abruf alle 30 min | h\u00f6chstens 12 Fl\u00fcge des Tages",
+                  club.id, stand);
     smallText(g, 12, 106, line, 1);
   }
   if (!list->count) {
-    wrappedText(g, 12, 186, "F\u00fcr diese Vereins-ID liefert DHV-XC keine \u00f6ffentlichen Fl\u00fcge. "
+    wrappedText(g, 12, 186, general ? "DHV-XC liefert keine \u00f6ffentlichen Fl\u00fcge." :
+                "F\u00fcr diese Vereins-ID liefert DHV-XC keine \u00f6ffentlichen Fl\u00fcge. "
                 "Vereins-ID in den WLAN-Einstellungen pr\u00fcfen.");
     return;
   }
@@ -1503,7 +1510,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   const char* rawHeading = forecast ? "Wetterbericht" :
       page.kind == DisplayPageKind::Clouds ? "Wolkenverteilung" :
       page.kind == DisplayPageKind::Ogn ? "OGN Favoriten" :
-      page.kind == DisplayPageKind::Dhv ? "DHV-XC | Mein Verein" :
+      page.kind == DisplayPageKind::Dhv ? "DHV-XC" :
       page.kind == DisplayPageKind::Status ? "Stationsuebersicht" :
       snapshot.config.title[0] ? snapshot.config.title : snapshot.station;
   char heading[65];

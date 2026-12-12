@@ -107,6 +107,10 @@ int main() {
   assert(!dhvUrl("7", DHV_FETCH_LIMIT*DHV_MAX_REQUESTS, text, sizeof(text)));
   assert(!dhvUrl("7", -1, text, sizeof(text)));
   assert(!dhvUrl("7", 0, text, 40));
+  assert(dhvGeneralUrl(0, text, sizeof(text)));
+  assert(strstr(text, "BestTaskPoints") && strstr(text, "FlightDate") &&
+         !strstr(text, "clubid="));
+  assert(!dhvGeneralUrl(-1, text, sizeof(text)));
 
   // Field semantics: metres -> km, seconds, times as delivered, no service speed field.
   auto one = load({{4711, "2026-07-12", "153.52"}});

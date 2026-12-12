@@ -920,6 +920,11 @@ Vereins-ID am Geraet als funktionierend bestaetigt.** Die Station
 fragt die oeffentliche Flugliste des DHV-XC so ab wie das offizielle
 DHV-Widget fuer Vereinshomepages. Eine Anmeldung ist dafuer nicht vorgesehen.
 
+Zusaetzlich zeigt **DHV-XC allgemein** die nach XC-Punkten besten sechs
+oeffentlichen Fluege des letzten Flugtages, unabhaengig vom Verein. Gibt es
+an diesem Tag weniger, bleiben Zeilen frei; das Flugdatum wird angezeigt.
+Der allgemeine Abruf muss noch am Geraet mit dem echten Dienst geprueft werden.
+
 ### Einrichten
 
 Im WLAN-Menue unter **Settings** die Karte **DHV-XC** oeffnen. Dort gibt es
