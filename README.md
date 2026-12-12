@@ -55,6 +55,8 @@ bekommen keine Textmeldung. Namen stehen aussen an ihren Startbereichen.
 Weitere Teilseiten vermeiden verdeckte Namen; duenne Boegen zeigen weiterhin
 die komplette Auswahl, dicke die aktuelle Teilseite. Keine neuen Netzwerkabrufe
 oder Tasks; die zusaetzlichen Snapshot-Daten liegen wie bisher im PSRAM.
+Zusaetzliche Hangstart-Favoriten ausserhalb des Umkreises liegen am aeusseren
+Ring, mit ihrer wirklichen Entfernung beim Namen; die Skala bleibt fest.
 
 Die Tagesprognose besitzt getrennte Haken fuer Hangstart- und Schleppgelaende,
 standardmaessig beide aktiv. Die Windrose bleibt von diesem Filter unabhaengig.

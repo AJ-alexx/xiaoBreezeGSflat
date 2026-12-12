@@ -1457,12 +1457,12 @@ static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPag
 
 static void roseBand(Adafruit_GFX& g, const SiteRow& row, float scale, int thickness) {
   constexpr double rad = 3.14159265358979323846 / 180.0;
-  const int radius = std::max(1, int(lround(130 * row.km / scale)));
+  const int radius = std::max(1, int(lround(130 * std::min(row.km, scale) / scale)));
   for (int sector = 0; sector < 16; ++sector) {
     if (!(row.directions & (1u << sector))) continue;
     for (int step = 0; step <= 45; ++step) {
       const double a = (sector * 22.5 - 11.25 + step * 0.5) * rad;
-      const int inner = std::max(0, radius - thickness), outer = radius + thickness;
+      const int inner = std::max(0, radius - thickness), outer = std::min(130, radius + thickness);
       g.drawLine(400 + int(lround(inner * sin(a))), 261 - int(lround(inner * cos(a))),
                  400 + int(lround(outer * sin(a))), 261 - int(lround(outer * cos(a))), BLACK);
     }
@@ -1496,9 +1496,7 @@ static void sitesRosePage(Adafruit_GFX& g, const SitesView& view, int page) {
   static const int edgeY[] = {118, 152, 261, 371, 411, 371, 261, 152};
   static const int labelX[] = {397, 493, 535, 493, 397, 294, 254, 294};
   static const int labelY[] = {120, 159, 258, 357, 397, 357, 258, 159};
-  float scale = std::max(1.0f, float(view.radiusKm));
-  for (int i = 0; i < std::min<int>(view.roseCount, SITES_MAX_ACTIVE); ++i)
-    if (view.rose[i].directions) scale = std::max(scale, view.rose[i].km);
+  const float scale = std::max(1.0f, float(view.radiusKm));
   for (int ring = 1; ring <= 3; ++ring) g.drawCircle(400, 261, 130 * ring / 3, BLACK);
   for (int sector = 0; sector < 16; ++sector) {
     const double a = sector * 22.5 * rad;
@@ -1527,7 +1525,7 @@ static void sitesRosePage(Adafruit_GFX& g, const SitesView& view, int page) {
       if (row.directions & (1u << counter)) { anchor = counter; break; }
     }
     const double a = anchor * 22.5 * rad;
-    const int r = std::max(1, int(lround(130 * row.km / scale)));
+    const int r = std::max(1, int(lround(130 * std::min(row.km, scale) / scale)));
     g.drawLine(edgeX[slot], edgeY[slot], 400 + int(lround(r * sin(a))),
                261 - int(lround(r * cos(a))), BLACK);
     roseBand(g, row, scale, 3);
