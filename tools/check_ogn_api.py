@@ -17,7 +17,8 @@ def main():
             "g++", "-std=c++11", "-I", str(DISPLAY),
             str(ROOT / "tests/ogn_model_test.cpp"),
             *[str(DISPLAY / name) for name in [
-                "ogn_model.cpp", "display_model.cpp", "forecast_model.cpp", "widget_model.cpp"]],
+                "ogn_model.cpp", "display_model.cpp", "forecast_model.cpp", "widget_model.cpp",
+                "sites_model.cpp", "sites_db.cpp"]],
             "-o", str(executable),
         ], check=True)
         login = subprocess.check_output([str(executable), "--login"])
