@@ -775,7 +775,7 @@ XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
 
 ## Windprognose & Fluggelände
 
-![Beispiel: Seite Windprognose & Fluggelände mit Beispieldaten](images/bedienung-fluggelaende.png)
+![Beispiel: Tagesansicht Windprognose & Fluggelände bei vielen Treffern](images/bedienung-fluggelaende.png)
 
 *Beispielwerte zur Darstellung, keine echten Gelaende-Empfehlungen.*
 
@@ -831,7 +831,7 @@ endet mit der Spitze am Ring und zeigt nach innen. Der Pfeil folgt dem
 **exakten Gradwert der Prognose**, nicht gerundeten Himmelsrichtungen.
 Buchstaben am Ring gibt es bewusst keine.
 
-![Beispiel: dieselbe Seite mit wenigen Treffern und grosser Schrift](images/bedienung-fluggelaende-wenig.png)
+![Beispiel: Dreitagesansicht mit wenigen Treffern und grosser Schrift](images/bedienung-fluggelaende-wenig.png)
 
 Bis zu vier Treffer pro Zeitband passen in die Dreitagesansicht. Bei mehr
 Treffern folgen Tagesansichten fuer heute, morgen und uebermorgen, mit

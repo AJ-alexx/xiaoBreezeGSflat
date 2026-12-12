@@ -64,13 +64,12 @@ bei neuem Verkehr während des Abrufs wird dieser an Prüfpunkten abgebrochen.
 Ein älterer Stand bleibt mit Warnung sichtbar. Die bestehenden Vereinsabrufe
 bleiben unverändert. Eine vollständige RAM-Garantie ist das nicht.
 Der allgemeine Abruf muss am Gerät gegen den echten Dienst geprüft werden.
-Bis zur Veröffentlichung des Neubaus enthält das USB-Image noch flat.34.
 
 ## flat.34: DHV-Testkompilierung
 
 Feste DHV-Einstellungsschlüssel vermeiden die GCC-Warnung beim Kompilieren
 der Hosttests. Das OGN-Prüfskript bindet die benötigten Geländemodelle ein.
-Das veröffentlichte USB-Image enthält flat.34.
+Das damalige USB-Image enthielt flat.34.
 
 ## flat.33: vollständigere Sicherung und Wiederherstellung
 
@@ -90,7 +89,7 @@ mit **Fluggelände speichern**. Bei Ladefehlern kann erneut geladen werden.
 Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
-Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.34. Der
+Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.35. Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 
@@ -103,7 +102,7 @@ wird in kleineren Seiten uebertragen. Aendert sich waehrend des Startbilds der
 Seitenplan, wird die angehaltene Rotation wieder freigegeben.
 
 Diese Korrekturen wurden mit dem USB-Image flat.31 veroeffentlicht und sind
-im aktuellen Image flat.34 weiterhin enthalten.
+im aktuellen Image weiterhin enthalten.
 
 ## flat.30: Startbild und Verweildauer der Fluggeländeseite
 
@@ -808,14 +807,13 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.34-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Testimage flat.35-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt die
 **vollstaendige Umkreisliste mit Suchradius von 5 bis 300 km** und bis zu
-120 gleichzeitig angehakten Gelaenden, die Korrekturen von flat.31, die
-**einzige feste Dreitagesseite** der E-Paper-Anzeige
-**Windprognose & Fluggelände** (Schriftgroesse nach Eintraegen, bis vier
-Gelaende je Zeitband, naechstgelegene zuerst mit `+N`, Kompassring und
-exakt-gradgenauem Windpfeil, kein Fusstext), die **neuen Startbilder**
+120 gleichzeitig angehakten Gelaenden, die Korrekturen von flat.31,
+**Windprognose & Fluggelände** mit einer lokalen Prognose pro Gelaende,
+Dreitagesuebersicht und bei Ueberlauf Tages- und Fortsetzungsseiten,
+Kompassring und exakt-gradgenauem Windpfeil, die **neuen Startbilder**
 (Startfoto bzw. sitzender Pilot, Wahl nur nach HEUTE), das direkt aus der
 Umkreisliste erreichbare **Gelaende-Loeschen**, weiterhin den
 **Gelaende-Editor** (bearbeiten, anlegen, loeschen - persistent im NVS),
@@ -844,11 +842,11 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.34-testneobeta2** im
-GitHub-Actions-Workflow gebaut (Quellstand `65c8885`, Lauf 48910984144).
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.35-testneobeta2** im
+GitHub-Actions-Workflow gebaut (Quellstand `9938f5e`, Lauf 48977768191).
 Firmware-Build und Testjob `logic` waren erfolgreich. Am veroeffentlichten
 Image wurden Pruefsumme, 8-MiB-Groesse und eingebettete Versionsnummer
-kontrolliert; am Board ist flat.34 nicht getestet.
+kontrolliert; am Board ist flat.35 nicht getestet.
 
 Beim vorherigen Image flat.29 wurden **65 Host-Tests** einschliesslich der erweiterten Fluggelaende-Tests
 (deterministische CSV-Konvertierung gegen die eingecheckte Datenbank samt
