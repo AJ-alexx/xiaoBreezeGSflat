@@ -1203,7 +1203,12 @@ static const char* sitesSlotMessage(const SitesView& view, const SitesSlot& slot
     case SlotState::WindHigh: return "Wind zu stark";
     case SlotState::GustMissing: return "B\u00f6enwert fehlt - keine Auswertung";
     case SlotState::GustHigh: return "B\u00f6en zu stark";
-    case SlotState::Eligible: return "Keine passende Startrichtung";
+    case SlotState::Eligible:
+      if ((view.hiddenKinds & (SITE_HIDE_SLOPE | SITE_HIDE_TOWING)) ==
+          (SITE_HIDE_SLOPE | SITE_HIDE_TOWING)) return "Keine Gel\u00e4ndeart ausgew\u00e4hlt";
+      if (view.hiddenKinds & (SITE_HIDE_SLOPE | SITE_HIDE_TOWING))
+        return "Kein passendes Gel\u00e4nde";
+      return "Keine passende Startrichtung";
   }
   return "Keine auswertbare Windstunde";
 }

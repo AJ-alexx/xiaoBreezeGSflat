@@ -25,6 +25,8 @@ constexpr float SITES_WIND_LIMIT_MAX = 300;  // km/h, sanity bound for settings
 // kind values of SiteRecord
 constexpr uint8_t SITE_TOWING = 0;  // Schleppgelaende: GS without SP/LP marker
 constexpr uint8_t SITE_SLOPE = 1;   // Hangstart: SP with GS
+constexpr uint8_t SITE_HIDE_SLOPE = 1;
+constexpr uint8_t SITE_HIDE_TOWING = 2;
 
 // One site of the generated read-only database (sites_db.inc, in flash).
 struct SiteRecord {
@@ -108,7 +110,7 @@ struct SitesSelection {
   // values, no site is ever recommended ("Windgrenzen einstellen").
   bool limitsConfigured = false;
   uint8_t radiusKm = SITES_RADIUS_DEFAULT;
-  uint8_t reserved = 0;
+  uint8_t hiddenKinds = 0;  // formerly reserved; zero keeps both kinds visible
   float minWind = 0, maxWind = 0, maxGust = 0;  // km/h, inclusive bounds
   uint16_t checkedCount = 0, favoriteCount = 0;
   uint32_t checked[SITES_MAX_CHECKED] = {};    // watched while within the radius
@@ -167,6 +169,7 @@ struct SitesView {
   bool stationValid = false;
   bool limitsConfigured = false;
   uint8_t radiusKm = SITES_RADIUS_DEFAULT;
+  uint8_t hiddenKinds = 0;
   float minWind = 0, maxWind = 0, maxGust = 0;
   uint16_t watched = 0;           // checked within radius + favorites
   uint16_t unknownDirection = 0;  // of these without source launch directions

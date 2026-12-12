@@ -1856,7 +1856,8 @@ function setupComplete(name, lat, lon) {
 // Watch list for the "Windprognose & Fluggelände" page: checkbox selection of
 // nearby database sites plus name-searched favorites beyond the radius. Only
 // real database entries (stable IDs) can be saved - no free-text sites.
-const SITES_SCALAR_FIELDS = ['sitesEnabled', 'sitesRadius', 'sitesMinWind', 'sitesMaxWind', 'sitesMaxGust'];
+const SITES_KIND_FIELDS = ['sitesShowSlope', 'sitesShowTowing'];
+const SITES_SCALAR_FIELDS = ['sitesEnabled', ...SITES_KIND_FIELDS, 'sitesRadius', 'sitesMinWind', 'sitesMaxWind', 'sitesMaxGust'];
 const SITES_BACKUP_FIELDS = [...SITES_SCALAR_FIELDS, 'sitesLimitsConfigured', 'sitesChecked', 'sitesFavorites'];
 const SITES_MAX_FAVORITES = 24;
 const sitesUi = {
@@ -1891,6 +1892,7 @@ function sitesDirty() {
   if (!sitesHasConfig()) return false;
   const c = state.config;
   if (readField('sitesEnabled') !== c.sitesEnabled) return true;
+  if (SITES_KIND_FIELDS.some(field => readField(field) !== c[field])) return true;
   if ((readField('sitesRadius') ?? NaN) !== c.sitesRadius) return true;
   for (const field of ['sitesMinWind', 'sitesMaxWind', 'sitesMaxGust']) {
     const expected = sitesLimitFromConfig(field);
@@ -1905,6 +1907,7 @@ function sitesPayload(source) {
   const data = { cmd: 'save_sites' };
   const read = f => (source ? source[f] : readField(f));
   data.sitesEnabled = !!read('sitesEnabled');
+  for (const field of SITES_KIND_FIELDS) data[field] = read(field);
   const radius = Number(read('sitesRadius'));
   if (!Number.isInteger(radius) || radius < 5 || radius > 100) {
     throw new Error('Fluggelände: Umkreis als ganze Zahl von 5 bis 100 km angeben.');
@@ -2012,6 +2015,7 @@ function onSitesConfig(data, keepEdits) {
   (data.sitesFavoritesInfo || []).forEach(sitesRemember);
   if (data.sitesEnabled !== undefined && !keepEdits) {
     writeField('sitesEnabled', data.sitesEnabled);
+    for (const field of SITES_KIND_FIELDS) writeField(field, data[field]);
     writeField('sitesRadius', data.sitesRadius);
     for (const field of ['sitesMinWind', 'sitesMaxWind', 'sitesMaxGust']) {
       $(field).value = data.sitesLimitsConfigured ? data[field] : '';
