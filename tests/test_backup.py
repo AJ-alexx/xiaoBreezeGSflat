@@ -111,7 +111,7 @@ async function main() {
   // Example club IDs only; no club is built into the firmware.
   Object.assign(c, {dhvClub1:'12852',dhvLabel1:'Mein Verein',dhvClub2:'-77',dhvLabel2:''});
   // Example site IDs only; no selection is built into the firmware.
-  Object.assign(c, {sitesEnabled:true,sitesRadius:30,sitesLimitsConfigured:true,
+  Object.assign(c, {sitesEnabled:true,sitesRadius:300,sitesLimitsConfigured:true,
     sitesMinWind:5,sitesMaxWind:25,sitesMaxGust:40,
     sitesChecked:[305419896],sitesFavorites:[19088743,2309737967]});
   server = structuredClone(c);
@@ -119,6 +119,7 @@ async function main() {
   const backup = backupData(c);
   assert(!('auth' in backup) && !('tracking' in backup) && !('passHash' in backup));
   assert.equal(backup.widgetId12, '47012');
+  assert.equal(backup.sitesRadius, 300);
   assert.equal(backup.displayLabel6, 'Pilot 6');
   assert.equal(backup.dhvClub1, '12852');
   assert.equal(backup.dhvClub2, '-77');
@@ -150,6 +151,8 @@ async function main() {
   assert.deepEqual(savedGroups,['save_settings','save_display','save_dhv',
     'import_sites_user','save_sites','save_ntfy','save_wifi']);
   assert.equal(serverUserDb.length, 5);
+  assert.equal(serverUserDb[0].name, 'Brauneck Ost (angepasst)');
+  assert.equal(serverUserDb[1].name, 'Hauswiese M\u00fcller');
   assert.equal(serverUserDb[2].name, 'Nordkante');
   assert.equal(serverUserDb[3].del, true);
   assert($('importStatus').textContent.includes('NVS gespeichert und zurueckgelesen'));
