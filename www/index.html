@@ -606,6 +606,12 @@
         <input type="checkbox" id="sitesEnabled">
         <span class="text">Fluggelände-Seite anzeigen<small>Erscheint im Seitenwechsel des Displays nach DHV-XC. Mit Fluggelände speichern übernehmen.</small></span>
       </label>
+      <div class="section-title">Geländearten auf der Displayseite</div>
+      <label class="check"><input type="checkbox" id="sitesShowSlope">
+        <span class="text">Hangstartgelände anzeigen</span></label>
+      <label class="check"><input type="checkbox" id="sitesShowTowing">
+        <span class="text">Schleppgelände anzeigen</span></label>
+      <p class="hint">Nur angehakte Geländearten erscheinen in der Tagesprognose. Die Auswahl der einzelnen Gelände und Favoriten bleibt erhalten. Ohne Haken werden keine Gelände vorgeschlagen.</p>
       <div class="form-grid">
         <div class="field"><label for="sitesRadius">Umkreis (km)</label>
           <input type="number" id="sitesRadius" min="5" max="100" step="1" value="30" autocomplete="off">

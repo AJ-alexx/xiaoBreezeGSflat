@@ -27,10 +27,25 @@ const handlers = {}, fields = {};
 const $ = id => fields[id] ||= { value:'', textContent:'', disabled:false,
   addEventListener: (event, fn) => { handlers[id+':'+event] = fn; } };
 const state = { config:{} };
+let downloadedBlob = null;
+const document = {
+  createElement: () => ({click:()=>{},remove:()=>{}}),
+  body: {appendChild:()=>{}},
+};
+URL.createObjectURL = blob => { downloadedBlob = blob; return 'blob:test'; };
+URL.revokeObjectURL = () => {};
 let connected = true, locked = false, prompts = 0, rejectCommand = '', corruptReadback = false;
-let wifiDisconnect = false;
+let wifiDisconnect = false, changeSitesDuringExport = false, corruptSitesReadback = false;
 const unlocked = () => !locked, openAuth = () => { ++prompts; };
 const toast = () => {};
+const setText = (id, value) => { $(id).textContent = value; };
+const readField = id => $(id).type === 'checkbox' ? $(id).checked :
+  ($(id).value === '' ? null : Number($(id).value));
+const writeField = (id, value) => {
+  if (value === undefined) return;
+  if ($(id).type === 'checkbox') $(id).checked = value;
+  else $(id).value = value;
+};
 const confirm = () => true;
 const sent = [], savedGroups = [];
 let disk = {}, server = {}, activeSaves = 0;
@@ -48,9 +63,12 @@ const send = request => {
     }
     if (request.cmd === 'sites_user') {
       const offset = request.offset || 0;
+      const records = structuredClone(serverUserDb.slice(offset, offset+2));
+      if (corruptSitesReadback && records.length) records[0].dirs = 65535;
       handleBackupResponse({ type:'sites_user', requestId:request.requestId,
         sitesUserTotal: serverUserDb.length, sitesUserOffset: offset, sitesUserMax: 200,
-        sitesUserDb: serverUserDb.slice(offset, offset+2) }); // small pages exercise paging
+        sitesUserRevision: changeSitesDuringExport && offset ? 2 : 1,
+        sitesUserDb: records }); // small pages exercise paging
       return;
     }
     if (rejectCommand === request.cmd) {
@@ -90,6 +108,21 @@ const send = request => {
 };
 SOURCE
 async function main() {
+  // Loading, editing and saving the kind checkboxes uses the same state as
+  // the backup path; a status refresh must not overwrite unsaved changes.
+  for (const id of ['sitesEnabled','sitesShowSlope','sitesShowTowing']) $(id).type = 'checkbox';
+  const siteConfig = {sitesEnabled:true,sitesShowSlope:true,sitesShowTowing:false,
+    sitesRadius:30,sitesLimitsConfigured:false,sitesChecked:[],sitesFavorites:[]};
+  onSitesConfig(siteConfig, false);
+  assert.equal($('sitesShowSlope').checked, true);
+  assert.equal($('sitesShowTowing').checked, false);
+  assert.equal(sitesDirty(), false);
+  $('sitesShowTowing').checked = true;
+  assert.equal(sitesDirty(), true);
+  onSitesConfig(siteConfig, true);
+  assert.equal($('sitesShowTowing').checked, true);
+  assert.equal(sitesPayload().sitesShowTowing, true);
+
   const c = Object.fromEntries([...SETTINGS_FIELDS,...UPDATE_FIELDS].map(f => [f,false]));
   Object.assign(c, {deviceName:'AlpenGS',lat:49.123456,lon:11.456789,elevation:534,
     aprsServer:'aprs.glidernet.org',aprsPort:14580,flarmDutyProfile:2,updateBranch:'stable',
@@ -111,7 +144,8 @@ async function main() {
   // Example club IDs only; no club is built into the firmware.
   Object.assign(c, {dhvClub1:'12852',dhvLabel1:'Mein Verein',dhvClub2:'-77',dhvLabel2:''});
   // Example site IDs only; no selection is built into the firmware.
-  Object.assign(c, {sitesEnabled:true,sitesRadius:30,sitesLimitsConfigured:true,
+  Object.assign(c, {sitesEnabled:true,sitesShowSlope:true,sitesShowTowing:false,
+    sitesRadius:30,sitesLimitsConfigured:true,
     sitesMinWind:5,sitesMaxWind:25,sitesMaxGust:40,
     sitesChecked:[305419896],sitesFavorites:[19088743,2309737967]});
   server = structuredClone(c);
@@ -124,6 +158,8 @@ async function main() {
   assert.equal(backup.dhvClub2, '-77');
   assert.deepEqual(backup.sitesChecked, [305419896]);
   assert.deepEqual(backup.sitesFavorites, [19088743,2309737967]);
+  assert.equal(backup.sitesShowSlope, true);
+  assert.equal(backup.sitesShowTowing, false);
   assert(!('dhvClub3' in backup));
   // The user site database is a separate paged section: edited base records,
   // user-created sites and tombstones of deleted sites all roundtrip.
@@ -133,11 +169,27 @@ async function main() {
     {id:4000000002,name:'Nordkante',lat:50.1,lon:8.9,kind:1,dirs:32769,custom:true},
     {id:99887766,del:true,custom:false},   // deleted base site stays deleted
     {id:4000000003,del:true,custom:true},  // deleted custom site keeps its ID
+    {id:123456789,name:'L'.repeat(85),lat:48.2,lon:9.2,kind:1,dirs:1,custom:false},
   ];
   backup.sitesUserDb = await fetchSitesUserDb();  // pages of 2 exercise paging
-  assert.equal(backup.sitesUserDb.length, 5);
+  assert.equal(backup.sitesUserDb.length, 6);
+  changeSitesDuringExport = true;
+  await assert.rejects(fetchSitesUserDb(), /Gelände-Datenbank/);
+  changeSitesDuringExport = false;
   assert.equal(backup.sitesUserDb[1].name, 'Hauswiese M\u00fcller');
   assert.equal(backup.sitesUserDb[3].del, true);
+  await handlers['exportBtn:click']();
+  const downloaded = JSON.parse(await downloadedBlob.text());
+  assert.deepEqual(downloaded.sitesUserDb, backup.sitesUserDb);
+  const originalSites = serverUserDb;
+  serverUserDb = Array.from({length:200}, (_,i) => ({
+    id:100000+i,name:'W'.repeat(63),lat:47.123456,lon:11.654321,
+    kind:1,dirs:65535,custom:true}));
+  await handlers['exportBtn:click']();
+  assert.equal(JSON.parse(await downloadedBlob.text()).sitesUserDb.length,200);
+  assert(downloadedBlob.size <= 262144);
+  assert(sitesUserImportSteps(serverUserDb).every(step => JSON.stringify(step).length < 8192));
+  serverUserDb = originalSites;
   // A station that cannot report its club settings must not export "no clubs".
   const unavailable = structuredClone(c);
   delete unavailable.dhvClub1;
@@ -149,9 +201,10 @@ async function main() {
   await restoreBackup(JSON.parse(JSON.stringify(backup)));
   assert.deepEqual(savedGroups,['save_settings','save_display','save_dhv',
     'import_sites_user','save_sites','save_ntfy','save_wifi']);
-  assert.equal(serverUserDb.length, 5);
+  assert.equal(serverUserDb.length, 6);
   assert.equal(serverUserDb[2].name, 'Nordkante');
   assert.equal(serverUserDb[3].del, true);
+  assert.equal(serverUserDb[5].name.length, 85);
   assert($('importStatus').textContent.includes('NVS gespeichert und zurueckgelesen'));
   server = structuredClone(disk); // reboot, then read the configuration again
   for (const key of BACKUP_FIELDS) assert.deepEqual(server[key],c[key],key);
@@ -162,7 +215,7 @@ async function main() {
   savedGroups.length=0;
   await restoreBackup(legacy);
   assert.deepEqual(savedGroups,['save_display']);
-  assert.equal(serverUserDb.length, 5);  // absent section keeps the stored overlay
+  assert.equal(serverUserDb.length, 6);  // absent section keeps the stored overlay
   assert.equal(server.displayClock,true);
   assert.equal(server.displayBackground,'alternating');
   assert.equal(server.displayOgn6,true);
@@ -194,6 +247,12 @@ async function main() {
   assert.equal(server.sitesRadius,50);
   assert.deepEqual(server.sitesChecked,[7]);
   assert.deepEqual(server.sitesFavorites,[19088743,2309737967]);
+  assert.equal(server.sitesShowSlope,true);
+  assert.equal(server.sitesShowTowing,false);
+  corruptSitesReadback = true;
+  await assert.rejects(restoreBackup({sitesUserDb:[
+    {id:123,name:'Testwiese',lat:47,lon:11,kind:1,dirs:1}]}), /Ruecklesen/);
+  corruptSitesReadback = false;
   // A backup with an empty site database explicitly clears the overlay;
   // a sitesUserDb-only file is a valid backup.
   savedGroups.length=0;

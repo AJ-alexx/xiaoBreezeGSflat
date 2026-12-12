@@ -71,6 +71,7 @@ void checkDefaultsAndValidation() {
   JsonDocument settings;
   sitesReadSettings(settings, LAT, LON, true);
   assert(settings["sitesEnabled"] == true);
+  assert(settings["sitesShowSlope"] == true && settings["sitesShowTowing"] == true);
   assert(settings["sitesRadius"] == 30);
   assert(settings["sitesLimitsConfigured"] == false);
   assert(settings["sitesChecked"].size() == 0);   // nothing watched initially
@@ -87,6 +88,11 @@ void checkDefaultsAndValidation() {
   request["sitesRadius"] = 101;
   assert(!save(request, error, sizeof(error)) && strstr(error, "5 bis 100"));
   request["sitesRadius"] = 30;
+  request["sitesShowSlope"] = "ja";
+  assert(!save(request, error, sizeof(error)) && strstr(error, "Gelaendearten"));
+  request["sitesShowSlope"] = nullptr;
+  assert(!save(request, error, sizeof(error)) && strstr(error, "Gelaendearten"));
+  request.remove("sitesShowSlope");
   // Unknown IDs never create phantom sites - a hard error, not a skip.
   request["sitesChecked"].to<JsonArray>().add(unknownId());
   assert(!save(request, error, sizeof(error)) && strstr(error, "unbekannte Gelaende-ID"));
@@ -267,6 +273,31 @@ void checkViewAndInvalidation() {
   sitesRead(view, LAT, LON, true, forecast);
   assert(view.watched == 1 && view.days[0].matched == 1);
   assert(!strcmp(view.days[0].rows[0].name, site.name));
+
+  // Saving the kind filter invalidates the cached view without removing the site.
+  request["sitesShowSlope"] = site.kind != flat::SITE_SLOPE;
+  request["sitesShowTowing"] = site.kind != flat::SITE_TOWING;
+  assert(save(request, error, sizeof(error)));
+  sitesRead(view, LAT, LON, true, forecast);
+  assert(view.watched == 1 && view.days[0].matched == 0);
+  sitesBegin(false);
+  JsonDocument filtered;
+  sitesReadSettings(filtered, LAT, LON, true);
+  assert(filtered["sitesShowSlope"].as<bool>() == (site.kind != flat::SITE_SLOPE));
+  assert(filtered["sitesShowTowing"].as<bool>() == (site.kind != flat::SITE_TOWING));
+  assert(filtered["sitesChecked"].size() == 1);
+  request.remove("sitesShowSlope");
+  request.remove("sitesShowTowing");
+  assert(save(request, error, sizeof(error)));  // legacy clients preserve filters
+  JsonDocument legacy;
+  sitesReadSettings(legacy, LAT, LON, true);
+  assert(legacy["sitesShowSlope"].as<bool>() == (site.kind != flat::SITE_SLOPE));
+  assert(legacy["sitesShowTowing"].as<bool>() == (site.kind != flat::SITE_TOWING));
+  request["sitesShowSlope"] = true;
+  request["sitesShowTowing"] = true;
+  assert(save(request, error, sizeof(error)));
+  sitesRead(view, LAT, LON, true, forecast);
+  assert(view.days[0].matched == 1);
 
   // A re-fetch with identical weather: the cached view is reused, only the
   // "as of" time moves.
@@ -575,6 +606,50 @@ void checkDeleteAndImport() {
   assert(flat::sitesEffectiveIndexById(deleteId) < 0);
 }
 
+void checkFullBackupRoundtrip() {
+  sitesBegin(true);
+  char error[160];
+  int index = -1;
+  for (int i = 0; i < flat::kSiteDbCount; ++i)
+    if (strlen(flat::kSiteDb[i].name) >= flat::SITE_NAME_BYTES) { index = i; break; }
+  assert(index >= 0);
+  const auto& base = flat::kSiteDb[index];
+  JsonDocument edit, edited;
+  edit["id"] = base.id;
+  fillSiteFields(edit, base.name, base.latE6 / 1e6, base.lonE6 / 1e6,
+                 base.kind, base.directions ^ 1);
+  assert(sitesSaveSite(edit.as<JsonVariantConst>(), edited, error, sizeof(error)));
+  JsonDocument create, created;
+  fillSiteFields(create, "Eigene Wiese", LAT, LON, 1, 7);
+  assert(sitesSaveSite(create.as<JsonVariantConst>(), created, error, sizeof(error)));
+  const uint32_t customId = created["sitesSavedId"].as<uint32_t>();
+  const uint32_t deletedId = flat::kSiteDb[(index + 1) % flat::kSiteDbCount].id;
+  JsonDocument remove, removed;
+  remove["id"] = deletedId;
+  assert(sitesDeleteSite(remove.as<JsonVariantConst>(), removed, error, sizeof(error)));
+  JsonDocument request, backup;
+  sitesUserList(request.as<JsonVariantConst>(), backup);
+  assert(backup["sitesUserTotal"] == 3);
+  std::string file;
+  serializeJson(backup["sitesUserDb"], file);
+  JsonDocument fromFile;
+  assert(!deserializeJson(fromFile, file));
+  sitesBegin(true);
+  JsonDocument restore;
+  restore["sitesUserTotal"] = 3;
+  restore["sitesUserOffset"] = 0;
+  restore["sitesUserDb"].set(fromFile);
+  assert(sitesImportUserDb(restore.as<JsonVariantConst>(), error, sizeof(error)));
+  sitesBegin(false);
+  flat::EffectiveSite restored;
+  assert(flat::sitesEffectiveById(base.id, restored));
+  assert(!strcmp(restored.name, base.name));
+  assert(restored.directions == (base.directions ^ 1));
+  assert(flat::sitesEffectiveById(customId, restored));
+  assert(!strcmp(restored.name, "Eigene Wiese") && restored.directions == 7);
+  assert(flat::sitesEffectiveIndexById(deletedId) < 0);
+}
+
 }  // namespace
 
 int main() {
@@ -585,6 +660,7 @@ int main() {
   checkViewAndInvalidation();
   checkEditorPersistence();
   checkDeleteAndImport();
+  checkFullBackupRoundtrip();
   // Bounded PSRAM state (selection + user overlay + the cached full view with
   // every match travelling in it) and all request scratch returned.
   assert(psramLive < 160*1024);

@@ -817,10 +817,36 @@ passende Gelaende erscheint** - nichts wird stillschweigend abgeschnitten.
 Stunden ohne Treffer nennen den Grund (keine passende Startrichtung,
 Wind/Boeen zu stark, keine Winddaten, Windgrenzen einstellen usw.).
 
+### Hangstart-Windrose
+
+Nach der Tagesprognose folgt eine neue Windrosenseite. Sie zeigt alle
+ausgewaehlten Hangstartgelaende im Umkreis sowie Hangstart-Favoriten,
+unabhaengig von Prognose, Windgrenzen und Gelaendearten-Filtern der
+Tagesprognose. Schleppgelaende werden nicht dargestellt.
+
+Die Bodenstation steht in der Mitte. Schwarze Boegen zeigen die gespeicherten
+Startrichtungen; der Abstand zur Mitte entspricht der Entfernung. Die Richtung
+zeigt, **woher der Wind kommen muss**, nicht die geografische Lage des Gelaendes.
+Leere Richtungen bleiben frei, ohne zusaetzliche Meldungen.
+
+Bei mehreren Gelaenden in derselben Richtung folgen weitere Teilseiten, damit
+die Namen lesbar bleiben. Duenn gezeichnete Boegen zeigen auf allen Teilseiten
+die gesamte Auswahl, dicke Boegen gehoeren zu den Namen der aktuellen Seite.
+Alle Teilseiten benutzen den eingestellten Umkreis als feste Entfernungsskala.
+Zusaetzlich ausgewaehlte Favoriten ausserhalb dieses Umkreises liegen am
+aeussersten Ring; ihre tatsaechliche Entfernung bleibt beim Namen sichtbar.
+Gelaende ohne
+Richtungsangabe stehen auf separaten Listenseiten. Der Schalter **Seite anzeigen**
+schaltet Tagesprognose und Windrose gemeinsam ein oder aus. Keine Flugfreigabe.
+
 Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 **Fluggelände** direkt unter den Displayeinstellungen:
 
 - **Seite anzeigen** schaltet die Seite im Wechsel ein oder aus.
+- **Gelaendearten auf der Displayseite**: Hangstart und Schlepp lassen sich
+  getrennt an- oder abwaehlen. Beide sind standardmaessig aktiviert; ohne
+  Haken werden keine Gelaende vorgeschlagen. Die Auswahl wirkt auf alle Tage
+  und Favoriten, veraendert aber nicht die einzelnen Gelaendeauswahlen.
 - **Umkreis** (5-100 km, Standard 30 km) bestimmt, welche Gelaende zur
   Auswahl stehen. Anfangs ist **kein Gelaende angehakt** - beobachtet wird
   nur, was ausdruecklich angekreuzt wurde.
@@ -1090,6 +1116,12 @@ Speichern und Ruecklesen erscheint Erfolg. Bei Abbruch/Verbindungsverlust
 kann ein Teil bereits uebernommen sein; es gibt kein automatisches
 Zuruecksetzen. Ergebnis pruefen, ggf. neu mit dem wiederhergestellten WLAN
 verbinden und erneut importieren.
+
+Das Ruecklesen umfasst auch die komplette Gelaende-Datenbank: feste IDs,
+Namen, Koordinaten, Art, Startrichtungen und Loeschmarken. Bei einer Aenderung
+zwischen den Export-Teilseiten wird keine gemischte Datei ausgegeben.
+Sicherungsdateien duerfen bis zu 256 KiB gross sein; die einzelnen
+WebSocket-Abschnitte bleiben unter 8 KiB.
 
 **Achtung beim USB-Flashen:** Das vollstaendige 8-MiB-USB-Image
 ueberschreibt den gesamten Einstellungsspeicher (NVS) - alle hier

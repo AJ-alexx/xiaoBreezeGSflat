@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.28-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.29-windrose** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -38,11 +38,31 @@ Konfigurationssicherung von flat.28
 sind am Board noch nicht gesehen; Heap und Dauerbetrieb sind nicht gemessen.
 Die Hardware ist nicht mit dieser Buildumgebung verbunden.
 `main`, `neobeta`, `newbeta` und `testneobeta` bleiben unveraendert.
-Die folgenden Aenderungen liegen ausschliesslich auf **testneobeta2**.
+Die neuen Aenderungen liegen auf **feat/gelaendearten-display** (Pull Request 12).
 Software-Build und Tests ersetzen keinen Versuch am eigenen Board.
 Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
+
+## flat.29: Hangstart-Windrose und vollstaendige Gelaendesicherung
+
+Die zusaetzliche Displayseite folgt der Tagesprognose: Bodenstation in der
+Mitte, ausgewaehlte Hangstartgelaende als Boegen ihrer Startrichtungen, radialer
+Abstand nach Entfernung. Schleppgelaende fehlen bewusst; leere Richtungen
+bekommen keine Textmeldung. Namen stehen aussen an ihren Startbereichen.
+Weitere Teilseiten vermeiden verdeckte Namen; duenne Boegen zeigen weiterhin
+die komplette Auswahl, dicke die aktuelle Teilseite. Keine neuen Netzwerkabrufe
+oder Tasks; die zusaetzlichen Snapshot-Daten liegen wie bisher im PSRAM.
+Zusaetzliche Hangstart-Favoriten ausserhalb des Umkreises liegen am aeusseren
+Ring, mit ihrer wirklichen Entfernung beim Namen; die Skala bleibt fest.
+
+Die Tagesprognose besitzt getrennte Haken fuer Hangstart- und Schleppgelaende,
+standardmaessig beide aktiv. Die Windrose bleibt von diesem Filter unabhaengig.
+Die Systemsicherung exportiert bearbeitete, eigene und geloeschte Gelaende mit
+stabilen IDs. Lange unveraenderte Basisnamen werden beim Import akzeptiert;
+eine veraenderte Datenbank waehrend des Exports bricht die Sicherung ab.
+Nach dem Import werden alle Gelaende einschliesslich Loeschmarken zurueckgelesen.
+Die neue Seite und die Speicherreserven sind noch nicht am Board bestaetigt.
 
 ## testneobeta2: ruhige OGN-Karte direkt auf dem E-Paper
 

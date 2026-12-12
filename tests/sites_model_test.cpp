@@ -196,6 +196,9 @@ void testCompute() {
   sitesCompute(view, s, true, LAT, LON, f);
   assert(view.enabled && view.stationValid && view.limitsConfigured);
   assert(view.watched == 5);
+  assert(view.roseCount == 3);
+  assert(!strcmp(view.rose[0].name, "Alpha"));
+  assert(view.rose[2].favorite && !strcmp(view.rose[2].name, "Charlie"));
   assert(view.unknownDirection == 1);  // Delta has no source directions
   assert(strcmp(view.days[0].date, "2024-05-01") == 0);
 
@@ -212,6 +215,29 @@ void testCompute() {
   assert(strcmp(d0.rows[3].name, "Charlie") == 0 && d0.rows[3].favorite);
   assert(fabsf(d0.rows[0].km - 5.56f) < 0.02f);
   assert(d0.rows[0].kind == SITE_SLOPE && d0.rows[2].kind == SITE_TOWING);
+
+  // Filter proposals, including distant favorites, on every forecast day.
+  f.days[1].winds[0] = wind(0, 20, 25);
+  s.favorites[1] = 2;
+  s.favoriteCount = 2;
+  s.hiddenKinds = SITE_HIDE_TOWING;
+  sitesCompute(view, s, true, LAT, LON, f);
+  assert(view.watched == 5 && view.days[0].matched == 3 && view.days[1].matched == 2);
+  for (int day = 0; day < 2; ++day)
+    for (int i = 0; i < view.days[day].rowCount; ++i)
+      assert(view.days[day].rows[i].kind == SITE_SLOPE);
+  s.hiddenKinds = SITE_HIDE_SLOPE;
+  sitesCompute(view, s, true, LAT, LON, f);
+  assert(view.roseCount == 3);
+  assert(view.days[0].matched == 1 && view.days[1].matched == 1);
+  assert(view.days[0].rows[0].kind == SITE_TOWING && view.days[0].rows[0].favorite);
+  s.hiddenKinds = SITE_HIDE_SLOPE | SITE_HIDE_TOWING;
+  sitesCompute(view, s, true, LAT, LON, f);
+  assert(view.watched == 5 && view.days[0].matched == 0 && view.days[1].matched == 0);
+  s.hiddenKinds = 0;
+  s.favoriteCount = 1;
+  f.days[1].winds[0] = wind(0, 70, 80);
+  sitesCompute(view, s, true, LAT, LON, f);
 
   // Day 1: every hour above the limit - nothing recommended.
   assert(view.days[1].slots[0].state == SlotState::WindHigh);
@@ -270,6 +296,34 @@ void testCompute() {
   assert(strcmp(view.days[0].rows[0].name, "R1") == 0);  // nearest of the batch
 }
 
+void testRosePages() {
+  SitesView view;
+  view.stationValid = true;
+  assert(sitesRosePageCount(view) == 1);
+  view.roseCount = 5;
+  view.rose[0].directions = 0x0001;
+  view.rose[1].directions = 0x8000;
+  view.rose[2].directions = 0x0004;
+  view.rose[3].directions = 0;
+  view.rose[4].directions = 0x0001;
+  assert(sitesRoseDirectionalPages(view) == 3);
+  assert(sitesRosePageCount(view) == 4);
+  assert(sitesRoseRowIndex(view, 0, 0) == 0);
+  assert(sitesRoseRowIndex(view, 1, 0) == 1);
+  assert(sitesRoseRowIndex(view, 2, 0) == 4);
+  assert(sitesRoseRowIndex(view, 0, 1) == 2);
+  assert(sitesRoseRowIndex(view, 1, 1) == -1);
+  assert(sitesRoseRowIndex(view, 3, 0) == 3);
+  assert(sitesRoseRowIndex(view, 3, 1) == -1);
+  assert(sitesRoseOctant(0xC001) == 0);
+  assert(sitesRoseOctant(0xFFFF) == 0);
+  view.roseCount = SITES_MAX_ACTIVE;
+  for (int i = 0; i < SITES_MAX_ACTIVE; ++i) view.rose[i].directions = 0x0001;
+  assert(sitesRosePageCount(view) == SITES_MAX_ACTIVE);
+  for (int i = 0; i < SITES_MAX_ACTIVE; ++i)
+    assert(sitesRoseRowIndex(view, i, 0) == i);
+}
+
 void testFingerprint() {
   Forecast f = baseForecast();
   f.days[0].winds[0] = wind(0, 20, 25);
@@ -317,6 +371,7 @@ int main() {
   testSlotState();
   testActive();
   testCompute();
+  testRosePages();
   testFingerprint();
   printf("sites model tests passed\n");
   return 0;

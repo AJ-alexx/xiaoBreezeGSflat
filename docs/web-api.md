@@ -60,6 +60,25 @@ include the saved flag. Missing flags in older direct API requests mean `false`;
 non-boolean values are rejected. The flag is saved in display NVS v7;
 v1-v6 settings migrate with the clock disabled and all existing fields retained.
 
+### Launch-site display filter
+
+`config` and `sites_config` include `sitesShowSlope` and `sitesShowTowing`.
+`save_sites` accepts these booleans independently; omitted fields retain their
+stored values. Both default to true for existing and new installations. They
+filter forecast suggestions on all display days without changing the saved
+site selections or favorites. Both false shows no suggestions.
+
+The additional wind-rose pages use selected slope sites independently of these
+forecast filters. Towing sites never appear there.
+
+Paged `sites_user` replies include `sitesUserRevision`; backup export rejects
+changes between pages instead of writing a mixed database. The exported
+`sitesUserDb` includes edited base records, custom sites and deletion tombstones.
+Import stages the complete overlay before committing it to NVS. The browser
+then reads all records back and compares IDs, names, coordinates, directions,
+types and deletions before confirming success. The JSON import limit is 256 KiB;
+WebSocket slices stay below 8 KiB.
+
 ### ntfy display messages
 
 `save_ntfy` is protected like `save_display`. Required fields:

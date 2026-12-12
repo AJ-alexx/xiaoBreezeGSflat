@@ -1856,7 +1856,8 @@ function setupComplete(name, lat, lon) {
 // Watch list for the "Windprognose & Fluggelände" page: checkbox selection of
 // nearby database sites plus name-searched favorites beyond the radius. Only
 // real database entries (stable IDs) can be saved - no free-text sites.
-const SITES_SCALAR_FIELDS = ['sitesEnabled', 'sitesRadius', 'sitesMinWind', 'sitesMaxWind', 'sitesMaxGust'];
+const SITES_KIND_FIELDS = ['sitesShowSlope', 'sitesShowTowing'];
+const SITES_SCALAR_FIELDS = ['sitesEnabled', ...SITES_KIND_FIELDS, 'sitesRadius', 'sitesMinWind', 'sitesMaxWind', 'sitesMaxGust'];
 const SITES_BACKUP_FIELDS = [...SITES_SCALAR_FIELDS, 'sitesLimitsConfigured', 'sitesChecked', 'sitesFavorites'];
 const SITES_MAX_FAVORITES = 24;
 const sitesUi = {
@@ -1891,6 +1892,7 @@ function sitesDirty() {
   if (!sitesHasConfig()) return false;
   const c = state.config;
   if (readField('sitesEnabled') !== c.sitesEnabled) return true;
+  if (SITES_KIND_FIELDS.some(field => readField(field) !== c[field])) return true;
   if ((readField('sitesRadius') ?? NaN) !== c.sitesRadius) return true;
   for (const field of ['sitesMinWind', 'sitesMaxWind', 'sitesMaxGust']) {
     const expected = sitesLimitFromConfig(field);
@@ -1905,6 +1907,7 @@ function sitesPayload(source) {
   const data = { cmd: 'save_sites' };
   const read = f => (source ? source[f] : readField(f));
   data.sitesEnabled = !!read('sitesEnabled');
+  for (const field of SITES_KIND_FIELDS) data[field] = read(field);
   const radius = Number(read('sitesRadius'));
   if (!Number.isInteger(radius) || radius < 5 || radius > 100) {
     throw new Error('Fluggelände: Umkreis als ganze Zahl von 5 bis 100 km angeben.');
@@ -2012,6 +2015,7 @@ function onSitesConfig(data, keepEdits) {
   (data.sitesFavoritesInfo || []).forEach(sitesRemember);
   if (data.sitesEnabled !== undefined && !keepEdits) {
     writeField('sitesEnabled', data.sitesEnabled);
+    for (const field of SITES_KIND_FIELDS) writeField(field, data[field]);
     writeField('sitesRadius', data.sitesRadius);
     for (const field of ['sitesMinWind', 'sitesMaxWind', 'sitesMaxGust']) {
       $(field).value = data.sitesLimitsConfigured ? data[field] : '';
@@ -3580,14 +3584,19 @@ function backupData(config) {
 // collected page by page; an incomplete transfer aborts the whole export.
 async function fetchSitesUserDb() {
   const records = [];
-  let total = null;
+  let total = null, revision = null;
   do {
     const page = await backupRequest({ cmd: 'sites_user', offset: records.length });
     if (page.sitesError) throw new Error(page.sitesError);
-    if (!Array.isArray(page.sitesUserDb) || !Number.isInteger(page.sitesUserTotal)) {
+    if (!Array.isArray(page.sitesUserDb) || !Number.isInteger(page.sitesUserTotal) ||
+        page.sitesUserTotal < 0 || page.sitesUserTotal > SITES_USER_MAX_DEFAULT ||
+        page.sitesUserOffset !== records.length || !Number.isInteger(page.sitesUserRevision) ||
+        (total !== null && (total !== page.sitesUserTotal || revision !== page.sitesUserRevision)) ||
+        records.length + page.sitesUserDb.length > page.sitesUserTotal) {
       throw new Error('Sicherung: Gelände-Datenbank nicht verfügbar.');
     }
     total = page.sitesUserTotal;
+    revision = page.sitesUserRevision;
     if (!page.sitesUserDb.length && records.length < total) {
       throw new Error('Sicherung: Gelände-Datenbank unvollständig übertragen.');
     }
@@ -3611,7 +3620,7 @@ function sitesUserImportSteps(records) {
     // the full record of an edit or a user-created site.
     const malformed = record && record.del === true ? bad : bad ||
         typeof record.name !== 'string' || !record.name.trim() ||
-        new TextEncoder().encode(record.name.trim()).length > 63 ||
+        new TextEncoder().encode(record.name.trim()).length > (record.custom === false ? 127 : 63) ||
         !Number.isFinite(record.lat) || Math.abs(record.lat) > 90 ||
         !Number.isFinite(record.lon) || Math.abs(record.lon) > 180 ||
         ![0, 1].includes(record.kind) ||
@@ -3748,6 +3757,23 @@ async function restoreBackup(data) {
       ++saved;
     }
     const verified = await backupRequest({ cmd: 'config' });
+    if (Object.hasOwn(data, 'sitesUserDb')) {
+      const actual = await fetchSitesUserDb();
+      const expected = steps.filter(step => step.cmd === 'import_sites_user')
+        .flatMap(step => step.sitesUserDb);
+      const byId = new Map(actual.map(record => [record.id, record]));
+      if (byId.size !== expected.length) throw new Error('Ruecklesen: Gelände-Anzahl stimmt nicht überein.');
+      for (const record of expected) {
+        const restored = byId.get(record.id);
+        const same = restored && (record.del === true
+          ? restored.del === true
+          : restored.del !== true && restored.name === record.name.trim() &&
+            Math.abs(restored.lat - record.lat) <= 0.000001 &&
+            Math.abs(restored.lon - record.lon) <= 0.000001 &&
+            restored.kind === record.kind && restored.dirs === record.dirs);
+        if (!same) throw new Error(`Ruecklesen: Gelände-ID ${record.id} stimmt nicht überein.`);
+      }
+    }
     for (const step of steps) {
       for (const [field, expected] of Object.entries(step)) {
         if (!BACKUP_FIELDS.includes(field)) continue;
@@ -3786,7 +3812,7 @@ $('exportBtn').addEventListener('click', () => runBackup(async () => {
   const c = await backupRequest({ cmd: 'config' });
   if (!unlocked()) throw new Error('Sicherung abgebrochen: Zugriff gesperrt.');
   const data = backupData(c);
-  data.sitesUserDb = await fetchSitesUserDb();  // edited + user-created sites
+  data.sitesUserDb = await fetchSitesUserDb();  // edits, new sites and deletion tombstones
   if (!unlocked()) throw new Error('Sicherung abgebrochen: Zugriff gesperrt.');
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -3807,7 +3833,7 @@ $('importBtn').addEventListener('click', () => {
 $('importFile').addEventListener('change', event => runBackup(async () => {
   const file = event.target.files[0];
   if (!file) return;
-  if (file.size > 65536) throw new Error('Sicherungsdatei groesser als 64 KiB.');
+  if (file.size > 262144) throw new Error('Sicherungsdatei groesser als 256 KiB.');
   let data;
   try { data = JSON.parse(await file.text()); }
   catch (error) { throw new Error('Keine gueltige JSON-Konfigurationsdatei.'); }
