@@ -244,7 +244,6 @@ Thermal and visibility pages have been removed. The cloud page displays today
 before 12:00 local time and tomorrow from 12:00; it does not cycle forecast days.
 Layer labels are low, middle and high, without displayed or stored heights.
 The shading represents cloud cover, not measured cloud heights or cloud bases.
-No additional persistent fields or NVS migration are required.
 `forecastStatus` reports complete cloud periods (of 18), as well as fetch/stale errors.
 
 Configuration responses normalize IDs to digits. Each slot is independent, including
