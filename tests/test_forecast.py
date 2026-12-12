@@ -74,6 +74,49 @@ class ForecastTest(unittest.TestCase):
     def test_url_validation(self):
         subprocess.run([str(self.binary), "--url"], check=True)
 
+    def test_tracking_heap_and_ota_interrupt_forecast_transport(self):
+        source = (DISPLAY / "forecast.cpp").read_text()
+        (self.directory / "forecast_runtime.inc").write_text(source[source.index("namespace {"):])
+        executable = self.directory / "forecast_runtime"
+        subprocess.run([
+            "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+            "-I", str(self.directory), "-I", str(DISPLAY),
+            str(ROOT / "tests/forecast_runtime_test.cpp"), str(DISPLAY / "forecast_model.cpp"),
+            "-o", str(executable),
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
+
+    def test_parser_never_falls_back_to_internal_heap(self):
+        (self.directory / "esp_heap_caps.h").write_text("""
+#pragma once
+#include <cassert>
+#include <cstdlib>
+constexpr int MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8BIT = 2;
+inline void* heap_caps_malloc(size_t size, int caps) {
+  assert(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  return std::getenv("FAIL_PSRAM") ? nullptr : std::malloc(size);
+}
+inline void* heap_caps_realloc(void* ptr, size_t size, int caps) {
+  assert(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  return std::getenv("FAIL_PSRAM") ? nullptr : std::realloc(ptr, size);
+}
+""")
+        executable = self.directory / "forecast_psram"
+        headers = Path(os.environ.get(
+            "ARDUINOJSON_INCLUDE_DIR", ROOT / "host-deps/ArduinoJson/src"))
+        subprocess.run([
+            "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DESP_PLATFORM",
+            "-I", str(self.directory), "-I", str(DISPLAY), "-I", str(headers),
+            str(ROOT / "tests/forecast_json_test.cpp"),
+            str(DISPLAY / "forecast_json.cpp"), str(DISPLAY / "forecast_model.cpp"),
+            "-o", str(executable),
+        ], check=True)
+        path = self.directory / "psram-response.json"
+        path.write_text(json.dumps(self.fixture))
+        subprocess.run([str(executable), str(path), "full"], check=True)
+        subprocess.run([str(executable), str(path), "invalid"], check=True,
+                       env={**os.environ, "FAIL_PSRAM": "1"})
+
     def test_extended_forecast_clouds(self):
         self.check_fixture(self.extended_fixture(), "extras")
 

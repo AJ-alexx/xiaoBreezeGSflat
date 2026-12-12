@@ -107,6 +107,7 @@ void runForecast(void*) {
   double requestedLat = 1000, requestedLon = 1000;
   bool wasOnline = false;
   uint32_t lastSiteAttempt = 0;
+  uint32_t sitePollInterval = 3000;
   for (;;) {
     settings_lock();
     const double lat = settings.latitude, lon = settings.longitude;
@@ -149,12 +150,13 @@ void runForecast(void*) {
       if (ok) ESP_LOGI("forecast", "Updated ICON weather/clouds at %.6f, %.6f", lat, lon);
       else ESP_LOGE("forecast", "%s", error);
     }
-    if (enabled && ready && online && now - lastSiteAttempt >= 3000) {
+    if (enabled && ready && online && now - lastSiteAttempt >= sitePollInterval) {
       lastSiteAttempt = now;
       char error[112] = {};
       if (!deferForecast(error, sizeof(error))) {
         SiteForecastRequest request;
         if (sitesNextForecast(lat, lon, true, now, request)) {
+          sitePollInterval = 3000;
           flat::Forecast next;
           bool ok = false, deferred = false;
           const bool ran = bd_net_run([&]() {
@@ -166,8 +168,8 @@ void runForecast(void*) {
                               ok ? 10800000 : deferred ? 15000 : 300000);
           if (!ok) ESP_LOGW("forecast", "Gelaende %lu: %s",
                             static_cast<unsigned long>(request.id), error);
-        }
-      }
+        } else sitePollInterval = 30000;
+      } else sitePollInterval = 15000;
     }
     wasOnline = online && enabled;
     vTaskDelay(pdMS_TO_TICKS(1000));
