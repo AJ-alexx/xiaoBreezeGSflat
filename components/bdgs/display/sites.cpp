@@ -7,6 +7,7 @@
 #include <new>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -25,15 +26,15 @@ struct SitesState {
   // slice validated. A failing import never touches the stored database.
   flat::UserSitesDb* staging = nullptr;
   uint16_t stagingTotal = 0, stagingReceived = 0;
-  // Cached 3-day view. Rebuilt only when the selection, the station position
-  // or the weather-relevant forecast fingerprint changes - a re-fetch with
-  // identical wind data reuses the cache, there is no fixed rescan schedule
-  // and never a per-frame database scan.
+  // Cached view and bounded per-site forecasts live entirely in PSRAM.
   bool cacheValid = false;
   uint32_t cacheRevision = 0;
   double cacheLat = 0, cacheLon = 0;
   bool cacheStation = false;
   uint32_t cacheFingerprint = 0;
+  uint32_t forecastRevision = 0, cacheForecastRevision = 0;
+  int64_t cacheExpiry = 0, cacheComputedAt = 0;
+  flat::SiteForecast forecasts[flat::SITES_MAX_ACTIVE];
   flat::SitesView view;
 };
 SitesState* state = nullptr;
@@ -279,24 +280,94 @@ void sitesRead(flat::SitesView& view, double latitude, double longitude,
   // Never stall the snapshot publisher: on contention the page shows later.
   if (xSemaphoreTake(mutex, pdMS_TO_TICKS(50)) != pdTRUE) return;
   const uint32_t fingerprint = flat::sitesForecastFingerprint(forecast);
+  const int64_t now = time(nullptr);
   const bool fresh = state->cacheValid && state->cacheRevision == state->revision &&
       state->cacheLat == latitude && state->cacheLon == longitude &&
       state->cacheStation == stationValid &&
-      state->cacheFingerprint == fingerprint;
+      state->cacheFingerprint == fingerprint &&
+      state->cacheForecastRevision == state->forecastRevision &&
+      now >= state->cacheComputedAt &&
+      (!state->cacheExpiry || now < state->cacheExpiry);
   if (!fresh) {
-    flat::sitesCompute(state->view, state->selection, stationValid, latitude, longitude,
-                       forecast);
+    flat::sitesComputeLocal(state->view, state->selection, stationValid, latitude, longitude,
+                            forecast, state->forecasts, flat::SITES_MAX_ACTIVE, now);
     state->cacheValid = true;
     state->cacheRevision = state->revision;
     state->cacheLat = latitude;
     state->cacheLon = longitude;
     state->cacheStation = stationValid;
     state->cacheFingerprint = fingerprint;
+    state->cacheForecastRevision = state->forecastRevision;
+    state->cacheComputedAt = now;
+    state->cacheExpiry = now + 60;
+    if (state->view.forecastFetchedAt)
+      state->cacheExpiry = std::min(state->cacheExpiry, state->view.forecastFetchedAt + 10801);
   }
-  // The "Stand" time stays truthful even when identical re-fetched weather
-  // reuses the cached proposals.
-  state->view.forecastFetchedAt = forecast.fetchedAt;
   view = state->view;
+  xSemaphoreGive(mutex);
+}
+
+bool sitesNextForecast(double latitude, double longitude, bool stationValid,
+                       uint32_t nowMs, SiteForecastRequest& request) {
+  if (!state || !stationValid || xSemaphoreTake(mutex, pdMS_TO_TICKS(50)) != pdTRUE)
+    return false;
+  if (!state->selection.enabled) { xSemaphoreGive(mutex); return false; }
+  flat::ActiveSite active[flat::SITES_MAX_ACTIVE];
+  const int count = flat::sitesActive(state->selection, latitude, longitude, active,
+                                     flat::SITES_MAX_ACTIVE);
+  uint32_t ids[flat::SITES_MAX_ACTIVE];
+  for (int i = 0; i < count; ++i)
+    ids[i] = flat::sitesEffectiveByIndex(active[i].index).id;
+  for (auto& cached : state->forecasts) {
+    if (!cached.id) continue;
+    bool keep = false;
+    for (int i = 0; i < count && !keep; ++i) {
+      if (ids[i] != cached.id) continue;
+      const auto site = flat::sitesEffectiveByIndex(active[i].index);
+      keep = site.latE6 == cached.latE6 && site.lonE6 == cached.lonE6;
+    }
+    if (!keep) { cached = flat::SiteForecast(); ++state->forecastRevision; }
+  }
+  for (int i = 0; i < count; ++i) {
+    const auto site = flat::sitesEffectiveByIndex(active[i].index);
+    flat::SiteForecast* cached = nullptr;
+    flat::SiteForecast* empty = nullptr;
+    for (auto& entry : state->forecasts) {
+      if (entry.id == site.id) cached = &entry;
+      if (!entry.id && !empty) empty = &entry;
+    }
+    if (!cached) {
+      cached = empty;
+      if (!cached) break;
+      cached->id = site.id;
+      cached->latE6 = site.latE6;
+      cached->lonE6 = site.lonE6;
+    }
+    if (cached->attempted && nowMs - cached->attemptedMs < cached->retryMs) continue;
+    cached->attempted = true;
+    cached->attemptedMs = nowMs;
+    cached->retryMs = 300000;
+    request.id = site.id;
+    request.latE6 = site.latE6;
+    request.lonE6 = site.lonE6;
+    xSemaphoreGive(mutex);
+    return true;
+  }
+  xSemaphoreGive(mutex);
+  return false;
+}
+
+void sitesFinishForecast(const SiteForecastRequest& request, const flat::Forecast* forecast,
+                         uint32_t retryMs) {
+  if (!state) return;
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  for (auto& entry : state->forecasts) {
+    if (entry.id != request.id || entry.latE6 != request.latE6 || entry.lonE6 != request.lonE6)
+      continue;
+    entry.retryMs = retryMs;
+    if (forecast) { entry.forecast = *forecast; ++state->forecastRevision; }
+    break;
+  }
   xSemaphoreGive(mutex);
 }
 

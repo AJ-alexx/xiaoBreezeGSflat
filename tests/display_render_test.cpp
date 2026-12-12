@@ -551,12 +551,16 @@ static void checkSitesRender(const char* examples) {
   flat::SitesDay& today = view.days[0];
   today.matched = 2;
   today.rowCount = 2;
-  today.rows[0] = {"Hangwiese S\u00fcd", 3.4f, 0x0100, flat::SITE_SLOPE, false, 0x7};
-  today.rows[1] = {"Winde Nord", 12.0f, 0xFFFF, flat::SITE_TOWING, true, 0x1};
+  today.rows[0] = {"Hangwiese S\u00fcd", 3.4f, 0x0100, flat::SITE_SLOPE, false, 0x7, {}};
+  today.rows[1] = {"Winde Nord", 12.0f, 0xFFFF, flat::SITE_TOWING, true, 0x1, {}};
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) {
+    today.rows[0].winds[slot] = today.slots[slot];
+    today.rows[1].winds[slot] = today.slots[slot];
+  }
   // Tomorrow: one site, no wind data - compass without any arrow.
   view.days[1].rowCount = 1;
   view.days[1].matched = 1;
-  view.days[1].rows[0] = {"Nordkante", 5.0f, 0x0001, flat::SITE_SLOPE, false, 0x7};
+  view.days[1].rows[0] = {"Nordkante", 5.0f, 0x0001, flat::SITE_SLOPE, false, 0x7, {}};
   for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) {
     view.days[1].slots[slot].valid = false;
     view.days[1].slots[slot].state = flat::SlotState::Missing;
@@ -596,9 +600,7 @@ static void checkSitesRender(const char* examples) {
   assert(shows(full, bandX(0)+64, bandY(1)+5, 1, "12:00"));
   assert(showsBold(full, bandX(0)+6, bandY(2)+5, "ABEND"));
   assert(shows(full, bandX(0)+64, bandY(2)+5, 1, "18:00"));
-  assert(showsBold(full, bandX(0)+242-6-66, bandY(0)+5, "aus S 18/30"));
-  assert(showsBold(full, bandX(1)+242-6-90, bandY(0)+5, "keine Winddaten"));
-  assert(shows(full, bandX(0)+6, bandY(1)+100, 1, "Weitere passende Gel\204nde: keine"));
+  assert(shows(full, 130, 134, 1, "18/30"));
   {
     char stand[24];
     struct tm local;
@@ -606,7 +608,7 @@ static void checkSitesRender(const char* examples) {
     assert(localtime_r(&fetched, &local));
     strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
     char header[64];
-    snprintf(header, sizeof(header), "Prognose Stand %s | Wind/B\224e km/h", stand);
+    snprintf(header, sizeof(header), "Stand %s | Daten fehlen 0/3", stand);
     assert(shows(full, 786 - int(strlen(header))*6, 26, 1, header));
   }
   // Two large rows (50 px) today: distance directly after the name, then the
@@ -614,14 +616,12 @@ static void checkSitesRender(const char* examples) {
   assert(shows(full, 166, 134, 1, "3,4 km"));
   assert(shows(full, 160, 184, 1, "12,0 km"));
   // Empty band of the third day names the truthful reason.
-  assert(shows(full, bandX(2)+6, bandY(0)+26, 1, "B\224en zu stark"));
+  assert(shows(full, bandX(2)+6, bandY(0)+26, 1, "Keine passenden Gel\204nde"));
   view.days[2].slots[0].state = flat::SlotState::WindHigh;
   view.days[2].slots[1].state = flat::SlotState::Eligible;
   view.days[2].slots[2].state = flat::SlotState::WindLow;
   const Pixels noSites = image(frame);
-  assert(shows(noSites, bandX(2)+6, bandY(0)+26, 1, "Wind zu stark"));
-  assert(shows(noSites, bandX(2)+6, bandY(1)+26, 1, "Keine passende Startrichtung"));
-  assert(shows(noSites, bandX(2)+6, bandY(2)+26, 1, "Wind zu schwach"));
+  assert(shows(noSites, bandX(2)+6, bandY(0)+26, 1, "Keine passenden Gel\204nde"));
   for (auto& slot : view.days[2].slots) slot.state = flat::SlotState::GustHigh;
 
   // Wind from the south: the thin arrow sits entirely OUTSIDE the ring on the
@@ -639,14 +639,14 @@ static void checkSitesRender(const char* examples) {
   // The arrow uses the exact forecast degree angle, not a snapped 16-way
   // bearing: 62 and 73 degrees share the sector text "ONO" but render at
   // different angles.
-  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) today.slots[slot].direction = 62;
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) today.rows[0].winds[slot].direction = 62;
   const Pixels at62 = image(frame);
-  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) today.slots[slot].direction = 73;
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) today.rows[0].winds[slot].direction = 73;
   const Pixels at73 = image(frame);
-  assert(showsBold(at62, bandX(0)+242-6-78, bandY(0)+5, "aus ONO 18/30"));
-  assert(showsBold(at73, bandX(0)+242-6-78, bandY(0)+5, "aus ONO 18/30"));
+  assert(shows(at62, 130, 134, 1, "18/30"));
+  assert(shows(at73, 130, 134, 1, "18/30"));
   assert(!sameArea(at62, at73, 204, 114, 48, 48));  // arrow moved with the degrees
-  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) today.slots[slot].direction = 180;
+  for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) today.rows[0].winds[slot].direction = 180;
 
   // A long UTF-8 name is ellipsized glyph-aware inside its row: the distance
   // stays intact and nothing bleeds into the compass or the column border.
@@ -669,9 +669,10 @@ static void checkSitesRender(const char* examples) {
   // three (bold names kept), while the other bands and columns stay intact.
   today.rowCount = 3;
   today.matched = 3;
-  today.rows[0] = {"Hangwiese S\u00fcd", 3.4f, 0x0100, flat::SITE_SLOPE, false, 0x2};
-  today.rows[1] = {"Winde Nord", 12.0f, 0xFFFF, flat::SITE_TOWING, true, 0x2};
-  today.rows[2] = {"Felskante Ost", 15.5f, 0x0010, flat::SITE_SLOPE, false, 0x2};
+  today.rows[0] = {"Hangwiese S\u00fcd", 3.4f, 0x0100, flat::SITE_SLOPE, false, 0x2, {}};
+  today.rows[1] = {"Winde Nord", 12.0f, 0xFFFF, flat::SITE_TOWING, true, 0x2, {}};
+  today.rows[2] = {"Felskante Ost", 15.5f, 0x0010, flat::SITE_SLOPE, false, 0x2, {}};
+  for (int i = 0; i < 3; ++i) today.rows[i].winds[1] = today.slots[1];
   findSitesPages();
   assert(sitesCount == 1);
   const Pixels three = image(frame);
@@ -681,7 +682,7 @@ static void checkSitesRender(const char* examples) {
   assert(shows(three, 234-16-4-42, 288, 1, "12,0 km"));
   assert(shows(three, 234-16-4-42, 322, 1, "15,5 km"));
   // FRÜH and ABEND of today hold no match: truthful reason, not stale rows.
-  assert(shows(three, bandX(0)+6, bandY(0)+26, 1, "Keine passende Startrichtung"));
+  assert(shows(three, bandX(0)+6, bandY(0)+26, 1, "Keine passenden Gel\204nde"));
   // Other columns unaffected: tomorrow still shows its site message rows.
   assert(ink(three, bandX(1), bandY(0), 242, 122) > 200);
 
@@ -696,6 +697,7 @@ static void checkSitesRender(const char* examples) {
     today.rows[i].kind = flat::SITE_SLOPE;
     today.rows[i].favorite = false;
     today.rows[i].slots = 0x2;  // MITTAG only
+    today.rows[i].winds[1] = today.slots[1];
   }
   findSitesPages();
   assert(sitesCount == 1);
@@ -710,7 +712,7 @@ static void checkSitesRender(const char* examples) {
     assert(ink(four, 238-7, cy-7, 15, 15) > 10);         // compass ring present
   }
   // No "+N" hint: everything fits. Header wind text sits at its plain place.
-  assert(showsBold(four, bandX(0)+242-6-66, bandY(1)+5, "aus S 18/30"));
+  assert(shows(four, 238-12-4-36-6-30, bandY(1)+18+12-4, 1, "18/30"));
   // Rows stay inside the box: bottom border intact, nothing right of the box.
   assert(ink(four, bandX(0), bandY(1)+121, 242, 1) == 242);
   assert(ink(four, bandX(0)+242, bandY(1)+18, 3, 103) == 0);
@@ -718,35 +720,31 @@ static void checkSitesRender(const char* examples) {
   // Overflow: eight matches in one band still keep the SINGLE page. Only the
   // four nearest sites are shown, "+4" names the hidden remainder and the
   // other day columns remain visible - no extra day or part pages exist.
-  today.rowCount = 8;
-  today.matched = 8;
-  for (int i = 0; i < 8; ++i) {
+  today.rowCount = 13;
+  today.matched = 13;
+  for (int i = 0; i < 13; ++i) {
     snprintf(today.rows[i].name, sizeof(today.rows[i].name), "Gel\303\244nde %d", i + 1);
     today.rows[i].km = float(i) + 0.5f;
     today.rows[i].directions = 0x0010;  // O
     today.rows[i].kind = flat::SITE_SLOPE;
     today.rows[i].favorite = false;
     today.rows[i].slots = 0x1;  // FRUEH only
+    today.rows[i].winds[0] = today.slots[0];
   }
   findSitesPages();
-  assert(sitesCount == 1);  // never day pages, manual and automatic alike
+  assert(sitesCount == 4);
   const Pixels crowded = image(frame);
-  for (int i = 0; i < 4; ++i) {  // nearest first, exactly four
+  for (int i = 0; i < 12; ++i) {
     char name[16];
     snprintf(name, sizeof(name), "Gel\204nde %d", i + 1);
-    assert(shows(crowded, bandX(0)+6, bandY(0) + 18 + 12 + 25*i - 4, 1, name));
+    assert(shows(crowded, bandX(0)+6, bandY(0) + 18 + 14 + 29*i - 4, 1, name));
   }
-  assert(showsBold(crowded, bandX(0)+242-6-84, bandY(0)+5, "aus S 18/30 +4"));
-  // The fifth-nearest site is not drawn anywhere in the band.
-  {
-    Pixels blank;
-    PanelCanvas panel(blank.data());
-    panel.fillScreen(0xFFFF);
-    assert(sameArea(crowded, blank, bandX(0)+6, bandY(0)+118, 60, 3));
-  }
-  // Tomorrow's and the day after's columns are still rendered on this page.
-  assert(ink(crowded, 12+262, 52, 250, 40) > 250*20);
-  assert(shows(crowded, bandX(2)+6, bandY(0)+26, 1, "B\224en zu stark"));
+  frame.manualPage = sitesIdx[1];
+  const Pixels continuation = image(frame);
+  assert(shows(continuation, bandX(0)+6, bandY(0)+18+14-4, 1, "Gel\204nde 13"));
+  frame.manualPage = sitesIdx[2];
+  assert(image(frame) != continuation);
+  frame.manualPage = sitesIdx[0];
 
   if (examples) {
     std::ofstream overview(std::string(examples)+"/bedienung-fluggelaende.pbm",

@@ -373,6 +373,28 @@ static void checkSitesPageTimer() {
   timer.update(frame, 44000);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
 
+  Snapshot multi;
+  multi.config.enabled = true;
+  multi.config.widgets.forecast = false;
+  multi.config.widgets.clock = true;
+  multi.config.widgets.intervalSeconds = 10;
+  multi.sites.enabled = true;
+  multi.sites.days[0].rowCount = 5;
+  for (int i = 0; i < 5; ++i) multi.sites.days[0].rows[i].slots = 1;
+  SitesPageTimer multiTimer;
+  multiTimer.update(multi, 0);
+  assert(displayPage(multi).sites == 0);
+  multiTimer.presented(multi, 1000);
+  multiTimer.update(multi, 11000);
+  assert(displayPage(multi).sites == 1);
+  multiTimer.update(multi, 30000);  // second page is held until presented too
+  assert(displayPage(multi).sites == 1);
+  multiTimer.presented(multi, 31000);
+  multiTimer.update(multi, 40999);
+  assert(displayPage(multi).sites == 1);
+  multiTimer.update(multi, 41000);
+  assert(displayPage(multi).sites == 2);
+
   // Changing the page plan during the intro must not freeze rotation.
   for (int scenario = 0; scenario < 3; ++scenario) {
     Snapshot changed;

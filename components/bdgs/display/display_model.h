@@ -234,6 +234,7 @@ class SitesPageTimer {
   void presented(const Snapshot& snapshot, uint32_t now);
  private:
   uint32_t offset_ = 0, started_ = 0, heldElapsed_ = 0;
+  int sitePage_ = -1;
   bool pending_ = false, inSites_ = false;
 };
 

@@ -307,9 +307,7 @@ void testFingerprint() {
   assert(sitesForecastFingerprint(changed) != base);
 }
 
-// Single fixed display page: sitesPageCount never grows, the fullest band
-// drives the adaptive row grid, and the intro image choice looks at TODAY only.
-void testSinglePage() {
+void testPages() {
   SitesView view;
   view.enabled = true;
   view.stationValid = true;
@@ -329,7 +327,19 @@ void testSinglePage() {
   view.days[0].rows[0].slots = 0x7;
   view.days[0].rows[1].slots = 0x3;
   assert(sitesMaxBandRows(view) == 5);  // tomorrow's ABEND band
-  assert(sitesPageCount(view) == 1);    // overflow never adds pages
+  assert(sitesPageCount(view) == 3);
+  int day, part;
+  for (int page = 0; page < 3; ++page) {
+    sitesPagePosition(view, page, day, part);
+    assert(day == page && part == 0);
+  }
+  view.days[1].rowCount = 13;
+  for (int i = 0; i < 13; ++i) view.days[1].rows[i].slots = 0x4;
+  assert(sitesPageCount(view) == 4);
+  sitesPagePosition(view, 2, day, part);
+  assert(day == 1 && part == 1);
+  sitesPagePosition(view, 3, day, part);
+  assert(day == 2 && part == 0);
 
   // Today has a match: launch photo, never the sitting pilot.
   view.days[0].matched = 1;
@@ -376,6 +386,40 @@ void testSinglePage() {
   assert(sitesTodayAssessedNoMatch(view));
 }
 
+void testLocalForecasts() {
+  SitesSelection selection = limits_10_30_40();
+  selection.checked[0] = 1;
+  selection.checked[1] = 9;
+  selection.checkedCount = 2;
+  Forecast station = baseForecast();
+  station.days[0].winds[0] = wind(0, 20, 25);
+  SiteForecast local[2];
+  local[0].id = 1;
+  local[0].latE6 = kSiteDb[0].latE6;
+  local[0].lonE6 = kSiteDb[0].lonE6;
+  local[0].forecast = baseForecast();
+  local[0].forecast.days[0].winds[0] = wind(0, 15, 25);
+  local[1].id = 9;
+  local[1].latE6 = kSiteDb[4].latE6;
+  local[1].lonE6 = kSiteDb[4].lonE6;
+  local[1].forecast = baseForecast();
+  local[1].forecast.days[0].winds[0] = wind(180, 18, 30);
+  SitesView view;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 2);
+  assert(view.days[0].rows[0].winds[0].speed == 15);
+  assert(view.days[0].rows[1].winds[0].direction == 180);
+  local[1].forecast.days[0].winds[0].gust = 60;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 1);
+  local[0].latE6++;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 0 && view.forecastMissing >= 1);
+  local[0].latE6--;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700010801);
+  assert(view.days[0].matched == 0 && view.forecastMissing == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -387,7 +431,8 @@ int main() {
   testActive();
   testCompute();
   testFingerprint();
-  testSinglePage();
+  testPages();
+  testLocalForecasts();
   printf("sites model tests passed\n");
   return 0;
 }

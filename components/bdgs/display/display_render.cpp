@@ -1182,37 +1182,22 @@ static void dhvPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage&
   }
 }
 
-// "Windprognose & Fluggelände": the reported wind of one forecast hour as
-// "Wind aus NO 10/30 km/h" (mean/gust), compact "aus NO 10/30" where a day
-// column is too narrow for the full wording - the values always stay intact.
-static void sitesSlotText(const SitesSlot& slot, bool compact, char* out, size_t size) {
+// Local mean wind / gust, with the unit in the page header.
+static void sitesSlotText(const SitesSlot& slot, char* out, size_t size) {
   if (!slot.valid) { snprintf(out, size, "keine Winddaten"); return; }
   char gust[16];
   if (slot.hasGust) snprintf(gust, sizeof(gust), "%.0f", double(slot.gust));
   else snprintf(gust, sizeof(gust), "?");
-  if (compact)
-    snprintf(out, size, "aus %s %.0f/%s",
-             siteSectorName(siteWindSector(slot.direction)), double(slot.speed), gust);
-  else
-    snprintf(out, size, "Wind aus %s %.0f/%s km/h",
-             siteSectorName(siteWindSector(slot.direction)), double(slot.speed), gust);
+  snprintf(out, size, "%.0f/%s", double(slot.speed), gust);
 }
 
 // Why a time band has no recommendation rows; empty when rows exist.
 static const char* sitesSlotMessage(const SitesView& view, const SitesSlot& slot) {
-  if (!view.forecastAvailable) return "Keine Wetterprognose verf\u00fcgbar";
+  (void)slot;
   if (view.forecastStale) return "Prognose veraltet - keine Auswertung";
+  if (!view.forecastAvailable) return "Keine Wetterprognose verf\u00fcgbar";
   if (!view.limitsConfigured) return "Windgrenzen einstellen (WLAN: Fluggel\u00e4nde)";
-  switch (slot.state) {
-    case SlotState::Missing: return "Keine Winddaten";
-    case SlotState::NoLimits: return "Windgrenzen einstellen (WLAN: Fluggel\u00e4nde)";
-    case SlotState::WindLow: return "Wind zu schwach";
-    case SlotState::WindHigh: return "Wind zu stark";
-    case SlotState::GustMissing: return "B\u00f6enwert fehlt - keine Auswertung";
-    case SlotState::GustHigh: return "B\u00f6en zu stark";
-    case SlotState::Eligible: return "Keine passende Startrichtung";
-  }
-  return "Keine auswertbare Windstunde";
+  return view.forecastMissing ? "Keine Treffer / Daten fehlen" : "Keine passenden Gel\u00e4nde";
 }
 
 // Proportional bold text, truncated with ".." at the actual rendered width so
@@ -1302,7 +1287,11 @@ static void sitesRow(Adafruit_GFX& g, int x, int y, int width, int rowHeight, in
   if (char* dot = strchr(km, '.')) *dot = ',';
   const int kmX = cx - extent - 4 - int(strlen(km)) * 6;
   encodedSmallText(g, kmX, cy - 4, km, 1);
-  const int nameWidth = kmX - 6 - (x + 6);
+  char wind[32];
+  sitesSlotText(slot, wind, sizeof(wind));
+  const int windX = kmX - 6 - int(strlen(wind)) * 6;
+  encodedSmallText(g, windX, cy - 4, wind, 1);
+  const int nameWidth = windX - 6 - (x + 6);
   if (boldName) {
     // "Notfalls kleiner schreiben": the name keeps the large bold face when
     // it fits, otherwise steps down to the faux-bold classic face and only
@@ -1331,29 +1320,14 @@ static void sitesRow(Adafruit_GFX& g, int x, int y, int width, int rowHeight, in
   }
 }
 
-// Band header inside the band box: time of day and hour left, reported wind
-// (compact "aus NO 10/30", unit in the page header) right; "+N" when more
-// sites match than physically fit - the nearest ones are the ones shown.
-static void sitesBandHeader(Adafruit_GFX& g, int x, int y, int width, int slot,
-                            const SitesSlot& data, int hidden) {
+// Band header inside the band box: time of day and hour.
+static void sitesBandHeader(Adafruit_GFX& g, int x, int y, int slot) {
   static const char* const kSlotNames[] = {"FR\u00dcH", "MITTAG", "ABEND"};
   char line[32];
   smallText(g, x + 6, y, kSlotNames[slot], 1);
   smallText(g, x + 7, y, kSlotNames[slot], 1);  // faux bold like the sample
   snprintf(line, sizeof(line), "%02d:00", FORECAST_PERIOD_HOURS[slot]);
   smallText(g, x + 64, y, line, 1);
-  char wind[48];
-  sitesSlotText(data, true, wind, sizeof(wind));
-  if (hidden > 0) {
-    char more[16];
-    snprintf(more, sizeof(more), " +%d", hidden);
-    strncat(wind, more, sizeof(wind) - strlen(wind) - 1);
-  }
-  char encoded[48];
-  panelText(encoded, sizeof(encoded), wind, PanelEncoding::Fixed);
-  const int windX = x + width - 6 - int(strlen(encoded)) * 6;
-  encodedSmallText(g, std::max(x + 100, windX), y, encoded, 1);
-  encodedSmallText(g, std::max(x + 101, windX + 1), y, encoded, 1);
 }
 
 // German weekday and month of a forecast date "YYYY-MM-DD" for the day header,
@@ -1389,24 +1363,20 @@ static void centredTitle(Adafruit_GFX& g, int cx, int baseline, const char* raw,
   g.print(encoded);
 }
 
-// The ONE "Windprognose & Fluggelände" page in the approved weather-report
-// layout: three equal day columns (HEUTE / MORGEN / ÜBERMORGEN with their
-// local dates), each with the three time bands FRÜH / MITTAG / ABEND. The
-// row grid adapts to the fullest band: up to two matches keep the large
-// rows, three or four shrink them (four switches the name to the small
-// font); beyond that only the nearest sites that physically fit are shown
-// ("+N" in the band header names the hidden remainder). There are no
-// further day or part pages and no explanatory footer.
-static void sitesColumns(Adafruit_GFX& g, const SitesView& view) {
+// Three-day overview, or a full-width day with three time-band columns.
+static void sitesColumns(Adafruit_GFX& g, const SitesView& view, int page) {
   static const char* const kDayNames[3] = {"HEUTE", "MORGEN", "\u00dcBERMORGEN"};
+  int selectedDay, part;
+  sitesPagePosition(view, page, selectedDay, part);
   const int need = std::max(2, std::min<int>(SITES_BAND_ROWS_MAX, sitesMaxBandRows(view)));
-  const int rowHeight = need <= 2 ? 50 : need == 3 ? 34 : 25;
-  const int radius = need <= 2 ? 13 : need == 3 ? 9 : 7;
-  const bool boldName = need < 4;
+  const int rowHeight = selectedDay >= 0 ? 29 : need <= 2 ? 50 : need == 3 ? 34 : 25;
+  const int radius = selectedDay >= 0 ? 8 : need <= 2 ? 13 : need == 3 ? 9 : 7;
+  const bool boldName = selectedDay < 0 && need < 4;
   char line[64];
-  for (int day = 0; day < 3; ++day) {
+  for (int column = 0; column < 3; ++column) {
+    const int day = selectedDay >= 0 ? selectedDay : column;
     const SitesDay& data = view.days[day];
-    const int x = 12 + day * 262;
+    const int x = 12 + column * 262;
     g.drawRect(x, 52, 250, 424, BLACK);
     g.fillRect(x, 52, 250, 40, BLACK);
     centredTitle(g, x + 125, 73, kDayNames[day], WHITE);
@@ -1416,26 +1386,26 @@ static void sitesColumns(Adafruit_GFX& g, const SitesView& view) {
       panelText(encoded, sizeof(encoded), line, PanelEncoding::Fixed);
       encodedSmallText(g, x + 125 - int(strlen(encoded)) * 3, 80, encoded, 1, WHITE);
     }
-    for (int slot = 0; slot < SITES_SLOTS; ++slot) {
-      const int top = 92 + slot * 128;
-      const int bx = x + 4, by = top + 3, bw = 242, bh = 122;
+    const int first = selectedDay >= 0 ? column : 0;
+    const int last = selectedDay >= 0 ? column+1 : SITES_SLOTS;
+    for (int slot = first; slot < last; ++slot) {
+      const int top = 92 + (selectedDay >= 0 ? 0 : slot * 128);
+      const int bx = x + 4, by = top + 3, bw = 242, bh = selectedDay >= 0 ? 378 : 122;
       g.drawRect(bx, by, bw, bh, BLACK);
-      const int matching = sitesSlotRows(data, slot);
-      const int capacity = need;
-      sitesBandHeader(g, bx, by + 5, bw, slot, data.slots[slot],
-                      matching - std::min(matching, capacity));
+      const int capacity = selectedDay >= 0 ? SITES_DAY_BAND_ROWS : need;
+      const int skip = selectedDay >= 0 ? part * SITES_DAY_BAND_ROWS : 0;
+      sitesBandHeader(g, bx, by + 5, slot);
       g.drawFastHLine(bx, by + 17, bw, BLACK);
-      int shown = 0;
+      int shown = 0, matched = 0;
       for (int i = 0; i < data.rowCount && shown < capacity; ++i) {
         if (!(data.rows[i].slots & (uint8_t(1) << slot))) continue;
+        if (matched++ < skip) continue;
         sitesRow(g, bx, by + 18 + shown * rowHeight, bw, rowHeight, radius,
-                 boldName, data.rows[i], data.slots[slot]);
+                 boldName, data.rows[i], data.rows[i].winds[slot]);
         ++shown;
       }
       if (!shown)
         fitText(g, bx + 6, by + 26, sitesSlotMessage(view, data.slots[slot]), bw - 12, 1);
-      else if (matching == 1)
-        fitText(g, bx + 6, by + 100, "Weitere passende Gel\u00e4nde: keine", bw - 12, 1);
     }
   }
 }
@@ -1461,8 +1431,9 @@ static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPag
     const time_t fetched = view.forecastFetchedAt;
     if (view.forecastAvailable && localtime_r(&fetched, &local))
       strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
-    snprintf(line, sizeof(line), "Prognose Stand %s%s | Wind/B\u00f6e km/h", stand,
-             view.forecastStale ? " (veraltet)" : "");
+    snprintf(line, sizeof(line), "Stand %s%s | Daten fehlen %u/%u", stand,
+             view.forecastStale ? " (veraltet)" : "",
+             unsigned(view.forecastMissing), unsigned(view.watched));
     char encoded[96];
     panelText(encoded, sizeof(encoded), line, PanelEncoding::Fixed);
     encodedSmallText(g, 786 - int(strlen(encoded)) * 6, 26, encoded, 1);
@@ -1479,7 +1450,7 @@ static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPag
     smallText(g, 35, 285, "die beobachtet werden sollen (Umkreis oder Favoriten).");
     return;
   }
-  sitesColumns(g, view);
+  sitesColumns(g, view, page.sites);
 }
 
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {

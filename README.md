@@ -48,6 +48,13 @@ Flugwetterberatung.
 
 ## flat.35: DHV-XC allgemein
 
+Die Gelaendeseite ruft eine eigene Prognose pro beobachtetem Ort ab,
+zeigt lokale Wind-/Boeenwerte und wechselt bei Ueberlauf zu Tages- und
+Fortsetzungsseiten. Wetterabrufe werden bei Tracking, OTA oder weniger als
+64 KiB freiem internem RAM zurueckgestellt; grosse Wetterpuffer liegen im
+PSRAM. Diese Schwelle reserviert keinen RAM und ersetzt keine Messung am Board.
+Wetterdaten werden regulaer alle drei Stunden erneuert.
+
 Eine zusätzliche DHV-XC-Seite zeigt höchstens sechs Flüge des letzten
 Flugtages, nach XC-Punkten sortiert und ohne Vereinsfilter. Freie Zeilen werden
 nicht mit älteren Tagen aufgefüllt. Der Flugtag und Abruffehler werden angezeigt.
@@ -1256,7 +1263,7 @@ stammen Richtung und Geschwindigkeit gemeinsam aus ICON-EU.
 Unvollstaendige Tagesabdeckung, fehlende Daten, Abruffehler und veraltete
 Vorhersagen werden nicht durch erfundene Nullwerte ersetzt.
 
-Abruf normalerweise stuendlich, bei Fehlern fruehestens nach fuenf Minuten;
+Abruf normalerweise alle drei Stunden, bei Fehlern fruehestens nach fuenf Minuten;
 nach Ortswechsel oder erneuter WLAN-Verbindung frueher. Bei abgeschaltetem
 Display erfolgen keine neuen Abrufe. Nach drei Stunden gilt der Cache als
 veraltet; Daten fuer einen vorherigen Stationsstandort werden nicht angezeigt.

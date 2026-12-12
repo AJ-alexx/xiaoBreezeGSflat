@@ -5,10 +5,8 @@
 #include <new>
 #include "forecast_model.h"
 
-// DHV launch-site database and the "Windprognose & Fluggelände" page: watched
-// sites are compared against the wind direction, speed and gust of the
-// station's existing 3-day point forecast. The forecast is regionally
-// indicative only; nothing here is a flight clearance.
+// DHV launch-site database and the "Windprognose & Fluggelände" page.
+// Model data is indicative only; nothing here is a flight clearance.
 
 namespace flat {
 
@@ -153,6 +151,15 @@ struct SiteRow {
   uint8_t kind = 0;
   bool favorite = false;
   uint8_t slots = 0;  // eligible hours whose wind direction the site allows
+  SitesSlot winds[SITES_SLOTS];  // local forecast for this site and hour
+};
+
+struct SiteForecast {
+  uint32_t id = 0;
+  int32_t latE6 = 0, lonE6 = 0;
+  Forecast forecast;
+  uint32_t attemptedMs = 0, retryMs = 0;
+  bool attempted = false;
 };
 
 struct SitesDay {
@@ -172,6 +179,7 @@ struct SitesView {
   float minWind = 0, maxWind = 0, maxGust = 0;
   uint16_t watched = 0;           // checked within radius + favorites
   uint16_t unknownDirection = 0;  // of these without source launch directions
+  uint16_t forecastMissing = 0;   // sites without a fresh local forecast
   bool forecastAvailable = false, forecastStale = false;
   int64_t forecastFetchedAt = 0;
   SitesDay days[3];
@@ -214,6 +222,9 @@ int sitesActive(const SitesSelection& selection, double lat, double lon,
 // fetches anything and never recommends from an ineligible hour.
 void sitesCompute(SitesView& view, const SitesSelection& selection, bool stationValid,
                   double lat, double lon, const Forecast& forecast);
+void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool stationValid,
+                       double lat, double lon, const Forecast& station,
+                       const SiteForecast* forecasts, int forecastCount, int64_t now);
 
 // Fingerprint of the forecast fields this feature depends on: availability,
 // staleness, dates and per-hour wind validity/direction/speed/gust. A re-fetch
@@ -223,17 +234,13 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
 // stale flag makes forecast expiry invalidate even without a fresh fetch.
 uint32_t sitesForecastFingerprint(const Forecast& forecast);
 
-// --- single page ---------------------------------------------------------------
-// The section is exactly ONE page: the weather-report style 3 day columns with
-// the three time bands. There are no additional day or part pages; a fuller
-// band shrinks its rows (and their font/compass) down to a legible minimum and
-// then shows only the nearest sites that physically fit. The rows of a day are
-// already nearest-first, so the first matches of a band are the closest ones.
 constexpr int SITES_BAND_ROWS_MAX = 4;  // densest legible grid per time band
+constexpr int SITES_DAY_BAND_ROWS = 12;
 
 int sitesSlotRows(const SitesDay& day, int slot);  // rows matching this time band
 int sitesMaxBandRows(const SitesView& view);       // fullest of the nine bands
-int sitesPageCount(const SitesView& view);         // always 1: single fixed page
+int sitesPageCount(const SitesView& view);
+void sitesPagePosition(const SitesView& view, int page, int& day, int& part);
 
 // The sitting image means no site is currently displayed for today; it is
 // not a verdict that flying conditions are bad.

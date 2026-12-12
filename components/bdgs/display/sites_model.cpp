@@ -1,6 +1,7 @@
 #include "sites_model.h"
 
 #include <algorithm>
+#include <time.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -354,6 +355,95 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
   }
 }
 
+void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool stationValid,
+                       double lat, double lon, const Forecast& station,
+                       const SiteForecast* forecasts, int forecastCount, int64_t now) {
+  sitesResetView(view);
+  view.enabled = selection.enabled;
+  view.stationValid = stationValid;
+  view.limitsConfigured = selection.limitsConfigured &&
+      validSiteLimits(selection.minWind, selection.maxWind, selection.maxGust);
+  view.radiusKm = selection.radiusKm;
+  view.minWind = selection.minWind;
+  view.maxWind = selection.maxWind;
+  view.maxGust = selection.maxGust;
+  for (int day = 0; day < 3; ++day) {
+    if (station.days[day].date[0]) {
+      memcpy(view.days[day].date, station.days[day].date, sizeof(view.days[day].date));
+    } else {
+      const time_t stamp = static_cast<time_t>(now + day * 86400);
+      struct tm local;
+      if (localtime_r(&stamp, &local))
+        strftime(view.days[day].date, sizeof(view.days[day].date), "%Y-%m-%d", &local);
+    }
+  }
+  if (!stationValid) return;
+  ActiveSite active[SITES_MAX_ACTIVE];
+  const int count = sitesActive(selection, lat, lon, active, SITES_MAX_ACTIVE);
+  view.watched = uint16_t(count);
+  bool stale = false;
+  for (int i = 0; i < count; ++i) {
+    const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
+    if (!site.directions) ++view.unknownDirection;
+    const Forecast* weather = nullptr;
+    for (int j = 0; j < forecastCount; ++j) {
+      if (forecasts[j].id == site.id && forecasts[j].latE6 == site.latE6 &&
+          forecasts[j].lonE6 == site.lonE6) {
+        weather = &forecasts[j].forecast;
+        break;
+      }
+    }
+    if (!weather || !weather->available || now < weather->fetchedAt ||
+        now - weather->fetchedAt > 10800) {
+      ++view.forecastMissing;
+      stale |= weather && weather->available;
+      continue;
+    }
+    view.forecastAvailable = true;
+    if (!view.forecastFetchedAt || weather->fetchedAt < view.forecastFetchedAt)
+      view.forecastFetchedAt = weather->fetchedAt;
+    if (!site.directions) continue;
+    bool incomplete = false;
+    for (int day = 0; day < 3; ++day) {
+      SitesDay& target = view.days[day];
+      const ForecastDay* source = nullptr;
+      for (const auto& candidate : weather->days)
+        if (target.date[0] && !strcmp(candidate.date, target.date)) source = &candidate;
+      if (!source) { incomplete = true; continue; }
+      SitesSlot slots[SITES_SLOTS];
+      uint8_t eligible = 0;
+      for (int slot = 0; slot < SITES_SLOTS; ++slot) {
+        const ForecastWind& wind = source->winds[slot];
+        slots[slot].state = siteSlotState(wind, selection);
+        if (slots[slot].state == SlotState::Missing ||
+            slots[slot].state == SlotState::GustMissing) incomplete = true;
+        slots[slot].valid = slots[slot].state != SlotState::Missing;
+        if (slots[slot].valid) {
+          slots[slot].direction = wind.direction;
+          slots[slot].speed = wind.speed;
+          slots[slot].hasGust = isfinite(wind.gust) && wind.gust >= 0;
+          slots[slot].gust = slots[slot].hasGust ? wind.gust : 0;
+        }
+        if (slots[slot].state == SlotState::Eligible &&
+            siteMatchesWind(site.directions, wind.direction)) eligible |= uint8_t(1) << slot;
+      }
+      if (!eligible) continue;
+      ++target.matched;
+      if (target.rowCount >= SITES_DAY_ROWS) continue;
+      SiteRow& row = target.rows[target.rowCount++];
+      siteCopyName(row.name, sizeof(row.name), site.name);
+      row.km = active[i].km;
+      row.directions = site.directions;
+      row.kind = site.kind;
+      row.favorite = active[i].favorite;
+      row.slots = eligible;
+      for (int slot = 0; slot < SITES_SLOTS; ++slot) row.winds[slot] = slots[slot];
+    }
+    if (incomplete) ++view.forecastMissing;
+  }
+  view.forecastStale = !view.forecastAvailable && stale;
+}
+
 uint32_t sitesForecastFingerprint(const Forecast& forecast) {
   uint32_t hash = 2166136261u;
   const auto mix = [&hash](const void* data, size_t size) {
@@ -399,10 +489,31 @@ int sitesMaxBandRows(const SitesView& view) {
   return most;
 }
 
-int sitesPageCount(const SitesView&) {
-  // Exactly one fixed page, whatever the match count: a fuller band shrinks
-  // its rows and finally keeps only the nearest sites that physically fit.
-  return 1;
+int sitesPageCount(const SitesView& view) {
+  if (sitesMaxBandRows(view) <= SITES_BAND_ROWS_MAX) return 1;
+  int pages = 0;
+  for (const SitesDay& day : view.days) {
+    int most = 0;
+    for (int slot = 0; slot < SITES_SLOTS; ++slot)
+      most = std::max(most, sitesSlotRows(day, slot));
+    pages += std::max(1, (most + SITES_DAY_BAND_ROWS - 1) / SITES_DAY_BAND_ROWS);
+  }
+  return pages;
+}
+
+void sitesPagePosition(const SitesView& view, int page, int& day, int& part) {
+  day = -1;
+  part = 0;
+  if (sitesPageCount(view) == 1) return;
+  for (day = 0; day < 3; ++day) {
+    int most = 0;
+    for (int slot = 0; slot < SITES_SLOTS; ++slot)
+      most = std::max(most, sitesSlotRows(view.days[day], slot));
+    const int pages = std::max(1, (most + SITES_DAY_BAND_ROWS - 1) / SITES_DAY_BAND_ROWS);
+    if (page < pages) { part = std::max(0, page); return; }
+    page -= pages;
+  }
+  day = 2;
 }
 
 bool sitesTodayAssessedNoMatch(const SitesView& view) {

@@ -157,16 +157,18 @@ void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
   snapshot.widgetElapsedMs = pending_ ? heldElapsed_ : now - offset_;
   if (!automatic) {
     inSites_ = false;
+    sitePage_ = -1;
     return;
   }
-  const bool sites = displayPage(snapshot).kind == DisplayPageKind::Sites;
-  if (pending_ && !sites) {
+  const WidgetPage page = displayPage(snapshot);
+  const bool sites = page.kind == DisplayPageKind::Sites;
+  if (pending_ && (!sites || page.sites != sitePage_)) {
     offset_ += now - started_;
     pending_ = false;
     snapshot.widgetElapsedMs = now - offset_;
     inSites_ = false;
   }
-  if (sites && !inSites_ && !snapshot.notice.visible) {
+  if (sites && (!inSites_ || page.sites != sitePage_) && !snapshot.notice.visible) {
     const uint32_t interval =
         std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds)) * 1000u;
     const uint32_t phase = snapshot.widgetElapsedMs % interval;
@@ -176,15 +178,18 @@ void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
     started_ = now;
     pending_ = true;
     inSites_ = true;
+    sitePage_ = page.sites;
   } else if (!sites) {
     inSites_ = false;
+    sitePage_ = -1;
   }
 }
 
 void SitesPageTimer::presented(const Snapshot& snapshot, uint32_t now) {
   if (!pending_ || snapshot.notice.visible || snapshot.manualPage >= 0 ||
       snapshot.targetCount || snapshot.ognCount ||
-      displayPage(snapshot).kind != DisplayPageKind::Sites) return;
+      displayPage(snapshot).kind != DisplayPageKind::Sites ||
+      displayPage(snapshot).sites != sitePage_) return;
   offset_ += now - started_;
   pending_ = false;
 }

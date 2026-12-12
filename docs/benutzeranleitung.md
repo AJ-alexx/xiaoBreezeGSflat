@@ -779,9 +779,7 @@ XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
 
 *Beispielwerte zur Darstellung, keine echten Gelaende-Empfehlungen.*
 
-**Neu seit flat.27-testneobeta2, Darstellung und Gelaende-Editor neu in
-flat.28, eine einzige feste Darstellungsseite, neue Startbilder und
-Loeschen direkt aus der Umkreisliste seit flat.29.** Die Station traegt
+Die Station traegt
 eine fest eingebaute Gelaendeliste aus der
 DHV-Garmin-CSV in sich: 982 Gleitschirmgelaende
 (551 Hangstartplaetze, 431 Schleppgelaende; Landeplaetze und reine
@@ -790,9 +788,18 @@ Startrichtungen. Alle Gelaende lassen sich seit flat.28 **bearbeiten,
 ergaenzen und loeschen** (siehe unten); angezeigt und durchsucht wird immer
 der wirksame Datenbestand aus Basisdatenbank plus eigenen Aenderungen. Die
 Seite erscheint im Seitenwechsel direkt **nach der Wolkenverteilung** und
-vergleicht die **Stationsprognose** (DWD/Open-Meteo, dieselben Daten wie der
-Wetterbericht) fuer heute, morgen und uebermorgen mit den Startrichtungen
-der beobachteten Gelaende.
+vergleicht fuer jedes beobachtete Gelaende eine eigene Ortsprognose
+(ICON-D2/ICON-EU ueber Open-Meteo) fuer heute, morgen und uebermorgen
+mit dessen Startrichtungen und den eingestellten Windgrenzen. Der
+Wetterbericht selbst bleibt die Prognose fuer den Stationsstandort.
+Die Ortsprognosen werden nacheinander und normalerweise alle drei Stunden
+abgerufen. Bei Tracking, OTA oder weniger als 64 KiB freiem internem RAM
+wird der Wetterabruf zurueckgestellt oder an einem Pruefpunkt abgebrochen;
+dadurch kann die Aktualisierung laenger dauern. Fehlende, unvollstaendige
+oder ueber drei Stunden alte Ortsdaten werden nicht als Treffer gewertet.
+Die Zahl fehlender oder unvollstaendiger Ortsprognosen steht im Kopf.
+Die Speicherschwelle ist keine Reservierung und garantiert keinen
+ueberlastungsfreien Betrieb.
 
 Beim Aufruf der Seite - automatisch wie von Hand - zeigt das Display zuerst
 **fuenf Sekunden lang ein Startbild**, danach die eigentliche Seite. Welches
@@ -812,11 +819,11 @@ Dreitagesansicht nach dem Startbild auf dem Display angekommen ist.
 Die Seite ist wie ein Wetterbericht aufgebaut: **drei Tagesspalten**
 (HEUTE links, MORGEN mittig, UEBERMORGEN rechts, jeweils mit Wochentag und
 Datum) mit je **drei Zeitbaendern** (FRUEH 8 Uhr oben, MITTAG 12 Uhr mittig,
-ABEND 18 Uhr unten). Jedes Band nennt im Kopf die gemeldete Windrichtung und
-`Mittel/Boee` in km/h der jeweiligen Stunde (z. B. `aus S 18/30`).
+ABEND 18 Uhr unten). Jedes Band nennt die Uhrzeit.
 Darunter stehen die zur Stunde passenden Gelaende, **nach Entfernung
 sortiert - das naechste zur Station zuerst**: Name, direkt dahinter die
-tatsaechliche Entfernung in km. Rechts zeigt ein **Kompassring** den
+lokale Windstaerke/Boee in km/h (z. B. `15/25`) und die tatsaechliche
+Entfernung in km. Rechts zeigt ein **Kompassring** den
 zugelassenen Startsektor des Gelaendes (Norden fest oben, Osten rechts);
 ein **duenner Pfeil ganz aussen** auf der Seite, **aus der der Wind kommt**,
 endet mit der Spitze am Ring und zeigt nach innen. Der Pfeil folgt dem
@@ -825,17 +832,12 @@ Buchstaben am Ring gibt es bewusst keine.
 
 ![Beispiel: dieselbe Seite mit wenigen Treffern und grosser Schrift](images/bedienung-fluggelaende-wenig.png)
 
-Es gibt **genau diese eine Seite** - keine Tages- oder Teilseiten. Die
-Schriftgroesse richtet sich nach den Eintraegen: Bis zwei Treffer pro Band
-bleiben Zeilen und Kompass gross, bei drei und vier Treffern ruecken die
-Zeilen enger zusammen und die Schrift wird kleiner, sodass **bis zu vier
-Gelaende in einem Band** Platz finden. Auch einzelne Namen werden notfalls
-kleiner geschrieben statt abgeschnitten; erst ueberlange Namen enden mit
-`..`, die Entfernung bleibt immer vollstaendig. Passen mehr als vier
-Gelaende in eine Stunde, zeigt das Band **nur die naechstgelegenen** bis
-zur maximalen Fuellung und nennt die uebrigen im Kopf als `+N`. Stunden
-ohne Treffer nennen den Grund (keine passende Startrichtung, Wind/Boeen zu
-stark, keine Winddaten, Windgrenzen einstellen usw.).
+Bis zu vier Treffer pro Zeitband passen in die Dreitagesansicht. Bei mehr
+Treffern folgen Tagesansichten fuer heute, morgen und uebermorgen, mit
+weiteren Teilseiten bei mehr als zwoelf Treffern in einem Zeitband. Kein
+Treffer wird wegen Platzmangels ausgelassen. Lange Namen werden notfalls
+gekuerzt; Entfernung und Windwerte bleiben sichtbar. Fehlende Daten werden
+nicht als guenstiger Wind interpretiert.
 
 Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 **Fluggelände** direkt unter den Displayeinstellungen:
@@ -856,9 +858,8 @@ Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 - **Windgrenzen**: minimale und maximale Windstaerke sowie maximale Boee in
   km/h. Ohne diese Grenzen zeigt die Seite bewusst keine Vorschlaege,
   sondern "Windgrenzen einstellen" - es gibt keine eingebauten
-  "sicheren" Werte. Meldet die Prognose z. B. 70 km/h bei erlaubten
-  0-40 km/h, erscheint "Wind/Böen zu stark". Stunden ohne Boeenwert werden
-  nie als passend gewertet.
+  "sicheren" Werte. Stunden ohne Boeenwert oder mit Wind/Boeen ausserhalb
+  der Grenzen werden nie als passend gewertet.
 
 ### Gelaende bearbeiten, anlegen und loeschen
 
@@ -906,14 +907,9 @@ nicht ungewollt wiederauferstehen. **Achtung:** Das vollstaendige
 USB-Image ueberschreibt beim Flashen **alle** Einstellungen inklusive des
 Gelaende-Editors - vorher eine Sicherung exportieren und danach wieder
 importieren.
-Neue Wetterdaten werden **nicht zusaetzlich abgerufen**; die Seite nutzt die
-ohnehin geladene Stationsprognose und rechnet nur neu, wenn sich dort
-Richtung, Staerke, Boee oder Gueltigkeit aendern.
-
-**Wichtig:** Die Prognose gilt fuer den Stationsort. Wind kann an einem
-100 km entfernten Hang voellig anders wehen; Gebirge und Taeler bildet der
-Vergleich nicht ab. Die Seite ist ein regionaler
-Richtungs- und Staerkevergleich, **keine Flugfreigabe** und kein Ersatz fuer
+**Wichtig:** Auch die lokale Modellprognose bildet Gebirge, Taeler und
+kleinraeumige Bedingungen nur begrenzt ab. Die Seite ist
+**keine Flugfreigabe** und kein Ersatz fuer
 Wetterbriefing, Gelaenderegeln und eigene Beurteilung vor Ort. Ob ein
 Gelaende aktuell geoeffnet, genehmigt oder bespielbar ist, weiss die
 Datenbank nicht.

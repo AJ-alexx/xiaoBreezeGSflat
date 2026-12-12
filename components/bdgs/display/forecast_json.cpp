@@ -31,14 +31,12 @@ static bool number(JsonArrayConst values, size_t index, float low, float high, f
 class ForecastAllocator final : public ArduinoJson::Allocator {
  public:
   void* allocate(size_t size) override {
-    void* pointer = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    return pointer ? pointer : heap_caps_malloc(size, MALLOC_CAP_8BIT);
+    return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   }
   void deallocate(void* pointer) override { free(pointer); }
   void* reallocate(void* pointer, size_t size) override {
     if (!size) { free(pointer); return nullptr; }
-    void* next = heap_caps_realloc(pointer, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    return next ? next : heap_caps_realloc(pointer, size, MALLOC_CAP_8BIT);
+    return heap_caps_realloc(pointer, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   }
 };
 #endif

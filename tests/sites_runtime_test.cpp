@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include <map>
 #include <set>
@@ -321,7 +322,7 @@ void checkViewAndInvalidation() {
 
   flat::Forecast forecast;
   forecast.available = true;
-  forecast.fetchedAt = 1700000000;
+  forecast.fetchedAt = time(nullptr);
   strcpy(forecast.days[0].date, "2024-05-01");
   forecast.days[0].winds[0].valid = true;
   forecast.days[0].winds[0].direction = sector * 22.5f;
@@ -329,6 +330,15 @@ void checkViewAndInvalidation() {
   forecast.days[0].winds[0].gust = 30;
 
   flat::SitesView view;
+  SiteForecastRequest weatherRequest;
+  assert(sitesNextForecast(LAT, LON, true, 100, weatherRequest));
+  assert(weatherRequest.id == site.id);
+  sitesFinishForecast(weatherRequest, nullptr, 15000);
+  SiteForecastRequest retry;
+  assert(!sitesNextForecast(LAT, LON, true, 15099, retry));
+  assert(sitesNextForecast(LAT, LON, true, 15100, retry));
+  assert(retry.id == weatherRequest.id);
+  sitesFinishForecast(weatherRequest, &forecast, 10800000);
   sitesRead(view, LAT, LON, true, forecast);
   assert(view.watched == 1 && view.days[0].matched == 1);
   assert(!strcmp(view.days[0].rows[0].name, site.name));
@@ -336,18 +346,20 @@ void checkViewAndInvalidation() {
 
   // A re-fetch with identical weather: the cached view is reused, only the
   // "as of" time moves.
-  forecast.fetchedAt += 6 * 3600;
+  forecast.fetchedAt -= 60;
+  sitesFinishForecast(weatherRequest, &forecast, 10800000);
   sitesRead(view, LAT, LON, true, forecast);
-  assert(view.forecastFetchedAt == 1700000000 + 6 * 3600);
+  assert(view.forecastFetchedAt == forecast.fetchedAt);
   assert(view.days[0].matched == 1);
 
   // A gust now above the limit after a real weather change: no proposals.
   forecast.days[0].winds[0].gust = 80;
+  sitesFinishForecast(weatherRequest, &forecast, 10800000);
   sitesRead(view, LAT, LON, true, forecast);
   assert(view.days[0].matched == 0);
-  assert(view.days[0].slots[0].state == flat::SlotState::GustHigh);
   assert(flat::sitesTodayAssessedNoMatch(view));
   forecast.days[0].winds[0].gust = 30;
+  sitesFinishForecast(weatherRequest, &forecast, 10800000);
 
   // Unchecking promptly invalidates: saved selection empties the view.
   JsonDocument clear;
@@ -431,6 +443,7 @@ void checkFullSelection() {
 
   flat::Forecast forecast;
   forecast.available = true;
+  forecast.fetchedAt = time(nullptr);
   for (int day = 0; day < 3; ++day) {
     snprintf(forecast.days[day].date, sizeof(forecast.days[day].date),
              "2024-05-%02d", day + 1);
@@ -450,6 +463,13 @@ void checkFullSelection() {
       if (directions & (1u << (slot * 4))) ++expected[slot];
   }
   flat::SitesView view;
+  for (int i = 0; i < count; ++i) {
+    SiteForecastRequest weatherRequest;
+    assert(sitesNextForecast(lat, lon, true, 100, weatherRequest));
+    sitesFinishForecast(weatherRequest, &forecast, 10800000);
+  }
+  SiteForecastRequest none;
+  assert(!sitesNextForecast(lat, lon, true, 100, none));
   const size_t before = psramLive;
   for (int iteration = 0; iteration < 20; ++iteration) {
     sitesRead(view, lat, lon, true, forecast);
@@ -797,7 +817,7 @@ int main() {
   checkDeleteAndImport();
   // Bounded PSRAM state (selection + user overlay + the cached full view with
   // every match travelling in it) and all request scratch returned.
-  assert(psramLive < 160*1024);
+  assert(psramLive < 200*1024);
   printf("sites runtime tests passed\n");
   return 0;
 }
