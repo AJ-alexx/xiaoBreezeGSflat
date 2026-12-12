@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.32-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.33-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -46,6 +46,15 @@ Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
 
+## flat.33: vollständigere Sicherung und Wiederherstellung
+
+Die Konfigurationssicherung umfasst gespeicherte Pilotenfavoriten,
+Fluggeländeauswahl und den eigenen Gelände-Datenbestand sowie den Prüfwert
+des Web-Zugriffspassworts. Offene Änderungen müssen vorher gespeichert
+werden; beim Import werden auch Geländeauswahl und Datenbestand zurückgelesen.
+Alte Sicherungen können fehlende Einträge nicht nachträglich wiederherstellen.
+Die Sicherung enthält Zugangsdaten und muss geschützt aufbewahrt werden.
+
 ## flat.32: vollständige Umkreisliste
 
 Im WLAN-Menü lädt die Geländeauswahl alle Datenbankeinträge im eingegebenen
@@ -55,7 +64,7 @@ mit **Fluggelände speichern**. Bei Ladefehlern kann erneut geladen werden.
 Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
-Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.32. Der
+Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.33. Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 
@@ -68,7 +77,7 @@ wird in kleineren Seiten uebertragen. Aendert sich waehrend des Startbilds der
 Seitenplan, wird die angehaltene Rotation wieder freigegeben.
 
 Diese Korrekturen wurden mit dem USB-Image flat.31 veroeffentlicht und sind
-im aktuellen Image flat.32 weiterhin enthalten.
+im aktuellen Image flat.33 weiterhin enthalten.
 
 ## flat.30: Startbild und Verweildauer der Fluggeländeseite
 
@@ -773,7 +782,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.32-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Testimage flat.33-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt die
 **vollstaendige Umkreisliste mit Suchradius von 5 bis 300 km** und bis zu
 120 gleichzeitig angehakten Gelaenden, die Korrekturen von flat.31, die
@@ -809,16 +818,15 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.32-testneobeta2** im
-GitHub-Actions-Workflow gebaut (Quellstand `0c11340`, Lauf 48902155955; der
-spaetere Commit `e4cacd5` aendert nur `tests/test_backup.py`). Der
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.33-testneobeta2** im
+GitHub-Actions-Workflow gebaut (Quellstand `d3f3211`, Lauf 48907066869). Der
 Firmware-Build war erfolgreich. **Einschraenkung:** Der separate allgemeine
-Testjob `logic` desselben Laufs ist fehlgeschlagen: Von 66 Host-Tests brachen
+Testjob `logic` desselben Laufs ist fehlgeschlagen: Von 67 Host-Tests brachen
 zwei DHV-Hosttests beim Kompilieren ab, weil GCC `format-truncation`-Warnungen
 zu bestehendem Code als Fehler wertet; die nachfolgenden Schritte
 (JavaScript-Syntax, OGN- und Prognose-API-Pruefung) wurden dadurch
 uebersprungen. Am veroeffentlichten Image wurden Pruefsumme, 8-MiB-Groesse und
-eingebettete Versionsnummer kontrolliert; am Board ist flat.32 nicht getestet.
+eingebettete Versionsnummer kontrolliert; am Board ist flat.33 nicht getestet.
 
 Beim vorherigen Image flat.29 wurden **65 Host-Tests** einschliesslich der erweiterten Fluggelaende-Tests
 (deterministische CSV-Konvertierung gegen die eingecheckte Datenbank samt
