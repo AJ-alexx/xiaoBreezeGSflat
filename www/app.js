@@ -264,6 +264,8 @@ function handleMessage(data) {
   if (data.authButton) return onAuthButton(data.authButton);
   if (data.locked) {
     toast(data.error, 'error');
+    // Another client may have set, changed or restored the password since.
+    send({ cmd: 'auth_check' });
     return openAuth();
   }
   if (data.repeat_reset) return onRepeatSnapshot({});
@@ -1928,6 +1930,7 @@ function sitesPayload(source) {
   const limits = ['sitesMinWind', 'sitesMaxWind', 'sitesMaxGust'].map(f =>
     source ? (source.sitesLimitsConfigured ? Number(source[f]) : null) : readField(f));
   const provided = limits.filter(v => v !== null).length;
+  data.sitesLimitsConfigured = provided === 3;
   if (provided === 3) {
     const [min, max, gust] = limits;
     if (![min, max, gust].every(v => Number.isFinite(v) && v >= 0 && v <= 300) || min > max) {
@@ -2316,7 +2319,7 @@ function onSitesUser(data) {
   }
   const entries = data.sitesUserDb || [];
   if (!data.sitesUserOffset) siteEditor.userList = entries;
-  else siteEditor.userList = siteEditor.userList.slice(0, data.sitesUserOffset).concat(entries);
+  else siteEditor.userList = (siteEditor.userList || []).slice(0, data.sitesUserOffset).concat(entries);
   siteEditor.userTotal = data.sitesUserTotal ?? entries.length;
   siteEditor.userMax = data.sitesUserMax ?? siteEditor.userMax;
   if (siteEditor.userList.length < siteEditor.userTotal) sitesUserRequest(siteEditor.userList.length);
@@ -3170,10 +3173,24 @@ function onAuth(a) {
   } else if (a.valid && a.expiresIn) {
     auth.expiresAt = Date.now() + a.expiresIn * 1000;
   }
+  scheduleAuthLock();
+}
+
+function scheduleAuthLock() {
   storeAuth();
   clearTimeout(authTimer);
   if (auth.token) authTimer = setTimeout(applyLock, Math.max(0, auth.expiresAt - Date.now()) + 500);
   applyLock();
+}
+
+// Restoring a backup replaces the password and ends every session; the
+// station answers with the state and, with a password, a fresh session.
+function adoptRestoredSession(response) {
+  auth.required = response.required === true;
+  auth.token = auth.required && typeof response.token === 'string' ? response.token : '';
+  auth.expiresAt = auth.token ? Date.now() + (Number(response.expiresIn) || 0) * 1000 : 0;
+  auth.buttonUntil = 0;
+  scheduleAuthLock();
 }
 
 function onAuthButton(seconds) {
@@ -3636,12 +3653,17 @@ function finishBackupRequest(error, data) {
 }
 
 function handleBackupResponse(data) {
+  const intermediate = { save_display: 'display_config', save_dhv: 'dhv_config',
+    save_sites: 'sites_config', save_ntfy: 'ntfy_config' };
+  if (backupWait && intermediate[backupWait.cmd] === data.type) return true;
   if (!backupWait || data.requestId !== backupWait.id) return false;
   if (data.error || data.ok === false) {
     finishBackupRequest(new Error(data.error || 'Speicherung fehlgeschlagen.'));
   } else if (backupWait.cmd === 'config' && data.type === 'config') {
     finishBackupRequest(null, data);
   } else if (backupWait.cmd === 'sites_user' && data.type === 'sites_user') {
+    finishBackupRequest(null, data);
+  } else if (backupWait.cmd === 'backup_auth' && data.type === 'backup_auth') {
     finishBackupRequest(null, data);
   } else if (data.type === 'save_result' && data.cmd === backupWait.cmd && data.ok === true) {
     finishBackupRequest(null, data);
@@ -3678,7 +3700,11 @@ async function fetchSitesUserDb() {
   do {
     const page = await backupRequest({ cmd: 'sites_user', offset: records.length });
     if (page.sitesError) throw new Error(page.sitesError);
-    if (!Array.isArray(page.sitesUserDb) || !Number.isInteger(page.sitesUserTotal)) {
+    if (!Array.isArray(page.sitesUserDb) || !Number.isInteger(page.sitesUserTotal) ||
+        page.sitesUserTotal < 0 || page.sitesUserTotal > SITES_USER_MAX_DEFAULT ||
+        page.sitesUserOffset !== records.length ||
+        (total !== null && total !== page.sitesUserTotal) ||
+        records.length + page.sitesUserDb.length > page.sitesUserTotal) {
       throw new Error('Sicherung: Gelände-Datenbank nicht verfügbar.');
     }
     total = page.sitesUserTotal;
@@ -3737,11 +3763,11 @@ function backupPlan(data, current) {
   // Backups from before flat.25 stored the advertising choice as 0/1 under WLAN.
   if (typeof data.showAdvertising === 'number') data.showAdvertising = data.showAdvertising !== 0;
   const provided = BACKUP_FIELDS.filter(f => Object.hasOwn(data, f));
-  if (!provided.length && !Object.hasOwn(data, 'sitesUserDb')) {
+  if (!provided.length && !Object.hasOwn(data, 'sitesUserDb') && !Object.hasOwn(data, 'webAccess')) {
     throw new Error('Keine bekannten Einstellungen enthalten.');
   }
   for (const field of Object.keys(data)) {
-    if (field === '_backupVersion' || field === 'sitesUserDb') continue;
+    if (field === '_backupVersion' || field === 'sitesUserDb' || field === 'webAccess') continue;
     if (/^widgetPage([1-9]|1[0-2])$/.test(field) && typeof data[field] === 'boolean') continue;
     if (!BACKUP_FIELDS.includes(field)) throw new Error(`Unbekanntes Einstellungsfeld: ${field}.`);
     if (typeof data[field] !== typeof current[field] || data[field] === null ||
@@ -3822,6 +3848,17 @@ function backupPlan(data, current) {
     // Missing tokens in older backups preserve the current token, never clear it.
     steps.push(ntfyPayload(merged));
   }
+  if (Object.hasOwn(data, 'webAccess')) {
+    const access = data.webAccess;
+    if (!access || typeof access !== 'object' || Array.isArray(access) ||
+        Object.keys(access).sort().join(',') !== 'hash,salt' ||
+        typeof access.salt !== 'string' || !/^[0-9a-f]{32}$/i.test(access.salt) ||
+        typeof access.hash !== 'string' || !/^[0-9a-f]{64}$/i.test(access.hash) ||
+        (/^0+$/i.test(access.hash) && !/^0+$/i.test(access.salt))) {
+      throw new Error('Sicherung: Zugriffspasswort ungueltig.');
+    }
+    steps.push({ cmd: 'save_backup_auth', salt: access.salt.toLowerCase(), hash: access.hash.toLowerCase() });
+  }
   if (has(WIFI_FIELDS)) {
     checkTypes(WIFI_FIELDS);
     WIFI_FIELDS.filter(f => typeof merged[f] === 'string').forEach(f => text(f, 63));
@@ -3838,20 +3875,47 @@ async function restoreBackup(data) {
   try {
     for (const step of steps) {
       $('importStatus').textContent = `Speichern ${saved+1}/${steps.length}: ${step.cmd} …`;
-      await backupRequest(step); // WLAN is last; no command races its reconnect.
+      const response = await backupRequest(step); // WLAN is last; no command races its reconnect.
+      // An unchanged password keeps every session, including this one.
+      if (step.cmd === 'save_backup_auth' && response.unchanged !== true) adoptRestoredSession(response);
       ++saved;
     }
     const verified = await backupRequest({ cmd: 'config' });
     for (const step of steps) {
       for (const [field, expected] of Object.entries(step)) {
         if (!BACKUP_FIELDS.includes(field)) continue;
-        // ID lists: the station drops entries missing from its database.
-        if (Array.isArray(expected)) continue;
         const actual = verified[field];
-        const same = typeof expected === 'number' && typeof actual === 'number'
+        const same = Array.isArray(expected)
+          ? Array.isArray(actual) && expected.length === actual.length &&
+            expected.every((value, i) => value === actual[i])
+          : typeof expected === 'number' && typeof actual === 'number'
           ? Math.abs(expected-actual) <= Math.max(0.00001, Math.abs(expected)*1e-6) : actual === expected;
         if (!same) throw new Error(`Ruecklesen stimmt nicht ueberein: ${field}.`);
       }
+    }
+    if (Object.hasOwn(data, 'sitesUserDb')) {
+      const expected = sitesUserImportSteps(data.sitesUserDb).flatMap(step => step.sitesUserDb);
+      const actual = await fetchSitesUserDb();
+      const byId = new Map(actual.map(record => [record.id, record]));
+      // Every record must read back, also an edit that equals the station's
+      // own database record: the import keeps those explicitly. IDs are
+      // unique on both sides, so equal counts leave no stray record either.
+      // The station trims names and stores coordinates in 1e-6 degrees.
+      const differs = byId.size !== actual.length || actual.length !== expected.length ||
+        expected.some(record => {
+          const read = byId.get(record.id);
+          return !read || (record.del === true ? read.del !== true :
+            read.del === true || record.name.trim() !== read.name || record.kind !== read.kind ||
+            record.dirs !== read.dirs || Math.abs(record.lat - read.lat) > 0.000001 ||
+            Math.abs(record.lon - read.lon) > 0.000001);
+        });
+      if (differs) throw new Error('Ruecklesen stimmt nicht ueberein: Gelände-Datenbank.');
+    }
+    if (Object.hasOwn(data, 'webAccess')) {
+      const access = await backupRequest({ cmd: 'backup_auth' });
+      if (access.salt !== data.webAccess.salt.toLowerCase() ||
+          access.hash !== data.webAccess.hash.toLowerCase())
+        throw new Error('Ruecklesen stimmt nicht ueberein: Zugriffspasswort.');
     }
     $('importStatus').textContent = 'Alle enthaltenen Einstellungen in NVS gespeichert und zurueckgelesen.';
     return verified;
@@ -3864,6 +3928,14 @@ async function runBackup(action) {
   if (backupBusy) return;
   if (!connected) return toast('Keine Verbindung zur Station.', 'error');
   if (!unlocked()) return openAuth();
+  // A save still in flight leaves its form dirty until the station answers.
+  if (!state.config || settingsDirty() || wifiDirty() || displayDirty() || sitesDirty() ||
+      ntfyDirty() || dhvDirty() || !$('siteEditor').hidden ||
+      $('newPassword').value || $('newPassword2').value) {
+    $('importFile').value = '';
+    $('importStatus').textContent = 'Zuerst offene Änderungen speichern oder verwerfen und den Gelände-Editor schliessen.';
+    return;
+  }
   backupBusy = true;
   $('exportBtn').disabled = $('importBtn').disabled = true;
   try { await action(); }
@@ -3881,6 +3953,8 @@ $('exportBtn').addEventListener('click', () => runBackup(async () => {
   if (!unlocked()) throw new Error('Sicherung abgebrochen: Zugriff gesperrt.');
   const data = backupData(c);
   data.sitesUserDb = await fetchSitesUserDb();  // edited + user-created sites
+  const access = await backupRequest({ cmd: 'backup_auth' });
+  data.webAccess = { salt: access.salt, hash: access.hash };
   if (!unlocked()) throw new Error('Sicherung abgebrochen: Zugriff gesperrt.');
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -3891,7 +3965,7 @@ $('exportBtn').addEventListener('click', () => runBackup(async () => {
   a.click();
   a.remove();
   URL.revokeObjectURL(a.href);
-  $('importStatus').textContent = 'Vollstaendige Sicherung exportiert. Datei enthaelt WLAN-Passwoerter und ggf. ntfy-Token: sicher aufbewahren.';
+  $('importStatus').textContent = 'Vollstaendige Sicherung exportiert. Datei enthaelt WLAN-Passwoerter, ggf. ntfy-Token und den Pruefwert des Web-Zugriffspassworts: sicher aufbewahren.';
 }));
 
 $('importBtn').addEventListener('click', () => {
@@ -3905,13 +3979,25 @@ $('importFile').addEventListener('change', event => runBackup(async () => {
   let data;
   try { data = JSON.parse(await file.text()); }
   catch (error) { throw new Error('Keine gueltige JSON-Konfigurationsdatei.'); }
-  if (!confirm('Enthaltene Einstellungen wiederherstellen? Fehlende Felder bleiben erhalten. WLAN wird zuletzt angewendet und kann die Verbindung trennen.')) return;
-  await restoreBackup(data);
-  // Imported site edits/new sites: refresh the editor list and nearby entries.
-  siteEditor.userList = null;
-  if (connected) {
-    sitesUserRequest(0);
-    if (sitesUi.nearbyTotal !== null) sitesRequestNearby(0);
+  const access = data && typeof data === 'object' && data.webAccess;
+  const password = !access ? '' : /^0+$/.test(String(access.hash))
+    ? ' Das Web-Zugriffspasswort wird ENTFERNT; andere Sitzungen enden.'
+    : ' Das Web-Zugriffspasswort wird durch das der Sicherung ersetzt; andere Sitzungen enden.';
+  if (!confirm('Enthaltene Einstellungen wiederherstellen? Fehlende Felder bleiben erhalten.' + password +
+      ' WLAN wird zuletzt angewendet und kann die Verbindung trennen.')) return;
+  try {
+    await restoreBackup(data);
+  } catch (error) {
+    // Part of it may be stored: show what the station holds now, not the old forms.
+    if (connected) send({ cmd: 'config' });
+    throw error;
+  } finally {
+    // Imported site edits/new sites: refresh the editor list and nearby entries.
+    siteEditor.userList = null;
+    if (connected) {
+      sitesUserRequest(0);
+      if (sitesUi.nearbyTotal !== null) sitesRequestNearby(0);
+    }
   }
 }));
 

@@ -1,10 +1,156 @@
 import json
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+JSON = Path(os.environ.get("ARDUINOJSON_INCLUDE_DIR", ROOT / "host-deps/ArduinoJson/src"))
+
+# Host stand-ins for what core/bd_auth.cpp includes.
+AUTH_STUBS = {
+    "bd_state.h": """
+#pragma once
+#include <cstdint>
+struct Settings { uint8_t passSalt[16]; uint8_t passHash[32]; };
+extern Settings settings;
+void settings_lock();
+void settings_unlock();
+bool save_preferences();
+""",
+    "bd_web.h": """
+#pragma once
+#include <string>
+using String = std::string;
+void bd_ws_send(int fd, const String& text);
+""",
+    "esp_attr.h": "#pragma once\n#define RTC_NOINIT_ATTR\n",
+    "esp_log.h": "#pragma once\n#define ESP_LOGW(tag, ...) ((void)(tag))\n",
+    "esp_random.h": "#pragma once\n#include <cstddef>\nvoid esp_fill_random(void* output, size_t size);\n",
+    "esp_rtc_time.h": "#pragma once\n#include <cstdint>\nuint64_t esp_rtc_get_time_us();\n",
+    "freertos/FreeRTOS.h": """
+#pragma once
+#include <cassert>
+using portMUX_TYPE = int;
+#define portMUX_INITIALIZER_UNLOCKED 0
+inline void portENTER_CRITICAL(portMUX_TYPE* mux) { assert((*mux)++ == 0); }
+inline void portEXIT_CRITICAL(portMUX_TYPE* mux) { assert(--(*mux) == 0); }
+""",
+    # Not SHA-256: the test only needs a deterministic salted digest.
+    "mbedtls/sha256.h": """
+#pragma once
+#include <cstddef>
+#include <cstdint>
+struct mbedtls_sha256_context { uint64_t state; };
+inline void mbedtls_sha256_init(mbedtls_sha256_context*) {}
+inline void mbedtls_sha256_free(mbedtls_sha256_context*) {}
+inline void mbedtls_sha256_starts(mbedtls_sha256_context* ctx, int) { ctx->state = 1469598103934665603ull; }
+inline void mbedtls_sha256_update(mbedtls_sha256_context* ctx, const uint8_t* data, size_t size) {
+  for (size_t i = 0; i < size; ++i) ctx->state = (ctx->state ^ data[i]) * 1099511628211ull;
+}
+inline void mbedtls_sha256_finish(mbedtls_sha256_context* ctx, uint8_t out[32]) {
+  uint64_t value = ctx->state;
+  for (int i = 0; i < 32; ++i) { value = value * 6364136223846793005ull + 1442695040888963407ull; out[i] = uint8_t(value >> 56); }
+}
+""",
+}
+
+AUTH_TEST = r"""
+#include <cassert>
+#include <cstring>
+#include <string>
+#include "bd_auth.h"
+#include "bd_state.h"
+#include "bd_web.h"
+
+Settings settings, disk;
+bool saveFails = false;
+int saves = 0;
+uint64_t nowUs = 1000000;
+uint8_t randomByte = 1;
+void settings_lock() {}
+void settings_unlock() {}
+bool save_preferences() {
+  if (saveFails) return false;
+  disk = settings;
+  ++saves;
+  return true;
+}
+void bd_ws_send(int, const String&) {}
+void esp_fill_random(void* output, size_t size) {
+  for (size_t i = 0; i < size; ++i) static_cast<uint8_t*>(output)[i] = randomByte++;
+}
+uint64_t esp_rtc_get_time_us() { return nowUs; }
+
+static bool login(const char* password, char* token) {
+  uint32_t retry = 0;
+  return bd_auth_login(password, token, &retry);
+}
+
+int main() {
+  char first[BD_AUTH_TOKEN_LEN + 1], other[BD_AUTH_TOKEN_LEN + 1], restored[BD_AUTH_TOKEN_LEN + 1];
+  char salt[33], hash[65], zeroSalt[33], zeroHash[65], readSalt[33], readHash[65];
+  bool unchanged = true;
+
+  // Without a password the backup carries the all-zero "no password" value.
+  bd_auth_backup(zeroSalt, zeroHash);
+  assert(std::string(zeroSalt) == std::string(32, '0') && std::string(zeroHash) == std::string(64, '0'));
+
+  bd_auth_set_password("geheim", nullptr);
+  assert(login("geheim", first));
+  bd_auth_backup(salt, hash);
+  assert(strlen(salt) == 32 && strlen(hash) == 64 && strcmp(hash, zeroHash) != 0);
+
+  // The same password again writes nothing and logs nobody out.
+  const int before = saves;
+  assert(bd_auth_restore(salt, hash, restored, &unchanged));
+  assert(unchanged && !restored[0] && saves == before && bd_auth_allowed(first));
+
+  // Another password in between; the backup brings the old one back, ends
+  // every session and opens one for the client that restored it.
+  bd_auth_set_password("anders", first);
+  assert(login("anders", other) && bd_auth_allowed(first) && bd_auth_allowed(other));
+  for (char* c = hash; *c; ++c) if (*c >= 'a' && *c <= 'f') *c = char(*c - 'a' + 'A');  // case-insensitive
+  assert(bd_auth_restore(salt, hash, restored, &unchanged));
+  assert(!unchanged && strlen(restored) == BD_AUTH_TOKEN_LEN && saves == before + 2);
+  assert(!bd_auth_allowed(first) && !bd_auth_allowed(other) && bd_auth_allowed(restored));
+  assert(memcmp(&disk, &settings, sizeof(settings)) == 0);  // persisted, survives a restart
+  assert(!login("anders", other) && login("geheim", other));
+  bd_auth_backup(readSalt, readHash);
+  assert(strcmp(readSalt, salt) == 0 && strcasecmp(readHash, hash) == 0);
+
+  // Malformed verifiers and a failed NVS write keep password and sessions.
+  const Settings kept = settings;
+  const std::string shortHash(hash, 63), badHash = shortHash + "g", longHash = std::string(hash) + "0";
+  const char* otherSalt = "00112233445566778899aabbccddeeff";
+  const char* invalid[][2] = {{"", ""}, {salt, shortHash.c_str()}, {salt, badHash.c_str()},
+                              {salt, longHash.c_str()}, {"zz112233445566778899aabbccddeeff", hash},
+                              {otherSalt, zeroHash}, {nullptr, nullptr}};
+  for (const auto& pair : invalid) {
+    restored[0] = 'x';
+    assert(!bd_auth_restore(pair[0], pair[1], restored, &unchanged) && !restored[0] && !unchanged);
+  }
+  saveFails = true;
+  assert(!bd_auth_restore(otherSalt, hash, restored, &unchanged) && !restored[0]);
+  saveFails = false;
+  assert(memcmp(&kept, &settings, sizeof(settings)) == 0 && memcmp(&kept, &disk, sizeof(disk)) == 0);
+  assert(bd_auth_allowed(other) && bd_auth_required());
+
+  // A session must not outlive its hour just because it came from a restore.
+  assert(bd_auth_restore(otherSalt, hash, restored, &unchanged) && !unchanged);
+  assert(!bd_auth_allowed(other) && bd_auth_allowed(restored));
+  nowUs += uint64_t(BD_AUTH_SESSION_S) * 1000000;
+  assert(!bd_auth_allowed(restored));
+
+  // The backup of an unprotected station removes the password: no session
+  // is needed or issued, and stale tokens mean nothing.
+  assert(bd_auth_restore(zeroSalt, zeroHash, restored, &unchanged));
+  assert(!unchanged && !restored[0] && !bd_auth_required() && bd_auth_allowed(""));
+  assert(!login("geheim", other) && !login("", other));
+  assert(bd_auth_restore(salt, hash, restored, &unchanged) && restored[0] && !bd_auth_allowed(""));
+}
+"""
 
 
 class BackupTest(unittest.TestCase):
@@ -20,6 +166,7 @@ class BackupTest(unittest.TestCase):
         functions += part("function ntfyPayload(", "function writeNtfyConfig")
         functions += part("function nameValid(", "function onConfig")
         functions += part("function settingsPayload(", "// One save for")
+        functions += part("function scheduleAuthLock(", "function onAuthButton")
         functions += part("const BACKUP_FIELDS", "// --------------------------------------------------------------- consoles --")
         script = r'''
 const assert = require('node:assert/strict');
@@ -28,29 +175,48 @@ const $ = id => fields[id] ||= { value:'', textContent:'', disabled:false,
   addEventListener: (event, fn) => { handlers[id+':'+event] = fn; } };
 const state = { config:{} };
 let connected = true, locked = false, prompts = 0, rejectCommand = '', corruptReadback = false;
-let wifiDisconnect = false;
+let wifiDisconnect = false, corruptList = false, corruptDb = false, dirtyGroup = '';
 const unlocked = () => !locked, openAuth = () => { ++prompts; };
 const toast = () => {};
-const confirm = () => true;
+let confirmText = '';
+const confirm = text => { confirmText = text; return true; };
+const settingsDirty = () => dirtyGroup === 'settings';
+const wifiDirty = () => dirtyGroup === 'wifi';
+const displayDirty = () => dirtyGroup === 'display';
+const ntfyDirty = () => dirtyGroup === 'ntfy';
+const auth = {required:true,token:'old-session',expiresAt:Date.now()+60000,buttonUntil:0};
+let authTimer = null, storedSessions = 0, lockRenders = 0;
+const storeAuth = () => { ++storedSessions; }, applyLock = () => { ++lockRenders; };
+$('siteEditor').hidden = true;
 const sent = [], savedGroups = [];
 let disk = {}, server = {}, activeSaves = 0;
-let serverUserDb = [], stagedUserDb = null;
+let serverUserDb = [], stagedUserDb = null, issuedSessions = 0;
+let serverAccess = {salt:'a'.repeat(32),hash:'b'.repeat(64)};
+const lostRecords = new Set(); // records a faulty station drops silently
+let strayRecord = false;
 const send = request => {
   sent.push(structuredClone(request));
   assert.equal(activeSaves, 0, 'next command must wait for the previous acknowledgement');
-  if (request.cmd !== 'config' && request.cmd !== 'sites_user') ++activeSaves;
+  if (!['config','sites_user','backup_auth'].includes(request.cmd)) ++activeSaves;
   queueMicrotask(() => {
     if (request.cmd === 'config') {
       const response = { ...server, type:'config', requestId:request.requestId };
       if (corruptReadback && savedGroups.length) response.displayClock = !response.displayClock;
+      if (corruptList && savedGroups.length) response.sitesChecked = [];
       handleBackupResponse(response);
       return;
     }
     if (request.cmd === 'sites_user') {
       const offset = request.offset || 0;
+      const records = structuredClone(serverUserDb.slice(offset, offset+2));
+      if (corruptDb && records.length && !records[0].del) records[0].name += '!';
       handleBackupResponse({ type:'sites_user', requestId:request.requestId,
         sitesUserTotal: serverUserDb.length, sitesUserOffset: offset, sitesUserMax: 200,
-        sitesUserDb: serverUserDb.slice(offset, offset+2) }); // small pages exercise paging
+        sitesUserDb: records }); // small pages exercise paging
+      return;
+    }
+    if (request.cmd === 'backup_auth') {
+      handleBackupResponse({type:'backup_auth',requestId:request.requestId,...serverAccess});
       return;
     }
     if (rejectCommand === request.cmd) {
@@ -67,12 +233,27 @@ const send = request => {
       stagedUserDb.push(...request.sitesUserDb);
       assert(stagedUserDb.length <= request.sitesUserTotal);
       if (stagedUserDb.length >= request.sitesUserTotal) {
-        serverUserDb = structuredClone(stagedUserDb);
+        serverUserDb = structuredClone(stagedUserDb).filter(r => !lostRecords.has(r.id))
+          .map(r => r.del ? r : {...r, name:r.name.trim(), lat:Math.round(r.lat*1e6)/1e6});
+        if (strayRecord) serverUserDb.push({id:999,del:true});
         stagedUserDb = null;
       }
       savedGroups.push(request.cmd);
       --activeSaves;
       handleBackupResponse({type:'save_result',cmd:request.cmd,requestId:request.requestId,ok:true});
+      return;
+    }
+    if (request.cmd === 'save_backup_auth') {
+      // Like the station: an unchanged verifier keeps the sessions, another
+      // one ends them and opens a new one unless the password is removed.
+      const unchanged = request.salt === serverAccess.salt && request.hash === serverAccess.hash;
+      const required = !/^0+$/.test(request.hash);
+      serverAccess = {salt:request.salt,hash:request.hash};
+      savedGroups.push(request.cmd);
+      --activeSaves;
+      handleBackupResponse({type:'save_result',cmd:request.cmd,requestId:request.requestId,
+        ok:true,required,unchanged,
+        ...(required && !unchanged ? {token:'session-'+ ++issuedSessions,expiresIn:3600} : {})});
       return;
     }
     for (const [key,value] of Object.entries(request)) {
@@ -81,6 +262,10 @@ const send = request => {
     disk = structuredClone(server); // simulated persistent NVS, not an optimistic UI update
     savedGroups.push(request.cmd);
     --activeSaves;
+    const intermediate = {save_display:'display_config',save_sites:'sites_config',
+      save_dhv:'dhv_config',save_ntfy:'ntfy_config'}[request.cmd];
+    if (intermediate) assert.equal(handleBackupResponse({type:intermediate}), true,
+      'intermediate save response must not make the old form look dirty');
     // An unrelated/stale acknowledgement must not complete the current step.
     assert.equal(handleBackupResponse({type:'save_result',cmd:request.cmd,
       requestId:request.requestId+100,ok:true}), false);
@@ -89,6 +274,8 @@ const send = request => {
   });
 };
 SOURCE
+sitesDirty = () => dirtyGroup === 'sites';
+dhvDirty = () => dirtyGroup === 'dhv';
 async function main() {
   const c = Object.fromEntries([...SETTINGS_FIELDS,...UPDATE_FIELDS].map(f => [f,false]));
   Object.assign(c, {deviceName:'AlpenGS',lat:49.123456,lon:11.456789,elevation:534,
@@ -136,6 +323,7 @@ async function main() {
     {id:4000000003,del:true,custom:true},  // deleted custom site keeps its ID
   ];
   backup.sitesUserDb = await fetchSitesUserDb();  // pages of 2 exercise paging
+  backup.webAccess = structuredClone(serverAccess);
   assert.equal(backup.sitesUserDb.length, 5);
   assert.equal(backup.sitesUserDb[1].name, 'Hauswiese M\u00fcller');
   assert.equal(backup.sitesUserDb[3].del, true);
@@ -147,9 +335,15 @@ async function main() {
   // restores the user site database (with custom IDs) before the selection
   // that references them.
   serverUserDb = [];
+  serverAccess = {salt:'0'.repeat(32),hash:'0'.repeat(64)};
   await restoreBackup(JSON.parse(JSON.stringify(backup)));
   assert.deepEqual(savedGroups,['save_settings','save_display','save_dhv',
-    'import_sites_user','save_sites','save_ntfy','save_wifi']);
+    'import_sites_user','save_sites','save_ntfy','save_backup_auth','save_wifi']);
+  assert.deepEqual(serverAccess,backup.webAccess);
+  // The restored password ended the old session; the new one is adopted and
+  // already authorizes the following WLAN step and the readback.
+  assert.deepEqual([auth.required,auth.token,storedSessions],[true,'session-1',1]);
+  assert(auth.expiresAt > Date.now()+3500000 && lockRenders > 0);
   assert.equal(serverUserDb.length, 5);
   assert.equal(serverUserDb[0].name, 'Brauneck Ost (angepasst)');
   assert.equal(serverUserDb[1].name, 'Hauswiese M\u00fcller');
@@ -174,6 +368,24 @@ async function main() {
   assert.equal(server.displayFavorite1,'FANET:ABC123');
   assert.equal(server.dhvClub1,'12852'); // backups from before DHV-XC keep the clubs
   assert.equal(server.showAdvertising,true); // absent in old backups keeps the choice
+  // ... and neither the web password nor the session.
+  assert.deepEqual(serverAccess,backup.webAccess);
+  assert.equal(auth.token,'session-1');
+  // The same password again: no new session, nobody is logged out.
+  savedGroups.length=0;
+  await restoreBackup({webAccess:{salt:'A'.repeat(32),hash:'B'.repeat(64)}});
+  assert.deepEqual(savedGroups,['save_backup_auth']);
+  assert.deepEqual([auth.token,issuedSessions,storedSessions],['session-1',1,1]);
+  // A failed write keeps password and session.
+  rejectCommand='save_backup_auth';
+  await assert.rejects(restoreBackup({webAccess:{salt:'c'.repeat(32),hash:'d'.repeat(64)}}),/NVS write failed/);
+  rejectCommand='';
+  assert.deepEqual([serverAccess.salt,auth.token],['a'.repeat(32),'session-1']);
+  // A backup of an unprotected station removes the password.
+  await restoreBackup({webAccess:{salt:'0'.repeat(32),hash:'0'.repeat(64)}});
+  assert.deepEqual([auth.required,auth.token,auth.expiresAt],[false,'',0]);
+  await restoreBackup({webAccess:{salt:'c'.repeat(32),hash:'d'.repeat(64)}});
+  assert.deepEqual([auth.required,auth.token],[true,'session-2']);
   // Backups from before flat.25 stored the advertising choice as 0/1 under
   // WLAN; it now restores as a display checkbox through save_display.
   savedGroups.length=0;
@@ -197,6 +409,30 @@ async function main() {
   assert.equal(server.sitesRadius,50);
   assert.deepEqual(server.sitesChecked,[7]);
   assert.deepEqual(server.sitesFavorites,[19088743,2309737967]);
+  savedGroups.length=0;
+  await restoreBackup({sitesLimitsConfigured:false});
+  assert.equal(server.sitesLimitsConfigured,false);
+  // The station trims names and rounds coordinates, which the readback
+  // allows. It keeps every imported record, also an edit that equals its own
+  // database record, so any missing one is a lost change - with or without
+  // the "custom" metadata that older or hand-made backups lack.
+  const edit = {id:11,name:' Wie Datenbank ',lat:47.12345649,lon:11,kind:1,dirs:3};
+  const own = {id:4000000009,name:' Eigene Wiese ',lat:48,lon:10,kind:0,dirs:1};
+  for (const meta of [{}, {custom:false}, {custom:true}]) {
+    const records = [{...edit,...meta},{...own,...meta},{id:12,del:true,...meta}];
+    await restoreBackup({sitesUserDb:records});
+    assert.deepEqual(serverUserDb.map(r => r.id),[11,4000000009,12]);
+    assert.deepEqual(serverUserDb.map(r => r.name),['Wie Datenbank','Eigene Wiese',undefined]);
+    assert(!('custom' in serverUserDb[0]));
+    for (const lost of [11,4000000009,12]) {
+      lostRecords.add(lost);
+      await assert.rejects(restoreBackup({sitesUserDb:records}),/Gelände-Datenbank/);
+      lostRecords.delete(lost);
+    }
+  }
+  strayRecord=true;  // the station must not hold more than the backup either
+  await assert.rejects(restoreBackup({sitesUserDb:[own]}),/Gelände-Datenbank/);
+  strayRecord=false;
   // A backup with an empty site database explicitly clears the overlay;
   // a sitesUserDb-only file is a valid backup.
   savedGroups.length=0;
@@ -213,6 +449,11 @@ async function main() {
       {flarmDutyProfile:4},{sta_password:'x'.repeat(64)},{dhvClub1:'Gleitschirmclub'},
       {dhvClub1:12852},{dhvClub1:'12852&x=1'},{dhvClub2:'',dhvLabel2:'Name ohne ID'},
       {dhvClub2:'12852'},{dhvClub3:'7'},{dhvLabel1:'x'.repeat(49)},
+      {webAccess:{salt:'bad',hash:'b'.repeat(64)}},
+      {webAccess:{salt:'a'.repeat(32),hash:'0'.repeat(64)}},
+      {webAccess:{salt:'a'.repeat(32),hash:'b'.repeat(63)+'g'}},
+      {webAccess:{salt:'a'.repeat(32),hash:'b'.repeat(64),password:'x'}},
+      {webAccess:null},{webAccess:'a'.repeat(96)},
       {sitesUserDb:{}},{sitesUserDb:[null]},
       {sitesUserDb:[{id:0,name:'x',lat:0,lon:0,kind:1,dirs:1}]},
       {sitesUserDb:[{id:7,name:'',lat:0,lon:0,kind:1,dirs:1}]},
@@ -236,6 +477,41 @@ async function main() {
   corruptReadback=true;
   await assert.rejects(restoreBackup({displayClock:true}),/Ruecklesen/);
   corruptReadback=false;
+  corruptList=true;
+  await assert.rejects(restoreBackup({sitesChecked:[7]}),/sitesChecked/);
+  corruptList=false;
+  corruptDb=true;
+  await assert.rejects(restoreBackup({sitesUserDb:backup.sitesUserDb}),/Gelände-Datenbank/);
+  corruptDb=false;
+  for (const group of ['settings','wifi','display','sites','ntfy','dhv']) {
+    dirtyGroup=group;
+    let ran=false;
+    await runBackup(async () => { ran=true; });
+    assert.equal(ran,false,group);
+    assert($('importStatus').textContent.includes('Änderungen'));
+  }
+  dirtyGroup='';
+  // The file dialog: the prompt names the password change, and after a
+  // failure the forms are reloaded from the station instead of staying stale.
+  const pick = data => handlers['importFile:change'](
+    {target:{files:[{size:100,text:async () => JSON.stringify(data)}]}});
+  await pick({displayClock:true,webAccess:{salt:'0'.repeat(32),hash:'0'.repeat(64)}});
+  assert(confirmText.includes('ENTFERNT'));
+  assert($('importStatus').textContent.includes('zurueckgelesen'));
+  assert.equal(auth.required,false);
+  rejectCommand='save_display';
+  const beforeFailure=sent.length;
+  await pick({displayClock:false});
+  rejectCommand='';
+  assert(!confirmText.includes('Zugriffspasswort'));
+  assert($('importStatus').textContent.includes('NVS write failed'));
+  assert(sent.slice(beforeFailure).some(r => r.cmd === 'config' && r.requestId === undefined));
+  assert.equal($('exportBtn').disabled,false);
+  $('siteEditor').hidden=false;
+  let ran=false;
+  await runBackup(async () => { ran=true; });
+  assert.equal(ran,false);
+  $('siteEditor').hidden=true;
   locked=true;
   const requests=sent.length;
   await handlers['exportBtn:click']();
@@ -250,9 +526,12 @@ async function main() {
   await assert.rejects(restoreBackup({sta_ssid:'Other-test'}),/bestaetigt/);
   assert(!$('importStatus').textContent.includes('Alle enthaltenen Einstellungen'));
 }
-main().catch(error => { console.error(error); process.exitCode=1; });
+// The adopted session arms its one-hour expiry timer, which must not keep
+// the process alive.
+main().catch(error => { console.error(error); process.exitCode=1; })
+  .finally(() => clearTimeout(authTimer));
 '''
-        subprocess.run(["node", "-e", script.replace("SOURCE", functions)], check=True)
+        subprocess.run(["node", "-e", script.replace("SOURCE", functions)], check=True, timeout=120)
 
     def test_nvs_commit_result_and_reload(self):
         source = (ROOT / "components/bdgs/core/bd_state.cpp").read_text()
@@ -302,3 +581,18 @@ int main() {
             subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
                             str(test), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
+
+    def test_password_verifier_backup_and_restore(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            for name, text in AUTH_STUBS.items():
+                (directory / name).parent.mkdir(parents=True, exist_ok=True)
+                (directory / name).write_text(text)
+            (directory / "auth_test.cpp").write_text(AUTH_TEST)
+            binary = directory / "auth_test"
+            subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-UNDEBUG",
+                            "-I", str(directory), "-I", str(ROOT / "components/bdgs/include"),
+                            "-I", str(JSON), str(directory / "auth_test.cpp"),
+                            str(ROOT / "components/bdgs/core/bd_auth.cpp"), "-o", str(binary)],
+                           check=True)
+            subprocess.run([str(binary)], check=True, timeout=60)

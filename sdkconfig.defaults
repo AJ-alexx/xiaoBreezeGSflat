@@ -9,7 +9,7 @@ CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 
 # --- application version ---------------------------------------------------
 CONFIG_APP_PROJECT_VER_FROM_CONFIG=y
-CONFIG_APP_PROJECT_VER="0.7.5-flat.32-testneobeta2"
+CONFIG_APP_PROJECT_VER="0.7.5-flat.33-testneobeta2"
 
 # --- build ------------------------------------------------------------------
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y

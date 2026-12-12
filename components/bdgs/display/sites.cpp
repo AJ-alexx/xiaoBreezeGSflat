@@ -403,6 +403,10 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
   const JsonVariantConst minWind = request["sitesMinWind"], maxWind = request["sitesMaxWind"],
       maxGust = request["sitesMaxGust"];
   const int provided = int(!minWind.isNull()) + int(!maxWind.isNull()) + int(!maxGust.isNull());
+  const JsonVariantConst limitsConfigured = request["sitesLimitsConfigured"];
+  if (!limitsConfigured.isNull() &&
+      (!limitsConfigured.is<bool>() || limitsConfigured.as<bool>() != (provided == 3)))
+    return fail("Fluggelaende: Windgrenzen und Schalter stimmen nicht ueberein.");
   if (provided == 3) {
     if (!minWind.is<float>() || !maxWind.is<float>() || !maxGust.is<float>() ||
         !flat::validSiteLimits(minWind.as<float>(), maxWind.as<float>(), maxGust.as<float>()))
@@ -416,7 +420,7 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
   }
   if (xSemaphoreTake(mutex, pdMS_TO_TICKS(2000)) != pdTRUE)
     return fail("Fluggelaende beschaeftigt. Bitte erneut speichern.");
-  if (provided == 0 && state->selection.limitsConfigured) {
+  if (provided == 0 && limitsConfigured.isNull() && state->selection.limitsConfigured) {
     // An older backup without the limit fields keeps the stored limits.
     next.limitsConfigured = true;
     next.minWind = state->selection.minWind;
@@ -898,7 +902,9 @@ bool sitesImportUserDb(JsonVariantConst request, char* error, size_t errorSize) 
       return false;  // parseSiteFields already set the message
     }
     ++state->stagingReceived;
-    if (parsed == 0) continue;  // identical to the base record
+    // Unlike the editor, a restore also keeps a record that equals the
+    // current base record (parsed == 0): every backup entry then reads back,
+    // so a lost edit can never pass for one that needed no override.
     if (staging->count >= flat::SITES_USER_MAX)
       return finishError("Sicherung: zu viele Gelaende-Eintraege.");
     staging->records[staging->count++] = record;

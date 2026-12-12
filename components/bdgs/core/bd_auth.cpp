@@ -188,6 +188,67 @@ void bd_auth_set_password(const char* password, const char* keep_token) {
   ESP_LOGW(TAG, "password %s", password && password[0] ? "set" : "removed");
 }
 
+static bool decode_hex(const char* text, uint8_t* output, size_t size) {
+  if (!text || strlen(text) != size * 2) return false;
+  for (size_t i = 0; i < size; ++i) {
+    const auto digit = [](char c) -> int {
+      if (c >= '0' && c <= '9') return c - '0';
+      if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+      if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+      return -1;
+    };
+    const int hi = digit(text[i * 2]), lo = digit(text[i * 2 + 1]);
+    if (hi < 0 || lo < 0) return false;
+    output[i] = uint8_t((hi << 4) | lo);
+  }
+  return true;
+}
+
+void bd_auth_backup(char salt[33], char hash[65]) {
+  uint8_t saltBytes[16], hashBytes[32];
+  settings_lock();
+  memcpy(saltBytes, settings.passSalt, sizeof(saltBytes));
+  memcpy(hashBytes, settings.passHash, sizeof(hashBytes));
+  settings_unlock();
+  for (size_t i = 0; i < sizeof(saltBytes); ++i) snprintf(salt + i * 2, 3, "%02x", saltBytes[i]);
+  for (size_t i = 0; i < sizeof(hashBytes); ++i) snprintf(hash + i * 2, 3, "%02x", hashBytes[i]);
+}
+
+bool bd_auth_restore(const char* salt, const char* hash, char token[BD_AUTH_TOKEN_LEN + 1],
+                     bool* unchanged) {
+  uint8_t newSalt[16], newHash[32], oldSalt[16], oldHash[32];
+  token[0] = '\0';
+  *unchanged = false;
+  if (!decode_hex(salt, newSalt, sizeof(newSalt)) || !decode_hex(hash, newHash, sizeof(newHash)) ||
+      (all_zero(newHash, sizeof(newHash)) && !all_zero(newSalt, sizeof(newSalt)))) return false;
+  settings_lock();
+  memcpy(oldSalt, settings.passSalt, sizeof(oldSalt));
+  memcpy(oldHash, settings.passHash, sizeof(oldHash));
+  // The same password as before: nothing to write, and nobody is logged out.
+  *unchanged = memcmp(oldSalt, newSalt, sizeof(newSalt)) == 0 &&
+               memcmp(oldHash, newHash, sizeof(newHash)) == 0;
+  if (!*unchanged) {
+    memcpy(settings.passSalt, newSalt, sizeof(newSalt));
+    memcpy(settings.passHash, newHash, sizeof(newHash));
+  }
+  settings_unlock();
+  if (*unchanged) return true;
+  if (!save_preferences()) {
+    settings_lock();
+    memcpy(settings.passSalt, oldSalt, sizeof(oldSalt));
+    memcpy(settings.passHash, oldHash, sizeof(oldHash));
+    settings_unlock();
+    return false;
+  }
+  portENTER_CRITICAL(&s_mux);
+  init_sessions();
+  memset(s_sessions, 0, sizeof(s_sessions));
+  portEXIT_CRITICAL(&s_mux);
+  if (!all_zero(newHash, sizeof(newHash))) new_session(token);
+  ESP_LOGW(TAG, "password %s from a backup", token[0] ? "restored" : "removed");
+  return true;
+}
+
 void bd_auth_button_request(int sockfd) {
   const uint32_t now = now_s();
   portENTER_CRITICAL(&s_mux);

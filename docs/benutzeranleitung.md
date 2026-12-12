@@ -1092,11 +1092,22 @@ Der Export wartet, bis alle Abschnitte vollstaendig gelesen sind - auch die
 Gelaende-Datenbank wird seitenweise komplett abgeholt, bevor die Datei
 entsteht.
 Ungespeicherte Formulareingaben vorher mit dem jeweils passenden Knopf
-speichern. **Achtung: Die Sicherung enthaelt auch
-WLAN-Passwoerter und ggf. den ntfy-Zugriffstoken.** Bewahre sie geschuetzt auf
-und veroeffentliche sie nicht. Das Web-Zugriffspasswort (auch dessen Hash),
-Anmeldesitzungen, Geraeteidentitaeten und empfangene Piloten/Caches sind
-absichtlich nicht Teil der Datei.
+speichern oder verwerfen und den Gelaende-Editor schliessen. Andernfalls
+startet weder Export noch Import, damit keine Aenderungen unbemerkt fehlen.
+**Achtung: Die Sicherung enthaelt auch
+WLAN-Passwoerter, ggf. den ntfy-Zugriffstoken und den gesalzenen Pruefwert
+des Web-Zugriffspassworts.** Bewahre sie geschuetzt auf und veroeffentliche
+sie nicht: Anhand des Pruefwerts koennen Passwoerter offline erraten werden.
+Das Web-Zugriffspasswort wird mit dem Pruefwert wiederhergestellt: Danach
+gilt das Passwort der Sicherung, alle anderen Sitzungen enden und der
+importierende Browser bleibt eine Stunde entsperrt. Die Sicherung einer
+Station ohne Passwort **entfernt** ein gesetztes Passwort; die
+Sicherheitsabfrage vor dem Import weist auf beides hin. Ist das Passwort
+bereits dasselbe, bleibt alles unveraendert und niemand wird abgemeldet.
+Ein unbekanntes Passwort aus einer fremden Sicherung laesst sich wie ein
+vergessenes per Taste an der Station entsperren und neu setzen. Alte Sicherungen
+ohne Pruefwert aendern das aktuelle Passwort nicht. Geraeteidentitaeten und
+empfangene Piloten/Caches sind nicht Teil der Datei.
 Mit **Import configuration** waehlst du eine vorherige Sicherung aus.
 Fehlende Felder alter Sicherungen bleiben auf dem aktuellen Geraetestand
 (auch Uhr, OGN, Token und der Gelaende-Datenbestand). Unbekannte oder
@@ -1107,10 +1118,19 @@ werden nacheinander gespeichert, WLAN zuletzt; die Gelaende-Datenbank wird
 Wiederherstellen schon existieren, und erst nach dem letzten uebertragenen
 Teil in einem Schritt uebernommen. Loeschmarken in der Sicherung sorgen
 dafuer, dass einmal geloeschte Gelaende durch den Import nicht
-wiederauferstehen. Erst nach bestaetigtem
-Speichern und Ruecklesen erscheint Erfolg. Bei Abbruch/Verbindungsverlust
+wiederauferstehen. Erst nach bestaetigtem Speichern und Ruecklesen auch der
+Gelaendeauswahl und des eigenen Gelaende-Datenbestands erscheint Erfolg.
+Dabei wird jeder Gelaende-Eintrag der Sicherung einzeln verglichen; fehlt
+einer oder weicht er ab, gilt der Import als fehlgeschlagen. Deshalb behaelt
+der Import auch eine Aenderung, die inzwischen genau dem Datenbankeintrag der
+Firmware entspricht, als eigenen Eintrag (zaehlt als "geaendert", aendert an
+der Anzeige nichts). Im Gelaende-Editor verschwindet ein solcher Eintrag wie
+bisher, sobald das Gelaende mit den Datenbankwerten gespeichert wird.
+Sicherungen ohne die Angabe `custom` werden genauso geprueft; dieselbe
+Gelaende-ID zweimal in einer Datei wird vor dem ersten Schreiben abgelehnt.
+Bei Abbruch/Verbindungsverlust
 kann ein Teil bereits uebernommen sein; es gibt kein automatisches
-Zuruecksetzen. Ergebnis pruefen, ggf. neu mit dem wiederhergestellten WLAN
+Zuruecksetzen. Die Formulare zeigen danach den tatsaechlichen Geraetestand. Ergebnis pruefen, ggf. neu mit dem wiederhergestellten WLAN
 verbinden und erneut importieren.
 
 **Achtung beim USB-Flashen:** Das vollstaendige 8-MiB-USB-Image

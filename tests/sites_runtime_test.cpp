@@ -196,6 +196,16 @@ void checkSelectionPersistenceAndInfo() {
   sitesReadSettings(after);
   assert(after["sitesLimitsConfigured"] == true);  // an older backup keeps them
   assert(after["sitesMinWind"].as<float>() == 10);
+  withoutLimits["sitesLimitsConfigured"] = false;
+  assert(save(withoutLimits, error, sizeof(error)));
+  sitesBegin(false);
+  JsonDocument cleared;
+  sitesReadSettings(cleared);
+  assert(cleared["sitesLimitsConfigured"] == false);
+  assert(cleared["sitesChecked"].size() == 2);
+  assert(cleared["sitesFavorites"].size() == 1);
+  withoutLimits["sitesLimitsConfigured"] = true;
+  assert(!save(withoutLimits, error, sizeof(error)));
 }
 
 void checkNearbyAndSearch() {
@@ -727,6 +737,51 @@ void checkDeleteAndImport() {
   assert(strstr(error, "unvollstaendig"));
   assert(flat::sitesEffectiveCount() == before);
   assert(flat::sitesEffectiveIndexById(deleteId) < 0);
+
+  // A backup record that equals the current base record is kept explicitly,
+  // so the restore can read every entry back; the same ID twice is rejected
+  // even then. Backups without the "custom" metadata import the same way.
+  const flat::SiteRecord& base = flat::kSiteDb[1];
+  const auto addBase = [&](JsonArray records) {
+    JsonObject entry = records.add<JsonObject>();
+    entry["id"] = base.id;
+    entry["name"] = std::string("  ") + base.name + " ";
+    entry["lat"] = base.latE6 / 1e6;
+    entry["lon"] = base.lonE6 / 1e6;
+    entry["kind"] = base.kind;
+    entry["dirs"] = base.directions;
+  };
+  JsonDocument twice;
+  twice["sitesUserTotal"] = 2;
+  twice["sitesUserOffset"] = 0;
+  addBase(twice["sitesUserDb"].to<JsonArray>());
+  addBase(twice["sitesUserDb"].as<JsonArray>());
+  assert(!sitesImportUserDb(twice.as<JsonVariantConst>(), error, sizeof(error)));
+  assert(strstr(error, "doppelte Gelaende-ID"));
+  assert(flat::sitesEffectiveIndexById(deleteId) < 0);  // old overlay kept
+  JsonDocument same;
+  same["sitesUserTotal"] = 1;
+  same["sitesUserOffset"] = 0;
+  addBase(same["sitesUserDb"].to<JsonArray>());
+  assert(sitesImportUserDb(same.as<JsonVariantConst>(), error, sizeof(error)));
+  sitesBegin(false);  // persisted and valid after a restart
+  JsonDocument all, kept;
+  sitesUserList(all.as<JsonVariantConst>(), kept);
+  assert(kept["sitesUserTotal"] == 1 && kept["sitesUserDb"][0]["id"] == base.id);
+  assert(strcmp(kept["sitesUserDb"][0]["name"] | "", base.name) == 0);
+  assert(kept["sitesUserDb"][0]["lat"].as<double>() == base.latE6 / 1e6);
+  assert(kept["sitesUserDb"][0]["dirs"] == base.directions);
+  assert(kept["sitesUserDb"][0]["custom"] == false);
+  const flat::EffectiveSite site =
+      flat::sitesEffectiveByIndex(flat::sitesEffectiveIndexById(base.id));
+  assert(strcmp(site.name, base.name) == 0 && site.latE6 == base.latE6);
+  // The editor keeps its behaviour: saving the base values drops the override.
+  JsonDocument resave, resaveOut;
+  fillSiteFields(resave, base.name, base.latE6 / 1e6, base.lonE6 / 1e6, base.kind,
+                 base.directions);
+  resave["id"] = base.id;
+  assert(sitesSaveSite(resave.as<JsonVariantConst>(), resaveOut, error, sizeof(error)));
+  assert(resaveOut["sitesUserCount"] == 0);
 }
 
 }  // namespace

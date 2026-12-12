@@ -101,6 +101,8 @@ Reading stays open. Without a password everything is open as before.
 | `auth_button` | `{"authButton":120}`; a press of the station's button within that time sends the session: `{"auth":{"token":...,"via":"button"}}` |
 | `logout` | `{"auth":{"valid":false}}` |
 | `set_password` `{"password":...}` | empty removes it; ends all other sessions |
+| `backup_auth` `{"requestId":...}` | with a session (or no password): `{"type":"backup_auth","salt":<32 hex>,"hash":<64 hex>}`, all zero without a password; otherwise `{"error":...}` |
+| `save_backup_auth` `{"salt":...,"hash":...,"requestId":...}` | protected like `set_password`; restores the verifier of a settings backup. `save_result` with `required`, `unchanged` and, for a different password, `token`/`expiresIn` of the only remaining session. All-zero removes the password. Malformed values or a failed NVS write answer `ok:false` and change nothing |
 
 A session lasts one hour from its start and survives a software restart of the
 station (RTC memory), not a power cycle. `POST /update` and `POST /reboot` take the

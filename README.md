@@ -273,11 +273,23 @@ Fehlende Repeaterstatistik wird gekennzeichnet, keine Zaehler erfunden.
 vom Geraet: System/Funk/Netzwerk, Displayhintergrund/-filter, alle sechs
 Favoriten samt OGN/Labels, alle zwoelf Wetter-Widgets mit Stil/Einheit/
 Zeitraum/Zeitzone, Radar-/Seitenoptionen, Uhrseite, die beiden
-DHV-XC-Vereine (seit flat.21) und ntfy samt Token.
-Nur gespeicherte Einstellungen, keine ungespeicherten Formulare oder
-empfangenen Daten. Die Datei enthaelt WLAN-Passwoerter und ggf. ntfy-Token:
-sicher verwahren. Das Web-Zugriffspasswort (auch dessen Hash), Sitzungen,
+DHV-XC-Vereine (seit flat.21), ntfy samt Token, Fluggelaende-Auswahl,
+-Favoriten und Windgrenzen, den eigenen Gelaende-Datenbestand (geaenderte,
+eigene und geloeschte Gelaende) sowie den gesalzenen Pruefwert des
+Web-Zugriffspassworts (`webAccess`).
+Nur gespeicherte Einstellungen, keine empfangenen Daten: Bei ungespeicherten
+Formularen oder offenem Gelaende-Editor starten Export und Import nicht.
+Die Datei enthaelt WLAN-Passwoerter, ggf. ntfy-Token und den
+Passwort-Pruefwert (offline erratbar): sicher verwahren. Sitzungen,
 automatische Geraeteidentitaeten und Caches werden absichtlich nicht exportiert.
+Beim Import ersetzt `webAccess` das Passwort (oder entfernt es, wenn die
+Quelle keines hatte), beendet die anderen Sitzungen und gibt dem
+importierenden Browser eine neue; ein unveraendertes Passwort laesst alles,
+wie es ist. Sicherungen ohne `webAccess` aendern das Passwort nicht.
+`import_sites_user` behaelt jeden Eintrag aus `sitesUserDb`, auch einen, der
+dem aktuellen Basisdatensatz gleicht (der Editor entfernt solche weiterhin);
+das Ruecklesen verlangt dadurch jeden Eintrag vollstaendig und unabhaengig
+vom optionalen Feld `custom`. Doppelte IDs lehnen Browser und Station ab.
 
 Importe bleiben mit den bisherigen flachen JSON-Sicherungen kompatibel.
 Fehlende Felder werden aus der frisch gelesenen Geraetekonfiguration ergaenzt,
