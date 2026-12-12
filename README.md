@@ -168,7 +168,7 @@ stabilen IDs. Lange unveraenderte Basisnamen werden beim Import akzeptiert;
 eine veraenderte Datenbank waehrend des Exports bricht die Sicherung ab.
 Nach dem Import werden alle Gelaende einschliesslich Loeschmarken zurueckgelesen.
 Die neue Seite und die Speicherreserven sind noch nicht am Board bestaetigt.
-Das USB-Image enthaelt flat.39 einschliesslich aller bisherigen Aenderungen
+Das USB-Image enthaelt flat.40 einschliesslich aller bisherigen Aenderungen
 auf testneobeta2.
 
 ## flat.35: DHV-XC allgemein
@@ -215,7 +215,7 @@ mit **Fluggelände speichern**. Bei Ladefehlern kann erneut geladen werden.
 Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
-Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.39. Der
+Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.40. Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 
@@ -933,7 +933,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.39-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Testimage flat.40-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt die
 **einseitige Hangstart-Windrose** mit Startbereichen an den Gelaendenamen,
 zusaetzlichen Favoriten ausserhalb des Umkreises am aeussersten Ring und
@@ -960,7 +960,7 @@ Umkreisliste erreichbare **Gelaende-Loeschen**, weiterhin den
 **Gelaende-Editor** (bearbeiten, anlegen, loeschen - persistent im NVS),
 die um den Gelaende-Datenbestand erweiterte
 Konfigurationssicherung, dazu die
-Fluggelaende-Datenbank aus der DHV-CSV samt fuenfsekuendigem Startbild, den
+Fluggelaende-Datenbank aus der DHV-CSV samt eigener Bildseite, den
 Einstellungsbereich **Fluggelände** (Umkreis, Gelaendeauswahl, Namenssuche,
 Windgrenzen), weiterhin das
 Karten-Vorladen im Hintergrund samt Nachbarkachelring fuer schnelles
@@ -983,25 +983,24 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.39-testneobeta2** nativ gebaut
-(Quellstand `b107a7f`, ESP32-S3, hoechstens zwei parallele Buildprozesse,
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.40-testneobeta2** nativ gebaut
+(Quellstand `ab835a8`, ESP32-S3, hoechstens zwei parallele Buildprozesse,
 ohne Docker). Wegen der hier nicht erreichbaren Espressif-Registry kamen die
 unveraenderten GitHub-Originalquellen von ArduinoJson 7.4.3, RadioLib 8.0.0
 und LittleFS 1.23.4 ueber `EXTRA_COMPONENT_DIRS` zum Einsatz.
-Die Anwendung ist 2.256.944 Bytes gross und passt mit 14 Prozent Reserve
-(364.496 Bytes) in die 2,5-MiB-App-Partition; das Web-Dateisystem passt in
+Die Anwendung ist 2.304.720 Bytes gross und passt mit 12 Prozent Reserve
+(316.720 Bytes) in die 2,5-MiB-App-Partition; das Web-Dateisystem passt in
 512 KiB. Die Stackpruefung bestand fuer alle neun Tasks (kleinste rechnerische
-Reserve: httpd 1.536 Bytes, main 1.648 Bytes; statische Abschaetzung, keine
-Messung). Alle 24 Hosttest-Dateien liefen erfolgreich, `test_widget_svg.py`
-dabei mit dem CMake der ESP-IDF-Umgebung und den LunaSVG-Quellen aus dem
-Build-Verzeichnis. Das Heap-Pruefskript meldet ausdruecklich, dass noch kein
+Reserve: httpd 1.504 Bytes, main 1.616 Bytes; statische Abschaetzung, keine
+Messung). Die gezielten Hosttests fuer Seitenmodell, Display und Gelaende
+liefen erfolgreich. Das Heap-Pruefskript meldet ausdruecklich, dass noch kein
 kalibriertes Speicherbudget fuer dieses PSRAM-Board vorliegt:
 **Heap-Sicherheit und Dauerbetrieb sind damit nicht verifiziert.**
 Das Merge-Skript prueft alle eingebetteten Partitionen und erzeugt genau
 8.388.608 Bytes; SHA256
-(`115aad04b7d64dc614d15a9143c31a557f786be448f056a14fce25346567274a`) sowie die
+(`fb0ca22e866c5d3973ee61325f72e9d62846adcfeaec3efba53b0624298a7cac`) sowie die
 Firmware- und Web-Version wurden kontrolliert.
-Am Board ist flat.39 nicht getestet.
+Am Board ist flat.40 nicht getestet.
 
 Beim vorherigen Image flat.29 wurden **65 Host-Tests** einschliesslich der erweiterten Fluggelaende-Tests
 (deterministische CSV-Konvertierung gegen die eingecheckte Datenbank samt
