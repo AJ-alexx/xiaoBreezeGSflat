@@ -298,6 +298,7 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
   view.limitsConfigured = selection.limitsConfigured &&
       validSiteLimits(selection.minWind, selection.maxWind, selection.maxGust);
   view.radiusKm = selection.radiusKm;
+  view.hiddenKinds = selection.hiddenKinds;
   view.minWind = selection.minWind;
   view.maxWind = selection.maxWind;
   view.maxGust = selection.maxGust;
@@ -334,6 +335,8 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
     if (!eligible) continue;
     for (int i = 0; i < count; ++i) {
       const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
+      if ((site.kind == SITE_SLOPE && (selection.hiddenKinds & SITE_HIDE_SLOPE)) ||
+          (site.kind == SITE_TOWING && (selection.hiddenKinds & SITE_HIDE_TOWING))) continue;
       if (!site.directions) continue;  // not assessable, counted separately
       uint8_t slots = 0;
       for (int slot = 0; slot < SITES_SLOTS; ++slot) {

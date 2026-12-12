@@ -23,6 +23,8 @@ constexpr float SITES_WIND_LIMIT_MAX = 300;  // km/h, sanity bound for settings
 // kind values of SiteRecord
 constexpr uint8_t SITE_TOWING = 0;  // Schleppgelaende: GS without SP/LP marker
 constexpr uint8_t SITE_SLOPE = 1;   // Hangstart: SP with GS
+constexpr uint8_t SITE_HIDE_SLOPE = 1;
+constexpr uint8_t SITE_HIDE_TOWING = 2;
 
 // One site of the generated read-only database (sites_db.inc, in flash).
 struct SiteRecord {
@@ -100,7 +102,7 @@ bool sitesEffectiveById(uint32_t id, EffectiveSite& out);
 
 // Stored selection and wind limits; one NVS blob, PSRAM at runtime.
 struct SitesSelection {
-  uint32_t version = 1;
+  uint32_t version = 2;
   bool enabled = true;
   // The wind limits have no invented defaults: until the user saves valid
   // values, no site is ever recommended ("Windgrenzen einstellen").
@@ -110,8 +112,9 @@ struct SitesSelection {
   uint16_t checkedCount = 0, favoriteCount = 0;
   uint32_t checked[SITES_MAX_CHECKED] = {};    // watched while within the radius
   uint32_t favorites[SITES_MAX_FAVORITES] = {};  // watched at any distance
+  uint8_t hiddenKinds = 0;  // appended in version 2; zero keeps both kinds visible
 };
-static_assert(sizeof(SitesSelection) == 24 + 4*SITES_MAX_CHECKED + 4*SITES_MAX_FAVORITES,
+static_assert(sizeof(SitesSelection) == 28 + 4*SITES_MAX_CHECKED + 4*SITES_MAX_FAVORITES,
               "Keep the stored launch-site settings layout.");
 static_assert(offsetof(SitesSelection, radiusKm) == 6 &&
               offsetof(SitesSelection, minWind) == 8,
@@ -176,6 +179,7 @@ struct SitesView {
   bool stationValid = false;
   bool limitsConfigured = false;
   uint16_t radiusKm = SITES_RADIUS_DEFAULT;
+  uint8_t hiddenKinds = 0;
   float minWind = 0, maxWind = 0, maxGust = 0;
   uint16_t watched = 0;           // checked within radius + favorites
   uint16_t unknownDirection = 0;  // of these without source launch directions

@@ -41,7 +41,7 @@ SitesState* state = nullptr;
 SemaphoreHandle_t mutex = nullptr;
 
 bool validSelection(flat::SitesSelection& config) {
-  if (config.version != 1 || config.radiusKm < flat::SITES_RADIUS_MIN ||
+  if (config.version != 2 || config.radiusKm < flat::SITES_RADIUS_MIN ||
       config.radiusKm > flat::SITES_RADIUS_MAX ||
       config.checkedCount > flat::SITES_MAX_CHECKED ||
       config.favoriteCount > flat::SITES_MAX_FAVORITES) return false;
@@ -255,9 +255,12 @@ void sitesBegin(bool resetSettings) {
   } else {
     if (storage.isKey("config")) {
       flat::SitesSelection saved;
-      if (storage.getBytesLength("config") == sizeof(saved) &&
-          storage.getBytes("config", &saved, sizeof(saved)) == sizeof(saved) &&
-          validSelection(saved))
+      const size_t length = storage.getBytesLength("config");
+      const size_t legacySize = offsetof(flat::SitesSelection, hiddenKinds);
+      const bool read = (length == sizeof(saved) || length == legacySize) &&
+                        storage.getBytes("config", &saved, length) == length;
+      if (read && length == legacySize && saved.version == 1) saved.version = 2;
+      if (read && validSelection(saved))
         created->selection = saved;
       else ESP_LOGE("sites", "Invalid stored configuration; defaults active (nothing watched)");
     }
@@ -401,6 +404,8 @@ void sitesReadSettings(JsonDocument& response) {
   xSemaphoreTake(mutex, portMAX_DELAY);
   const flat::SitesSelection& config = state->selection;
   response["sitesEnabled"] = config.enabled;
+  response["sitesShowSlope"] = !(config.hiddenKinds & flat::SITE_HIDE_SLOPE);
+  response["sitesShowTowing"] = !(config.hiddenKinds & flat::SITE_HIDE_TOWING);
   response["sitesRadius"] = config.radiusKm;
   response["sitesLimitsConfigured"] = config.limitsConfigured;
   // Always present so backups stay complete; a restore only applies them
@@ -461,6 +466,11 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
   const JsonVariantConst enabled = request["sitesEnabled"];
   if (!enabled.is<bool>()) return fail("Fluggelaende: Anzeige an/aus fehlt.");
   next.enabled = enabled.as<bool>();
+  const JsonVariantConst showSlope = request["sitesShowSlope"];
+  const JsonVariantConst showTowing = request["sitesShowTowing"];
+  if ((!showSlope.isUnbound() && !showSlope.is<bool>()) ||
+      (!showTowing.isUnbound() && !showTowing.is<bool>()))
+    return fail("Fluggelaende: Gelaendearten muessen an/aus sein.");
   const JsonVariantConst radius = request["sitesRadius"];
   if (!radius.is<int>() || radius.as<int>() < flat::SITES_RADIUS_MIN ||
       radius.as<int>() > flat::SITES_RADIUS_MAX)
@@ -491,6 +501,15 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
   }
   if (xSemaphoreTake(mutex, pdMS_TO_TICKS(2000)) != pdTRUE)
     return fail("Fluggelaende beschaeftigt. Bitte erneut speichern.");
+  next.hiddenKinds = state->selection.hiddenKinds;
+  if (!showSlope.isUnbound()) {
+    if (showSlope.as<bool>()) next.hiddenKinds &= ~flat::SITE_HIDE_SLOPE;
+    else next.hiddenKinds |= flat::SITE_HIDE_SLOPE;
+  }
+  if (!showTowing.isUnbound()) {
+    if (showTowing.as<bool>()) next.hiddenKinds &= ~flat::SITE_HIDE_TOWING;
+    else next.hiddenKinds |= flat::SITE_HIDE_TOWING;
+  }
   if (provided == 0 && limitsConfigured.isNull() && state->selection.limitsConfigured) {
     // An older backup without the limit fields keeps the stored limits.
     next.limitsConfigured = true;

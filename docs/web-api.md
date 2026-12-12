@@ -60,6 +60,14 @@ include the saved flag. Missing flags in older direct API requests mean `false`;
 non-boolean values are rejected. The flag is saved in display NVS v7;
 v1-v6 settings migrate with the clock disabled and all existing fields retained.
 
+### Launch-site display filter
+
+`config` and `sites_config` include `sitesShowSlope` and `sitesShowTowing`.
+`save_sites` accepts these booleans independently; omitted fields retain their
+stored values. Both default to true for existing and new installations. They
+filter forecast suggestions on all display days without changing the saved
+site selections or favorites. Both false shows no suggestions.
+
 ### ntfy display messages
 
 `save_ntfy` is protected like `save_display`. Required fields:

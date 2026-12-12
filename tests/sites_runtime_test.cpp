@@ -86,6 +86,7 @@ void checkDefaultsAndValidation() {
   JsonDocument settings;
   sitesReadSettings(settings);
   assert(settings["sitesEnabled"] == true);
+  assert(settings["sitesShowSlope"] == true && settings["sitesShowTowing"] == true);
   assert(settings["sitesRadius"] == 30);
   assert(settings["sitesLimitsConfigured"] == false);
   assert(settings["sitesChecked"].size() == 0);   // nothing watched initially
@@ -108,6 +109,11 @@ void checkDefaultsAndValidation() {
   sitesReadSettings(wideRadius);
   assert(wideRadius["sitesRadius"] == 300);
   request["sitesRadius"] = 30;
+  request["sitesShowSlope"] = "ja";
+  assert(!save(request, error, sizeof(error)) && strstr(error, "Gelaendearten"));
+  request["sitesShowSlope"] = nullptr;
+  assert(!save(request, error, sizeof(error)) && strstr(error, "Gelaendearten"));
+  request.remove("sitesShowSlope");
   // Unknown IDs never create phantom sites - a hard error, not a skip.
   request["sitesChecked"].to<JsonArray>().add(unknownId());
   assert(!save(request, error, sizeof(error)) && strstr(error, "unbekannte Gelaende-ID"));
@@ -343,6 +349,31 @@ void checkViewAndInvalidation() {
   assert(view.watched == 1 && view.days[0].matched == 1);
   assert(!strcmp(view.days[0].rows[0].name, site.name));
   assert(!flat::sitesTodayAssessedNoMatch(view));
+
+  // Saving the kind filter invalidates the cached view without removing the site.
+  request["sitesShowSlope"] = site.kind != flat::SITE_SLOPE;
+  request["sitesShowTowing"] = site.kind != flat::SITE_TOWING;
+  assert(save(request, error, sizeof(error)));
+  sitesRead(view, LAT, LON, true, forecast);
+  assert(view.watched == 1 && view.days[0].matched == 0);
+  sitesBegin(false);
+  JsonDocument filtered;
+  sitesReadSettings(filtered, LAT, LON, true);
+  assert(filtered["sitesShowSlope"].as<bool>() == (site.kind != flat::SITE_SLOPE));
+  assert(filtered["sitesShowTowing"].as<bool>() == (site.kind != flat::SITE_TOWING));
+  assert(filtered["sitesChecked"].size() == 1);
+  request.remove("sitesShowSlope");
+  request.remove("sitesShowTowing");
+  assert(save(request, error, sizeof(error)));  // legacy clients preserve filters
+  JsonDocument legacy;
+  sitesReadSettings(legacy, LAT, LON, true);
+  assert(legacy["sitesShowSlope"].as<bool>() == (site.kind != flat::SITE_SLOPE));
+  assert(legacy["sitesShowTowing"].as<bool>() == (site.kind != flat::SITE_TOWING));
+  request["sitesShowSlope"] = true;
+  request["sitesShowTowing"] = true;
+  assert(save(request, error, sizeof(error)));
+  sitesRead(view, LAT, LON, true, forecast);
+  assert(view.days[0].matched == 1);
 
   // A re-fetch with identical weather: the cached view is reused, only the
   // "as of" time moves.

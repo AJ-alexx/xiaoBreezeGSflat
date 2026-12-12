@@ -188,6 +188,14 @@ const auth = {required:true,token:'old-session',expiresAt:Date.now()+60000,butto
 let authTimer = null, storedSessions = 0, lockRenders = 0;
 const storeAuth = () => { ++storedSessions; }, applyLock = () => { ++lockRenders; };
 $('siteEditor').hidden = true;
+const setText = (id, value) => { $(id).textContent = value; };
+const readField = id => $(id).type === 'checkbox' ? $(id).checked :
+  ($(id).value === '' ? null : Number($(id).value));
+const writeField = (id, value) => {
+  if (value === undefined) return;
+  if ($(id).type === 'checkbox') $(id).checked = value;
+  else $(id).value = value;
+};
 const sent = [], savedGroups = [];
 let disk = {}, server = {}, activeSaves = 0;
 let serverUserDb = [], stagedUserDb = null, issuedSessions = 0;
@@ -274,9 +282,24 @@ const send = request => {
   });
 };
 SOURCE
-sitesDirty = () => dirtyGroup === 'sites';
 dhvDirty = () => dirtyGroup === 'dhv';
 async function main() {
+  // Loading, editing and saving the kind checkboxes uses the same state as
+  // the backup path; a status refresh must not overwrite unsaved changes.
+  for (const id of ['sitesEnabled','sitesShowSlope','sitesShowTowing']) $(id).type = 'checkbox';
+  const siteConfig = {sitesEnabled:true,sitesShowSlope:true,sitesShowTowing:false,
+    sitesRadius:30,sitesLimitsConfigured:false,sitesChecked:[],sitesFavorites:[]};
+  onSitesConfig(siteConfig, false);
+  assert.equal($('sitesShowSlope').checked, true);
+  assert.equal($('sitesShowTowing').checked, false);
+  assert.equal(sitesDirty(), false);
+  $('sitesShowTowing').checked = true;
+  assert.equal(sitesDirty(), true);
+  onSitesConfig(siteConfig, true);
+  assert.equal($('sitesShowTowing').checked, true);
+  assert.equal(sitesPayload().sitesShowTowing, true);
+  sitesDirty = () => dirtyGroup === 'sites';
+
   const c = Object.fromEntries([...SETTINGS_FIELDS,...UPDATE_FIELDS].map(f => [f,false]));
   Object.assign(c, {deviceName:'AlpenGS',lat:49.123456,lon:11.456789,elevation:534,
     aprsServer:'aprs.glidernet.org',aprsPort:14580,flarmDutyProfile:2,updateBranch:'stable',
@@ -298,7 +321,8 @@ async function main() {
   // Example club IDs only; no club is built into the firmware.
   Object.assign(c, {dhvClub1:'12852',dhvLabel1:'Mein Verein',dhvClub2:'-77',dhvLabel2:''});
   // Example site IDs only; no selection is built into the firmware.
-  Object.assign(c, {sitesEnabled:true,sitesRadius:300,sitesLimitsConfigured:true,
+  Object.assign(c, {sitesEnabled:true,sitesShowSlope:true,sitesShowTowing:false,
+    sitesRadius:300,sitesLimitsConfigured:true,
     sitesMinWind:5,sitesMaxWind:25,sitesMaxGust:40,
     sitesChecked:[305419896],sitesFavorites:[19088743,2309737967]});
   server = structuredClone(c);
@@ -312,6 +336,8 @@ async function main() {
   assert.equal(backup.dhvClub2, '-77');
   assert.deepEqual(backup.sitesChecked, [305419896]);
   assert.deepEqual(backup.sitesFavorites, [19088743,2309737967]);
+  assert.equal(backup.sitesShowSlope, true);
+  assert.equal(backup.sitesShowTowing, false);
   assert(!('dhvClub3' in backup));
   // The user site database is a separate paged section: edited base records,
   // user-created sites and tombstones of deleted sites all roundtrip.
@@ -433,6 +459,8 @@ async function main() {
   strayRecord=true;  // the station must not hold more than the backup either
   await assert.rejects(restoreBackup({sitesUserDb:[own]}),/Gelände-Datenbank/);
   strayRecord=false;
+  assert.equal(server.sitesShowSlope,true);
+  assert.equal(server.sitesShowTowing,false);
   // A backup with an empty site database explicitly clears the overlay;
   // a sitesUserDb-only file is a valid backup.
   savedGroups.length=0;

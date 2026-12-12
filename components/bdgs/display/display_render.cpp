@@ -1197,6 +1197,8 @@ static const char* sitesSlotMessage(const SitesView& view, const SitesSlot& slot
   if (view.forecastStale) return "Prognose veraltet - keine Auswertung";
   if (!view.forecastAvailable) return "Keine Wetterprognose verf\u00fcgbar";
   if (!view.limitsConfigured) return "Windgrenzen einstellen (WLAN: Fluggel\u00e4nde)";
+  if ((view.hiddenKinds & (SITE_HIDE_SLOPE | SITE_HIDE_TOWING)) ==
+      (SITE_HIDE_SLOPE | SITE_HIDE_TOWING)) return "Keine Gel\u00e4ndeart ausgew\u00e4hlt";
   return view.forecastMissing ? "Keine Treffer / Daten fehlen" : "Keine passenden Gel\u00e4nde";
 }
 

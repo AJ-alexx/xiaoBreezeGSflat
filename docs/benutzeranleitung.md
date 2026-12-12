@@ -844,6 +844,10 @@ Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 **Fluggelände** direkt unter den Displayeinstellungen:
 
 - **Seite anzeigen** schaltet die Seite im Wechsel ein oder aus.
+- **Gelaendearten auf der Displayseite**: Hangstart und Schlepp lassen sich
+  getrennt an- oder abwaehlen. Beide sind standardmaessig aktiviert; ohne
+  Haken werden keine Gelaende vorgeschlagen. Die Auswahl wirkt auf alle Tage
+  und Favoriten, veraendert aber nicht die einzelnen Gelaendeauswahlen.
 - **Umkreis** (5-300 km, Standard 30 km) bestimmt, welche Gelaende zur
   Auswahl stehen. Anfangs ist **kein Gelaende angehakt** - beobachtet wird
   nur, was ausdruecklich angekreuzt wurde. Die Umkreisliste wird automatisch

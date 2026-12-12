@@ -213,6 +213,28 @@ void testCompute() {
   assert(fabsf(d0.rows[0].km - 5.56f) < 0.02f);
   assert(d0.rows[0].kind == SITE_SLOPE && d0.rows[2].kind == SITE_TOWING);
 
+  // Filter proposals, including distant favorites, on every forecast day.
+  f.days[1].winds[0] = wind(0, 20, 25);
+  s.favorites[1] = 2;
+  s.favoriteCount = 2;
+  s.hiddenKinds = SITE_HIDE_TOWING;
+  sitesCompute(view, s, true, LAT, LON, f);
+  assert(view.watched == 5 && view.days[0].matched == 3 && view.days[1].matched == 2);
+  for (int day = 0; day < 2; ++day)
+    for (int i = 0; i < view.days[day].rowCount; ++i)
+      assert(view.days[day].rows[i].kind == SITE_SLOPE);
+  s.hiddenKinds = SITE_HIDE_SLOPE;
+  sitesCompute(view, s, true, LAT, LON, f);
+  assert(view.days[0].matched == 1 && view.days[1].matched == 1);
+  assert(view.days[0].rows[0].kind == SITE_TOWING && view.days[0].rows[0].favorite);
+  s.hiddenKinds = SITE_HIDE_SLOPE | SITE_HIDE_TOWING;
+  sitesCompute(view, s, true, LAT, LON, f);
+  assert(view.watched == 5 && view.days[0].matched == 0 && view.days[1].matched == 0);
+  s.hiddenKinds = 0;
+  s.favoriteCount = 1;
+  f.days[1].winds[0] = wind(0, 70, 80);
+  sitesCompute(view, s, true, LAT, LON, f);
+
   // Day 1: every hour above the limit - nothing recommended.
   assert(view.days[1].slots[0].state == SlotState::WindHigh);
   assert(view.days[1].matched == 0 && view.days[1].rowCount == 0);
