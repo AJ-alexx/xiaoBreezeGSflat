@@ -472,6 +472,16 @@ void testLocalForecasts() {
   local[0].latE6--;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700010801);
   assert(view.days[0].matched == 0 && view.forecastMissing == 2);
+  selection.hiddenKinds = SITE_HIDE_SLOPE | SITE_HIDE_TOWING;
+  selection.checked[2] = 2;  // towing stays watched, never enters the rose
+  selection.checkedCount = 3;
+  selection.favorites[0] = 3;  // distant Hangstart, beyond the fixed radius
+  selection.favoriteCount = 1;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 0 && view.watched == 4 && view.roseCount == 3);
+  assert(view.rose[2].favorite && view.rose[2].km > view.radiusKm);
+  sitesComputeLocal(view, selection, true, LAT, LON, station, nullptr, 0, 1700000010);
+  assert(!view.forecastAvailable && view.roseCount == 3);
 }
 
 }  // namespace
