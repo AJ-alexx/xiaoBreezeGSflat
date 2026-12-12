@@ -840,6 +840,13 @@ Treffer wird wegen Platzmangels ausgelassen. Lange Namen werden notfalls
 gekuerzt; Entfernung und Windwerte bleiben sichtbar. Fehlende Daten werden
 nicht als guenstiger Wind interpretiert.
 
+Solange die lokale Prognose eines Gelaendes fehlt oder veraltet ist, wird
+ersatzweise die hoechstens drei Stunden alte Stationsprognose verwendet.
+Ein **S** vor dem Gelaendenamen und der Hinweis im Seitenkopf kennzeichnen
+diesen Ersatz. Sobald lokale Daten vorliegen, werden diese verwendet.
+Stationswind kann vom Wind am Gelaende erheblich abweichen; die Anzeige ist
+keine Flugfreigabe. Ohne gueltige Stationsprognose bleibt der Wert fehlend.
+
 ### Hangstart-Windrose
 
 Nach der Tagesprognose folgt eine neue Windrosenseite. Sie zeigt alle

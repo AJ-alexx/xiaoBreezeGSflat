@@ -467,12 +467,28 @@ void testLocalForecasts() {
   assert(view.days[0].matched == 2);
   assert(view.days[0].rows[0].winds[0].speed == 15);
   assert(view.days[0].rows[1].winds[0].direction == 180);
+  assert(view.forecastFallback == 0 && !view.days[0].rows[0].stationFallback);
+  local[0].forecast.available = false;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 2 && view.forecastMissing == 2 && view.forecastFallback == 1);
+  assert(view.days[0].rows[0].stationFallback && view.days[0].rows[0].winds[0].speed == 20);
+  assert(!view.days[0].rows[1].stationFallback && view.days[0].rows[1].winds[0].speed == 18);
+  station.stale = true;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 1 && view.forecastFallback == 0);
+  station.stale = false;
+  station.fetchedAt = 1700000020;  // never use a future timestamp
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 1 && view.forecastFallback == 0);
+  station.fetchedAt = 1700000000;
+  local[0].forecast.available = true;
   local[1].forecast.days[0].winds[0].gust = 60;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
   assert(view.days[0].matched == 1);
   local[0].latE6++;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
-  assert(view.days[0].matched == 0 && view.forecastMissing >= 1);
+  assert(view.days[0].matched == 1 && view.forecastMissing >= 1);
+  assert(view.days[0].rows[0].stationFallback);
   local[0].latE6--;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700010801);
   assert(view.days[0].matched == 0 && view.forecastMissing == 2);
@@ -485,7 +501,7 @@ void testLocalForecasts() {
   assert(view.days[0].matched == 0 && view.watched == 4 && view.roseCount == 3);
   assert(view.rose[2].favorite && view.rose[2].km > view.radiusKm);
   sitesComputeLocal(view, selection, true, LAT, LON, station, nullptr, 0, 1700000010);
-  assert(!view.forecastAvailable && view.roseCount == 3);
+  assert(view.forecastAvailable && view.forecastFallback == 4 && view.roseCount == 3);
 }
 
 }  // namespace

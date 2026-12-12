@@ -555,8 +555,8 @@ static void checkSitesRender(const char* examples) {
   flat::SitesDay& today = view.days[0];
   today.matched = 2;
   today.rowCount = 2;
-  today.rows[0] = {"Hangwiese S\u00fcd", 3.4f, 0x0100, flat::SITE_SLOPE, false, 0x7, {}};
-  today.rows[1] = {"Winde Nord", 12.0f, 0xFFFF, flat::SITE_TOWING, true, 0x1, {}};
+  today.rows[0] = {"Hangwiese S\u00fcd", 3.4f, 0x0100, flat::SITE_SLOPE, false, 0x7, false, {}};
+  today.rows[1] = {"Winde Nord", 12.0f, 0xFFFF, flat::SITE_TOWING, true, 0x1, false, {}};
   for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) {
     today.rows[0].winds[slot] = today.slots[slot];
     today.rows[1].winds[slot] = today.slots[slot];
@@ -564,7 +564,7 @@ static void checkSitesRender(const char* examples) {
   // Tomorrow: one site, no wind data - compass without any arrow.
   view.days[1].rowCount = 1;
   view.days[1].matched = 1;
-  view.days[1].rows[0] = {"Nordkante", 5.0f, 0x0001, flat::SITE_SLOPE, false, 0x7, {}};
+  view.days[1].rows[0] = {"Nordkante", 5.0f, 0x0001, flat::SITE_SLOPE, false, 0x7, false, {}};
   for (int slot = 0; slot < flat::SITES_SLOTS; ++slot) {
     view.days[1].slots[slot].valid = false;
     view.days[1].slots[slot].state = flat::SlotState::Missing;
@@ -579,6 +579,13 @@ static void checkSitesRender(const char* examples) {
   const Pixels full = image(frame);
   assert(full != unselected);
   assert(shows(full, 14, 34, 1, "Ausgew\204hlte Gel\204nde \372 nach Entfernung \372 Wind / B\224e in km/h"));
+  today.rows[0].stationFallback = true;
+  view.forecastFallback = 1;
+  const Pixels fallback = image(frame);
+  assert(shows(fallback, 14, 34, 1, "Wind / B\224e km/h | S = Stationsprognose (Ersatz, nicht lokal)"));
+  assert(!sameArea(full, fallback, 22, 111, 100, 50));
+  today.rows[0].stationFallback = false;
+  view.forecastFallback = 0;
   // No footer rule or text anywhere below the column frames and in the
   // bottom margins - the page ends with the band boxes themselves.
   assert(ink(full, 0, 477, 800, 3) == 0);
@@ -673,9 +680,9 @@ static void checkSitesRender(const char* examples) {
   // three (bold names kept), while the other bands and columns stay intact.
   today.rowCount = 3;
   today.matched = 3;
-  today.rows[0] = {"Hangwiese S\u00fcd", 3.4f, 0x0100, flat::SITE_SLOPE, false, 0x2, {}};
-  today.rows[1] = {"Winde Nord", 12.0f, 0xFFFF, flat::SITE_TOWING, true, 0x2, {}};
-  today.rows[2] = {"Felskante Ost", 15.5f, 0x0010, flat::SITE_SLOPE, false, 0x2, {}};
+  today.rows[0] = {"Hangwiese S\u00fcd", 3.4f, 0x0100, flat::SITE_SLOPE, false, 0x2, false, {}};
+  today.rows[1] = {"Winde Nord", 12.0f, 0xFFFF, flat::SITE_TOWING, true, 0x2, false, {}};
+  today.rows[2] = {"Felskante Ost", 15.5f, 0x0010, flat::SITE_SLOPE, false, 0x2, false, {}};
   for (int i = 0; i < 3; ++i) today.rows[i].winds[1] = today.slots[1];
   findSitesPages();
   assert(sitesCount == 1);
@@ -799,9 +806,9 @@ static void checkRoseRender(const char* examples) {
   frame.sites.enabled = true;
   frame.sites.stationValid = true;
   frame.sites.roseCount = 3;
-  frame.sites.rose[0] = {"Nordkante", 24, 0xC001, flat::SITE_SLOPE, false, 0, {}};
-  frame.sites.rose[1] = {"Sonnenhang", 21, 0x0004, flat::SITE_SLOPE, false, 0, {}};
-  frame.sites.rose[2] = {"Ohne Richtung", 12, 0, flat::SITE_SLOPE, false, 0, {}};
+  frame.sites.rose[0] = {"Nordkante", 24, 0xC001, flat::SITE_SLOPE, false, 0, false, {}};
+  frame.sites.rose[1] = {"Sonnenhang", 21, 0x0004, flat::SITE_SLOPE, false, 0, false, {}};
+  frame.sites.rose[2] = {"Ohne Richtung", 12, 0, flat::SITE_SLOPE, false, 0, false, {}};
   frame.manualPage = 0;
   const int pages = flat::displayPage(frame).pages;
   int rose = -1;

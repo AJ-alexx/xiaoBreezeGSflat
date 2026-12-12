@@ -399,6 +399,8 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
   const int count = sitesActive(selection, lat, lon, active, SITES_MAX_ACTIVE);
   view.watched = uint16_t(count);
   bool stale = false;
+  const bool stationFresh = station.available && !station.stale && station.fetchedAt > 0 &&
+      now >= station.fetchedAt && now - station.fetchedAt <= 10800;
   for (int i = 0; i < count; ++i) {
     const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
     if (!site.directions) ++view.unknownDirection;
@@ -411,11 +413,15 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
         break;
       }
     }
-    if (!weather || !weather->available || now < weather->fetchedAt ||
+    bool stationFallback = false;
+    if (!weather || !weather->available || weather->stale || now < weather->fetchedAt ||
         now - weather->fetchedAt > 10800) {
       ++view.forecastMissing;
       stale |= weather && weather->available;
-      continue;
+      if (!stationFresh) continue;
+      weather = &station;
+      stationFallback = true;
+      ++view.forecastFallback;
     }
     view.forecastAvailable = true;
     if (!view.forecastFetchedAt || weather->fetchedAt < view.forecastFetchedAt)
@@ -457,9 +463,10 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
       row.kind = site.kind;
       row.favorite = active[i].favorite;
       row.slots = eligible;
+      row.stationFallback = stationFallback;
       for (int slot = 0; slot < SITES_SLOTS; ++slot) row.winds[slot] = slots[slot];
     }
-    if (incomplete) ++view.forecastMissing;
+    if (incomplete && !stationFallback) ++view.forecastMissing;
   }
   view.forecastStale = !view.forecastAvailable && stale;
 }

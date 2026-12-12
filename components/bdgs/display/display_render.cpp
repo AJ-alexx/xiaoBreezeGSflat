@@ -1294,31 +1294,33 @@ static void sitesRow(Adafruit_GFX& g, int x, int y, int width, int rowHeight, in
   const int windX = kmX - 6 - int(strlen(wind)) * 6;
   encodedSmallText(g, windX, cy - 4, wind, 1);
   const int nameWidth = windX - 6 - (x + 6);
+  char name[SITE_ROW_NAME_BYTES + 3];
+  snprintf(name, sizeof(name), "%s%s", row.stationFallback ? "S " : "", row.name);
   if (boldName) {
     // "Notfalls kleiner schreiben": the name keeps the large bold face when
     // it fits, otherwise steps down to the faux-bold classic face and only
     // then to the small face with a glyph-aware ellipsis as last resort.
     char latin[96];
-    panelText(latin, sizeof(latin), row.name, PanelEncoding::Latin1);
+    panelText(latin, sizeof(latin), name, PanelEncoding::Latin1);
     g.setFont(&FlatSansBold12pt);
     g.setTextSize(1);
     int16_t left, top;
     uint16_t w, h;
     g.getTextBounds(latin, 0, 0, &left, &top, &w, &h);
     if (int(w) <= nameWidth) {
-      fitTitle(g, x + 6, cy + 6, row.name, nameWidth);
+      fitTitle(g, x + 6, cy + 6, name, nameWidth);
     } else {
       char fixed[96];
-      panelText(fixed, sizeof(fixed), row.name, PanelEncoding::Fixed);
+      panelText(fixed, sizeof(fixed), name, PanelEncoding::Fixed);
       if (int(strlen(fixed)) * 12 + 1 <= nameWidth) {
         encodedSmallText(g, x + 6, cy - 8, fixed, 2);
         encodedSmallText(g, x + 7, cy - 8, fixed, 2);
       } else {
-        fitText(g, x + 6, cy - 4, row.name, nameWidth, 1);
+        fitText(g, x + 6, cy - 4, name, nameWidth, 1);
       }
     }
   } else {
-    fitText(g, x + 6, cy - 4, row.name, nameWidth, 1);
+    fitText(g, x + 6, cy - 4, name, nameWidth, 1);
   }
 }
 
@@ -1420,7 +1422,9 @@ static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPag
   // unobtrusive station / page / forecast date and the unit right - no
   // explanatory subtitle and no footer anywhere on this page.
   titleText(g, 14, 24, "Windprognose & Fluggel\u00e4nde");
-  smallText(g, 14, 34, "Ausgew\u00e4hlte Gel\u00e4nde \u00b7 nach Entfernung \u00b7 Wind / B\u00f6e in km/h");
+  smallText(g, 14, 34, view.forecastFallback ?
+      "Wind / B\u00f6e km/h | S = Stationsprognose (Ersatz, nicht lokal)" :
+      "Ausgew\u00e4hlte Gel\u00e4nde \u00b7 nach Entfernung \u00b7 Wind / B\u00f6e in km/h");
   if (reception.radarCount || reception.ognNames[0]) {
     specialReceptionHeader(g, reception, 460);
   } else {
@@ -1540,11 +1544,14 @@ static void sitesRosePage(Adafruit_GFX& g, const SitesView& view) {
           strlen(name) + 1 + strlen(encodedDirections) <= 18;
       const int fontSize = large ? 2 : 1;
       g.fillRect(x, y, 228, large ? 26 : 18, WHITE);
-      encodedSmallText(g, x + 2, y + 1, name, fontSize);
-      encodedSmallText(g, x + 2 + 6 * fontSize * (strlen(name) + 1),
+      const int textWidth = 6 * fontSize * (strlen(name) + 1 + strlen(encodedDirections));
+      const int textX = side ? x + 2 : x + 226 - textWidth;
+      encodedSmallText(g, textX, y + 1, name, fontSize);
+      encodedSmallText(g, textX + 6 * fontSize * (strlen(name) + 1),
                        y + 1, encodedDirections, fontSize);
       snprintf(line, sizeof(line), "%s%.1f km", row.favorite ? "*" : "", double(row.km));
-      smallText(g, x + 2, y + (large ? 17 : 10), line);
+      smallText(g, side ? x + 2 : x + 226 - 6 * strlen(line),
+                y + (large ? 17 : 10), line);
     }
   }
 }

@@ -53,6 +53,9 @@ Startbereich direkt dahinter, ohne schwarzen Richtungskasten. Die naechsten
 Namen haben Vorrang; nicht untergebrachte Namen werden gezaehlt. Linien
 beginnen mittig am laengsten zusammenhaengenden Startbereich. Die wirklichen
 Entfernungen und der feste Aussenring fuer ferne Favoriten bleiben erhalten.
+Fehlt die lokale Gelaendeprognose, dient eine aktuelle Stationsprognose als
+Ersatz; betroffene Namen tragen `S` und der Seitenkopf erklaert den Ersatz.
+Stationswind kann erheblich von den Bedingungen am Gelaende abweichen.
 
 ## flat.37: Vereinfachte Windrose
 

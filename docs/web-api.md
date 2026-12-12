@@ -68,8 +68,11 @@ stored values. Both default to true for existing and new installations. They
 filter forecast suggestions on all display days without changing the saved
 site selections or favorites. Both false shows no suggestions.
 
-The additional wind-rose pages use selected slope sites independently of these
+The additional wind-rose page uses selected slope sites independently of these
 forecast filters. Towing sites never appear there.
+Until a fresh local site forecast is available, a fresh station forecast may
+be used instead. Such rows are prefixed `S` and the page explains the marker;
+stale or future-dated station forecasts are never used as a fallback.
 
 Paged `sites_user` replies include `sitesUserRevision`; backup export rejects
 changes between pages instead of writing a mixed database. The exported
