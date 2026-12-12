@@ -47,6 +47,8 @@ struct DhvState {
   int next = 0;
 };
 DhvState* state = nullptr;
+// Room for the longest settings key with any int, so no index can truncate it.
+constexpr size_t KEY_SIZE = sizeof("dhvStatus-2147483648");
 SemaphoreHandle_t mutex = nullptr;
 
 void* psram(size_t size) {
@@ -431,7 +433,7 @@ void dhvReadStatus(JsonDocument& response) {
   if (!state) { response["dhvStatus1"] = "DHV-XC nicht verfuegbar (PSRAM / NVS)"; return; }
   xSemaphoreTake(mutex, portMAX_DELAY);
   for (int i = 0; i < flat::DHV_CLUBS; ++i) {
-    char key[16], text[288];
+    char key[KEY_SIZE], text[288];
     snprintf(key, sizeof(key), "dhvStatus%d", i+1);
     describe(i, text, sizeof(text));
     response[key] = text;
@@ -445,7 +447,7 @@ void dhvReadSettings(JsonDocument& response) {
   if (!state) return;
   xSemaphoreTake(mutex, portMAX_DELAY);
   for (int i = 0; i < flat::DHV_CLUBS; ++i) {
-    char key[16];
+    char key[KEY_SIZE];
     snprintf(key, sizeof(key), "dhvClub%d", i+1);
     response[key] = state->config.clubs[i].id;
     snprintf(key, sizeof(key), "dhvLabel%d", i+1);
@@ -462,7 +464,7 @@ bool dhvSaveSettings(JsonVariantConst request, char* error, size_t errorSize) {
   if (!state) return fail("DHV-XC nicht verfuegbar (PSRAM / NVS).");
   flat::DhvConfig next;
   for (int i = 0; i < flat::DHV_CLUBS; ++i) {
-    char key[16];
+    char key[KEY_SIZE];
     snprintf(key, sizeof(key), "dhvClub%d", i+1);
     const JsonVariantConst id = request[static_cast<const char*>(key)];
     snprintf(key, sizeof(key), "dhvLabel%d", i+1);
