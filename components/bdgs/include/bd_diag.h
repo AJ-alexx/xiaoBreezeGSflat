@@ -52,4 +52,6 @@ struct BdDiagState {
 };
 BdDiagState bd_diag_state();
 String bd_diag_station_id();
-void bd_diag_read_memory(JsonObject out);
+// Free, lowest and largest free block per heap, in bytes. With totals the
+// size of each heap is added; a PSRAM total of 0 means no PSRAM was found.
+void bd_diag_read_memory(JsonObject out, bool totals = false);

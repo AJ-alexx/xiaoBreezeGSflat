@@ -123,7 +123,7 @@ void rollForecast(Forecast& forecast, int64_t now) {
       if (!strcmp(day.date, next[i].date)) next[i] = day;
   }
   for (int i = 0; i < 3; ++i) forecast.days[i] = next[i];
-  forecast.stale = now < forecast.fetchedAt || now - forecast.fetchedAt > 10800;
+  forecast.stale = now < forecast.fetchedAt || now - forecast.fetchedAt > FORECAST_VALID_SECONDS;
 }
 bool showForecast(int targets, int weather, uint32_t sequence) {
   return !targets && (!weather || (sequence / 3) % 2);

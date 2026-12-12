@@ -305,9 +305,12 @@ void sitesRead(flat::SitesView& view, double latitude, double longitude,
     state->cacheFingerprint = fingerprint;
     state->cacheForecastRevision = state->forecastRevision;
     state->cacheComputedAt = now;
+    // Old forecasts stay on the page, so a boundary in the past must not
+    // force a recomputation with every snapshot.
     state->cacheExpiry = now + 60;
-    if (state->view.forecastFetchedAt)
-      state->cacheExpiry = std::min(state->cacheExpiry, state->view.forecastFetchedAt + 10801);
+    const int64_t boundary = state->view.forecastFetchedAt + flat::FORECAST_VALID_SECONDS + 1;
+    if (state->view.forecastFetchedAt && boundary > now)
+      state->cacheExpiry = std::min(state->cacheExpiry, boundary);
   }
   view = state->view;
   xSemaphoreGive(mutex);
@@ -371,6 +374,8 @@ void sitesFinishForecast(const SiteForecastRequest& request, const flat::Forecas
     if (entry.id != request.id || entry.latE6 != request.latE6 || entry.lonE6 != request.lonE6)
       continue;
     entry.retryMs = retryMs;
+    entry.failed = !forecast;
+    // Only a successful fetch replaces the stored forecast of this site.
     if (forecast) { entry.forecast = *forecast; ++state->forecastRevision; }
     break;
   }
@@ -387,15 +392,29 @@ void sitesReadStatus(JsonDocument& response) {
     else if (record.custom()) ++custom;
     else ++edited;
   }
-  char text[220];
+  // Per-site forecast state: what is stored and whose latest fetch failed.
+  int loaded = 0, old = 0, failed = 0;
+  const int64_t now = time(nullptr);
+  for (const auto& entry : state->forecasts) {
+    if (!entry.id) continue;
+    if (entry.failed) ++failed;
+    if (!entry.forecast.available) continue;
+    ++loaded;
+    if (now < entry.forecast.fetchedAt ||
+        now - entry.forecast.fetchedAt > flat::FORECAST_VALID_SECONDS) ++old;
+  }
+  char text[320];
   snprintf(text, sizeof(text),
            "%d Gelaende in der Datenbank, %d geaendert, %d eigene, %d geloescht. "
-           "%u im Umkreis angehakt, %u Favoriten. %s",
+           "%u im Umkreis angehakt, %u Favoriten. %s "
+           "Ortsprognosen (nur im RAM, nach Neustart neu): %d geladen, "
+           "%d nicht aktuell (aelter als 3 h), %d letzter Abruf ohne Ergebnis.",
            flat::kSiteDbCount, edited, custom, deleted,
            unsigned(state->selection.checkedCount),
            unsigned(state->selection.favoriteCount),
            state->selection.limitsConfigured ? "Windgrenzen gesetzt."
-                                             : "Windgrenzen noch nicht gesetzt.");
+                                             : "Windgrenzen noch nicht gesetzt.",
+           loaded, old, failed);
   response["sitesStatus"] = text;
   xSemaphoreGive(mutex);
 }

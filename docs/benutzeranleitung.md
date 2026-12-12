@@ -792,11 +792,35 @@ vergleicht fuer jedes beobachtete Gelaende eine eigene Ortsprognose
 (ICON-D2/ICON-EU ueber Open-Meteo) fuer heute, morgen und uebermorgen
 mit dessen Startrichtungen und den eingestellten Windgrenzen. Der
 Wetterbericht selbst bleibt die Prognose fuer den Stationsstandort.
-Die Ortsprognosen werden nacheinander und normalerweise alle drei Stunden
-abgerufen. Bei Tracking, OTA oder weniger als 64 KiB freiem internem RAM
-wird der Wetterabruf zurueckgestellt oder an einem Pruefpunkt abgebrochen;
-dadurch kann die Aktualisierung laenger dauern. Fehlende, unvollstaendige
-oder ueber drei Stunden alte Ortsdaten werden nicht als Treffer gewertet.
+Die Ortsprognosen werden nacheinander abgerufen; jedes Gelaende wird drei
+Stunden nach seinem letzten Abruf erneut geladen. Bei Tracking, OTA oder
+weniger als 64 KiB freiem internem RAM wird der Wetterabruf zurueckgestellt
+oder an einem Pruefpunkt abgebrochen; dadurch kann die Aktualisierung laenger
+dauern. Schlaegt der Abruf eines Gelaendes fehl, wird nur dieses Gelaende
+fruehestens nach fuenf Minuten erneut versucht (nach einer Zurueckstellung
+nach 15 Sekunden); die anderen Gelaende sind davon nicht betroffen.
+
+**Die zuletzt erfolgreich geladene Ortsprognose eines Gelaendes bleibt
+erhalten und wird weiter angezeigt und ausgewertet**, bis eine neuere
+Ortsprognose dieses Gelaendes erfolgreich geladen ist. Ein fehlgeschlagener,
+leerer oder ungueltiger Abruf und das blosse Aelterwerden loeschen sie nicht
+und ersetzen sie nicht durch die Stationsprognose. Ist sie aelter als drei
+Stunden, steht ein **`*` direkt hinter dem Gelaendenamen: Der Wetterbericht
+dieses Gelaendes ist nicht aktuell.** Der Stern ist ein Hinweis, kein
+Ausschluss: Das Gelaende wird mit den aelteren Werten weiter nach Windgrenzen
+und Startrichtung beurteilt und angezeigt. **Aeltere Prognosen koennen von
+den tatsaechlichen Bedingungen deutlich abweichen.** Im Seitenkopf stehen der
+Stand der aeltesten verwendeten Prognose und die Zahl der nicht aktuellen
+Gelaende.
+
+Grenzen dieser Speicherung: Die Ortsprognosen liegen **nur im Arbeitsspeicher
+(PSRAM), nicht im Flash**. Nach Neustart, Stromausfall, Tiefschlaf oder einem
+Firmwareupdate sind sie weg und werden neu geladen. Verworfen wird die
+Prognose eines Gelaendes ausserdem, wenn es abgewaehlt wird, aus dem Umkreis
+faellt oder seine Koordinaten geaendert werden. Deckt eine sehr alte
+Ortsprognose keinen der drei angezeigten Tage mehr ab, ist sie nicht mehr
+nutzbar; Tage, die sie nicht mehr enthaelt, bleiben fuer dieses Gelaende leer.
+Unvollstaendige oder fehlende Ortsdaten werden nicht als Treffer gewertet.
 Begrenzt der Dienst Anfragen (HTTP 429), pausieren alle Wetterabrufe eine Stunde.
 Die Zahl fehlender oder unvollstaendiger Ortsprognosen steht im Kopf.
 Die Speicherschwelle ist keine Reservierung und garantiert keinen
@@ -808,8 +832,9 @@ Bild erscheint, entscheidet **ausschliesslich der heutige Tag**: Passt heute
 zu irgendeiner der drei Stunden ein beobachtetes Gelaende, kommt das Foto
 eines startenden Piloten; ohne angezeigten Treffer heute sitzt stattdessen ein
 Pilot mit Gleitschirmrucksack am Startplatz.
-Das Sitz-Bild erscheint auch, wenn heute wegen fehlender oder veralteter
-Daten kein Gelaende angezeigt wird; es ist **keine Flugwetterbewertung**.
+Das Sitz-Bild erscheint auch, wenn heute wegen fehlender Daten kein
+Gelaende angezeigt wird; mit `*` markierte Treffer aus aelteren Ortsprognosen
+zaehlen wie andere Treffer. Das Bild ist **keine Flugwetterbewertung**.
 Morgen und uebermorgen beeinflussen die Bildwahl nicht. Das
 Startbild kommt nur beim Betreten des Bereichs, nicht bei jeder
 Datenaktualisierung. ntfy-Nachrichten und das Werbebild behalten ihren
@@ -840,12 +865,23 @@ Treffer wird wegen Platzmangels ausgelassen. Lange Namen werden notfalls
 gekuerzt; Entfernung und Windwerte bleiben sichtbar. Fehlende Daten werden
 nicht als guenstiger Wind interpretiert.
 
-Solange die lokale Prognose eines Gelaendes fehlt oder veraltet ist, wird
-ersatzweise die hoechstens drei Stunden alte Stationsprognose verwendet.
-Ein **S** vor dem Gelaendenamen und der Hinweis im Seitenkopf kennzeichnen
-diesen Ersatz. Sobald lokale Daten vorliegen, werden diese verwendet.
-Stationswind kann vom Wind am Gelaende erheblich abweichen; die Anzeige ist
-keine Flugfreigabe. Ohne gueltige Stationsprognose bleibt der Wert fehlend.
+Hat ein Gelaende noch gar keine eigene nutzbare Ortsprognose (zum Beispiel
+kurz nach dem Start oder nach dem Anhaken), wird der Wetterbericht der
+Bodenstation uebernommen, sofern dieser hoechstens drei Stunden alt ist.
+Ein **sehr kleines, hochgestelltes `S` hinter dem Gelaendenamen** und eine
+kurze Legende im Seitenkopf kennzeichnen diesen Ersatz unauffaellig. Aeltere
+eigene Ortsdaten haben immer Vorrang vor dem Stationsersatz. Sobald eine
+Ortsprognose geladen ist, wird diese verwendet. Stationswind kann vom Wind am
+Gelaende erheblich abweichen. Ohne gueltige Stationsprognose bleibt der Wert
+fehlend und wird im Kopf unter **Daten fehlen** gezaehlt.
+
+![Beispiel: Stern fuer nicht aktuellen Wetterbericht, kleines S fuer den Bericht der Bodenstation](images/fluggelaende-markierungen.png)
+
+Weder aktuelle noch aeltere Prognosen sind eine Flugfreigabe oder eine Aussage
+zur Flugsicherheit; es gibt keine Gewaehr fuer die tatsaechlichen Bedingungen.
+Im WLAN-Menue nennt die Statuszeile unter **Fluggelände**, wie viele
+Ortsprognosen geladen sind, wie viele nicht aktuell sind und bei wie vielen
+der letzte Abruf ohne Ergebnis blieb.
 
 ### Hangstart-Windrose
 
@@ -871,6 +907,8 @@ Lange Namen und sehr lange Richtungsangaben werden bei Platzmangel gekuerzt.
 Der eingestellte Umkreis bestimmt die feste Entfernungsskala.
 Zusaetzlich ausgewaehlte Favoriten ausserhalb dieses Umkreises liegen am
 aeussersten Ring; ihre tatsaechliche Entfernung bleibt beim Namen sichtbar.
+Favoriten tragen vor der Entfernung das Kuerzel **Fav** (frueher ein Stern);
+der Stern bedeutet bei Gelaenden nur noch "Wetterbericht nicht aktuell".
 Gelaende ohne Richtungsangabe stehen ohne Verbindungslinie bei den Namen.
 Der Schalter **Fluggelände-Seite
 anzeigen** aktiviert die Geländeanzeigen. Unter **Displayseiten im Seitenwechsel**

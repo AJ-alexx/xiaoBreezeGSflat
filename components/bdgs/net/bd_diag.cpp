@@ -137,7 +137,7 @@ void bd_diag_begin() {
 
 String bd_diag_station_id() { return String(s_id); }
 
-void bd_diag_read_memory(JsonObject out) {
+void bd_diag_read_memory(JsonObject out, bool totals) {
   const uint32_t capabilities[] = {
       MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT};
   const char* const names[] = {"internal", "psram"};
@@ -146,6 +146,7 @@ void bd_diag_read_memory(JsonObject out) {
     heap["free"] = (uint32_t)heap_caps_get_free_size(capabilities[i]);
     heap["min_free"] = (uint32_t)heap_caps_get_minimum_free_size(capabilities[i]);
     heap["largest"] = (uint32_t)heap_caps_get_largest_free_block(capabilities[i]);
+    if (totals) heap["total"] = (uint32_t)heap_caps_get_total_size(capabilities[i]);
   }
 }
 

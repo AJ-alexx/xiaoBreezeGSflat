@@ -1293,9 +1293,12 @@ static void sitesRow(Adafruit_GFX& g, int x, int y, int width, int rowHeight, in
   sitesSlotText(slot, wind, sizeof(wind));
   const int windX = kmX - 6 - int(strlen(wind)) * 6;
   encodedSmallText(g, windX, cy - 4, wind, 1);
-  const int nameWidth = windX - 6 - (x + 6);
-  char name[SITE_ROW_NAME_BYTES + 3];
-  snprintf(name, sizeof(name), "%s%s", row.stationFallback ? "S " : "", row.name);
+  // The mark follows the (possibly shortened) name and keeps its own room:
+  // "*" = local forecast not current, tiny "S" = station forecast substitute.
+  const int markWidth = row.localOld ? 7 : row.stationFallback ? 6 : 0;
+  const int nameWidth = windX - 6 - (x + 6) - markWidth;
+  const char* name = row.name;
+  int markY = cy - 4;
   if (boldName) {
     // "Notfalls kleiner schreiben": the name keeps the large bold face when
     // it fits, otherwise steps down to the faux-bold classic face and only
@@ -1309,18 +1312,30 @@ static void sitesRow(Adafruit_GFX& g, int x, int y, int width, int rowHeight, in
     g.getTextBounds(latin, 0, 0, &left, &top, &w, &h);
     if (int(w) <= nameWidth) {
       fitTitle(g, x + 6, cy + 6, name, nameWidth);
+      markY = cy - 11;
     } else {
       char fixed[96];
       panelText(fixed, sizeof(fixed), name, PanelEncoding::Fixed);
       if (int(strlen(fixed)) * 12 + 1 <= nameWidth) {
         encodedSmallText(g, x + 6, cy - 8, fixed, 2);
         encodedSmallText(g, x + 7, cy - 8, fixed, 2);
+        markY = cy - 8;
       } else {
         fitText(g, x + 6, cy - 4, name, nameWidth, 1);
       }
     }
   } else {
     fitText(g, x + 6, cy - 4, name, nameWidth, 1);
+  }
+  const int markX = g.getCursorX() + 1;
+  if (row.localOld) {
+    encodedSmallText(g, markX, markY, "*", 1);
+  } else if (row.stationFallback) {
+    // 4x5 pixels: smaller than every name face, deliberately unobtrusive.
+    static const uint8_t kTinyS[5] = {0x7, 0x8, 0x6, 0x1, 0xE};
+    for (int py = 0; py < 5; ++py)
+      for (int px = 0; px < 4; ++px)
+        if (kTinyS[py] & (0x8 >> px)) g.drawPixel(markX + 1 + px, markY + py, BLACK);
   }
 }
 
@@ -1422,8 +1437,12 @@ static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPag
   // unobtrusive station / page / forecast date and the unit right - no
   // explanatory subtitle and no footer anywhere on this page.
   titleText(g, 14, 24, "Windprognose & Fluggel\u00e4nde");
-  smallText(g, 14, 34, view.forecastFallback ?
-      "Wind / B\u00f6e km/h | S = Stationsprognose (Ersatz, nicht lokal)" :
+  smallText(g, 14, 34, view.forecastOld && view.forecastFallback ?
+      "Wind / B\u00f6e km/h | * nicht aktuell | kleines S: Bodenstation" :
+      view.forecastOld ?
+      "Wind / B\u00f6e km/h | * = Wetterbericht nicht aktuell" :
+      view.forecastFallback ?
+      "Wind / B\u00f6e km/h | kleines S = Bericht der Bodenstation" :
       "Ausgew\u00e4hlte Gel\u00e4nde \u00b7 nach Entfernung \u00b7 Wind / B\u00f6e in km/h");
   if (reception.radarCount || reception.ognNames[0]) {
     specialReceptionHeader(g, reception, 460);
@@ -1437,8 +1456,11 @@ static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPag
     const time_t fetched = view.forecastFetchedAt;
     if (view.forecastAvailable && localtime_r(&fetched, &local))
       strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
-    snprintf(line, sizeof(line), "Stand %s%s | Daten fehlen %u/%u", stand,
-             view.forecastStale ? " (veraltet)" : "",
+    char old[32] = "";
+    if (view.forecastOld)
+      snprintf(old, sizeof(old), " | * nicht aktuell %u", unsigned(view.forecastOld));
+    snprintf(line, sizeof(line), "Stand %s%s%s | Daten fehlen %u/%u", stand,
+             view.forecastStale ? " (veraltet)" : "", old,
              unsigned(view.forecastMissing), unsigned(view.watched));
     char encoded[96];
     panelText(encoded, sizeof(encoded), line, PanelEncoding::Fixed);
@@ -1549,7 +1571,7 @@ static void sitesRosePage(Adafruit_GFX& g, const SitesView& view) {
       encodedSmallText(g, textX, y + 1, name, fontSize);
       encodedSmallText(g, textX + 6 * fontSize * (strlen(name) + 1),
                        y + 1, encodedDirections, fontSize);
-      snprintf(line, sizeof(line), "%s%.1f km", row.favorite ? "*" : "", double(row.km));
+      snprintf(line, sizeof(line), "%s%.1f km", row.favorite ? "Fav " : "", double(row.km));
       smallText(g, side ? x + 2 : x + 226 - 6 * strlen(line),
                 y + (large ? 17 : 10), line);
     }
@@ -1658,7 +1680,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
       page.kind == DisplayPageKind::Dhv ?
       "Quelle: DHV-XC (api.dhv.de) | * XC-Schnitt = XC-km / Flugdauer, berechnet; keine Fluggeschwindigkeit | Zeiten wie geliefert" :
       page.kind == DisplayPageKind::Sites ?
-      (rose ? "Boegen: Wind kommt von dort | Abstand: Entfernung | * Favorit | keine Flugfreigabe" :
+      (rose ? "Boegen: Wind kommt von dort | Abstand: Entfernung | Fav = Favorit | keine Flugfreigabe" :
       "Stationsprognose (DWD/Open-Meteo) | regionaler Richtungs-/Staerkevergleich | keine Flugfreigabe") :
       "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");
 }

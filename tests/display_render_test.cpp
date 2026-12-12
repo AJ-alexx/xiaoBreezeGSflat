@@ -582,10 +582,51 @@ static void checkSitesRender(const char* examples) {
   today.rows[0].stationFallback = true;
   view.forecastFallback = 1;
   const Pixels fallback = image(frame);
-  assert(shows(fallback, 14, 34, 1, "Wind / B\224e km/h | S = Stationsprognose (Ersatz, nicht lokal)"));
-  assert(!sameArea(full, fallback, 22, 111, 100, 50));
+  assert(shows(fallback, 14, 34, 1,
+               "Wind / B\224e km/h | kleines S = Bericht der Bodenstation"));
   today.rows[0].stationFallback = false;
   view.forecastFallback = 0;
+  // "*" directly after the name means: this site's forecast is not current.
+  today.rows[0].localOld = true;
+  view.forecastOld = 1;
+  const Pixels old = image(frame);
+  assert(shows(old, 14, 34, 1,
+               "Wind / B\224e km/h | * = Wetterbericht nicht aktuell"));
+  today.rows[1].stationFallback = true;
+  view.forecastFallback = 1;
+  const Pixels marked = image(frame);
+  // The legend ends left of the right-aligned status lines even with the
+  // longest counters.
+  view.forecastOld = 144;
+  view.forecastMissing = 144;
+  view.watched = 144;
+  assert(ink(image(frame), 392, 26, 14, 16) == 0);
+  view.forecastOld = 1;
+  view.forecastMissing = 0;
+  view.watched = 3;
+  assert(shows(marked, 14, 34, 1, "Wind / B\224e km/h | * nicht aktuell | "
+               "kleines S: Bodenstation"));
+  today.rows[1].stationFallback = false;
+  view.forecastFallback = 0;
+  today.rows[0].localOld = false;
+  view.forecastOld = 0;
+  // Both marks only add ink behind the unchanged name; the discreet station
+  // mark is much smaller than the star and the two never look alike.
+  const auto added = [&](const Pixels& marked) {
+    int count = 0, removed = 0;
+    for (int y = 92; y < 220; ++y)
+      for (int x = 16; x < 262; ++x) {
+        const bool before = !(full[y * 100 + x / 8] & (0x80 >> (x % 8)));
+        const bool after = !(marked[y * 100 + x / 8] & (0x80 >> (x % 8)));
+        count += after && !before;
+        removed += before && !after;
+      }
+    assert(removed == 0);
+    return count;
+  };
+  const int starInk = added(old), stationInk = added(fallback);
+  assert(stationInk == 10);  // the ten pixels of one 4x5 "S"
+  assert(starInk > stationInk);
   // No footer rule or text anywhere below the column frames and in the
   // bottom margins - the page ends with the band boxes themselves.
   assert(ink(full, 0, 477, 800, 3) == 0);
@@ -763,6 +804,11 @@ static void checkSitesRender(const char* examples) {
     overview << "P4\n800 480\n";
     for (uint8_t byte : crowded) overview.put(static_cast<char>(~byte));
     assert(overview.good());
+    std::ofstream marks(std::string(examples)+"/fluggelaende-markierungen.pbm",
+                        std::ios::binary);
+    marks << "P4\n800 480\n";
+    for (uint8_t byte : marked) marks.put(static_cast<char>(~byte));
+    assert(marks.good());
     std::ofstream calm(std::string(examples)+"/bedienung-fluggelaende-wenig.pbm",
                        std::ios::binary);
     calm << "P4\n800 480\n";

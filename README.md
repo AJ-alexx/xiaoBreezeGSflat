@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.38-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.39-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -46,6 +46,72 @@ Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
 
+## flat.39: Ortsprognosen bleiben erhalten, Programmdurchsicht
+
+**Neuladen der Gelaendeprognosen.** Jedes beobachtete Gelaende wird drei
+Stunden nach seinem letzten Abruf erneut geladen; Fehler werden je Gelaende
+einzeln nach fuenf Minuten wiederholt. Die zuletzt erfolgreich geladene
+Ortsprognose eines Gelaendes bleibt erhalten, wird weiter angezeigt und
+weiter mit Windgrenzen und Startrichtung ausgewertet, bis eine neuere
+Ortsprognose erfolgreich geladen ist. Fehlgeschlagene, leere oder ungueltige
+Abrufe und das blosse Aelterwerden loeschen sie nicht und ersetzen sie nicht
+durch die Stationsprognose (bis flat.38 fielen Gelaende nach drei Stunden auf
+den Stationsersatz zurueck oder aus der Anzeige).
+
+- **`*` direkt hinter dem Gelaendenamen: Der Wetterbericht dieses Gelaendes
+  ist nicht aktuell** (aelter als drei Stunden). Hinweis, kein Ausschluss.
+  Aeltere Prognosen koennen von den tatsaechlichen Bedingungen abweichen.
+- **Sehr kleines hochgestelltes `S` hinter dem Namen:** Fuer dieses Gelaende
+  wurde noch nie eine nutzbare eigene Prognose geladen; es gilt der hoechstens
+  drei Stunden alte Wetterbericht der Bodenstation. Eigene aeltere Daten haben
+  immer Vorrang vor diesem Ersatz.
+- Der Seitenkopf nennt die Zahl nicht aktueller Gelaende; die Legende steht
+  unauffaellig in der Unterzeile. Auf der Windrose heissen Favoriten jetzt
+  **Fav** statt `*`, damit der Stern eindeutig bleibt. (Auf der DHV-XC-Seite
+  bleibt die Fussnote `XC-Schnitt*` unveraendert; sie steht nicht bei Namen.)
+- Die Statuszeile unter **Fluggelände** im WLAN-Menue zaehlt geladene, nicht
+  aktuelle und zuletzt ergebnislose Ortsprognosen.
+
+**Tatsaechliche Grenzen:** Ortsprognosen liegen nur im PSRAM. Sie ueberdauern
+**keinen** Neustart, Stromausfall, Tiefschlaf oder Firmwarewechsel und werden
+danach neu geladen; bis dahin gilt der Stationsersatz. Sie werden verworfen,
+wenn ein Gelaende abgewaehlt wird, aus dem Umkreis faellt oder seine
+Koordinaten geaendert werden. Tage, die eine sehr alte Prognose nicht mehr
+enthaelt, bleiben leer. Bei Tracking, OTA, HTTP 429 oder weniger als 64 KiB
+freiem internem RAM ruhen die Abrufe wie bisher; dann altern die Daten.
+Rund um die Drei-Stunden-Grenze kann ein Gelaende fuer die Dauer seines
+Abrufs kurz den Stern tragen. Keine Flugfreigabe, keine Gewaehr.
+
+**RAM-Anzeige unter Settings.** Messung, Status-JSON und Webanzeige wurden
+durchgehend verfolgt: `Internal RAM` und `PSRAM` stammen aus getrennten
+Heap-Abfragen (`MALLOC_CAP_INTERNAL` bzw. `MALLOC_CAP_SPIRAM`), werden in Bytes
+uebertragen, alle zwei Sekunden mit dem Status erneuert und in Einheiten von
+1024 Bytes als `kB` angezeigt. Behoben: Wurde kein PSRAM gefunden, stand dort
+`0 kB free`, was wie ein erschoepfter Speicher aussah; jetzt uebertraegt die
+Firmware zusaetzlich die Heap-Groesse und die Seite zeigt `not available`.
+Die Zeilen `Free memory` und `Largest free block` heissen jetzt
+`... (all heaps)`, weil sie auf diesem Board das PSRAM mitzaehlen und deshalb
+nichts ueber den knappen internen RAM aussagen. Belegt ist das nur durch
+Code und Hosttest mit Platzhalterwerten; echte Messwerte eines Boards liegen
+nicht vor.
+
+**Durchsicht.** Geprueft wurden Displaytask und Snapshot-Weitergabe, alle
+Seitenarten und die Seitenwahl (automatisch und per Taster; 1536
+Schalterkombinationen ohne Empfang rechnerisch durchgespielt, ohne Befund),
+Wetter-, Gelaende-, Widget-, Karten- und DHV-Abrufe samt Sperren und
+Pufferlebensdauer sowie die Uebergabe an die Netzwerk-Task. Die Hosttests fuer
+Displaymodell, Rendering, Gelaende, Wetter, Karten, DHV und ntfy liefen
+zusaetzlich mit AddressSanitizer/UBSan ohne Befund. Behoben wurden ausserdem
+zwei seit flat.37 fehlschlagende, veraltete Tests (OGN-Seitenwahl,
+Display-Webformular) und eine Neuberechnung der Gelaendeansicht bei jedem
+Snapshot, die mit angezeigten aelteren Prognosen entstanden waere.
+Nicht tief geprueft: Funkprotokolle, Sensor-OTA, APRS, Web-Authentifizierung,
+Energieverwaltung und der E-Paper-Treiber. Unveraendert und nur benannt: Jede
+Ortsprognose ist ein vollstaendiger Dreitagesabruf (bei 144 Gelaenden viele
+HTTPS-Abrufe je Zyklus), und waehrend Tracking ruhen alle Wetterabrufe.
+Kein Hardwaretest; die Heap-Pruefung ist fuer dieses PSRAM-Board weiterhin
+nicht kalibriert, Heap-Sicherheit und Dauerbetrieb sind nicht verifiziert.
+
 ## flat.38: Eine Windrose fuer alle Startbereiche
 
 Eine Seite zeigt alle Richtungsboegen und bis zu 36 lesbare Gelaendenamen mit
@@ -54,7 +120,8 @@ Namen haben Vorrang; nicht untergebrachte Namen werden gezaehlt. Linien
 beginnen mittig am laengsten zusammenhaengenden Startbereich. Die wirklichen
 Entfernungen und der feste Aussenring fuer ferne Favoriten bleiben erhalten.
 Fehlt die lokale Gelaendeprognose, dient eine aktuelle Stationsprognose als
-Ersatz; betroffene Namen tragen `S` und der Seitenkopf erklaert den Ersatz.
+Ersatz; betroffene Namen tragen `S` und der Seitenkopf erklaert den Ersatz
+(Kennzeichnung und Vorrang seit flat.39 geaendert, siehe oben).
 Stationswind kann erheblich von den Bedingungen am Gelaende abweichen.
 
 ## flat.37: Vereinfachte Windrose
@@ -88,7 +155,7 @@ stabilen IDs. Lange unveraenderte Basisnamen werden beim Import akzeptiert;
 eine veraenderte Datenbank waehrend des Exports bricht die Sicherung ab.
 Nach dem Import werden alle Gelaende einschliesslich Loeschmarken zurueckgelesen.
 Die neue Seite und die Speicherreserven sind noch nicht am Board bestaetigt.
-Das USB-Image enthaelt flat.38 einschliesslich aller bisherigen Aenderungen
+Das USB-Image enthaelt flat.39 einschliesslich aller bisherigen Aenderungen
 auf testneobeta2.
 
 ## flat.35: DHV-XC allgemein
@@ -99,6 +166,7 @@ Fortsetzungsseiten. Wetterabrufe werden bei Tracking, OTA oder weniger als
 64 KiB freiem internem RAM zurueckgestellt; grosse Wetterpuffer liegen im
 PSRAM. Diese Schwelle reserviert keinen RAM und ersetzt keine Messung am Board.
 Wetterdaten werden regulaer alle drei Stunden erneuert.
+Seit flat.39 bleiben aeltere Ortsprognosen markiert in Gebrauch (siehe oben).
 
 Eine zusätzliche DHV-XC-Seite zeigt höchstens sechs Flüge des letzten
 Flugtages, nach XC-Punkten sortiert und ohne Vereinsfilter. Freie Zeilen werden
@@ -134,7 +202,7 @@ mit **Fluggelände speichern**. Bei Ladefehlern kann erneut geladen werden.
 Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
-Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.38. Der
+Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.39. Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 

@@ -324,7 +324,7 @@ size_t bd_ws_status_json(char* out, size_t cap) {
     }
   }
   resp["heap"] = ESP.getFreeHeap();
-  bd_diag_read_memory(resp["memory"].to<JsonObject>());
+  bd_diag_read_memory(resp["memory"].to<JsonObject>(), true);
   resp["aprsDropped"] = bd_aprs_dropped();
   resp["heapMin"] = (uint32_t)esp_get_minimum_free_heap_size();
   resp["heapBlock"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);

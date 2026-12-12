@@ -70,9 +70,17 @@ site selections or favorites. Both false shows no suggestions.
 
 The additional wind-rose page uses selected slope sites independently of these
 forecast filters. Towing sites never appear there.
-Until a fresh local site forecast is available, a fresh station forecast may
-be used instead. Such rows are prefixed `S` and the page explains the marker;
-stale or future-dated station forecasts are never used as a fallback.
+Each watched site keeps its last successfully fetched local forecast until a
+newer one was fetched successfully; a failed, empty or invalid fetch never
+removes it. Rows from a local forecast older than three hours carry `*`
+directly after the site name ("forecast not current") and are still assessed
+with the normal wind and direction limits. Only a site without any usable
+local forecast uses a fresh station forecast instead, marked with a tiny `S`
+after the name; stale or future-dated station forecasts are never used as a
+fallback. Site forecasts are held in RAM only and are fetched again after a
+restart. `sitesStatus` reports how many local forecasts are loaded, how many
+are not current and for how many the latest fetch returned nothing. On the
+wind-rose page favorites are labelled `Fav` instead of `*`.
 
 Paged `sites_user` replies include `sitesUserRevision`; backup export rejects
 changes between pages instead of writing a mixed database. The exported
@@ -154,7 +162,11 @@ it.
 data, with one read position per client. When a ring is full the oldest frame
 goes, and a client that had not received it gets `{"resync":true}`.
 
-`status` reports `heap`, `heapMin`, `heapBlock` (largest free block) and
+`status` reports `heap`, `heapMin`, `heapBlock` (free, lowest and largest free
+block over all heaps, which includes PSRAM on this board), `memory.internal`
+and `memory.psram` (each `free`, `min_free`, `largest`, `total` in bytes for
+internal RAM and PSRAM separately; `memory.psram.total` is 0 when no PSRAM
+was found and the web UI then shows "not available") and
 `ws.clients`, `ws.dropped`, `ws.resyncs`, `ws.oversize`, `ws.jobsLost`. Below 16 KB free heap
 live packets are dropped and counted.
 

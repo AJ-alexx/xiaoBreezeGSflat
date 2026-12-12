@@ -156,14 +156,19 @@ struct SiteRow {
   uint8_t slots = 0;  // eligible hours whose wind direction the site allows
   bool stationFallback = false;  // wind values came from the station forecast
   SitesSlot winds[SITES_SLOTS];  // local forecast for this site and hour
+  bool localOld = false;  // shown from a local forecast older than 3 hours
 };
 
+// The last successfully fetched forecast of one watched site. A failed,
+// empty or invalid fetch never changes `forecast`; only a later successful
+// fetch replaces it. RAM only: nothing here survives a restart.
 struct SiteForecast {
   uint32_t id = 0;
   int32_t latE6 = 0, lonE6 = 0;
   Forecast forecast;
   uint32_t attemptedMs = 0, retryMs = 0;
   bool attempted = false;
+  bool failed = false;  // the latest finished fetch did not deliver a forecast
 };
 
 struct SitesDay {
@@ -184,8 +189,9 @@ struct SitesView {
   float minWind = 0, maxWind = 0, maxGust = 0;
   uint16_t watched = 0;           // checked within radius + favorites
   uint16_t unknownDirection = 0;  // of these without source launch directions
-  uint16_t forecastMissing = 0;   // sites without a fresh local forecast
+  uint16_t forecastMissing = 0;   // sites without a usable or complete local forecast
   uint16_t forecastFallback = 0;  // of these, sites using a fresh station forecast
+  uint16_t forecastOld = 0;       // sites shown from a local forecast older than 3 hours
   bool forecastAvailable = false, forecastStale = false;
   int64_t forecastFetchedAt = 0;
   SitesDay days[3];

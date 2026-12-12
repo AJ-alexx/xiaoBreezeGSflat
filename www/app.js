@@ -497,6 +497,8 @@ function ntpText(n) {
 
 function memoryText(heap) {
   if (!heap) return '-';
+  // A heap without any size does not exist (PSRAM not found), unlike a full one.
+  if (heap.total === 0) return 'not available';
   return `${Math.round(heap.free / 1024)} kB free, lowest ${Math.round(heap.min_free / 1024)} kB`
     + `, largest block ${Math.round(heap.largest / 1024)} kB`;
 }
@@ -521,8 +523,8 @@ function renderDeviceInfo() {
     ['IP', wifi.ip || '-'],
     ['Uptime', s.uptime !== undefined ? durationText(s.uptime) : '-'],
     ['Clock (NTP)', ntpText(s.ntp)],
-    ['Free memory', s.heap ? `${Math.round(s.heap / 1024)} kB (lowest ${Math.round(s.heapMin / 1024)} kB)` : '-'],
-    ['Largest free block', s.heapBlock ? `${Math.round(s.heapBlock / 1024)} kB` : '-'],
+    ['Free memory (all heaps)', s.heap ? `${Math.round(s.heap / 1024)} kB (lowest ${Math.round(s.heapMin / 1024)} kB)` : '-'],
+    ['Largest free block (all heaps)', s.heapBlock ? `${Math.round(s.heapBlock / 1024)} kB` : '-'],
     ['Internal RAM', memoryText(s.memory && s.memory.internal)],
     ['PSRAM', memoryText(s.memory && s.memory.psram)],
     ['APRS telemetry lost', s.aprsDropped ?? '-'],

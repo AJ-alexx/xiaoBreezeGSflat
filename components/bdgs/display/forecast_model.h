@@ -5,6 +5,10 @@
 namespace flat {
 constexpr size_t FORECAST_BODY_LIMIT = 196608;
 constexpr size_t FORECAST_URL_CAPACITY = 2048;
+// A forecast older than this is marked as old; the station forecast and each
+// launch-site forecast are fetched again after the same time.
+constexpr int64_t FORECAST_VALID_SECONDS = 10800;
+constexpr uint32_t FORECAST_REFRESH_MS = 10800000;
 constexpr int FORECAST_CLOUD_HOURS[] = {6, 9, 12, 15, 18, 21};
 enum class ForecastSource : uint8_t { None, IconD2, IconEU };
 struct ForecastCloud {

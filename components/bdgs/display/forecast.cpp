@@ -151,7 +151,7 @@ void runForecast(void*) {
       }
       xSemaphoreGive(mutex);
       if (throttled) { rateLimited = true; rateLimitAt = millis(); }
-      interval = ok ? 10800000 : throttled ? 3600000 : deferred ? 15000 : 300000;
+      interval = ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 15000 : 300000;
       if (ok) ESP_LOGI("forecast", "Updated ICON weather/clouds at %.6f, %.6f", lat, lon);
       else ESP_LOGE("forecast", "%s", error);
     }
@@ -171,7 +171,7 @@ void runForecast(void*) {
           if (!ran) snprintf(error, sizeof(error), "Gelaendewetter: Netzwerk beschaeftigt");
           if (throttled) { rateLimited = true; rateLimitAt = millis(); }
           sitesFinishForecast(request, ok ? &next : nullptr,
-                              ok ? 10800000 : throttled ? 3600000 : deferred ? 15000 : 300000);
+                              ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 15000 : 300000);
           if (!ok) ESP_LOGW("forecast", "Gelaende %lu: %s",
                             static_cast<unsigned long>(request.id), error);
         } else sitePollInterval = 30000;

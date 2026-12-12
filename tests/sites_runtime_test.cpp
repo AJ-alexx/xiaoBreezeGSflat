@@ -421,6 +421,129 @@ void checkViewAndInvalidation() {
   assert(view.watched == 0);  // checked, but not a favorite: radius applies
 }
 
+// Per-site reload: every three hours, individual retries, and the last
+// successfully loaded forecast of a site stays until a newer one arrived.
+void checkForecastRetention() {
+  sitesBegin(true);
+  int a = -1, b = -1;
+  for (int i = 0; i < flat::kSiteDbCount; ++i) {
+    if (!flat::kSiteDb[i].directions || flat::kSiteDb[i].directions == 0xFFFF || km(i) > 30)
+      continue;
+    if (a < 0 || km(i) < km(a)) { b = a; a = i; }
+    else if (b < 0 || km(i) < km(b)) b = i;
+  }
+  assert(a >= 0 && b >= 0 && km(a) < km(b));
+  const auto& siteA = flat::kSiteDb[a];
+  const auto& siteB = flat::kSiteDb[b];
+  const auto sectorOf = [](const flat::SiteRecord& site) {
+    int sector = 0;
+    while (!(site.directions & (1u << sector))) ++sector;
+    return sector;
+  };
+  char error[160];
+  JsonDocument request;
+  request["sitesEnabled"] = true;
+  request["sitesRadius"] = 30;
+  request["sitesChecked"].to<JsonArray>().add(siteA.id);
+  request["sitesChecked"].add(siteB.id);
+  request["sitesMinWind"] = 5;
+  request["sitesMaxWind"] = 40;
+  request["sitesMaxGust"] = 60;
+  assert(save(request, error, sizeof(error)));
+
+  const int64_t now = time(nullptr);
+  const auto weather = [&](const flat::SiteRecord& site, float speed, int64_t fetchedAt) {
+    flat::Forecast forecast;
+    forecast.available = true;
+    forecast.fetchedAt = fetchedAt;
+    forecast.error[0] = '\0';
+    strcpy(forecast.days[0].date, "2024-05-01");
+    forecast.days[0].winds[0].valid = true;
+    forecast.days[0].winds[0].direction = sectorOf(site) * 22.5f;
+    forecast.days[0].winds[0].speed = speed;
+    forecast.days[0].winds[0].gust = speed + 5;
+    return forecast;
+  };
+  const flat::Forecast station = weather(siteA, 20, now);  // fresh, would also match A
+  flat::SitesView view;
+  const auto row = [&](const flat::SiteRecord& site) -> const flat::SiteRow* {
+    for (int i = 0; i < view.days[0].rowCount; ++i)
+      if (!strcmp(view.days[0].rows[i].name, site.name)) return &view.days[0].rows[i];
+    return nullptr;
+  };
+  const auto status = [&](const char* text) {
+    JsonDocument response;
+    sitesReadStatus(response);
+    return strstr(response["sitesStatus"].as<const char*>(), text) != nullptr;
+  };
+
+  // Nearest first. A was loaded more than three hours ago, B fails at once.
+  SiteForecastRequest first, second, none;
+  assert(sitesNextForecast(LAT, LON, true, 1000, first) && first.id == siteA.id);
+  const flat::Forecast oldA = weather(siteA, 15, now - flat::FORECAST_VALID_SECONDS - 1);
+  sitesFinishForecast(first, &oldA, flat::FORECAST_REFRESH_MS);
+  assert(sitesNextForecast(LAT, LON, true, 1000, second) && second.id == siteB.id);
+  sitesFinishForecast(second, nullptr, 300000);
+  assert(!sitesNextForecast(LAT, LON, true, 1000, none));
+  sitesRead(view, LAT, LON, true, station);
+  // A keeps its own old values with the mark instead of the station's.
+  assert(row(siteA) && row(siteA)->localOld && !row(siteA)->stationFallback);
+  assert(row(siteA)->winds[0].speed == 15);
+  // B never had a forecast of its own: station substitute.
+  assert(view.forecastOld == 1 && view.forecastFallback == 1);
+  assert(status("1 geladen, 1 nicht aktuell") && status("1 letzter Abruf ohne Ergebnis"));
+
+  // B is retried on its own after five minutes; A is not asked again yet.
+  assert(!sitesNextForecast(LAT, LON, true, 300999, none));
+  assert(sitesNextForecast(LAT, LON, true, 301000, second) && second.id == siteB.id);
+  const flat::Forecast freshB = weather(siteB, 18, now);
+  sitesFinishForecast(second, &freshB, flat::FORECAST_REFRESH_MS);
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteB) && !row(siteB)->localOld && !row(siteB)->stationFallback);
+  assert(row(siteB)->winds[0].speed == 18 && view.forecastFallback == 0);
+  assert(row(siteA) && row(siteA)->localOld && row(siteA)->winds[0].speed == 15);
+
+  // Three hours after its last attempt A is due - not one millisecond earlier.
+  assert(!sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS - 1, none));
+  assert(sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS, first));
+  assert(first.id == siteA.id);
+  // The reload fails (no answer, empty or invalid data): nothing is lost,
+  // neither A's old forecast nor B's successful update.
+  sitesFinishForecast(first, nullptr, 300000);
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteA) && row(siteA)->localOld && !row(siteA)->stationFallback);
+  assert(row(siteA)->winds[0].speed == 15);
+  assert(row(siteB) && !row(siteB)->localOld && row(siteB)->winds[0].speed == 18);
+  assert(view.forecastOld == 1 && view.forecastFallback == 0);
+  assert(status("2 geladen, 1 nicht aktuell") && status("1 letzter Abruf ohne Ergebnis"));
+
+  // A deferred attempt (15 s) and a second failure change nothing either.
+  assert(!sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS + 299999, none));
+  assert(sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS + 300000, first));
+  sitesFinishForecast(first, nullptr, 15000);
+  assert(sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS + 315000, first));
+  assert(first.id == siteA.id);
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteA) && row(siteA)->localOld && row(siteA)->winds[0].speed == 15);
+
+  // Finally a newer local forecast arrives: it replaces the old one, unmarked.
+  const flat::Forecast freshA = weather(siteA, 25, now);
+  sitesFinishForecast(first, &freshA, flat::FORECAST_REFRESH_MS);
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteA) && !row(siteA)->localOld && !row(siteA)->stationFallback);
+  assert(row(siteA)->winds[0].speed == 25);
+  assert(view.forecastOld == 0 && view.forecastFallback == 0);
+  assert(status("2 geladen, 0 nicht aktuell") && status("0 letzter Abruf ohne Ergebnis"));
+
+  // Actual limit: the forecasts live in RAM only. After a restart they are
+  // gone, both sites are fetched again and use the station forecast meanwhile.
+  sitesBegin(false);
+  sitesRead(view, LAT, LON, true, station);
+  assert(view.watched == 2 && view.forecastOld == 0 && view.forecastFallback == 2);
+  assert(status("0 geladen"));
+  assert(sitesNextForecast(LAT, LON, true, 0, first) && first.id == siteA.id);
+}
+
 void checkFullSelection() {
   sitesBegin(true);
   constexpr double lat = 48.0, lon = 10.0;
@@ -895,6 +1018,7 @@ int main() {
   checkSelectionPersistenceAndInfo();
   checkNearbyAndSearch();
   checkViewAndInvalidation();
+  checkForecastRetention();
   checkFullSelection();
   checkEditorPersistence();
   checkDeleteAndImport();

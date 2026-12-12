@@ -23,6 +23,8 @@ const fields = {
   displayBackground: { value: 'white' },
   forecastView: { value: '2' },
   displayClock: { type: 'checkbox', checked: false },
+  displayClouds: { type: 'checkbox', checked: true },
+  displaySitesRose: { type: 'checkbox', checked: false },
   showAdvertising: { type: 'checkbox', checked: true },
   displayTitle: { value: 'Alpenblick' },
   displayFavorites: { addEventListener: (_, callback) => { inputHandlers.favorites = callback; } },
@@ -101,6 +103,8 @@ assert.equal(messages[0].auth, 'test-session-token');
 assert.equal(messages[0].displayBackground, 'white');
 assert.equal(messages[0].forecastView, 2);
 assert.equal(messages[0].displayClock, false);
+assert.equal(messages[0].displayClouds, true);
+assert.equal(messages[0].displaySitesRose, false);
 assert.equal(messages[0].showAdvertising, true);
 assert.equal(messages[0].displayFavoritesOnly, false);
 assert.equal(messages[0].displayFanet, true);

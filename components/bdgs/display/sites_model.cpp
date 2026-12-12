@@ -400,7 +400,7 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
   view.watched = uint16_t(count);
   bool stale = false;
   const bool stationFresh = station.available && !station.stale && station.fetchedAt > 0 &&
-      now >= station.fetchedAt && now - station.fetchedAt <= 10800;
+      now >= station.fetchedAt && now - station.fetchedAt <= FORECAST_VALID_SECONDS;
   for (int i = 0; i < count; ++i) {
     const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
     if (!site.directions) ++view.unknownDirection;
@@ -413,9 +413,20 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
         break;
       }
     }
-    bool stationFallback = false;
-    if (!weather || !weather->available || weather->stale || now < weather->fetchedAt ||
-        now - weather->fetchedAt > 10800) {
+    // The last successfully loaded local forecast stays in use while it
+    // still covers a displayed day, however old it is; it is only marked.
+    bool usable = false;
+    if (weather && weather->available) {
+      for (const auto& candidate : weather->days)
+        for (const SitesDay& shown : view.days)
+          usable = usable || (shown.date[0] && !strcmp(candidate.date, shown.date));
+    }
+    bool stationFallback = false, localOld = false;
+    if (usable) {
+      localOld = now < weather->fetchedAt ||
+          now - weather->fetchedAt > FORECAST_VALID_SECONDS;
+      if (localOld) ++view.forecastOld;
+    } else {
       ++view.forecastMissing;
       stale |= weather && weather->available;
       if (!stationFresh) continue;
@@ -464,6 +475,7 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
       row.favorite = active[i].favorite;
       row.slots = eligible;
       row.stationFallback = stationFallback;
+      row.localOld = localOld;
       for (int slot = 0; slot < SITES_SLOTS; ++slot) row.winds[slot] = slots[slot];
     }
     if (incomplete && !stationFallback) ++view.forecastMissing;
