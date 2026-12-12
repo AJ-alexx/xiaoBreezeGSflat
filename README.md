@@ -51,7 +51,8 @@ Flugwetterberatung.
 Eine zusätzliche DHV-XC-Seite zeigt höchstens sechs Flüge des letzten
 Flugtages, nach XC-Punkten sortiert und ohne Vereinsfilter. Freie Zeilen werden
 nicht mit älteren Tagen aufgefüllt. Der Flugtag und Abruffehler werden angezeigt.
-Der neue Abruf wartet bei aktiven Trackingzielen oder knappem internem RAM;
+Der neue Abruf wartet bei aktiven Trackingzielen oder weniger als 64 KiB freiem
+internem RAM;
 bei neuem Verkehr während des Abrufs wird dieser an Prüfpunkten abgebrochen.
 Ein älterer Stand bleibt mit Warnung sichtbar. Die bestehenden Vereinsabrufe
 bleiben unverändert. Eine vollständige RAM-Garantie ist das nicht.

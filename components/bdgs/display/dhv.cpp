@@ -29,7 +29,6 @@ extern volatile bool otaUploadInProgress;
 bool ota_gs_busy();
 bool bd_net_call(void (*fn)(void*), void* arg, uint32_t startTimeoutMs);
 void bd_net_receive_tick();
-bool bd_ws_heap_low();
 
 namespace {
 static_assert(sizeof(flat::DhvConfig) == 128, "Keep the stored DHV-XC settings layout.");
@@ -53,6 +52,23 @@ SemaphoreHandle_t mutex = nullptr;
 constexpr const char* kDhvStatusKeys[flat::DHV_CLUBS] = {"dhvStatus1", "dhvStatus2"};
 constexpr const char* kDhvClubKeys[flat::DHV_CLUBS] = {"dhvClub1", "dhvClub2"};
 constexpr const char* kDhvLabelKeys[flat::DHV_CLUBS] = {"dhvLabel1", "dhvLabel2"};
+// Conservative headroom for tracking and network allocations; this is a
+// start/continue gate, not a reservation against allocations by other tasks.
+constexpr size_t GENERAL_INTERNAL_FLOOR = 64 * 1024;
+
+bool generalMustWait(char* error, size_t size) {
+  if (displayTrackingActive()) {
+    snprintf(error, size, "DHV-XC wartet: Tracking / RAM hat Vorrang");
+    return true;
+  }
+  const size_t freeInternal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (freeInternal < GENERAL_INTERNAL_FLOOR) {
+    snprintf(error, size, "DHV-XC wartet: interner RAM %u / %u Bytes",
+             unsigned(freeInternal), unsigned(GENERAL_INTERNAL_FLOOR));
+    return true;
+  }
+  return false;
+}
 
 void* psram(size_t size) {
   return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -100,9 +116,8 @@ const char* statusMeaning(int http) {
 
 bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, size_t size,
               bool general, bool& deferred) {
-  if (general && (displayTrackingActive() || bd_ws_heap_low())) {
+  if (general && generalMustWait(error, size)) {
     deferred = true;
-    snprintf(error, size, "DHV-XC wartet: Tracking / RAM hat Vorrang");
     return false;
   }
   esp_http_client_config_t options = {};
@@ -125,9 +140,8 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
   int http = 0, redirects = 0;
   int64_t length = -1;
   for (;; ++redirects) {
-    if (general && (displayTrackingActive() || bd_ws_heap_low())) {
+    if (general && generalMustWait(error, size)) {
       deferred = true;
-      snprintf(error, size, "DHV-XC wartet: Tracking / RAM hat Vorrang");
       esp_http_client_close(client);
       esp_http_client_cleanup(client);
       return false;
@@ -141,9 +155,8 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
     do {
       length = esp_http_client_fetch_headers(client);
       bd_net_receive_tick();
-      if (general && (displayTrackingActive() || bd_ws_heap_low())) {
+      if (general && generalMustWait(error, size)) {
         deferred = true;
-        snprintf(error, size, "DHV-XC wartet: Tracking / RAM hat Vorrang");
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
         return false;
@@ -197,7 +210,7 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
       int count = 0;
       bool tooLarge = false;
       do {
-        if (general && (displayTrackingActive() || bd_ws_heap_low())) {
+        if (general && generalMustWait(error, size)) {
           deferred = true;
           failure = "Tracking / RAM hat Vorrang";
           count = -1;
@@ -392,11 +405,12 @@ static void dhvTickList(bool general) {
   if (!general) state->next = (index+1) % flat::DHV_CLUBS;
   xSemaphoreGive(mutex);
 
-  if (general && (displayTrackingActive() || bd_ws_heap_low())) {
+  char deferReason[96] = {};
+  if (general && generalMustWait(deferReason, sizeof(deferReason))) {
     xSemaphoreTake(mutex, portMAX_DELAY);
     slot.loading = false;
     slot.retryMs = flat::DHV_BUSY_MS;
-    snprintf(slot.error, sizeof(slot.error), "DHV-XC wartet: Tracking / RAM hat Vorrang");
+    snprintf(slot.error, sizeof(slot.error), "%s", deferReason);
     xSemaphoreGive(mutex);
     return;
   }

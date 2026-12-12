@@ -62,7 +62,6 @@ static void xSemaphoreGive(SemaphoreHandle_t) { assert(--lockDepth == 0); }
 static bool ota_gs_busy() { return false; }
 static bool displayIsEnabled() { return true; }
 static bool displayTrackingActive() { return false; }
-static bool bd_ws_heap_low() { return false; }
 static void bd_net_receive_tick() {}
 static bool bd_net_call(void (*fn)(void*), void* context, uint32_t timeout) {
   assert(timeout == 250 && lockDepth == 0);
