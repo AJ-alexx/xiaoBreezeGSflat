@@ -920,12 +920,19 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.38-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+Das fertig gebaute [USB-Testimage flat.39-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es enthaelt die
 **einseitige Hangstart-Windrose** mit Startbereichen an den Gelaendenamen,
 zusaetzlichen Favoriten ausserhalb des Umkreises am aeussersten Ring und
-deren echter Entfernung am Namen. Fehlt die lokale Gelaendeprognose, kann
-eine aktuelle Stationsprognose als entsprechend markierter Ersatz dienen.
+deren echter Entfernung am Namen. Neu in flat.39: Die zuletzt geladene
+Ortsprognose jedes Gelaendes bleibt bis zum naechsten erfolgreichen Abruf in
+Gebrauch (`*` hinter dem Namen = nicht aktuell); nur Gelaende ohne eigene
+nutzbare Prognose uebernehmen den aktuellen Bericht der Bodenstation (kleines
+`S`). Ortsprognosen ueberdauern keinen Neustart. Die Speicheranzeige unter
+Settings unterscheidet fehlendes PSRAM von belegtem.
+**Achtung: Der Komplettflash ab `0x0` loescht das NVS und damit alle
+Einstellungen. Vorher im WLAN-Menue die Konfiguration exportieren und nach
+dem Flashen wieder importieren.**
 Enthalten sind auch
 getrennte Hangstart-/Schleppfilter fuer die Tagesprognose sowie der
 vollstaendige, revisionsgepruefte Gelaendeexport mit Ruecklesepruefung
@@ -963,20 +970,25 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.38-testneobeta2** nativ gebaut
-(Quellstand `cbe117c`, ESP32-S3, hoechstens zwei parallele Buildprozesse,
+mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.39-testneobeta2** nativ gebaut
+(Quellstand `b107a7f`, ESP32-S3, hoechstens zwei parallele Buildprozesse,
 ohne Docker). Wegen der hier nicht erreichbaren Espressif-Registry kamen die
 unveraenderten GitHub-Originalquellen von ArduinoJson 7.4.3, RadioLib 8.0.0
 und LittleFS 1.23.4 ueber `EXTRA_COMPONENT_DIRS` zum Einsatz.
-Die Anwendung ist 2.256.128 Bytes gross und passt mit 14 Prozent Reserve
-in die 2,5-MiB-App-Partition; das Web-Dateisystem passt in 512 KiB.
-Stackpruefung sowie Gelaende- und Display-Hosttests
-waren erfolgreich. Das Heap-Pruefskript meldet ausdruecklich, dass noch kein
+Die Anwendung ist 2.256.944 Bytes gross und passt mit 14 Prozent Reserve
+(364.496 Bytes) in die 2,5-MiB-App-Partition; das Web-Dateisystem passt in
+512 KiB. Die Stackpruefung bestand fuer alle neun Tasks (kleinste rechnerische
+Reserve: httpd 1.536 Bytes, main 1.648 Bytes; statische Abschaetzung, keine
+Messung). Alle 24 Hosttest-Dateien liefen erfolgreich, `test_widget_svg.py`
+dabei mit dem CMake der ESP-IDF-Umgebung und den LunaSVG-Quellen aus dem
+Build-Verzeichnis. Das Heap-Pruefskript meldet ausdruecklich, dass noch kein
 kalibriertes Speicherbudget fuer dieses PSRAM-Board vorliegt:
 **Heap-Sicherheit und Dauerbetrieb sind damit nicht verifiziert.**
 Das Merge-Skript prueft alle eingebetteten Partitionen und erzeugt genau
-8.388.608 Bytes; SHA256 sowie die Firmware- und Web-Version wurden kontrolliert.
-Am Board ist flat.38 nicht getestet.
+8.388.608 Bytes; SHA256
+(`115aad04b7d64dc614d15a9143c31a557f786be448f056a14fce25346567274a`) sowie die
+Firmware- und Web-Version wurden kontrolliert.
+Am Board ist flat.39 nicht getestet.
 
 Beim vorherigen Image flat.29 wurden **65 Host-Tests** einschliesslich der erweiterten Fluggelaende-Tests
 (deterministische CSV-Konvertierung gegen die eingecheckte Datenbank samt
