@@ -60,6 +60,9 @@ Ring, mit ihrer wirklichen Entfernung beim Namen; die Skala bleibt fest.
 
 Die Tagesprognose besitzt getrennte Haken fuer Hangstart- und Schleppgelaende,
 standardmaessig beide aktiv. Die Windrose bleibt von diesem Filter unabhaengig.
+Die lokalen Wetterprognosen und der Umkreis bis 300 km bleiben erhalten.
+Gespeicherte Gelaendeeinstellungen im bisherigen NVS-Format werden beim Start
+mit beiden Gelaendearten aktiv uebernommen, ohne IDs oder Radius zu veraendern.
 Die Systemsicherung exportiert bearbeitete, eigene und geloeschte Gelaende mit
 stabilen IDs. Lange unveraenderte Basisnamen werden beim Import akzeptiert;
 eine veraenderte Datenbank waehrend des Exports bricht die Sicherung ab.

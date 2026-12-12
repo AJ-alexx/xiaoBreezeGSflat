@@ -290,6 +290,16 @@ int sitesActive(const SitesSelection& selection, double lat, double lon,
   return count;
 }
 
+static void sitesAddRose(SitesView& view, const EffectiveSite& site, const ActiveSite& active) {
+  if (site.kind != SITE_SLOPE) return;
+  SiteRow& row = view.rose[view.roseCount++];
+  siteCopyName(row.name, sizeof(row.name), site.name);
+  row.km = active.km;
+  row.directions = site.directions;
+  row.kind = site.kind;
+  row.favorite = active.favorite;
+}
+
 void sitesCompute(SitesView& view, const SitesSelection& selection, bool stationValid,
                   double lat, double lon, const Forecast& forecast) {
   sitesResetView(view);
@@ -312,13 +322,7 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
   for (int i = 0; i < count; ++i) {
     const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
     if (!site.directions) ++view.unknownDirection;
-    if (site.kind != SITE_SLOPE) continue;
-    SiteRow& row = view.rose[view.roseCount++];
-    siteCopyName(row.name, sizeof(row.name), site.name);
-    row.km = active[i].km;
-    row.directions = site.directions;
-    row.kind = site.kind;
-    row.favorite = active[i].favorite;
+    sitesAddRose(view, site, active[i]);
   }
   for (int day = 0; day < 3; ++day) {
     SitesDay& target = view.days[day];
@@ -376,6 +380,7 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
   view.limitsConfigured = selection.limitsConfigured &&
       validSiteLimits(selection.minWind, selection.maxWind, selection.maxGust);
   view.radiusKm = selection.radiusKm;
+  view.hiddenKinds = selection.hiddenKinds;
   view.minWind = selection.minWind;
   view.maxWind = selection.maxWind;
   view.maxGust = selection.maxGust;
@@ -397,6 +402,7 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
   for (int i = 0; i < count; ++i) {
     const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
     if (!site.directions) ++view.unknownDirection;
+    sitesAddRose(view, site, active[i]);
     const Forecast* weather = nullptr;
     for (int j = 0; j < forecastCount; ++j) {
       if (forecasts[j].id == site.id && forecasts[j].latE6 == site.latE6 &&
@@ -415,6 +421,8 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
     if (!view.forecastFetchedAt || weather->fetchedAt < view.forecastFetchedAt)
       view.forecastFetchedAt = weather->fetchedAt;
     if (!site.directions) continue;
+    if ((site.kind == SITE_SLOPE && (selection.hiddenKinds & SITE_HIDE_SLOPE)) ||
+        (site.kind == SITE_TOWING && (selection.hiddenKinds & SITE_HIDE_TOWING))) continue;
     bool incomplete = false;
     for (int day = 0; day < 3; ++day) {
       SitesDay& target = view.days[day];

@@ -296,6 +296,7 @@ dhvDirty = () => dirtyGroup === 'dhv';
 async function main() {
   // Loading, editing and saving the kind checkboxes uses the same state as
   // the backup path; a status refresh must not overwrite unsaved changes.
+  connected = false;  // UI-only exercise without triggering selected-site downloads
   for (const id of ['sitesEnabled','sitesShowSlope','sitesShowTowing']) $(id).type = 'checkbox';
   const siteConfig = {sitesEnabled:true,sitesShowSlope:true,sitesShowTowing:false,
     sitesRadius:30,sitesLimitsConfigured:false,sitesChecked:[],sitesFavorites:[]};
@@ -309,6 +310,7 @@ async function main() {
   assert.equal($('sitesShowTowing').checked, true);
   assert.equal(sitesPayload().sitesShowTowing, true);
   sitesDirty = () => dirtyGroup === 'sites';
+  connected = true;
 
   const c = Object.fromEntries([...SETTINGS_FIELDS,...UPDATE_FIELDS].map(f => [f,false]));
   Object.assign(c, {deviceName:'AlpenGS',lat:49.123456,lon:11.456789,elevation:534,

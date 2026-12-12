@@ -71,17 +71,22 @@ bool save(JsonDocument& request, char* error, size_t size) {
 void checkDefaultsAndValidation() {
   // The old layout stored an 8-bit radius followed by a zero reserved byte.
   flat::SitesSelection legacy;
-  legacy.radiusKm = 100;
+  legacy.version = 1;
   legacy.checkedCount = 1;
   legacy.checked[0] = flat::kSiteDb[0].id;
-  nvsStore["config"] = std::string(reinterpret_cast<const char*>(&legacy), sizeof(legacy));
-  assert(static_cast<unsigned char>(nvsStore["config"][6]) == 100);
-  assert(static_cast<unsigned char>(nvsStore["config"][7]) == 0);
-  sitesBegin(false);
-  JsonDocument migrated;
-  sitesReadSettings(migrated);
-  assert(migrated["sitesRadius"] == 100 && migrated["sitesChecked"].size() == 1);
-  assert(migrated["sitesChecked"][0].as<uint32_t>() == legacy.checked[0]);
+  for (const int radius : {100, 300}) {
+    legacy.radiusKm = radius;
+    nvsStore["config"] = std::string(reinterpret_cast<const char*>(&legacy),
+                                   offsetof(flat::SitesSelection, hiddenKinds));
+    assert(static_cast<unsigned char>(nvsStore["config"][6]) == (radius & 255));
+    assert(static_cast<unsigned char>(nvsStore["config"][7]) == (radius >> 8));
+    sitesBegin(false);
+    JsonDocument migrated;
+    sitesReadSettings(migrated);
+    assert(migrated["sitesRadius"] == radius && migrated["sitesChecked"].size() == 1);
+    assert(migrated["sitesChecked"][0].as<uint32_t>() == legacy.checked[0]);
+    assert(migrated["sitesShowSlope"] == true && migrated["sitesShowTowing"] == true);
+  }
   sitesBegin(true);
   JsonDocument settings;
   sitesReadSettings(settings);
@@ -356,9 +361,10 @@ void checkViewAndInvalidation() {
   assert(save(request, error, sizeof(error)));
   sitesRead(view, LAT, LON, true, forecast);
   assert(view.watched == 1 && view.days[0].matched == 0);
+  assert(view.roseCount == (site.kind == flat::SITE_SLOPE ? 1 : 0));
   sitesBegin(false);
   JsonDocument filtered;
-  sitesReadSettings(filtered, LAT, LON, true);
+  sitesReadSettings(filtered);
   assert(filtered["sitesShowSlope"].as<bool>() == (site.kind != flat::SITE_SLOPE));
   assert(filtered["sitesShowTowing"].as<bool>() == (site.kind != flat::SITE_TOWING));
   assert(filtered["sitesChecked"].size() == 1);
@@ -366,12 +372,14 @@ void checkViewAndInvalidation() {
   request.remove("sitesShowTowing");
   assert(save(request, error, sizeof(error)));  // legacy clients preserve filters
   JsonDocument legacy;
-  sitesReadSettings(legacy, LAT, LON, true);
+  sitesReadSettings(legacy);
   assert(legacy["sitesShowSlope"].as<bool>() == (site.kind != flat::SITE_SLOPE));
   assert(legacy["sitesShowTowing"].as<bool>() == (site.kind != flat::SITE_TOWING));
   request["sitesShowSlope"] = true;
   request["sitesShowTowing"] = true;
   assert(save(request, error, sizeof(error)));
+  assert(sitesNextForecast(LAT, LON, true, 15100, weatherRequest));
+  sitesFinishForecast(weatherRequest, &forecast, 10800000);
   sitesRead(view, LAT, LON, true, forecast);
   assert(view.days[0].matched == 1);
 

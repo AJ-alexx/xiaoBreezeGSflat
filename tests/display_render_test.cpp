@@ -795,9 +795,9 @@ static void checkRoseRender(const char* examples) {
   frame.sites.enabled = true;
   frame.sites.stationValid = true;
   frame.sites.roseCount = 3;
-  frame.sites.rose[0] = {"Nordkante", 24, 0xC001, flat::SITE_SLOPE, false, 0};
-  frame.sites.rose[1] = {"Sonnenhang", 21, 0x0004, flat::SITE_SLOPE, false, 0};
-  frame.sites.rose[2] = {"Ohne Richtung", 12, 0, flat::SITE_SLOPE, false, 0};
+  frame.sites.rose[0] = {"Nordkante", 24, 0xC001, flat::SITE_SLOPE, false, 0, {}};
+  frame.sites.rose[1] = {"Sonnenhang", 21, 0x0004, flat::SITE_SLOPE, false, 0, {}};
+  frame.sites.rose[2] = {"Ohne Richtung", 12, 0, flat::SITE_SLOPE, false, 0, {}};
   frame.manualPage = 0;
   const int pages = flat::displayPage(frame).pages;
   int rose = -1;

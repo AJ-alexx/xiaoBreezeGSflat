@@ -256,17 +256,18 @@ static void checkOrderedPages() {
       DisplayPageKind::Radar, DisplayPageKind::Ogn,
       DisplayPageKind::Widgets, DisplayPageKind::Widgets,
       DisplayPageKind::Forecast, DisplayPageKind::Forecast, DisplayPageKind::Clouds,
-      DisplayPageKind::Sites, DisplayPageKind::Dhv, DisplayPageKind::Dhv,
+      DisplayPageKind::Sites, DisplayPageKind::Sites,
+      DisplayPageKind::Dhv, DisplayPageKind::Dhv,
       DisplayPageKind::Clock, DisplayPageKind::Status};
   for (int i = 0; i < int(sizeof(manual)/sizeof(manual[0])); ++i) {
     frame.manualPage = i;
     const auto page = displayPage(frame);
     assert(page.kind == manual[i] && page.pages == int(sizeof(manual)/sizeof(manual[0])));
     if (i == 2 || i == 3) assert(page.slots[0] == i-2);
-    if (i == 8 || i == 9) assert(page.dhv == i-8);
+    if (i == 9 || i == 10) assert(page.dhv == i-9);
   }
   frame.manualPage = -1;
-  for (int i = 2; i < 11; ++i) {
+  for (int i = 2; i < 12; ++i) {
     frame.elapsedMs = uint32_t(i-2)*30000;
     assert(displayPage(frame).kind == manual[i]);
   }
@@ -362,17 +363,23 @@ static void checkSitesPageTimer() {
   timer.update(frame, 31999);
   assert(displayPage(frame).kind == DisplayPageKind::Sites);
   timer.update(frame, 32000);
+  assert(displayPage(frame).kind == DisplayPageKind::Sites &&
+         displayPage(frame).sites == sitesPageCount(frame.sites));
+  timer.presented(frame, 33000);
+  timer.update(frame, 42999);
+  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  timer.update(frame, 43000);
   assert(displayPage(frame).kind == DisplayPageKind::Clock);
 
   // An incoming reception or a manual page always interrupts the hold.
-  timer.update(frame, 42000);
+  timer.update(frame, 53000);
   assert(displayPage(frame).kind == DisplayPageKind::Sites);
   frame.targetCount = 1;
-  timer.update(frame, 43000);
+  timer.update(frame, 54000);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
   frame.targetCount = 0;
   frame.manualPage = 0;
-  timer.update(frame, 44000);
+  timer.update(frame, 55000);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
 
   Snapshot multi;

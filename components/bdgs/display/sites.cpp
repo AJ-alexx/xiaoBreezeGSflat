@@ -43,6 +43,7 @@ SemaphoreHandle_t mutex = nullptr;
 bool validSelection(flat::SitesSelection& config) {
   if (config.version != 2 || config.radiusKm < flat::SITES_RADIUS_MIN ||
       config.radiusKm > flat::SITES_RADIUS_MAX ||
+      (config.hiddenKinds & ~(flat::SITE_HIDE_SLOPE | flat::SITE_HIDE_TOWING)) ||
       config.checkedCount > flat::SITES_MAX_CHECKED ||
       config.favoriteCount > flat::SITES_MAX_FAVORITES) return false;
   if (config.limitsConfigured &&
@@ -259,8 +260,10 @@ void sitesBegin(bool resetSettings) {
       const size_t legacySize = offsetof(flat::SitesSelection, hiddenKinds);
       const bool read = (length == sizeof(saved) || length == legacySize) &&
                         storage.getBytes("config", &saved, length) == length;
-      if (read && length == legacySize && saved.version == 1) saved.version = 2;
-      if (read && validSelection(saved))
+      const bool format = read && ((length == legacySize && saved.version == 1) ||
+                                   (length == sizeof(saved) && saved.version == 2));
+      if (format) saved.version = 2;
+      if (format && validSelection(saved))
         created->selection = saved;
       else ESP_LOGE("sites", "Invalid stored configuration; defaults active (nothing watched)");
     }
