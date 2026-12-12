@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.36-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.37-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -46,10 +46,16 @@ Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
 
+## flat.37: Vereinfachte Windrose
+
+Die Hangstart-Windrose zeigt keine Richtungspfeile bei den Gelaendenamen und
+keine Bodenstationsbeschriftung in der Mitte. Richtung und Abstand bleiben
+durch Boegen und Entfernung angegeben.
+
 ## flat.36: Hangstart-Windrose und vollstaendige Gelaendesicherung
 
-Die zusaetzliche Displayseite folgt der Tagesprognose: Bodenstation in der
-Mitte, ausgewaehlte Hangstartgelaende als Boegen ihrer Startrichtungen, radialer
+Die zusaetzliche Displayseite folgt der Tagesprognose: Stationsposition als
+Mittelpunkt, ausgewaehlte Hangstartgelaende als Boegen ihrer Startrichtungen, radialer
 Abstand nach Entfernung. Schleppgelaende fehlen bewusst; leere Richtungen
 bekommen keine Textmeldung. Namen stehen aussen an ihren Startbereichen.
 Weitere Teilseiten vermeiden verdeckte Namen; duenne Boegen zeigen weiterhin
@@ -68,7 +74,7 @@ stabilen IDs. Lange unveraenderte Basisnamen werden beim Import akzeptiert;
 eine veraenderte Datenbank waehrend des Exports bricht die Sicherung ab.
 Nach dem Import werden alle Gelaende einschliesslich Loeschmarken zurueckgelesen.
 Die neue Seite und die Speicherreserven sind noch nicht am Board bestaetigt.
-Das USB-Image enthaelt flat.36 einschliesslich aller bisherigen Aenderungen
+Das USB-Image enthaelt flat.37 einschliesslich aller bisherigen Aenderungen
 auf testneobeta2.
 
 ## flat.35: DHV-XC allgemein
@@ -114,7 +120,7 @@ mit **Fluggelände speichern**. Bei Ladefehlern kann erneut geladen werden.
 Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
-Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.36. Der
+Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.37. Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 

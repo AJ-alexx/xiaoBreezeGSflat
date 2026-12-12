@@ -847,7 +847,8 @@ ausgewaehlten Hangstartgelaende im Umkreis sowie Hangstart-Favoriten,
 unabhaengig von Prognose, Windgrenzen und Gelaendearten-Filtern der
 Tagesprognose. Schleppgelaende werden nicht dargestellt.
 
-Die Bodenstation steht in der Mitte. Schwarze Boegen zeigen die gespeicherten
+Die Mitte entspricht der Bodenstation, bleibt aber ohne Beschriftung.
+Schwarze Boegen zeigen die gespeicherten
 Startrichtungen; der Abstand zur Mitte entspricht der Entfernung. Die Richtung
 zeigt, **woher der Wind kommen muss**, nicht die geografische Lage des Gelaendes.
 Leere Richtungen bleiben frei, ohne zusaetzliche Meldungen.

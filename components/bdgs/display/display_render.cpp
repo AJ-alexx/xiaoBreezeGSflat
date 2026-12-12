@@ -1530,9 +1530,6 @@ static void sitesRosePage(Adafruit_GFX& g, const SitesView& view, int page) {
                261 - int(lround(r * cos(a))), BLACK);
     roseBand(g, row, scale, 3);
   }
-  g.fillRoundRect(361, 242, 78, 38, 4, BLACK);
-  smallText(g, 367, 249, "BODEN-", 1, WHITE);
-  smallText(g, 367, 262, "STATION", 1, WHITE);
   for (int slot = 0; slot < SITES_ROSE_SLOTS; ++slot) {
     const int index = sitesRoseRowIndex(view, page, slot);
     if (index < 0) continue;
@@ -1541,11 +1538,6 @@ static void sitesRosePage(Adafruit_GFX& g, const SitesView& view, int page) {
     g.drawRoundRect(x[slot], y[slot], 176, 42, 4, BLACK);
     g.fillRect(x[slot] + 1, y[slot] + 1, 37, 40, BLACK);
     smallText(g, x[slot] + 7, y[slot] + 6, siteSectorName(slot * 2), 1, WHITE);
-    const double a = slot * 45 * rad;
-    const int dx = int(lround(7 * sin(a))), dy = -int(lround(7 * cos(a)));
-    const int cx = x[slot] + 19, cy = y[slot] + 28;
-    g.drawLine(cx + dx, cy + dy, cx - dx, cy - dy, WHITE);
-    g.fillCircle(cx - dx, cy - dy, 2, WHITE);
     char name[128];
     panelText(name, sizeof(name), row.name, PanelEncoding::Fixed);
     const size_t length = strlen(name);

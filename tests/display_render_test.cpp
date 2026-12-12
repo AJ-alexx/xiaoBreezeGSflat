@@ -809,6 +809,10 @@ static void checkRoseRender(const char* examples) {
   }
   assert(rose >= 0);
   const Pixels first = image(frame);
+  assert(first[248 * 100 + 370 / 8] & (0x80 >> (370 % 8)));  // no centre box
+  for (int y = 99; y <= 112; ++y)
+    for (int x = 315; x <= 347; ++x)
+      assert(!(first[y * 100 + x / 8] & (0x80 >> (x % 8))));  // no arrow in badge
   frame.sites.rose[0].directions = 0x0001;
   assert(image(frame) != first);
   frame.sites.rose[0].directions = 0xC001;
