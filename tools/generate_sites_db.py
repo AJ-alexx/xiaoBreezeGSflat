@@ -53,6 +53,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "dhvgelaende_garmincsv_de.csv"
 OUTPUT = ROOT / "components/bdgs/display/sites_db.inc"
+ELEVATIONS = ROOT / "dhvgelaende_elevation.csv"
 
 POINTS = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO",
           "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
@@ -119,8 +120,9 @@ def escape(text):
     return text.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def convert(source=SOURCE, output=OUTPUT):
-    rows = list(csv.reader(source.open(encoding="utf-8", newline="")))
+def convert(source=SOURCE, output=OUTPUT, elevations=ELEVATIONS):
+    with source.open(encoding="utf-8", newline="") as file:
+        rows = list(csv.reader(file))
     sites, conflicts = [], []
     counts = {"rows": len(rows), "hg_only": 0, "lp": 0,
               "hangstart": 0, "schlepp": 0, "no_direction": 0, "full_circle": 0}
@@ -174,6 +176,31 @@ def convert(source=SOURCE, output=OUTPUT):
     sites.sort(key=lambda s: (s[5].encode(), s[1], s[2]))
     counts["duplicates"] = duplicates
 
+    elevation_by_id = {}
+    if elevations.exists():
+        with elevations.open(encoding="utf-8", newline="") as file:
+            reader = csv.DictReader(file)
+            if reader.fieldnames != ["id", "elevation_m"]:
+                raise SystemExit(
+                    f"{elevations}: expected CSV columns 'id,elevation_m'")
+            for number, row in enumerate(reader, 2):
+                try:
+                    identity = int(row["id"], 0)
+                    elevation = int(row["elevation_m"])
+                except (TypeError, ValueError):
+                    raise SystemExit(f"{elevations}: invalid ID or height on row {number}")
+                if not -500 <= elevation <= 9000:
+                    raise SystemExit(f"{elevations}: height out of range on row {number}")
+                if identity in elevation_by_id:
+                    raise SystemExit(f"{elevations}: duplicate site ID on row {number}")
+                elevation_by_id[identity] = elevation
+    known_ids = {site[0] for site in sites}
+    unknown_ids = set(elevation_by_id) - known_ids
+    if unknown_ids:
+        raise SystemExit(
+            f"{elevations}: {len(unknown_ids)} site IDs do not match the DHV database")
+    counts["elevated"] = len(elevation_by_id)
+
     blob = __import__("subprocess").run(
         ["git", "hash-object", str(source)], capture_output=True, text=True, cwd=ROOT)
     provenance = blob.stdout.strip() if blob.returncode == 0 else "unversioned"
@@ -191,8 +218,10 @@ def convert(source=SOURCE, output=OUTPUT):
         "const SiteRecord kSiteDb[] = {",
     ]
     for identity, lat, lon, mask, kind, name, trace in sites:
+        elevation = elevation_by_id.get(identity)
+        height_field = f", {elevation}" if elevation is not None else ""
         lines.append(f'  {{0x{identity:08X}u, {lat}, {lon}, 0x{mask:04X}u, {kind}, '
-                     f'"{escape(name)}"}},  // {trace}')
+                     f'"{escape(name)}"{height_field}}},  // {trace}')
     lines.append("};")
     output.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

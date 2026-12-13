@@ -52,6 +52,14 @@ bool dhvUrl(const char* id, int start, char* output, size_t capacity) {
   return length > 0 && size_t(length) < capacity;
 }
 
+bool dhvGeneralUrl(int start, char* output, size_t capacity) {
+  if (!dhvUrl("1", start, output, capacity)) return false;
+  char* filter = strstr(output, "&clubid=");
+  if (!filter) return false;
+  *filter = '\0';
+  return true;
+}
+
 int dhvNextStart(const DhvClub& club, const DhvBatch& batch, int requestedStart, int requests) {
   // Sorted by day: an older flight proves that the newest day is complete.
   const bool older = club.count &&

@@ -77,6 +77,7 @@ int main(int argc, char**) {
 
   flat::Snapshot snapshot;
   snapshot.config.widgets.forecast = false;
+  snapshot.config.widgets.hiddenPages = flat::HIDE_CLOUDS;  // its own switch since flat.37
   snapshot.now = now;
   snapshot.config.ogn[0].enabled = true;
   strcpy(snapshot.config.ogn[0].callsign, "FLRABC123");

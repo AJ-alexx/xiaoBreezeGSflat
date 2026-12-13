@@ -6,17 +6,43 @@
 #include <math.h>
 
 namespace flat {
-bool forecastUrl(double latitude, double longitude, char* output, size_t capacity) {
+bool forecastUrl(double latitude, double longitude, char* output, size_t capacity,
+                 int elevationM, bool siteForecast) {
   if (!isfinite(latitude) || !isfinite(longitude) || latitude < -90 || latitude > 90 ||
-      longitude < -180 || longitude > 180 || !capacity) return false;
+      longitude < -180 || longitude > 180 || !capacity ||
+      (elevationM != INT16_MIN && (elevationM < -500 || elevationM > 9000))) return false;
   int length = snprintf(output, capacity,
-      "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f"
-      "&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m"
-      ",cloud_cover_low,cloud_cover_mid,cloud_cover_high"
-      "&models=icon_d2,icon_eu&forecast_days=3&timezone=auto"
-      "&wind_speed_unit=kmh&temperature_unit=celsius&precipitation_unit=mm",
+      "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&",
       latitude, longitude);
-  return length >= 0 && static_cast<size_t>(length) < capacity;
+  if (length < 0 || static_cast<size_t>(length) >= capacity) return false;
+  if (elevationM != INT16_MIN) {
+    const int added = snprintf(output + length, capacity - size_t(length),
+                               "elevation=%d&", elevationM);
+    if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
+    length += added;
+  }
+  int added = snprintf(output + length, capacity - size_t(length),
+      "hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m"
+      ",cloud_cover_low,cloud_cover_mid,cloud_cover_high");
+  if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
+  length += added;
+  if (siteForecast) {
+    added = snprintf(output + length, capacity - size_t(length), ",surface_pressure");
+    if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
+    length += added;
+    for (int level : FORECAST_WIND_LEVELS) {
+      added = snprintf(output + length, capacity - size_t(length),
+                       ",wind_speed_%dhPa,wind_direction_%dhPa,geopotential_height_%dhPa",
+                       level, level, level);
+      if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
+      length += added;
+    }
+  }
+  added = snprintf(output + length, capacity - size_t(length),
+      "&models=icon_d2,icon_eu&forecast_days=3&timezone=auto"
+      "&wind_speed_unit=kmh&temperature_unit=celsius&precipitation_unit=mm");
+  if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
+  return true;
 }
 
 const char* forecastSource(ForecastSource source) {
@@ -45,6 +71,9 @@ static int severity(int code) {
   if (code >= 45) return 4;
   return code;
 }
+const ForecastHour& preferredForecastHour(const ForecastHour& d2, const ForecastHour& eu) {
+  return d2.valid && (d2.hasDirection || !(eu.valid && eu.hasDirection)) ? d2 : eu;
+}
 void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHour& eu,
                      int localHour) {
   ++day.expectedHours;
@@ -54,8 +83,7 @@ void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHou
   const ForecastHour& cloud = cloudCount(d2.clouds) >= cloudCount(eu.clouds) ? d2 : eu;
   for (int i = 0; i < 6; ++i)
     if (localHour == FORECAST_CLOUD_HOURS[i]) day.clouds[i] = cloud.clouds;
-  const ForecastHour& hour =
-      d2.valid && (d2.hasDirection || !(eu.valid && eu.hasDirection)) ? d2 : eu;
+  const ForecastHour& hour = preferredForecastHour(d2, eu);
   if (!hour.valid) return;
   if (!day.d2Hours && !day.euHours) day.low = day.high = hour.temperature;
   day.low = std::min(day.low, hour.temperature);
@@ -123,7 +151,11 @@ void rollForecast(Forecast& forecast, int64_t now) {
       if (!strcmp(day.date, next[i].date)) next[i] = day;
   }
   for (int i = 0; i < 3; ++i) forecast.days[i] = next[i];
-  forecast.stale = now < forecast.fetchedAt || now - forecast.fetchedAt > 10800;
+  forecast.stale = now < forecast.fetchedAt || now - forecast.fetchedAt > FORECAST_VALID_SECONDS;
+}
+void rollForecastToday(ForecastToday& today, const Forecast& forecast) {
+  if (!forecast.available || !today.date[0] || strcmp(today.date, forecast.days[0].date))
+    today = ForecastToday();
 }
 bool showForecast(int targets, int weather, uint32_t sequence) {
   return !targets && (!weather || (sequence / 3) % 2);

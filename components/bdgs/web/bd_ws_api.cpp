@@ -324,7 +324,7 @@ size_t bd_ws_status_json(char* out, size_t cap) {
     }
   }
   resp["heap"] = ESP.getFreeHeap();
-  bd_diag_read_memory(resp["memory"].to<JsonObject>());
+  bd_diag_read_memory(resp["memory"].to<JsonObject>(), true);
   resp["aprsDropped"] = bd_aprs_dropped();
   resp["heapMin"] = (uint32_t)esp_get_minimum_free_heap_size();
   resp["heapBlock"] = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
@@ -447,7 +447,7 @@ static bool changes_something(const char* cmd) {
       "save_settings", "save_wifi",         "wifi_scan",         "check_update",     "reboot",
       "repeat_reset",  "set_ota_verbose",   "set_flarm_verbose", "set_adsl_verbose", "set_password",
       "diag_claim", "save_display", "save_ntfy", "save_dhv", "save_sites", "save_site",
-      "delete_site", "import_sites_user"};
+      "delete_site", "import_sites_user", "save_backup_auth"};
   for (const char* c : kCommands) {
     if (strcmp(cmd, c) == 0) return true;
   }
@@ -678,15 +678,46 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     resp["authRequired"] = bd_auth_required();
     displayReadSettings(resp);
     dhvReadSettings(resp);
-    {
-      settings_lock();
-      const double latitude = settings.latitude, longitude = settings.longitude;
-      settings_unlock();
-      sitesReadSettings(resp, latitude, longitude, flat::validPosition(latitude, longitude));
-    }
+    sitesReadSettings(resp);
     ntfyReadSettings(resp, allowed);
     reply(fd, resp);
     bd_ws_send(fd, bd_fwupdate_channels_json());
+  }
+
+  else if (strcmp(cmd, "backup_auth") == 0) {
+    JsonDocument response;
+    response["requestId"] = doc["requestId"];
+    if (!allowed) {
+      response["error"] = "Sicherung: Zugriff gesperrt.";
+    } else {
+      char salt[33], hash[65];
+      bd_auth_backup(salt, hash);
+      response["type"] = "backup_auth";
+      response["salt"] = salt;
+      response["hash"] = hash;
+    }
+    reply(fd, response);
+  }
+
+  else if (strcmp(cmd, "save_backup_auth") == 0) {
+    char session[BD_AUTH_TOKEN_LEN + 1];
+    bool unchanged = false;
+    if (!bd_auth_restore(doc["salt"] | "", doc["hash"] | "", session, &unchanged)) {
+      save_result(fd, doc, false, "Zugriffspasswort ungueltig oder Speicherung fehlgeschlagen.");
+    } else {
+      JsonDocument response;
+      response["type"] = "save_result";
+      response["cmd"] = cmd;
+      response["requestId"] = doc["requestId"];
+      response["ok"] = true;
+      response["required"] = bd_auth_required();
+      response["unchanged"] = unchanged;
+      if (session[0]) {
+        response["token"] = session;
+        response["expiresIn"] = BD_AUTH_SESSION_S;
+      }
+      reply(fd, response);
+    }
   }
 
   else if (strcmp(cmd, "save_ntfy") == 0) {
@@ -770,13 +801,21 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
       displaySitesChanged();
       response["type"] = "sites_config";
       response["msg"] = "Fluggelaende-Einstellungen gespeichert";
-      settings_lock();
-      const double latitude = settings.latitude, longitude = settings.longitude;
-      settings_unlock();
-      sitesReadSettings(response, latitude, longitude, flat::validPosition(latitude, longitude));
+      sitesReadSettings(response);
     }
     reply(fd, response);
     save_result(fd, doc, saved, saved ? nullptr : error);
+  }
+
+  else if (strcmp(cmd, "sites_selected") == 0) {
+    JsonDocument response;
+    response["type"] = "sites_selected";
+    settings_lock();
+    const double latitude = settings.latitude, longitude = settings.longitude;
+    settings_unlock();
+    sitesSelected(doc.as<JsonVariantConst>(), response, latitude, longitude,
+                  flat::validPosition(latitude, longitude));
+    reply(fd, response);
   }
 
   // Read-only: database sites around the station for the checkbox list.

@@ -1,6 +1,7 @@
 #include "forecast.h"
 #include "forecast_json.h"
 #include "display_gs.h"
+#include "sites.h"
 #include "bd_state.h"
 #include "bd_net.h"
 #include "bd_web.h"
@@ -25,16 +26,28 @@ flat::Forecast cache;
 double cacheLat = 1000, cacheLon = 1000;
 constexpr size_t MAX_BODY = flat::FORECAST_BODY_LIMIT;
 
-bool download(double lat, double lon, flat::Forecast& result, char* error, size_t errorSize) {
+bool deferForecast(char* error, size_t size) {
+  if (displayTrackingActive() || otaUploadInProgress || ota_gs_busy() ||
+      heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < 64 * 1024) {
+    snprintf(error, size, "Wetterabruf wartet: Tracking / RAM / Update hat Vorrang");
+    return true;
+  }
+  return false;
+}
+
+bool download(double lat, double lon, flat::Forecast& result, char* error, size_t errorSize,
+              bool& deferred, bool& throttled, int elevationM = INT16_MIN,
+              bool siteForecast = false) {
+  if (deferForecast(error, errorSize)) { deferred = true; return false; }
   char url[flat::FORECAST_URL_CAPACITY];
-  if (!flat::forecastUrl(lat, lon, url, sizeof(url))) {
+  if (!flat::forecastUrl(lat, lon, url, sizeof(url), elevationM, siteForecast)) {
     snprintf(error, errorSize, "Wetter: Stationskoordinaten oder Anfrage ungueltig");
     return false;
   }
   esp_http_client_config_t config = {};
   config.url = url;
   config.crt_bundle_attach = esp_crt_bundle_attach;
-  config.timeout_ms = 12000;
+  config.timeout_ms = 5000;
   config.buffer_size = 1024;
   config.buffer_size_tx = flat::FORECAST_URL_CAPACITY+512;
   config.disable_auto_redirect = true;
@@ -45,35 +58,44 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
   }
   char* body = static_cast<char*>(
       heap_caps_malloc(MAX_BODY + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  if (!body) {
-    ESP_LOGW("forecast", "No PSRAM buffer available; using bounded internal RAM buffer");
-    body = static_cast<char*>(heap_caps_malloc(MAX_BODY + 1, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-  }
   bool ok = false;
   const int64_t started = esp_timer_get_time();
   esp_err_t status = body ? esp_http_client_open(client, 0) : ESP_ERR_NO_MEM;
+  bd_net_receive_tick();
+  if (status == ESP_OK && deferForecast(error, errorSize)) {
+    deferred = true;
+    status = ESP_FAIL;
+  }
   if (status == ESP_OK) {
     const int64_t length = esp_http_client_fetch_headers(client);
+    bd_net_receive_tick();
     const int http = esp_http_client_get_status_code(client);
-    if (http == 200 && length <= static_cast<int64_t>(MAX_BODY) && length >= 0) {
+    if (deferForecast(error, errorSize)) {
+      deferred = true;
+    } else if (http == 200 && length <= static_cast<int64_t>(MAX_BODY) && length >= 0) {
       size_t used = 0;
       int count = 0;
       do {
-        count = esp_http_client_read(client, body + used, MAX_BODY - used);
+        const size_t room = MAX_BODY - used;
+        count = esp_http_client_read(client, body + used, room > 1024 ? 1024 : room);
+        bd_net_receive_tick();
         if (count > 0) used += count;
+        if (deferForecast(error, errorSize)) { deferred = true; break; }
       } while (count > 0 && used < MAX_BODY && esp_timer_get_time()-started < 30000000);
-      if (count >= 0 && used <= MAX_BODY && esp_timer_get_time()-started < 30000000 &&
+      if (!deferred && count >= 0 && used <= MAX_BODY && esp_timer_get_time()-started < 30000000 &&
           esp_http_client_is_complete_data_received(client)) {
         body[used] = '\0';
-        ok = flat::parseForecast(body, used, time(nullptr), result, error, errorSize);
-      } else {
+        ok = flat::parseForecast(body, used, time(nullptr), result, error, errorSize,
+                                 elevationM, siteForecast);
+      } else if (!deferred) {
         snprintf(error, errorSize, "Wetterantwort unvollstaendig oder zu gross");
       }
-    } else {
+    } else if (!deferred) {
+      if (http == 429) throttled = true;
       snprintf(error, errorSize, "Wetterdienst: HTTP %d, Laenge %lld", http,
                static_cast<long long>(length));
     }
-  } else {
+  } else if (!deferred) {
     snprintf(error, errorSize, "Wetterverbindung: %s", esp_err_to_name(status));
   }
   esp_http_client_close(client);
@@ -87,6 +109,10 @@ void runForecast(void*) {
   uint32_t interval = 0;
   double requestedLat = 1000, requestedLon = 1000;
   bool wasOnline = false;
+  uint32_t lastSiteAttempt = 0;
+  uint32_t sitePollInterval = 3000;
+  uint32_t rateLimitAt = 0;
+  bool rateLimited = false;
   for (;;) {
     settings_lock();
     const double lat = settings.latitude, lon = settings.longitude;
@@ -96,7 +122,8 @@ void runForecast(void*) {
     const bool enabled = displayIsEnabled();
     const bool changed = lat != requestedLat || lon != requestedLon;
     const uint32_t now = millis();
-    if (enabled && ready && online &&
+    if (rateLimited && now - rateLimitAt >= 3600000) rateLimited = false;
+    if (!rateLimited && enabled && ready && online &&
         (changed || !wasOnline || now - lastAttempt >= interval)) {
       requestedLat = lat;
       requestedLon = lon;
@@ -110,12 +137,9 @@ void runForecast(void*) {
       flat::Forecast next;
       char error[112] = {};
       bool ok = false;
+      bool deferred = false, throttled = false;
       const bool ran = bd_net_run([&]() {
-        if (ota_gs_busy()) {
-          snprintf(error, sizeof(error), "Wetterabruf wartet auf Sensor-Update");
-          return;
-        }
-        ok = download(lat, lon, next, error, sizeof(error));
+        ok = download(lat, lon, next, error, sizeof(error), deferred, throttled);
       });
       if (!ran) snprintf(error, sizeof(error), "Wetterabruf: Netzwerk beschaeftigt");
       settings_lock();
@@ -128,9 +152,32 @@ void runForecast(void*) {
         else snprintf(cache.error, sizeof(cache.error), "%s", error);
       }
       xSemaphoreGive(mutex);
-      interval = ok ? 3600000 : 300000;
+      if (throttled) { rateLimited = true; rateLimitAt = millis(); }
+      interval = ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 15000 : 300000;
       if (ok) ESP_LOGI("forecast", "Updated ICON weather/clouds at %.6f, %.6f", lat, lon);
       else ESP_LOGE("forecast", "%s", error);
+    }
+    if (!rateLimited && enabled && ready && online && now - lastSiteAttempt >= sitePollInterval) {
+      lastSiteAttempt = now;
+      char error[112] = {};
+      if (!deferForecast(error, sizeof(error))) {
+        SiteForecastRequest request;
+        if (sitesNextForecast(lat, lon, true, now, request)) {
+          sitePollInterval = 3000;
+          flat::Forecast next;
+          bool ok = false, deferred = false, throttled = false;
+          const bool ran = bd_net_run([&]() {
+            ok = download(request.latE6 / 1e6, request.lonE6 / 1e6, next,
+                          error, sizeof(error), deferred, throttled, request.elevationM, true);
+          });
+          if (!ran) snprintf(error, sizeof(error), "Gelaendewetter: Netzwerk beschaeftigt");
+          if (throttled) { rateLimited = true; rateLimitAt = millis(); }
+          sitesFinishForecast(request, ok ? &next : nullptr,
+                              ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 15000 : 300000);
+          if (!ok) ESP_LOGW("forecast", "Gelaende %lu: %s",
+                            static_cast<unsigned long>(request.id), error);
+        } else sitePollInterval = 30000;
+      } else sitePollInterval = 15000;
     }
     wasOnline = online && enabled;
     vTaskDelay(pdMS_TO_TICKS(1000));

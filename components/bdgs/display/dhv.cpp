@@ -44,10 +44,31 @@ struct Slot {
 struct DhvState {
   flat::DhvConfig config;
   Slot slots[flat::DHV_CLUBS];
+  Slot general;
   int next = 0;
 };
 DhvState* state = nullptr;
 SemaphoreHandle_t mutex = nullptr;
+constexpr const char* kDhvStatusKeys[flat::DHV_CLUBS] = {"dhvStatus1", "dhvStatus2"};
+constexpr const char* kDhvClubKeys[flat::DHV_CLUBS] = {"dhvClub1", "dhvClub2"};
+constexpr const char* kDhvLabelKeys[flat::DHV_CLUBS] = {"dhvLabel1", "dhvLabel2"};
+// Conservative headroom for tracking and network allocations; this is a
+// start/continue gate, not a reservation against allocations by other tasks.
+constexpr size_t GENERAL_INTERNAL_FLOOR = 64 * 1024;
+
+bool generalMustWait(char* error, size_t size) {
+  if (displayTrackingActive()) {
+    snprintf(error, size, "DHV-XC wartet: Tracking / RAM hat Vorrang");
+    return true;
+  }
+  const size_t freeInternal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (freeInternal < GENERAL_INTERNAL_FLOOR) {
+    snprintf(error, size, "DHV-XC wartet: interner RAM %u / %u Bytes",
+             unsigned(freeInternal), unsigned(GENERAL_INTERNAL_FLOOR));
+    return true;
+  }
+  return false;
+}
 
 void* psram(size_t size) {
   return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -93,7 +114,12 @@ const char* statusMeaning(int http) {
       http >= 500 ? "Serverfehler" : "unerwartete Antwort";
 }
 
-bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, size_t size) {
+bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, size_t size,
+              bool general, bool& deferred) {
+  if (general && generalMustWait(error, size)) {
+    deferred = true;
+    return false;
+  }
   esp_http_client_config_t options = {};
   options.url = url;
   options.user_agent = "xiaoBreezeGSflat/" CONFIG_APP_PROJECT_VER
@@ -114,6 +140,12 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
   int http = 0, redirects = 0;
   int64_t length = -1;
   for (;; ++redirects) {
+    if (general && generalMustWait(error, size)) {
+      deferred = true;
+      esp_http_client_close(client);
+      esp_http_client_cleanup(client);
+      return false;
+    }
     step = Connect;
     result = esp_http_client_open(client, 0);
     if (result != ESP_OK) break;
@@ -123,6 +155,12 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
     do {
       length = esp_http_client_fetch_headers(client);
       bd_net_receive_tick();
+      if (general && generalMustWait(error, size)) {
+        deferred = true;
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        return false;
+      }
     } while (length == -ESP_ERR_HTTP_EAGAIN && esp_timer_get_time()-began < deadline);
     if (length < 0) break;  // no status line: the status code is not valid
     step = Answer;
@@ -172,6 +210,12 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
       int count = 0;
       bool tooLarge = false;
       do {
+        if (general && generalMustWait(error, size)) {
+          deferred = true;
+          failure = "Tracking / RAM hat Vorrang";
+          count = -1;
+          break;
+        }
         if (otaUploadInProgress || ota_gs_busy()) {
           failure = "wartet auf OTA-Ende";
           count = -1;
@@ -212,6 +256,8 @@ struct NetRequest {
   bool fetched;
   char* error;
   size_t errorSize;
+  bool general;
+  bool deferred;
 };
 
 // Runs in the net task, which owns the stack for TLS.
@@ -220,7 +266,7 @@ void dhvNetRequest(void* context) {
   if (ota_gs_busy() || otaUploadInProgress)
     snprintf(request.error, request.errorSize, "DHV-XC wartet auf OTA-Ende");
   else request.fetched = download(request.url, request.body, request.length,
-                                  request.error, request.errorSize);
+                                  request.error, request.errorSize, request.general, request.deferred);
 }
 
 struct Usage {
@@ -230,7 +276,7 @@ struct Usage {
 
 // One complete list for one club, or nothing: never a partly loaded flying day.
 bool refresh(const char* id, flat::DhvClub& list, bool& busy, Usage& usage, char* error,
-             size_t size) {
+             size_t size, bool general = false) {
   const int64_t began = esp_timer_get_time();
   int start = 0;
   for (int requests = 1; start >= 0; ++requests) {
@@ -239,22 +285,24 @@ bool refresh(const char* id, flat::DhvClub& list, bool& busy, Usage& usage, char
       return false;
     }
     char url[flat::DHV_URL_CAPACITY];
-    if (!flat::dhvUrl(id, start, url, sizeof(url))) {
+    if (!(general ? flat::dhvGeneralUrl(start, url, sizeof(url))
+                  : flat::dhvUrl(id, start, url, sizeof(url)))) {
       snprintf(error, size, "DHV-XC: Anfrage ungueltig");
       return false;
     }
-    NetRequest request = {url, nullptr, 0, false, error, size};
+    NetRequest request = {url, nullptr, 0, false, error, size, general, false};
     // Waits at most 250 ms for the net task; once started, until it has finished.
     if (!bd_net_call(dhvNetRequest, &request, 250)) {
       busy = true;
       snprintf(error, size, "DHV-XC: Netzwerk beschaeftigt, neuer Versuch folgt");
     }
+    if (request.deferred) busy = true;
     usage.requests = requests;
     usage.largestAnswer = std::max(usage.largestAnswer, request.length);
     flat::DhvBatch batch;
     const bool parsed = request.fetched &&
         flat::dhvParse(reinterpret_cast<const char*>(request.body), request.length, list, batch,
-                       error, size);
+                       error, size, general);
     free(request.body);
     if (!parsed) return false;
     start = flat::dhvNextStart(list, batch, start, requests);
@@ -268,6 +316,7 @@ bool refresh(const char* id, flat::DhvClub& list, bool& busy, Usage& usage, char
     if (start >= 0) vTaskDelay(pdMS_TO_TICKS(1000));
   }
   flat::dhvFinish(list);
+  if (general) list.shown = std::min<uint16_t>(list.latest, flat::DHV_PAGE_FLIGHTS);
   return true;
 }
 
@@ -325,31 +374,46 @@ void dhvBegin(bool resetSettings) {
   }
   storage.end();
   state = created;
-  ESP_LOGI("dhv", "DHV-XC: %u bytes in PSRAM for settings and both flight lists (no internal fallback)",
+  ESP_LOGI("dhv", "DHV-XC: %u bytes in PSRAM for settings and flight lists (no internal fallback)",
            unsigned(sizeof(DhvState)));
 }
 
-void dhvTick() {
+static void dhvTickList(bool general) {
   if (!state || !wifiConnected || time(nullptr) <= 1700000000 || otaUploadInProgress ||
       ota_gs_busy() || !displayIsEnabled()) return;
   xSemaphoreTake(mutex, portMAX_DELAY);
   const uint32_t now = millis();
   int index = -1;
-  for (int offset = 0; offset < flat::DHV_CLUBS && index < 0; ++offset) {
+  for (int offset = 0; !general && offset < flat::DHV_CLUBS && index < 0; ++offset) {
     const int i = (state->next+offset) % flat::DHV_CLUBS;
     const auto& slot = state->slots[i];
     if (state->config.clubs[i].id[0] &&
         (!slot.attempted || now-slot.attemptedMs >= slot.retryMs)) index = i;
   }
+  if (general) {
+    const Slot& slot = state->general;
+    if (!slot.attempted || now-slot.attemptedMs >= slot.retryMs) index = flat::DHV_GENERAL;
+  }
   if (index < 0) { xSemaphoreGive(mutex); return; }
-  Slot& slot = state->slots[index];
+  Slot& slot = general ? state->general : state->slots[index];
   slot.loading = slot.attempted = true;
   slot.attemptedMs = now;
   char id[flat::DHV_ID_CAPACITY];
-  memcpy(id, state->config.clubs[index].id, sizeof(id));
+  if (general) id[0] = '\0';
+  else memcpy(id, state->config.clubs[index].id, sizeof(id));
   const uint32_t generation = slot.generation;
-  state->next = (index+1) % flat::DHV_CLUBS;
+  if (!general) state->next = (index+1) % flat::DHV_CLUBS;
   xSemaphoreGive(mutex);
+
+  char deferReason[96] = {};
+  if (general && generalMustWait(deferReason, sizeof(deferReason))) {
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    slot.loading = false;
+    slot.retryMs = flat::DHV_BUSY_MS;
+    snprintf(slot.error, sizeof(slot.error), "%s", deferReason);
+    xSemaphoreGive(mutex);
+    return;
+  }
 
   char error[96] = {};
   bool ok = false, busy = false;
@@ -363,7 +427,7 @@ void dhvTick() {
   void* memory = psram(sizeof(flat::DhvClub));
   flat::DhvClub* list = memory ? new(memory) flat::DhvClub() : nullptr;
   if (!list) snprintf(error, sizeof(error), "Kein PSRAM fuer DHV-XC-Flugliste");
-  else ok = refresh(id, *list, busy, usage, error, sizeof(error));
+  else ok = refresh(id, *list, busy, usage, error, sizeof(error), general);
 
   xSemaphoreTake(mutex, portMAX_DELAY);
   // A club changed meanwhile owns this slot now; its own refresh follows.
@@ -375,7 +439,7 @@ void dhvTick() {
       slot.loaded = true;
       slot.fetched = time(nullptr);
       slot.error[0] = '\0';
-    } else if (!busy || !slot.loaded) {
+    } else if (!busy || !slot.loaded || general) {
       // A busy network is retried within seconds: no warning on a page that has its list.
       snprintf(slot.error, sizeof(slot.error), "%s", error);
     }
@@ -385,12 +449,15 @@ void dhvTick() {
   if (busy) return;
   ESP_LOGI("dhv", "Club %s: %s; %d request(s), largest answer %u bytes. Internal heap free %u -> %u, "
            "lowest since boot %u -> %u, largest block %u. PSRAM lowest since boot %u -> %u.",
-           id, ok ? "list updated" : error, usage.requests, unsigned(usage.largestAnswer),
+           general ? "general" : id, ok ? "list updated" : error, usage.requests, unsigned(usage.largestAnswer),
            freeBefore, unsigned(heap_caps_get_free_size(internal)), lowBefore,
            unsigned(heap_caps_get_minimum_free_size(internal)),
            unsigned(heap_caps_get_largest_free_block(internal)), psramBefore,
            unsigned(heap_caps_get_minimum_free_size(external)));
 }
+
+void dhvTick() { dhvTickList(false); }
+void dhvGeneralTick() { dhvTickList(true); }
 
 void dhvRead(flat::DhvView& view) {
   if (!state) { view = flat::DhvView(); return; }
@@ -402,6 +469,8 @@ void dhvRead(flat::DhvView& view) {
         uint8_t(flat::dhvPages(slot.loaded ? slot.list.shown : 0)) : 0;
     view.clubs[i] = flat::DhvClubView();
   }
+  view.pages[flat::DHV_GENERAL] = 1;
+  view.clubs[flat::DHV_GENERAL] = flat::DhvClubView();
   xSemaphoreGive(mutex);
 }
 
@@ -422,6 +491,14 @@ bool dhvLock(flat::Snapshot& snapshot) {
     view.error = slot.error[0] ? slot.error : !wifiConnected ? "Keine Internetverbindung" :
         time(nullptr) <= 1700000000 ? "Warte auf NTP-Uhrzeit" : "";
   }
+  const auto& slot = state->general;
+  auto& general = snapshot.dhv.clubs[flat::DHV_GENERAL];
+  general.label = "DHV-XC allgemein";
+  general.data = slot.loaded ? &slot.list : nullptr;
+  general.loading = slot.loading;
+  general.fetched = slot.fetched;
+  general.error = slot.error[0] ? slot.error : !wifiConnected ? "Keine Internetverbindung" :
+      time(nullptr) <= 1700000000 ? "Warte auf NTP-Uhrzeit" : "";
   return true;
 }
 
@@ -431,10 +508,9 @@ void dhvReadStatus(JsonDocument& response) {
   if (!state) { response["dhvStatus1"] = "DHV-XC nicht verfuegbar (PSRAM / NVS)"; return; }
   xSemaphoreTake(mutex, portMAX_DELAY);
   for (int i = 0; i < flat::DHV_CLUBS; ++i) {
-    char key[16], text[288];
-    snprintf(key, sizeof(key), "dhvStatus%d", i+1);
+    char text[288];
     describe(i, text, sizeof(text));
-    response[key] = text;
+    response[kDhvStatusKeys[i]] = text;
   }
   xSemaphoreGive(mutex);
 }
@@ -445,11 +521,8 @@ void dhvReadSettings(JsonDocument& response) {
   if (!state) return;
   xSemaphoreTake(mutex, portMAX_DELAY);
   for (int i = 0; i < flat::DHV_CLUBS; ++i) {
-    char key[16];
-    snprintf(key, sizeof(key), "dhvClub%d", i+1);
-    response[key] = state->config.clubs[i].id;
-    snprintf(key, sizeof(key), "dhvLabel%d", i+1);
-    response[key] = state->config.clubs[i].label;
+    response[kDhvClubKeys[i]] = state->config.clubs[i].id;
+    response[kDhvLabelKeys[i]] = state->config.clubs[i].label;
   }
   xSemaphoreGive(mutex);
 }
@@ -462,11 +535,8 @@ bool dhvSaveSettings(JsonVariantConst request, char* error, size_t errorSize) {
   if (!state) return fail("DHV-XC nicht verfuegbar (PSRAM / NVS).");
   flat::DhvConfig next;
   for (int i = 0; i < flat::DHV_CLUBS; ++i) {
-    char key[16];
-    snprintf(key, sizeof(key), "dhvClub%d", i+1);
-    const JsonVariantConst id = request[static_cast<const char*>(key)];
-    snprintf(key, sizeof(key), "dhvLabel%d", i+1);
-    const JsonVariantConst label = request[static_cast<const char*>(key)];
+    const JsonVariantConst id = request[kDhvClubKeys[i]];
+    const JsonVariantConst label = request[kDhvLabelKeys[i]];
     if (!id.is<const char*>() || !label.is<const char*>())
       return fail("DHV-XC: bitte beide Vereine uebertragen (leere Felder sind erlaubt).");
     auto& club = next.clubs[i];

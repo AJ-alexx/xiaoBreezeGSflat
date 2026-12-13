@@ -12,7 +12,7 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.28-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.41-testneobeta2** setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -34,15 +34,230 @@ Werbeschalter von flat.25, das Karten-Vorladen und das 525-ms-Klickfenster
 von flat.26 sowie die Fluggelaende-Datenbank, die Seite
 **Windprognose & Fluggelände** und das Startbild von flat.27 und der
 Gelaende-Editor samt neuem Seitenlayout und vollstaendiger
-Konfigurationssicherung von flat.28
+Konfigurationssicherung von flat.28 sowie die einzige feste
+Dreitagesseite, die neuen Startbilder und das direkt erreichbare
+Gelaende-Loeschen von flat.29
 sind am Board noch nicht gesehen; Heap und Dauerbetrieb sind nicht gemessen.
 Die Hardware ist nicht mit dieser Buildumgebung verbunden.
 `main`, `neobeta`, `newbeta` und `testneobeta` bleiben unveraendert.
-Die folgenden Aenderungen liegen ausschliesslich auf **testneobeta2**.
+Die neuen Aenderungen liegen auf **testneobeta2**.
 Software-Build und Tests ersetzen keinen Versuch am eigenen Board.
 Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
+
+## flat.41: Neues DHV-XC-Bild
+
+Die DHV-XC-Bildseite zeigt das freigegebene helle Motiv mit Streckenfliegern.
+Fuer das schwarzweisse E-Paper wurde es auf 800 x 480 Pixel umgewandelt.
+Im WLAN-Menue unter **Display / Werbung und Bildseiten** lassen sich die
+Bildseiten vor Gelaendewetter und DHV-XC getrennt ein- und ausschalten.
+
+## flat.40: Eigene Bildseiten
+
+Vor der Gelaende-Wettervorhersage und vor DHV-XC steht jeweils eine eigene
+Bildseite. Sie laeuft im eingestellten Seitenintervall und ist per Taste
+erreichbar. Die Gelaende-Bildwahl anhand der heutigen Treffer bleibt erhalten;
+das Bild ist keine Flugfreigabe. Die Bilddaten liegen im Flash und werden in
+den vorhandenen Displaypuffer kopiert.
+
+## flat.39: Ortsprognosen bleiben erhalten, Programmdurchsicht
+
+**Neuladen der Gelaendeprognosen.** Jedes beobachtete Gelaende wird drei
+Stunden nach seinem letzten Abruf erneut geladen; Fehler werden je Gelaende
+einzeln nach fuenf Minuten wiederholt. Die zuletzt erfolgreich geladene
+Ortsprognose eines Gelaendes bleibt erhalten, wird weiter angezeigt und
+weiter mit Windgrenzen und Startrichtung ausgewertet, bis eine neuere
+Ortsprognose erfolgreich geladen ist. Fehlgeschlagene, leere oder ungueltige
+Abrufe und das blosse Aelterwerden loeschen sie nicht und ersetzen sie nicht
+durch die Stationsprognose (bis flat.38 fielen Gelaende nach drei Stunden auf
+den Stationsersatz zurueck oder aus der Anzeige).
+
+- **`*` direkt hinter dem Gelaendenamen: Der Wetterbericht dieses Gelaendes
+  ist nicht aktuell** (aelter als drei Stunden). Hinweis, kein Ausschluss.
+  Aeltere Prognosen koennen von den tatsaechlichen Bedingungen abweichen.
+- **Zwei kleine hochgestellte Sternchen `**` hinter dem Namen:** Fuer dieses Gelaende
+  wurde noch nie eine nutzbare eigene Prognose geladen; es gilt der hoechstens
+  drei Stunden alte Wetterbericht der Bodenstation. Eigene aeltere Daten haben
+  immer Vorrang vor diesem Ersatz.
+- Der Seitenkopf nennt die Zahl nicht aktueller Gelaende; die Legende steht
+  unauffaellig in der Unterzeile. Auf der Windrose heissen Favoriten jetzt
+  **Fav** statt `*`, damit der Stern eindeutig bleibt. (Auf der DHV-XC-Seite
+  bleibt die Fussnote `XC-Schnitt*` unveraendert; sie steht nicht bei Namen.)
+- Die Statuszeile unter **Fluggelände** im WLAN-Menue zaehlt geladene, nicht
+  aktuelle und zuletzt ergebnislose Ortsprognosen.
+
+**Tatsaechliche Grenzen:** Ortsprognosen liegen nur im PSRAM. Sie ueberdauern
+**keinen** Neustart, Stromausfall, Tiefschlaf oder Firmwarewechsel und werden
+danach neu geladen; bis dahin gilt der Stationsersatz. Sie werden verworfen,
+wenn ein Gelaende abgewaehlt wird, aus dem Umkreis faellt oder seine
+Koordinaten geaendert werden. Tage, die eine sehr alte Prognose nicht mehr
+enthaelt, bleiben leer. Bei Tracking, OTA, HTTP 429 oder weniger als 64 KiB
+freiem internem RAM ruhen die Abrufe wie bisher; dann altern die Daten.
+Rund um die Drei-Stunden-Grenze kann ein Gelaende fuer die Dauer seines
+Abrufs kurz den Stern tragen. Keine Flugfreigabe, keine Gewaehr.
+
+**RAM-Anzeige unter Settings.** Messung, Status-JSON und Webanzeige wurden
+durchgehend verfolgt: `Internal RAM` und `PSRAM` stammen aus getrennten
+Heap-Abfragen (`MALLOC_CAP_INTERNAL` bzw. `MALLOC_CAP_SPIRAM`), werden in Bytes
+uebertragen, alle zwei Sekunden mit dem Status erneuert und in Einheiten von
+1024 Bytes als `kB` angezeigt. Behoben: Wurde kein PSRAM gefunden, stand dort
+`0 kB free`, was wie ein erschoepfter Speicher aussah; jetzt uebertraegt die
+Firmware zusaetzlich die Heap-Groesse und die Seite zeigt `not available`.
+Die Zeilen `Free memory` und `Largest free block` heissen jetzt
+`... (all heaps)`, weil sie auf diesem Board das PSRAM mitzaehlen und deshalb
+nichts ueber den knappen internen RAM aussagen. Belegt ist das nur durch
+Code und Hosttest mit Platzhalterwerten; echte Messwerte eines Boards liegen
+nicht vor.
+
+**Durchsicht.** Geprueft wurden Displaytask und Snapshot-Weitergabe, alle
+Seitenarten und die Seitenwahl (automatisch und per Taster; 1536
+Schalterkombinationen ohne Empfang rechnerisch durchgespielt, ohne Befund),
+Wetter-, Gelaende-, Widget-, Karten- und DHV-Abrufe samt Sperren und
+Pufferlebensdauer sowie die Uebergabe an die Netzwerk-Task. Mit aktivem
+AddressSanitizer/UBSan liefen nur die Hosttests fuer Displaymodell und
+Rendering, und zwar am Stand flat.38 vor den Aenderungen dieser Version, ohne
+Befund. Die Tests fuer Gelaende, Wetter, Karten, DHV und ntfy wurden dabei
+ohne Sanitizer ausgefuehrt; der geaenderte flat.39-Code ist nicht mit
+Sanitizer geprueft. (Korrektur: Eine fruehere Fassung dieses Absatzes und die
+Commit-Nachricht von `b107a7f` nannten faelschlich alle sieben Testgruppen.)
+Behoben wurden ausserdem
+zwei seit flat.37 fehlschlagende, veraltete Tests (OGN-Seitenwahl,
+Display-Webformular) und eine Neuberechnung der Gelaendeansicht bei jedem
+Snapshot, die mit angezeigten aelteren Prognosen entstanden waere.
+Nicht tief geprueft: Funkprotokolle, Sensor-OTA, APRS, Web-Authentifizierung,
+Energieverwaltung und der E-Paper-Treiber. Unveraendert und nur benannt: Jede
+Ortsprognose ist ein vollstaendiger Dreitagesabruf (bei 144 Gelaenden viele
+HTTPS-Abrufe je Zyklus), und waehrend Tracking ruhen alle Wetterabrufe.
+Kein Hardwaretest; die Heap-Pruefung ist fuer dieses PSRAM-Board weiterhin
+nicht kalibriert, Heap-Sicherheit und Dauerbetrieb sind nicht verifiziert.
+
+## flat.38: Eine Windrose fuer alle Startbereiche
+
+Eine Seite zeigt alle Richtungsboegen und bis zu 36 lesbare Gelaendenamen mit
+Startbereich direkt dahinter, ohne schwarzen Richtungskasten. Die naechsten
+Namen haben Vorrang; nicht untergebrachte Namen werden gezaehlt. Linien
+beginnen mittig am laengsten zusammenhaengenden Startbereich. Die wirklichen
+Entfernungen und der feste Aussenring fuer ferne Favoriten bleiben erhalten.
+Fehlt die lokale Gelaendeprognose, dient eine aktuelle Stationsprognose als
+Ersatz; betroffene Namen tragen `S` und der Seitenkopf erklaert den Ersatz
+(Kennzeichnung und Vorrang seit flat.39 geaendert, siehe oben).
+Stationswind kann erheblich von den Bedingungen am Gelaende abweichen.
+
+## flat.37: Vereinfachte Windrose
+
+Die Hangstart-Windrose zeigt keine Richtungspfeile bei den Gelaendenamen und
+keine Bodenstationsbeschriftung in der Mitte. Richtung und Abstand bleiben
+durch Boegen und Entfernung angegeben. Im WLAN-Bereich **Display** stehen die
+Schalter fuer Wetterbericht, Wolkenschichten, Windrose und Uhr uebersichtlich
+beisammen. Wolken und Wetterbericht lassen sich getrennt schalten; die
+Windrose benoetigt zusaetzlich die aktivierte Fluggelände-Seite.
+
+## flat.36: Hangstart-Windrose und vollstaendige Gelaendesicherung
+
+Die zusaetzliche Displayseite folgt der Tagesprognose: Stationsposition als
+Mittelpunkt, ausgewaehlte Hangstartgelaende als Boegen ihrer Startrichtungen, radialer
+Abstand nach Entfernung. Schleppgelaende fehlen bewusst; leere Richtungen
+bekommen keine Textmeldung. Namen stehen aussen an ihren Startbereichen.
+Alle Boegen bleiben sichtbar, auch wenn nicht alle Namen auf die Seite passen.
+Keine neuen Netzwerkabrufe oder Tasks; die zusaetzlichen Snapshot-Daten liegen
+wie bisher im PSRAM.
+Zusaetzliche Hangstart-Favoriten ausserhalb des Umkreises liegen am aeusseren
+Ring, mit ihrer wirklichen Entfernung beim Namen; die Skala bleibt fest.
+
+Die Tagesprognose besitzt getrennte Haken fuer Hangstart- und Schleppgelaende,
+standardmaessig beide aktiv. Die Windrose bleibt von diesem Filter unabhaengig.
+Die lokalen Wetterprognosen und der Umkreis bis 300 km bleiben erhalten.
+Gespeicherte Gelaendeeinstellungen im bisherigen NVS-Format werden beim Start
+mit beiden Gelaendearten aktiv uebernommen, ohne IDs oder Radius zu veraendern.
+Die Systemsicherung exportiert bearbeitete, eigene und geloeschte Gelaende mit
+stabilen IDs. Lange unveraenderte Basisnamen werden beim Import akzeptiert;
+eine veraenderte Datenbank waehrend des Exports bricht die Sicherung ab.
+Nach dem Import werden alle Gelaende einschliesslich Loeschmarken zurueckgelesen.
+Die neue Seite und die Speicherreserven sind noch nicht am Board bestaetigt.
+Das USB-Image enthaelt flat.41 einschliesslich aller bisherigen Aenderungen
+auf testneobeta2.
+
+## flat.35: DHV-XC allgemein
+
+Die Gelaendeseite ruft eine eigene Prognose pro beobachtetem Ort ab,
+zeigt lokale Wind-/Boeenwerte und wechselt bei Ueberlauf zu Tages- und
+Fortsetzungsseiten. Wetterabrufe werden bei Tracking, OTA oder weniger als
+64 KiB freiem internem RAM zurueckgestellt; grosse Wetterpuffer liegen im
+PSRAM. Diese Schwelle reserviert keinen RAM und ersetzt keine Messung am Board.
+Wetterdaten werden regulaer alle drei Stunden erneuert.
+Seit flat.39 bleiben aeltere Ortsprognosen markiert in Gebrauch (siehe oben).
+
+Eine zusätzliche DHV-XC-Seite zeigt höchstens sechs Flüge des letzten
+Flugtages, nach XC-Punkten sortiert und ohne Vereinsfilter. Freie Zeilen werden
+nicht mit älteren Tagen aufgefüllt. Der Flugtag und Abruffehler werden angezeigt.
+Der neue Abruf wartet bei aktiven Trackingzielen oder weniger als 64 KiB freiem
+internem RAM;
+bei neuem Verkehr während des Abrufs wird dieser an Prüfpunkten abgebrochen.
+Ein älterer Stand bleibt mit Warnung sichtbar. Die bestehenden Vereinsabrufe
+bleiben unverändert. Eine vollständige RAM-Garantie ist das nicht.
+Der allgemeine Abruf muss am Gerät gegen den echten Dienst geprüft werden.
+
+## flat.34: DHV-Testkompilierung
+
+Feste DHV-Einstellungsschlüssel vermeiden die GCC-Warnung beim Kompilieren
+der Hosttests. Das OGN-Prüfskript bindet die benötigten Geländemodelle ein.
+Das damalige USB-Image enthielt flat.34.
+
+## flat.33: vollständigere Sicherung und Wiederherstellung
+
+Die Konfigurationssicherung umfasst gespeicherte Pilotenfavoriten,
+Fluggeländeauswahl und den eigenen Gelände-Datenbestand sowie den Prüfwert
+des Web-Zugriffspassworts. Offene Änderungen müssen vorher gespeichert
+werden; beim Import werden auch Geländeauswahl und Datenbestand zurückgelesen.
+Alte Sicherungen können fehlende Einträge nicht nachträglich wiederherstellen.
+Die Sicherung enthält Zugangsdaten und muss geschützt aufbewahrt werden.
+
+## flat.32: vollständige Umkreisliste
+
+Im WLAN-Menü lädt die Geländeauswahl alle Datenbankeinträge im eingegebenen
+Umkreis von 5 bis 300 km automatisch in kleinen Seiten. Der eingegebene Radius wird schon
+vor dem Speichern als Vorschau verwendet; die Beobachtung übernimmt ihn erst
+mit **Fluggelände speichern**. Bei Ladefehlern kann erneut geladen werden.
+Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
+wird sofort angezeigt. Favoriten bleiben unverändert.
+
+Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.41. Der
+8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
+**Export configuration** sichern und danach wieder importieren.
+
+## flat.31: grosse Geländeauswahl und Seitenwechsel
+
+Gespeicherte Auswahlen bleiben auch bei 120 Umkreisgelaenden und 24 Favoriten
+unter dem WebSocket-Limit: Die Konfiguration enthaelt die IDs, die zugehoerigen
+Namen und Details werden in kleinen Seiten nachgeladen. Auch die Umkreisliste
+wird in kleineren Seiten uebertragen. Aendert sich waehrend des Startbilds der
+Seitenplan, wird die angehaltene Rotation wieder freigegeben.
+
+Diese Korrekturen wurden mit dem USB-Image flat.31 veroeffentlicht und sind
+im aktuellen Image weiterhin enthalten.
+
+## flat.30: Startbild und Verweildauer der Fluggeländeseite
+
+Das Startbild folgt ausschliesslich den tatsaechlich fuer heute angezeigten
+Treffern: ohne Treffer sitzt der Pilot, sonst startet er. Auch fehlende
+Prognosedaten ergeben keine angezeigten Treffer; das Bild ist keine
+Flugwetterbewertung. Die Seite bleibt eine Dreitagesansicht mit bis zu vier
+Eintraegen pro Zeitband und `+N` fuer weitere Treffer. Das eingestellte
+Automatikintervall beginnt erst nach dem fuenfsekundigen Startbild und dem
+erfolgreichen Zeichnen der Seite. Das Layout folgt der Bildvorlage.
+
+Die Auswahl wird im NVS gespeichert und nach Neustart wieder eingelesen;
+nur angehakte Gelaende im Umkreis und ausgewaehlte Favoriten werden geprueft.
+Der grosse Gelaendezustand und die drei Display-Snapshots liegen im PSRAM;
+das Bild selbst liegt im Flash. Ob das konkrete Geraet an Speichermangel
+leidet, ist ohne Messung nicht belegbar. Beim Intro und nach dem Zeichnen
+protokolliert `sites` jetzt freien/minimalen/groessten internen Heap und
+PSRAM sowie die Stack-Watermark des E-Paper-Tasks. Die Minima gelten seit
+dem Start, nicht nur fuer diese Seite.
+
+Beim Flashen des USB-Komplettimages werden gespeicherte Einstellungen
+geloescht. Vorher eine Sicherung exportieren.
 
 ## testneobeta2: ruhige OGN-Karte direkt auf dem E-Paper
 
@@ -225,11 +440,23 @@ Fehlende Repeaterstatistik wird gekennzeichnet, keine Zaehler erfunden.
 vom Geraet: System/Funk/Netzwerk, Displayhintergrund/-filter, alle sechs
 Favoriten samt OGN/Labels, alle zwoelf Wetter-Widgets mit Stil/Einheit/
 Zeitraum/Zeitzone, Radar-/Seitenoptionen, Uhrseite, die beiden
-DHV-XC-Vereine (seit flat.21) und ntfy samt Token.
-Nur gespeicherte Einstellungen, keine ungespeicherten Formulare oder
-empfangenen Daten. Die Datei enthaelt WLAN-Passwoerter und ggf. ntfy-Token:
-sicher verwahren. Das Web-Zugriffspasswort (auch dessen Hash), Sitzungen,
+DHV-XC-Vereine (seit flat.21), ntfy samt Token, Fluggelaende-Auswahl,
+-Favoriten und Windgrenzen, den eigenen Gelaende-Datenbestand (geaenderte,
+eigene und geloeschte Gelaende) sowie den gesalzenen Pruefwert des
+Web-Zugriffspassworts (`webAccess`).
+Nur gespeicherte Einstellungen, keine empfangenen Daten: Bei ungespeicherten
+Formularen oder offenem Gelaende-Editor starten Export und Import nicht.
+Die Datei enthaelt WLAN-Passwoerter, ggf. ntfy-Token und den
+Passwort-Pruefwert (offline erratbar): sicher verwahren. Sitzungen,
 automatische Geraeteidentitaeten und Caches werden absichtlich nicht exportiert.
+Beim Import ersetzt `webAccess` das Passwort (oder entfernt es, wenn die
+Quelle keines hatte), beendet die anderen Sitzungen und gibt dem
+importierenden Browser eine neue; ein unveraendertes Passwort laesst alles,
+wie es ist. Sicherungen ohne `webAccess` aendern das Passwort nicht.
+`import_sites_user` behaelt jeden Eintrag aus `sitesUserDb`, auch einen, der
+dem aktuellen Basisdatensatz gleicht (der Editor entfernt solche weiterhin);
+das Ruecklesen verlangt dadurch jeden Eintrag vollstaendig und unabhaengig
+vom optionalen Feld `custom`. Doppelte IDs lehnen Browser und Station ab.
 
 Importe bleiben mit den bisherigen flachen JSON-Sicherungen kompatibel.
 Fehlende Felder werden aus der frisch gelesenen Geraetekonfiguration ergaenzt,
@@ -241,6 +468,45 @@ WLAN zuletzt. Erfolg erst nach Ruecklesevergleich, nicht bereits nach
 Websocket-Versand. Nach Verbindungsabbruch kann der Import teilweise
 angewendet sein: neu verbinden/pruefen und ggf. erneut importieren.
 Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
+
+## flat.29: eine Darstellungsseite, Schrift nach Eintraegen, neue Startbilder, Loeschen sichtbar
+
+- **Genau eine Seite "Windprognose & Fluggelände".** Die vom Nutzer
+  freigegebene Dreitagesdarstellung (drei Tagesspalten HEUTE/MORGEN/
+  UEBERMORGEN mit Wochentag und Datum, je drei Zeitbaender FRUEH 08:00,
+  MITTAG 12:00, ABEND 18:00) ist jetzt die einzige Darstellung - die
+  Tages- und Teilseiten von flat.28 entfallen ersatzlos, manuell wie
+  automatisch. Die Seite hat einen eigenen weissen Kopf (Titel, Station,
+  Prognosestand, Einheit `Wind/Böe km/h`) und **keinerlei erklaernden
+  Fusstext** mehr.
+- **Schriftgroesse richtet sich nach den Eintraegen.** Bis zwei Treffer im
+  vollsten Band: grosse Zeilen (50 px) mit grossem Kompass; drei Treffer:
+  34-px-Zeilen; vier Treffer: 25-px-Zeilen mit kleiner Schrift - so passen
+  **bis zu vier Gelaende pro Zeitband**. Einzelne Namen steigen bei
+  Platzmangel erst auf die mittlere, dann auf die kleine Schrift um, bevor
+  glyphengenau mit `..` gekuerzt wird; die Entfernung in km bleibt immer
+  vollstaendig. Passen mehr Gelaende als physisch moeglich, zeigt das Band
+  die **naechstgelegenen bis zur maximalen Fuellung** (deterministisch nach
+  ungerundeter Entfernung, Favoriten und Umkreisgelaende gemeinsam
+  sortiert) und nennt die uebrigen als `+N` im Bandkopf. Jede Stunde
+  filtert weiterhin mit ihren eigenen Richtungs-/Wind-/Boeenwerten.
+- **Neue Startbilder, Wahl nur nach HEUTE.** Das Fuenf-Sekunden-Intro beim
+  Betreten des Bereichs zeigt bei einem Treffer heute das Startfoto; ohne
+  angezeigten Treffer heute stattdessen das Bild eines sitzenden
+  Piloten mit Gleitschirmrucksack (`launch_sites_nomatch_image.inc`).
+  Morgen/uebermorgen beeinflussen die Wahl nicht. Seit dieser Korrektur
+  zeigt auch ein leerer heutiger Tag wegen fehlender oder veralteter Daten
+  das Sitz-Bild; es ist keine Aussage ueber die Flugbedingungen. Ablauf (einmal pro
+  Betreten, kein Neuzeigen bei Datenupdates, ntfy/Werbung behalten Vorrang)
+  unveraendert.
+- **Loeschen eingebauter Gelaende jetzt auffindbar.** Jede Zeile der
+  Umkreisliste **"Gelände im Umkreis"** traegt nun wie Suche und Favoriten
+  einen **Bearbeiten**-Knopf, der das Gelaende - angehakt oder nicht -
+  direkt im Editor oeffnet; dort steht der jetzt rot markierte Knopf
+  **Gelände löschen** mit namentlicher Rueckfrage. Backend (Tombstones,
+  stabile IDs, atomares NVS, Export/Import) unveraendert aus flat.28.
+- Keine Aenderung an Funkprotokollen, Radar, Widgets, OGN, DHV-XC, ntfy,
+  Werbebild-Schalter, Backup-Format oder Partitionslayout.
 
 ## flat.28: Gelaende-Editor mit Loeschen, neues Seitenlayout, komplette Sicherung
 
@@ -312,6 +578,27 @@ Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
   deutschen Kompasspunkte (N bis NNW, O statt E) werden als Sektoren von
   22,5 Grad verglichen; Bereiche laufen im Uhrzeigersinn und duerfen ueber
   Nord wickeln.
+- **Startplatzhoehen und Ortsprognosen.** `dhvgelaende_elevation.csv` enthaelt
+  971 Hoehen aus dem hochgeladenen DHV-KML-PDF (Export vom 13.12.2026,
+  Git-Blob `5ac7e1cc50ad0d308f117f1d20e6b4badb9488e7`). Die Zuordnung erfolgte
+  anhand identischer GPS-Koordinaten, bei abweichenden Hoehen zusaetzlich
+  anhand identischer Namen. Fuer elf der 982 Gelaende fehlt eine eindeutige
+  Hoehe. `tools/import_dhv_elevations.py` kann UTF-8-Text aus diesem PDF
+  erneut zuordnen; `tools/generate_sites_db.py` uebernimmt die CSV anhand
+  stabiler Gelaende-IDs in die Flash-Tabelle. Das alternative Werkzeug
+  `tools/fetch_site_elevations.py` ersetzt die CSV durch Modellhoehen von
+  Open-Meteo; Modellhoehen sind keine Vermessungswerte. Im WLAN-Editor
+  koennen Hoehen abgefragt, geprueft und angepasst werden. Eine gespeicherte
+  Hoehe wird bei der jeweiligen Ortsprognose mit Koordinaten an Open-Meteo
+  uebergeben. Der Wind wird aus Druckniveaus interpoliert oder ersatzweise
+  vom naechsten hoeheren Niveau uebernommen. Ist die modellierte Bodenboee in
+  10 m Hoehe kleiner als der Hoehenwind der angezeigten Stunde, ersetzt sie
+  der hoechste verfuegbare stuendliche Hoehenwind desselben Tages. Dieser
+  Ersatzwert ist keine Boee; auch die Windgrenzen verwenden ihn. Fehlt die
+  Startplatzhoehe oder ein passendes Niveau, fehlt der
+  Hoehenwind. Ohne eigene Prognose ist ein gesondert mit `S` markierter
+  Stationsersatz moeglich. Weder Modellwerte noch Stationsersatz sind eine
+  Flugfreigabe.
 - **Neue E-Paper-Seite "Windprognose & Fluggelände".** Direkt nach der
   Wolkenverteilung (vor OGN/DHV/Uhr) zeigt eine Seite alle drei Prognosetage
   untereinander: pro Tag die gemeldete Windrichtung, -staerke und Boee der
@@ -674,14 +961,36 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.28-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
-liegt direkt im Repository unter `firmware/usb/`. Es enthaelt den neuen
+Das fertig gebaute [USB-Testimage flat.41-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
+liegt direkt im Repository unter `firmware/usb/` (Quellstand `3ad3240`).
+Es enthaelt die Hoehenwind-Naeherung mit Bodenboeen und die Kennzeichnung
+`**` fuer den Stationsersatz. Es enthaelt auch die
+**einseitige Hangstart-Windrose** mit Startbereichen an den Gelaendenamen,
+zusaetzlichen Favoriten ausserhalb des Umkreises am aeussersten Ring und
+deren echter Entfernung am Namen. Neu in flat.39: Die zuletzt geladene
+Ortsprognose jedes Gelaendes bleibt bis zum naechsten erfolgreichen Abruf in
+Gebrauch (`*` hinter dem Namen = nicht aktuell); nur Gelaende ohne eigene
+nutzbare Prognose uebernehmen den aktuellen Bericht der Bodenstation (`**`).
+Ortsprognosen ueberdauern keinen Neustart. Die Speicheranzeige unter
+Settings unterscheidet fehlendes PSRAM von belegtem.
+**Achtung: Der Komplettflash ab `0x0` loescht das NVS und damit alle
+Einstellungen. Vorher im WLAN-Menue die Konfiguration exportieren und nach
+dem Flashen wieder importieren.**
+Enthalten sind auch
+getrennte Hangstart-/Schleppfilter fuer die Tagesprognose sowie der
+vollstaendige, revisionsgepruefte Gelaendeexport mit Ruecklesepruefung
+nach dem Import. Ausserdem bleiben enthalten: die
+**vollstaendige Umkreisliste mit Suchradius von 5 bis 300 km** und bis zu
+120 gleichzeitig angehakten Gelaenden, die Korrekturen von flat.31,
+**Windprognose & Fluggelände** mit einer lokalen Prognose pro Gelaende,
+Dreitagesuebersicht und bei Ueberlauf Tages- und Fortsetzungsseiten,
+Kompassring und exakt-gradgenauem Windpfeil, die **neuen Startbilder**
+(Startfoto bzw. sitzender Pilot, Wahl nur nach HEUTE), das direkt aus der
+Umkreisliste erreichbare **Gelaende-Loeschen**, weiterhin den
 **Gelaende-Editor** (bearbeiten, anlegen, loeschen - persistent im NVS),
-das neue dreispaltige Seitenlayout der E-Paper-Seite
-**Windprognose & Fluggelände** mit Zeitbaendern, Kompassring und
-exakt-gradgenauem Windpfeil, die um den Gelaende-Datenbestand erweiterte
+die um den Gelaende-Datenbestand erweiterte
 Konfigurationssicherung, dazu die
-Fluggelaende-Datenbank aus der DHV-CSV samt fuenfsekuendigem Startbild, den
+Fluggelaende-Datenbank aus der DHV-CSV samt eigener Bildseite, den
 Einstellungsbereich **Fluggelände** (Umkreis, Gelaendeauswahl, Namenssuche,
 Windgrenzen), weiterhin das
 Karten-Vorladen im Hintergrund samt Nachbarkachelring fuer schnelles
@@ -703,20 +1012,16 @@ Task und keinen zusaetzlichen Task-Stack. `main`, `neobeta`, `newbeta` und
 Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
-[SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.28-testneobeta2** im
-GitHub-Actions-Workflow des Repositories gebaut.
-Quellstand des mitgelieferten Images: siehe Publikationscommit (flat.27:
-`572d536`, flat.26: `868d83a`);
-der folgende Publikationscommit enthaelt nur Image, Pruefsumme und diese
-Angaben.
-Die festgelegten Originalbibliotheken ArduinoJson 7.4.3, RadioLib 8.0.0,
-LittleFS 1.23.4 und der festgeschriebene LunaSVG-Commit kamen direkt von
-GitHub, da die Espressif-Komponentenregistry lokal nicht erreichbar war.
-Auch der Python-Constraints-Server war nicht erreichbar; die Python-
-Buildwerkzeuge wurden ohne diesen externen Constraints-Abgleich installiert.
-Es wurden keine Firmware-Abhaengigkeitsversionen im Projekt geaendert.
-Alle **65 Host-Tests** einschliesslich der erweiterten Fluggelaende-Tests
+[SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Das Image wurde
+mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Quellstand
+`3ad3240`); es ist 8.388.608 Bytes gross und hat SHA256
+`d103d6c3872603b1cbfe06bb3dee4132d467a893fff9b2240bb37b90f8e839d2`.
+Der Firmware-Build war erfolgreich, die gezielten Display- und Gelaendetests
+bestanden. Der separate CI-Testlauf schlug bei zwei C++11-Hosttests fehl.
+Live-Wetterabruf, Hardware, Heap-Sicherheit und Dauerbetrieb sind fuer diesen
+Stand nicht verifiziert.
+
+Beim vorherigen Image flat.29 wurden **65 Host-Tests** einschliesslich der erweiterten Fluggelaende-Tests
 (deterministische CSV-Konvertierung gegen die eingecheckte Datenbank samt
 Byte-Pruefung des Original-Uploads, Sektor-/Richtungs-/Grenzwertmodell,
 NVS-Persistenz/Suche/Cache gegen die echte Datenbank, Editor-Speichern/
@@ -1129,7 +1434,7 @@ stammen Richtung und Geschwindigkeit gemeinsam aus ICON-EU.
 Unvollstaendige Tagesabdeckung, fehlende Daten, Abruffehler und veraltete
 Vorhersagen werden nicht durch erfundene Nullwerte ersetzt.
 
-Abruf normalerweise stuendlich, bei Fehlern fruehestens nach fuenf Minuten;
+Abruf normalerweise alle drei Stunden, bei Fehlern fruehestens nach fuenf Minuten;
 nach Ortswechsel oder erneuter WLAN-Verbindung frueher. Bei abgeschaltetem
 Display erfolgen keine neuen Abrufe. Nach drei Stunden gilt der Cache als
 veraltet; Daten fuer einen vorherigen Stationsstandort werden nicht angezeigt.

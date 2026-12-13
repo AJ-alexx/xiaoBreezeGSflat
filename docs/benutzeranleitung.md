@@ -542,6 +542,11 @@ Teilseitenwechsel pausieren. Die Klicks muessen innerhalb von jeweils
 Wartezeit. Einfach- und Doppelklick warten kurz auf moegliche weitere
 Klicks. Ein Display-Refresh dauert zusaetzlich mehrere Sekunden.
 
+Nach Freigabe aller Seiten ist die Reihenfolge: Radar, OGN-Favoriten,
+Wetterstationen, Wetterbericht, Wolken, Fluggelände, DHV-XC, Uhr und
+Stationsuebersicht. Nicht konfigurierte oder deaktivierte Seiten entfallen;
+mehrere Seiten eines Bereichs stehen direkt hintereinander.
+
 Beginnt passender Radar- oder OGN-Favoritenempfang, erscheint automatisch
 die entsprechende Empfangsseite, auch wenn vorher etwa ein Widget fixiert war.
 Bei Empfang kannst du zunaechst nur zwischen den verfuegbaren Pilotenseiten
@@ -733,7 +738,7 @@ In der Tagesansicht steht stattdessen ein zusammengefasstes Wettersymbol
 mit Wettertext ueber den drei Windzeilen.
 
 Die Vorhersage benoetigt Internet, aktuelle Uhrzeit und den eingerichteten
-Stationsstandort. Normalerweise wird sie stuendlich erneuert, nach Fehlern
+Stationsstandort. Normalerweise wird sie alle drei Stunden erneuert, nach Fehlern
 fruehestens nach fuenf Minuten erneut versucht. Nach drei Stunden ohne
 erfolgreiche Aktualisierung gilt sie als veraltet.
 
@@ -770,12 +775,12 @@ XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
 
 ## Windprognose & Fluggelände
 
-![Beispiel: Seite Windprognose & Fluggelände mit Beispieldaten](images/bedienung-fluggelaende.png)
+![Beispiel: Tagesansicht Windprognose & Fluggelände bei vielen Treffern](images/bedienung-fluggelaende.png)
 
 *Beispielwerte zur Darstellung, keine echten Gelaende-Empfehlungen.*
 
-**Neu seit flat.27-testneobeta2, Darstellung und Gelaende-Editor neu in
-flat.28.** Die Station traegt eine fest eingebaute Gelaendeliste aus der
+Die Station traegt
+eine fest eingebaute Gelaendeliste aus der
 DHV-Garmin-CSV in sich: 982 Gleitschirmgelaende
 (551 Hangstartplaetze, 431 Schleppgelaende; Landeplaetze und reine
 Drachengelaende sind aussortiert) mit Name, Koordinaten und zugelassenen
@@ -783,47 +788,169 @@ Startrichtungen. Alle Gelaende lassen sich seit flat.28 **bearbeiten,
 ergaenzen und loeschen** (siehe unten); angezeigt und durchsucht wird immer
 der wirksame Datenbestand aus Basisdatenbank plus eigenen Aenderungen. Die
 Seite erscheint im Seitenwechsel direkt **nach der Wolkenverteilung** und
-vergleicht die **Stationsprognose** (DWD/Open-Meteo, dieselben Daten wie der
-Wetterbericht) fuer heute, morgen und uebermorgen mit den Startrichtungen
-der beobachteten Gelaende.
+vergleicht fuer jedes beobachtete Gelaende eine eigene Ortsprognose
+(ICON-D2/ICON-EU ueber Open-Meteo) fuer heute, morgen und uebermorgen
+mit dessen Startrichtungen und den eingestellten Windgrenzen. Der
+Wetterbericht selbst bleibt die Prognose fuer den Stationsstandort. Fuer die
+Ortsprognosen gehen die Koordinaten und eine gespeicherte Startplatzhoehe in
+die jeweilige Open-Meteo-Anfrage ein. Windstaerke und Richtung werden aus
+verfuegbaren Druckniveaus zur Startplatzhoehe hin interpoliert; liegt kein
+geeigneter Wert darunter vor, wird das naechste Niveau oberhalb verwendet.
+Unter dem Modell-Bodendruck liegende Niveaus werden nicht verwendet. Das
+Niveau kann deutlich ueber dem Startplatz liegen: **Der Höhenwind ist nur
+eine Naeherung, keine Messung am Startplatz.** Wenn die Startplatzhoehe oder
+ein geeignetes Niveau fehlt, ist kein Hoehenwind verfuegbar. Fuer 971 der 982 eingebauten Gelaende
+ist eine Hoehe aus der hochgeladenen DHV-Datenbank hinterlegt; bei elf
+Gelaenden fehlt eine eindeutige Zuordnung oder Hoehenangabe.
+Die Ortsprognosen werden nacheinander abgerufen; jedes Gelaende wird drei
+Stunden nach seinem letzten Abruf erneut geladen. Bei Tracking, OTA oder
+weniger als 64 KiB freiem internem RAM wird der Wetterabruf zurueckgestellt
+oder an einem Pruefpunkt abgebrochen; dadurch kann die Aktualisierung laenger
+dauern. Schlaegt der Abruf eines Gelaendes fehl, wird nur dieses Gelaende
+fruehestens nach fuenf Minuten erneut versucht (nach einer Zurueckstellung
+nach 15 Sekunden); die anderen Gelaende sind davon nicht betroffen.
 
-Beim Aufruf der Seite - automatisch wie von Hand - zeigt das Display zuerst
-**fuenf Sekunden lang ein Startbild** (Pilot beim Hangstart), danach die
-eigentliche Seite. Das Startbild kommt nur beim Betreten des Bereichs, nicht
-bei jedem Tages- oder Teilseitenwechsel. ntfy-Nachrichten und das Werbebild
-behalten ihren Vorrang; Tastenklicks waehrend des Startbilds gehen nicht
-verloren.
+**Die zuletzt erfolgreich geladene Ortsprognose eines Gelaendes bleibt
+erhalten und wird weiter angezeigt und ausgewertet**, bis eine neuere
+Ortsprognose dieses Gelaendes erfolgreich geladen ist. Ein fehlgeschlagener,
+leerer oder ungueltiger Abruf und das blosse Aelterwerden loeschen sie nicht
+und ersetzen sie nicht durch die Stationsprognose. Ist sie aelter als drei
+Stunden, steht ein **`*` direkt hinter dem Gelaendenamen: Der Wetterbericht
+dieses Gelaendes ist nicht aktuell.** Der Stern ist ein Hinweis, kein
+Ausschluss: Das Gelaende wird mit den aelteren Werten weiter nach Windgrenzen
+und Startrichtung beurteilt und angezeigt. **Aeltere Prognosen koennen von
+den tatsaechlichen Bedingungen deutlich abweichen.** Im Seitenkopf stehen der
+Stand der aeltesten verwendeten Prognose und die Zahl der nicht aktuellen
+Gelaende.
+
+Grenzen dieser Speicherung: Die Ortsprognosen liegen **nur im Arbeitsspeicher
+(PSRAM), nicht im Flash**. Nach Neustart, Stromausfall, Tiefschlaf oder einem
+Firmwareupdate sind sie weg und werden neu geladen. Verworfen wird die
+Prognose eines Gelaendes ausserdem, wenn es abgewaehlt wird, aus dem Umkreis
+faellt oder seine Koordinaten geaendert werden. Deckt eine sehr alte
+Ortsprognose keinen der drei angezeigten Tage mehr ab, ist sie nicht mehr
+nutzbar; Tage, die sie nicht mehr enthaelt, bleiben fuer dieses Gelaende leer.
+Unvollstaendige oder fehlende Ortsdaten werden nicht als Treffer gewertet.
+Begrenzt der Dienst Anfragen (HTTP 429), pausieren alle Wetterabrufe eine Stunde.
+Die Zahl fehlender oder unvollstaendiger Ortsprognosen steht im Kopf.
+Die Speicherschwelle ist keine Reservierung und garantiert keinen
+ueberlastungsfreien Betrieb.
+
+Vor der Wetterberichtseite liegt eine **eigene Bildseite**, automatisch wie
+von Hand erreichbar. In der Automatik gilt das eingestellte Seitenintervall
+auch fuer diese Bildseite. Welches
+Bild erscheint, entscheidet **ausschliesslich der heutige Tag**: Passt heute
+zu irgendeiner der drei Stunden ein beobachtetes Gelaende, kommt das Foto
+eines startenden Piloten; ohne angezeigten Treffer heute sitzt stattdessen ein
+Pilot mit Gleitschirmrucksack am Startplatz.
+Das Sitz-Bild erscheint auch, wenn heute wegen fehlender Daten kein
+Gelaende angezeigt wird; mit `*` markierte Treffer aus aelteren Ortsprognosen
+zaehlen wie andere Treffer. Das Bild ist **keine Flugwetterbewertung**.
+Morgen und uebermorgen beeinflussen die Bildwahl nicht. ntfy-Nachrichten und
+das Werbebild behalten ihren Vorrang; per Taste kann normal weiter- oder
+zurueckgeblaettert werden. Auch vor den DHV-XC-Ansichten liegt eine eigene
+Bildseite mit Streckenfliegern. Beide Bildseiten lassen sich im WLAN-Menue
+unter **Display / Werbung und Bildseiten** einzeln ein- und ausschalten; die
+Wetterbericht- und DHV-XC-Seiten selbst bleiben davon unberuehrt.
 
 Die Seite ist wie ein Wetterbericht aufgebaut: **drei Tagesspalten**
-(HEUTE links, MORGEN mittig, UEBERMORGEN rechts) mit je **drei
-Zeitbaendern** (FRUEH 8 Uhr oben, MITTAG 12 Uhr mittig, ABEND 18 Uhr
-unten). Jedes Band nennt im Kopf die gemeldete Windrichtung und
-`Mittel/Boee` in km/h der jeweiligen Stunde (z. B. `aus S 18/30`).
+(HEUTE links, MORGEN mittig, UEBERMORGEN rechts, jeweils mit Wochentag und
+Datum) mit je **drei Zeitbaendern** (FRUEH 8 Uhr oben, MITTAG 12 Uhr mittig,
+ABEND 18 Uhr unten). Jedes Band nennt die Uhrzeit.
 Darunter stehen die zur Stunde passenden Gelaende, **nach Entfernung
-sortiert - das naechste zur Station zuerst**: Name fett, direkt dahinter
-die tatsaechliche Entfernung in km (Favoriten mit `*`). Links davon zeigt
-ein **Kompassring** den zugelassenen Startsektor des Gelaendes
-(Norden fest oben, Osten rechts); ein **duenner Pfeil ganz aussen** auf der
-Seite, **aus der der Wind kommt**, endet mit der Spitze am Ring und zeigt
-nach innen. Der Pfeil folgt dem **exakten Gradwert der Prognose**, nicht
-gerundeten Himmelsrichtungen. Buchstaben am Ring gibt es bewusst keine.
+sortiert - das naechste zur Station zuerst**: Name, direkt dahinter die
+Höhenwind/Bodenböe in km/h (z. B. `15/25`) und die tatsaechliche
+Entfernung in km. Rechts zeigt ein **Kompassring** den
+zugelassenen Startsektor des Gelaendes (Norden fest oben, Osten rechts);
+ein **duenner Pfeil ganz aussen** auf der Seite, **aus der der Wind kommt**,
+endet mit der Spitze am Ring und zeigt nach innen. Der Pfeil folgt dem
+**exakten Gradwert der Prognose**, nicht gerundeten Himmelsrichtungen.
+Buchstaben am Ring gibt es bewusst keine.
 
-![Beispiel: Tages-Teilseite mit vielen Treffern](images/bedienung-fluggelaende-tag.png)
+Bei `15/25` bedeutet **15** den naeherungsweisen Hoehenwind und **25**
+normalerweise die modellierte Boee in 10 m ueber dem lokalen Modellboden.
+Ist die Bodenboee kleiner als der Hoehenwind dieser Stunde, steht stattdessen
+der hoechste verfuegbare stuendliche Hoehenwind des Tages an zweiter Stelle.
+Dieser Tageswert ist keine Boee oder kurzzeitige Windspitze. Die Windgrenzen
+werden ebenfalls mit diesem Ersatzwert geprueft. Beide Werte koennen die
+tatsaechlichen Verhaeltnisse am Startplatz deutlich verfehlen. Zwei Sternchen
+`**` kennzeichnen stattdessen den Bericht der Bodenstation, bei dem auch der
+Wind bodennah ist und kein Hoehenwind-Ersatz berechnet wird.
 
-Passen nicht alle Treffer in die Uebersicht, bekommt **jeder Tag eine eigene
-Seite** in voller Breite mit denselben drei Zeitbaendern; reicht auch das
-nicht, folgen klar nummerierte Teilseiten (`Teil 1/2` usw.). **Jedes
-passende Gelaende erscheint** - nichts wird stillschweigend abgeschnitten.
-Stunden ohne Treffer nennen den Grund (keine passende Startrichtung,
-Wind/Boeen zu stark, keine Winddaten, Windgrenzen einstellen usw.).
+![Beispiel: Dreitagesansicht mit wenigen Treffern und grosser Schrift](images/bedienung-fluggelaende-wenig.png)
+
+Bis zu vier Treffer pro Zeitband passen in die Dreitagesansicht. Bei mehr
+Treffern folgen Tagesansichten fuer heute, morgen und uebermorgen, mit
+weiteren Teilseiten bei mehr als zwoelf Treffern in einem Zeitband. Kein
+Treffer wird wegen Platzmangels ausgelassen. Lange Namen werden notfalls
+gekuerzt; Entfernung und Windwerte bleiben sichtbar. Fehlende Daten werden
+nicht als guenstiger Wind interpretiert.
+
+Hat ein Gelaende noch gar keine eigene nutzbare Ortsprognose (zum Beispiel
+kurz nach dem Start oder nach dem Anhaken), wird der Wetterbericht der
+Bodenstation uebernommen, sofern dieser hoechstens drei Stunden alt ist.
+Zwei kleine hochgestellte Sternchen `**` hinter dem Gelaendenamen und eine
+kurze Legende im Seitenkopf kennzeichnen diesen Ersatz unauffaellig. Aeltere
+eigene Ortsdaten haben immer Vorrang vor dem Stationsersatz. Sobald eine
+Ortsprognose geladen ist, wird diese verwendet. Stationswind kann vom Wind am
+Gelaende erheblich abweichen. Ohne gueltige Stationsprognose bleibt der Wert
+fehlend und wird im Kopf unter **Daten fehlen** gezaehlt.
+
+![Beispiel: Stern fuer nicht aktuellen Wetterbericht, zwei Sternchen fuer den Bericht der Bodenstation](images/fluggelaende-markierungen.png)
+
+Weder aktuelle noch aeltere Prognosen sind eine Flugfreigabe oder eine Aussage
+zur Flugsicherheit; es gibt keine Gewaehr fuer die tatsaechlichen Bedingungen.
+Im WLAN-Menue nennt die Statuszeile unter **Fluggelände**, wie viele
+Ortsprognosen geladen sind, wie viele nicht aktuell sind und bei wie vielen
+der letzte Abruf ohne Ergebnis blieb.
+
+### Hangstart-Windrose
+
+Nach der Tagesprognose folgt eine neue Windrosenseite. Sie zeigt alle
+ausgewaehlten Hangstartgelaende im Umkreis sowie Hangstart-Favoriten,
+unabhaengig von Prognose, Windgrenzen und Gelaendearten-Filtern der
+Tagesprognose. Schleppgelaende werden nicht dargestellt.
+
+Die Mitte entspricht der Bodenstation, bleibt aber ohne Beschriftung.
+Schwarze Boegen zeigen die gespeicherten
+Startrichtungen; der Abstand zur Mitte entspricht der Entfernung. Die Richtung
+zeigt, **woher der Wind kommen muss**, nicht die geografische Lage des Gelaendes.
+Leere Richtungen bleiben frei, ohne zusaetzliche Meldungen.
+
+Die Windrose umfasst genau eine Seite. Neben jedem angezeigten Namen steht
+der gespeicherte Startbereich, zum Beispiel `Neubuerg NO-SW`, ohne schwarzen
+Richtungskasten. Die Verbindungslinie beginnt in der Mitte des laengsten
+zusammenhaengenden Startbereichs. Bei mehreren getrennten Bereichen zeigen die
+Boegen weiterhin alle Bereiche; die Linie verweist auf den laengsten.
+Bis zu 36 Namen passen auf die Seite, bevorzugt die naechsten Gelaende.
+Weitere Namen werden als Anzahl gemeldet; ihre Boegen bleiben sichtbar.
+Lange Namen und sehr lange Richtungsangaben werden bei Platzmangel gekuerzt.
+Der eingestellte Umkreis bestimmt die feste Entfernungsskala.
+Zusaetzlich ausgewaehlte Favoriten ausserhalb dieses Umkreises liegen am
+aeussersten Ring; ihre tatsaechliche Entfernung bleibt beim Namen sichtbar.
+Favoriten tragen vor der Entfernung das Kuerzel **Fav** (frueher ein Stern);
+der Stern bedeutet bei Gelaenden nur noch "Wetterbericht nicht aktuell".
+Gelaende ohne Richtungsangabe stehen ohne Verbindungslinie bei den Namen.
+Der Schalter **Fluggelände-Seite
+anzeigen** aktiviert die Geländeanzeigen. Unter **Displayseiten im Seitenwechsel**
+laesst sich die Windrose zusaetzlich getrennt ein- und ausschalten. Wetterbericht,
+Wolkenschichten und Uhr haben dort ebenfalls eigene Schalter. Keine Flugfreigabe.
 
 Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 **Fluggelände** direkt unter den Displayeinstellungen:
 
 - **Seite anzeigen** schaltet die Seite im Wechsel ein oder aus.
-- **Umkreis** (5-100 km, Standard 30 km) bestimmt, welche Gelaende zur
+- **Gelaendearten auf der Displayseite**: Hangstart und Schlepp lassen sich
+  getrennt an- oder abwaehlen. Beide sind standardmaessig aktiviert; ohne
+  Haken werden keine Gelaende vorgeschlagen. Die Auswahl wirkt auf alle Tage
+  und Favoriten, veraendert aber nicht die einzelnen Gelaendeauswahlen.
+- **Umkreis** (5-300 km, Standard 30 km) bestimmt, welche Gelaende zur
   Auswahl stehen. Anfangs ist **kein Gelaende angehakt** - beobachtet wird
-  nur, was ausdruecklich angekreuzt wurde.
+  nur, was ausdruecklich angekreuzt wurde. Die Umkreisliste wird automatisch
+  vollstaendig geladen und zeigt den eingegebenen Radius bereits vor dem
+  Speichern. Bis zu 120 Gelaende lassen sich gleichzeitig ankreuzen.
+  Gespeicherte Auswahlen und Favoriten werden ebenfalls abschnittsweise
+  nachgeladen.
 - **Favoriten ausserhalb des Umkreises** findet man ueber die
   **Namenssuche**: Teil des Namens eintippen, echten Datenbanktreffer
   auswaehlen, uebernehmen. Freitext ohne Treffer legt nie ein neues Gelaende
@@ -832,9 +959,8 @@ Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 - **Windgrenzen**: minimale und maximale Windstaerke sowie maximale Boee in
   km/h. Ohne diese Grenzen zeigt die Seite bewusst keine Vorschlaege,
   sondern "Windgrenzen einstellen" - es gibt keine eingebauten
-  "sicheren" Werte. Meldet die Prognose z. B. 70 km/h bei erlaubten
-  0-40 km/h, erscheint "Wind/Böen zu stark". Stunden ohne Boeenwert werden
-  nie als passend gewertet.
+  "sicheren" Werte. Stunden ohne Boeenwert oder mit Wind/Boeen ausserhalb
+  der Grenzen werden nie als passend gewertet.
 
 ### Gelaende bearbeiten, anlegen und loeschen
 
@@ -842,9 +968,16 @@ Die Karte **Fluggelände** enthaelt einen Editor fuer den wirksamen
 Datenbestand:
 
 - **Bearbeiten:** Jedes Gelaende (auch jedes der 982 eingebauten) laesst
-  sich ueber die Umkreisliste oder die Namenssuche oeffnen und vollstaendig
-  aendern: Name (UTF-8 mit Umlauten), Breite/Laenge, Art (Hangstart oder
-  Schleppgelaende) und die zugelassenen Startrichtungen. Die Gelaende-ID
+  sich ueber den Knopf **Bearbeiten** direkt an jeder Zeile der
+  Umkreisliste, der Namenssuche und der Favoritenliste oeffnen -
+  unabhaengig davon, ob es angehakt ist - und vollstaendig
+  aendern: Name (UTF-8 mit Umlauten), Breite/Laenge, Startplatzhoehe,
+  Art (Hangstart oder Schleppgelaende) und die zugelassenen Startrichtungen.
+  Die Hoehe kann im Editor manuell eingetragen oder anhand der Koordinaten
+  beim Open-Meteo-Hoehenmodell abgefragt werden. Modellwerte sind keine
+  Vermessung und sollten mit den DHV-Gelaendedaten abgeglichen werden. Die
+  gespeicherte Hoehe beeinflusst die Ortsprognose; sie wird nicht zusaetzlich
+  auf dem externen Display ausgegeben. Die Gelaende-ID
   bleibt dabei immer erhalten - Haken, Favoriten und Sicherungen zeigen
   weiter auf dasselbe Gelaende. Wird ein eingebautes Gelaende exakt auf
   seine Originalwerte zurueckgestellt, verschwindet der gespeicherte
@@ -854,8 +987,9 @@ Datenbestand:
   Beobachtung und Prognoseabgleich behandeln sie wie eingebaute Gelaende.
   Beobachtet wird auch ein neues Gelaende erst nach ausdruecklichem
   Anhaken.
-- **Loeschen:** Der Knopf **Loeschen** im Editor entfernt das Gelaende nach
-  einer Rueckfrage, die das Gelaende beim Namen nennt, dauerhaft aus dem
+- **Loeschen:** Der rote Knopf **Gelaende loeschen** im Editor entfernt das
+  Gelaende nach einer Rueckfrage, die das Gelaende beim Namen nennt,
+  dauerhaft aus dem
   wirksamen Datenbestand - es verschwindet sofort aus Suche, Umkreisliste,
   Beobachtung, Favoriten und von der Displayseite. Bei eingebauten
   Gelaenden bleibt die Basisdatenbank im Flash unveraendert; gespeichert
@@ -879,14 +1013,9 @@ nicht ungewollt wiederauferstehen. **Achtung:** Das vollstaendige
 USB-Image ueberschreibt beim Flashen **alle** Einstellungen inklusive des
 Gelaende-Editors - vorher eine Sicherung exportieren und danach wieder
 importieren.
-Neue Wetterdaten werden **nicht zusaetzlich abgerufen**; die Seite nutzt die
-ohnehin geladene Stationsprognose und rechnet nur neu, wenn sich dort
-Richtung, Staerke, Boee oder Gueltigkeit aendern.
-
-**Wichtig:** Die Prognose gilt fuer den Stationsort. Wind kann an einem
-100 km entfernten Hang voellig anders wehen; Gebirge und Taeler bildet der
-Vergleich nicht ab. Die Seite ist ein regionaler
-Richtungs- und Staerkevergleich, **keine Flugfreigabe** und kein Ersatz fuer
+**Wichtig:** Auch die lokale Modellprognose bildet Gebirge, Taeler und
+kleinraeumige Bedingungen nur begrenzt ab. Die Seite ist
+**keine Flugfreigabe** und kein Ersatz fuer
 Wetterbriefing, Gelaenderegeln und eigene Beurteilung vor Ort. Ob ein
 Gelaende aktuell geoeffnet, genehmigt oder bespielbar ist, weiss die
 Datenbank nicht.
@@ -897,6 +1026,11 @@ Datenbank nicht.
 Vereins-ID am Geraet als funktionierend bestaetigt.** Die Station
 fragt die oeffentliche Flugliste des DHV-XC so ab wie das offizielle
 DHV-Widget fuer Vereinshomepages. Eine Anmeldung ist dafuer nicht vorgesehen.
+
+Zusaetzlich zeigt **DHV-XC allgemein** die nach XC-Punkten besten sechs
+oeffentlichen Fluege des letzten Flugtages, unabhaengig vom Verein. Gibt es
+an diesem Tag weniger, bleiben Zeilen frei; das Flugdatum wird angezeigt.
+Der allgemeine Abruf muss noch am Geraet mit dem echten Dienst geprueft werden.
 
 ### Einrichten
 
@@ -1070,11 +1204,22 @@ Der Export wartet, bis alle Abschnitte vollstaendig gelesen sind - auch die
 Gelaende-Datenbank wird seitenweise komplett abgeholt, bevor die Datei
 entsteht.
 Ungespeicherte Formulareingaben vorher mit dem jeweils passenden Knopf
-speichern. **Achtung: Die Sicherung enthaelt auch
-WLAN-Passwoerter und ggf. den ntfy-Zugriffstoken.** Bewahre sie geschuetzt auf
-und veroeffentliche sie nicht. Das Web-Zugriffspasswort (auch dessen Hash),
-Anmeldesitzungen, Geraeteidentitaeten und empfangene Piloten/Caches sind
-absichtlich nicht Teil der Datei.
+speichern oder verwerfen und den Gelaende-Editor schliessen. Andernfalls
+startet weder Export noch Import, damit keine Aenderungen unbemerkt fehlen.
+**Achtung: Die Sicherung enthaelt auch
+WLAN-Passwoerter, ggf. den ntfy-Zugriffstoken und den gesalzenen Pruefwert
+des Web-Zugriffspassworts.** Bewahre sie geschuetzt auf und veroeffentliche
+sie nicht: Anhand des Pruefwerts koennen Passwoerter offline erraten werden.
+Das Web-Zugriffspasswort wird mit dem Pruefwert wiederhergestellt: Danach
+gilt das Passwort der Sicherung, alle anderen Sitzungen enden und der
+importierende Browser bleibt eine Stunde entsperrt. Die Sicherung einer
+Station ohne Passwort **entfernt** ein gesetztes Passwort; die
+Sicherheitsabfrage vor dem Import weist auf beides hin. Ist das Passwort
+bereits dasselbe, bleibt alles unveraendert und niemand wird abgemeldet.
+Ein unbekanntes Passwort aus einer fremden Sicherung laesst sich wie ein
+vergessenes per Taste an der Station entsperren und neu setzen. Alte Sicherungen
+ohne Pruefwert aendern das aktuelle Passwort nicht. Geraeteidentitaeten und
+empfangene Piloten/Caches sind nicht Teil der Datei.
 Mit **Import configuration** waehlst du eine vorherige Sicherung aus.
 Fehlende Felder alter Sicherungen bleiben auf dem aktuellen Geraetestand
 (auch Uhr, OGN, Token und der Gelaende-Datenbestand). Unbekannte oder
@@ -1085,11 +1230,26 @@ werden nacheinander gespeichert, WLAN zuletzt; die Gelaende-Datenbank wird
 Wiederherstellen schon existieren, und erst nach dem letzten uebertragenen
 Teil in einem Schritt uebernommen. Loeschmarken in der Sicherung sorgen
 dafuer, dass einmal geloeschte Gelaende durch den Import nicht
-wiederauferstehen. Erst nach bestaetigtem
-Speichern und Ruecklesen erscheint Erfolg. Bei Abbruch/Verbindungsverlust
+wiederauferstehen. Erst nach bestaetigtem Speichern und Ruecklesen auch der
+Gelaendeauswahl und des eigenen Gelaende-Datenbestands erscheint Erfolg.
+Dabei wird jeder Gelaende-Eintrag der Sicherung einzeln verglichen; fehlt
+einer oder weicht er ab, gilt der Import als fehlgeschlagen. Deshalb behaelt
+der Import auch eine Aenderung, die inzwischen genau dem Datenbankeintrag der
+Firmware entspricht, als eigenen Eintrag (zaehlt als "geaendert", aendert an
+der Anzeige nichts). Im Gelaende-Editor verschwindet ein solcher Eintrag wie
+bisher, sobald das Gelaende mit den Datenbankwerten gespeichert wird.
+Sicherungen ohne die Angabe `custom` werden genauso geprueft; dieselbe
+Gelaende-ID zweimal in einer Datei wird vor dem ersten Schreiben abgelehnt.
+Bei Abbruch/Verbindungsverlust
 kann ein Teil bereits uebernommen sein; es gibt kein automatisches
-Zuruecksetzen. Ergebnis pruefen, ggf. neu mit dem wiederhergestellten WLAN
+Zuruecksetzen. Die Formulare zeigen danach den tatsaechlichen Geraetestand. Ergebnis pruefen, ggf. neu mit dem wiederhergestellten WLAN
 verbinden und erneut importieren.
+
+Das Ruecklesen umfasst auch die komplette Gelaende-Datenbank: feste IDs,
+Namen, Koordinaten, Art, Startrichtungen und Loeschmarken. Bei einer Aenderung
+zwischen den Export-Teilseiten wird keine gemischte Datei ausgegeben.
+Sicherungsdateien duerfen bis zu 256 KiB gross sein; die einzelnen
+WebSocket-Abschnitte bleiben unter 8 KiB.
 
 **Achtung beim USB-Flashen:** Das vollstaendige 8-MiB-USB-Image
 ueberschreibt den gesamten Einstellungsspeicher (NVS) - alle hier

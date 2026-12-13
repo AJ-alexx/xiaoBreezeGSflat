@@ -4,16 +4,27 @@
 #include "sites_model.h"
 
 // Launch-site watch list ("Fluggelände"): settings, persistence and the
-// cached 3-day view for the external display. No network requests of its
-// own; it only reads the already fetched station forecast.
+// cached 3-day view for the external display.
+
+struct SiteForecastRequest {
+  uint32_t id = 0;
+  int32_t latE6 = 0, lonE6 = 0;
+  int16_t elevationM = flat::SITE_ELEVATION_UNKNOWN;
+};
 
 void sitesBegin(bool resetSettings);
 void sitesRead(flat::SitesView& view, double latitude, double longitude,
                bool stationValid, const flat::Forecast& forecast);
-void sitesReadSettings(JsonDocument& response, double latitude, double longitude,
-                       bool stationValid);
+bool sitesNextForecast(double latitude, double longitude, bool stationValid,
+                       uint32_t nowMs, SiteForecastRequest& request);
+void sitesFinishForecast(const SiteForecastRequest& request, const flat::Forecast* forecast,
+                         uint32_t retryMs);
+void sitesReadSettings(JsonDocument& response);
 void sitesReadStatus(JsonDocument& response);
 bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize);
+// Paged descriptions of the saved selection, including outside favorites.
+void sitesSelected(JsonVariantConst request, JsonDocument& response,
+                   double latitude, double longitude, bool stationValid);
 // Paged nearest-first list of database sites within the radius (settings UI).
 void sitesNearby(JsonVariantConst request, JsonDocument& response,
                  double latitude, double longitude, bool stationValid);

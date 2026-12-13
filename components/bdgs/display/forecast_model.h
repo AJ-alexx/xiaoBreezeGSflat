@@ -5,7 +5,15 @@
 namespace flat {
 constexpr size_t FORECAST_BODY_LIMIT = 196608;
 constexpr size_t FORECAST_URL_CAPACITY = 2048;
+// A forecast older than this is marked as old; the station forecast and each
+// launch-site forecast are fetched again after the same time.
+constexpr int64_t FORECAST_VALID_SECONDS = 10800;
+constexpr uint32_t FORECAST_REFRESH_MS = 10800000;
 constexpr int FORECAST_CLOUD_HOURS[] = {6, 9, 12, 15, 18, 21};
+constexpr int FORECAST_WIND_LEVELS[] = {
+    1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250};
+constexpr size_t FORECAST_WIND_LEVEL_COUNT =
+    sizeof(FORECAST_WIND_LEVELS) / sizeof(FORECAST_WIND_LEVELS[0]);
 enum class ForecastSource : uint8_t { None, IconD2, IconEU };
 struct ForecastCloud {
   uint8_t cover[3] = {};
@@ -40,10 +48,18 @@ struct Forecast {
   int64_t fetchedAt = 0;
   char error[112] = "Warte auf WLAN, Uhrzeit und Stationskoordinaten";
 };
+// Optional, transient extraction; it is not embedded in every site cache.
+struct ForecastToday {
+  char date[11] = {};
+  ForecastWind winds[24];
+};
+void rollForecastToday(ForecastToday& today, const Forecast& forecast);
 bool knownWeatherCode(int code);
+const ForecastHour& preferredForecastHour(const ForecastHour& d2, const ForecastHour& eu);
 void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHour& eu,
                      int localHour = -1);
-bool forecastUrl(double latitude, double longitude, char* output, size_t capacity);
+bool forecastUrl(double latitude, double longitude, char* output, size_t capacity,
+                 int elevationM = INT16_MIN, bool siteForecast = false);
 const char* forecastSource(ForecastSource source);
 const char* forecastWindDirection(float direction);
 const char* forecastModel(const ForecastDay& day);

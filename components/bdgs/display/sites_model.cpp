@@ -1,6 +1,7 @@
 #include "sites_model.h"
 
 #include <algorithm>
+#include <time.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -108,6 +109,7 @@ EffectiveSite effectiveFromBase(int index) {
   site.id = base.id;
   site.latE6 = base.latE6;
   site.lonE6 = base.lonE6;
+  site.elevationM = base.elevationM;
   site.directions = base.directions;
   site.kind = base.kind;
   site.name = base.name;
@@ -115,6 +117,7 @@ EffectiveSite effectiveFromBase(int index) {
     site.edited = true;
     site.latE6 = edit->latE6;
     site.lonE6 = edit->lonE6;
+    site.elevationM = edit->elevationM;
     site.directions = edit->directions;
     site.kind = edit->kind;
     if (edit->name[0]) site.name = edit->name;  // empty keeps the base name
@@ -127,6 +130,7 @@ EffectiveSite effectiveFromCustom(const UserSiteRecord& record) {
   site.id = record.id;
   site.latE6 = record.latE6;
   site.lonE6 = record.lonE6;
+  site.elevationM = record.elevationM;
   site.directions = record.directions;
   site.kind = record.kind;
   site.custom = true;
@@ -289,6 +293,16 @@ int sitesActive(const SitesSelection& selection, double lat, double lon,
   return count;
 }
 
+static void sitesAddRose(SitesView& view, const EffectiveSite& site, const ActiveSite& active) {
+  if (site.kind != SITE_SLOPE) return;
+  SiteRow& row = view.rose[view.roseCount++];
+  siteCopyName(row.name, sizeof(row.name), site.name);
+  row.km = active.km;
+  row.directions = site.directions;
+  row.kind = site.kind;
+  row.favorite = active.favorite;
+}
+
 void sitesCompute(SitesView& view, const SitesSelection& selection, bool stationValid,
                   double lat, double lon, const Forecast& forecast) {
   sitesResetView(view);
@@ -297,6 +311,7 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
   view.limitsConfigured = selection.limitsConfigured &&
       validSiteLimits(selection.minWind, selection.maxWind, selection.maxGust);
   view.radiusKm = selection.radiusKm;
+  view.hiddenKinds = selection.hiddenKinds;
   view.minWind = selection.minWind;
   view.maxWind = selection.maxWind;
   view.maxGust = selection.maxGust;
@@ -307,8 +322,11 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
   ActiveSite active[SITES_MAX_ACTIVE];
   const int count = sitesActive(selection, lat, lon, active, SITES_MAX_ACTIVE);
   view.watched = uint16_t(count);
-  for (int i = 0; i < count; ++i)
-    if (!sitesEffectiveByIndex(active[i].index).directions) ++view.unknownDirection;
+  for (int i = 0; i < count; ++i) {
+    const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
+    if (!site.directions) ++view.unknownDirection;
+    sitesAddRose(view, site, active[i]);
+  }
   for (int day = 0; day < 3; ++day) {
     SitesDay& target = view.days[day];
     const ForecastDay& source = forecast.days[day];
@@ -333,6 +351,8 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
     if (!eligible) continue;
     for (int i = 0; i < count; ++i) {
       const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
+      if ((site.kind == SITE_SLOPE && (selection.hiddenKinds & SITE_HIDE_SLOPE)) ||
+          (site.kind == SITE_TOWING && (selection.hiddenKinds & SITE_HIDE_TOWING))) continue;
       if (!site.directions) continue;  // not assessable, counted separately
       uint8_t slots = 0;
       for (int slot = 0; slot < SITES_SLOTS; ++slot) {
@@ -351,6 +371,217 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
       row.favorite = active[i].favorite;
       row.slots = slots;
     }
+  }
+}
+
+void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool stationValid,
+                       double lat, double lon, const Forecast& station,
+                       const SiteForecast* forecasts, int forecastCount, int64_t now) {
+  sitesResetView(view);
+  view.enabled = selection.enabled;
+  view.stationValid = stationValid;
+  view.limitsConfigured = selection.limitsConfigured &&
+      validSiteLimits(selection.minWind, selection.maxWind, selection.maxGust);
+  view.radiusKm = selection.radiusKm;
+  view.hiddenKinds = selection.hiddenKinds;
+  view.minWind = selection.minWind;
+  view.maxWind = selection.maxWind;
+  view.maxGust = selection.maxGust;
+  for (int day = 0; day < 3; ++day) {
+    if (station.days[day].date[0]) {
+      memcpy(view.days[day].date, station.days[day].date, sizeof(view.days[day].date));
+    } else {
+      const time_t stamp = static_cast<time_t>(now + day * 86400);
+      struct tm local;
+      if (localtime_r(&stamp, &local))
+        strftime(view.days[day].date, sizeof(view.days[day].date), "%Y-%m-%d", &local);
+    }
+  }
+  if (!stationValid) return;
+  ActiveSite active[SITES_MAX_ACTIVE];
+  const int count = sitesActive(selection, lat, lon, active, SITES_MAX_ACTIVE);
+  view.watched = uint16_t(count);
+  bool stale = false;
+  const bool stationFresh = station.available && !station.stale && station.fetchedAt > 0 &&
+      now >= station.fetchedAt && now - station.fetchedAt <= FORECAST_VALID_SECONDS;
+  for (int i = 0; i < count; ++i) {
+    const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
+    if (!site.directions) ++view.unknownDirection;
+    sitesAddRose(view, site, active[i]);
+    const Forecast* weather = nullptr;
+    for (int j = 0; j < forecastCount; ++j) {
+      if (forecasts[j].id == site.id && forecasts[j].latE6 == site.latE6 &&
+          forecasts[j].lonE6 == site.lonE6 &&
+          forecasts[j].elevationM == site.elevationM) {
+        weather = &forecasts[j].forecast;
+        break;
+      }
+    }
+    // The last successfully loaded local forecast stays in use while it
+    // still covers a displayed day, however old it is; it is only marked.
+    bool usable = false;
+    if (weather && weather->available) {
+      for (const auto& candidate : weather->days)
+        for (const SitesDay& shown : view.days)
+          usable = usable || (shown.date[0] && !strcmp(candidate.date, shown.date));
+    }
+    bool stationFallback = false, localOld = false;
+    if (usable) {
+      localOld = now < weather->fetchedAt ||
+          now - weather->fetchedAt > FORECAST_VALID_SECONDS;
+      if (localOld) ++view.forecastOld;
+    } else {
+      ++view.forecastMissing;
+      stale |= weather && weather->available;
+      if (!stationFresh) continue;
+      weather = &station;
+      stationFallback = true;
+      ++view.forecastFallback;
+    }
+    view.forecastAvailable = true;
+    if (!view.forecastFetchedAt || weather->fetchedAt < view.forecastFetchedAt)
+      view.forecastFetchedAt = weather->fetchedAt;
+    if (!site.directions) continue;
+    if ((site.kind == SITE_SLOPE && (selection.hiddenKinds & SITE_HIDE_SLOPE)) ||
+        (site.kind == SITE_TOWING && (selection.hiddenKinds & SITE_HIDE_TOWING))) continue;
+    bool incomplete = false;
+    for (int day = 0; day < 3; ++day) {
+      SitesDay& target = view.days[day];
+      const ForecastDay* source = nullptr;
+      for (const auto& candidate : weather->days)
+        if (target.date[0] && !strcmp(candidate.date, target.date)) source = &candidate;
+      if (!source) { incomplete = true; continue; }
+      SitesSlot slots[SITES_SLOTS];
+      uint8_t eligible = 0;
+      for (int slot = 0; slot < SITES_SLOTS; ++slot) {
+        const ForecastWind& wind = source->winds[slot];
+        slots[slot].state = siteSlotState(wind, selection);
+        if (slots[slot].state == SlotState::Missing ||
+            slots[slot].state == SlotState::GustMissing) incomplete = true;
+        slots[slot].valid = slots[slot].state != SlotState::Missing;
+        if (slots[slot].valid) {
+          slots[slot].direction = wind.direction;
+          slots[slot].speed = wind.speed;
+          slots[slot].hasGust = isfinite(wind.gust) && wind.gust >= 0;
+          slots[slot].gust = slots[slot].hasGust ? wind.gust : 0;
+        }
+        if (slots[slot].state == SlotState::Eligible &&
+            siteMatchesWind(site.directions, wind.direction)) eligible |= uint8_t(1) << slot;
+      }
+      if (!eligible) continue;
+      ++target.matched;
+      if (target.rowCount >= SITES_DAY_ROWS) continue;
+      SiteRow& row = target.rows[target.rowCount++];
+      siteCopyName(row.name, sizeof(row.name), site.name);
+      row.km = active[i].km;
+      row.directions = site.directions;
+      row.kind = site.kind;
+      row.favorite = active[i].favorite;
+      row.slots = eligible;
+      row.stationFallback = stationFallback;
+      row.localOld = localOld;
+      for (int slot = 0; slot < SITES_SLOTS; ++slot) row.winds[slot] = slots[slot];
+    }
+    if (incomplete && !stationFallback) ++view.forecastMissing;
+  }
+  view.forecastStale = !view.forecastAvailable && stale;
+}
+
+int sitesTodayPageCount(const SitesTodayView& view) {
+  int pages = 0;
+  for (uint8_t count : view.counts)
+    pages += (count + SITES_TODAY_PAGE_ROWS - 1) / SITES_TODAY_PAGE_ROWS;
+  return pages;
+}
+
+void sitesComputeToday(SitesTodayView& view, const SitesSelection& selection, bool stationValid,
+                       double lat, double lon, const Forecast& station,
+                       const ForecastToday* stationToday, const SiteForecast* forecasts,
+                       const ForecastToday* const* hourly, int forecastCount,
+                       int64_t now, int selectedPage) {
+  view = SitesTodayView();
+  char dates[3][11] = {};
+  for (int day = 0; day < 3; ++day) {
+    if (station.days[day].date[0]) {
+      memcpy(dates[day], station.days[day].date, sizeof(dates[day]));
+      dates[day][10] = '\0';
+    } else {
+      const time_t stamp = static_cast<time_t>(now + day * 86400);
+      struct tm local;
+      if (localtime_r(&stamp, &local))
+        strftime(dates[day], sizeof(dates[day]), "%Y-%m-%d", &local);
+    }
+  }
+  memcpy(view.date, dates[0], sizeof(view.date));
+  if (!selection.enabled || !stationValid || !view.date[0]) return;
+  ActiveSite active[SITES_MAX_ACTIVE];
+  const int count = sitesActive(selection, lat, lon, active, SITES_MAX_ACTIVE);
+  const bool stationFresh = station.available && !station.stale && station.fetchedAt > 0 &&
+      now >= station.fetchedAt && now - station.fetchedAt <= FORECAST_VALID_SECONDS;
+  int skip = 0;
+  const auto scan = [&](bool fill) {
+    int matched = 0;
+    for (int i = 0; i < count; ++i) {
+      const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
+      if (!site.directions ||
+          (site.kind == SITE_SLOPE && (selection.hiddenKinds & SITE_HIDE_SLOPE)) ||
+          (site.kind == SITE_TOWING && (selection.hiddenKinds & SITE_HIDE_TOWING))) continue;
+      const Forecast* weather = nullptr;
+      const ForecastToday* data = nullptr;
+      for (int j = 0; j < forecastCount; ++j) {
+        if (forecasts[j].id == site.id && forecasts[j].latE6 == site.latE6 &&
+            forecasts[j].lonE6 == site.lonE6 && forecasts[j].elevationM == site.elevationM) {
+          weather = &forecasts[j].forecast;
+          data = hourly ? hourly[j] : nullptr;
+          break;
+        }
+      }
+      bool usable = false;
+      if (weather && weather->available)
+        for (const auto& candidate : weather->days)
+          for (const auto& date : dates)
+            usable = usable || (date[0] && !strcmp(candidate.date, date));
+      bool fallback = false, old = false;
+      if (usable) {
+        old = now < weather->fetchedAt || now - weather->fetchedAt > FORECAST_VALID_SECONDS;
+      } else {
+        if (!stationFresh) continue;
+        data = stationToday;
+        fallback = true;
+      }
+      if (!data || strcmp(data->date, view.date)) continue;
+      for (int hour = 0; hour < 24; ++hour) {
+        if (fill && hour != view.selectedHour) continue;
+        const ForecastWind& wind = data->winds[hour];
+        if (siteSlotState(wind, selection) != SlotState::Eligible ||
+            !siteMatchesWind(site.directions, wind.direction)) continue;
+        if (!fill) {
+          ++view.counts[hour];
+        } else if (matched++ >= skip && view.rowCount < SITES_TODAY_PAGE_ROWS) {
+          SitesTodayRow& row = view.rows[view.rowCount++];
+          siteCopyName(row.name, sizeof(row.name), site.name);
+          row.km = active[i].km;
+          row.directions = site.directions;
+          row.wind = wind;
+          row.stationFallback = fallback;
+          row.localOld = old;
+        }
+      }
+    }
+  };
+  scan(false);
+  if (selectedPage < 0) return;
+  int page = selectedPage;
+  for (int hour = 0; hour < 24; ++hour) {
+    const int pages = (view.counts[hour] + SITES_TODAY_PAGE_ROWS - 1) / SITES_TODAY_PAGE_ROWS;
+    if (page < pages) {
+      view.selectedPage = selectedPage;
+      view.selectedHour = hour;
+      skip = page * SITES_TODAY_PAGE_ROWS;
+      scan(true);
+      return;
+    }
+    page -= pages;
   }
 }
 
@@ -391,48 +622,82 @@ int sitesSlotRows(const SitesDay& day, int slot) {
   return rows;
 }
 
-bool sitesOverviewFits(const SitesView& view) {
+int sitesMaxBandRows(const SitesView& view) {
+  int most = 0;
   for (const SitesDay& day : view.days)
     for (int slot = 0; slot < SITES_SLOTS; ++slot)
-      if (sitesSlotRows(day, slot) > SITES_OVERVIEW_BAND_ROWS) return false;
-  return true;
-}
-
-int sitesDayParts(const SitesDay& day) {
-  int most = 0;
-  for (int slot = 0; slot < SITES_SLOTS; ++slot)
-    most = std::max(most, sitesSlotRows(day, slot));
-  return std::max(1, (most + SITES_DAYPAGE_BAND_ROWS - 1) / SITES_DAYPAGE_BAND_ROWS);
+      most = std::max(most, sitesSlotRows(day, slot));
+  return most;
 }
 
 int sitesPageCount(const SitesView& view) {
-  // Guidance states (no position, nothing watched) and the fitting overview
-  // are a single page; otherwise one page per forecast day plus part pages.
-  if (!view.stationValid || !view.watched || sitesOverviewFits(view)) return 1;
+  if (sitesMaxBandRows(view) <= SITES_BAND_ROWS_MAX) return 1;
   int pages = 0;
-  for (const SitesDay& day : view.days) pages += sitesDayParts(day);
+  for (const SitesDay& day : view.days) {
+    int most = 0;
+    for (int slot = 0; slot < SITES_SLOTS; ++slot)
+      most = std::max(most, sitesSlotRows(day, slot));
+    pages += std::max(1, (most + SITES_DAY_BAND_ROWS - 1) / SITES_DAY_BAND_ROWS);
+  }
   return pages;
 }
 
-SitesPagePlan sitesPagePlan(const SitesView& view, int subpage) {
-  SitesPagePlan plan;
-  if (!view.stationValid || !view.watched || sitesOverviewFits(view)) return plan;
-  plan.overview = false;
-  int remaining = std::max(0, subpage);
-  for (int day = 0; day < 3; ++day) {
-    const int parts = sitesDayParts(view.days[day]);
-    if (remaining < parts) {
-      plan.day = day;
-      plan.part = remaining;
-      plan.parts = parts;
-      return plan;
-    }
-    remaining -= parts;
+void sitesPagePosition(const SitesView& view, int page, int& day, int& part) {
+  day = -1;
+  part = 0;
+  if (sitesPageCount(view) == 1) return;
+  for (day = 0; day < 3; ++day) {
+    int most = 0;
+    for (int slot = 0; slot < SITES_SLOTS; ++slot)
+      most = std::max(most, sitesSlotRows(view.days[day], slot));
+    const int pages = std::max(1, (most + SITES_DAY_BAND_ROWS - 1) / SITES_DAY_BAND_ROWS);
+    if (page < pages) { part = std::max(0, page); return; }
+    page -= pages;
   }
-  plan.day = 2;  // out of range: clamp to the last part, never out of bounds
-  plan.parts = sitesDayParts(view.days[2]);
-  plan.part = plan.parts - 1;
-  return plan;
+  day = 2;
 }
+
+bool sitesTodayAssessedNoMatch(const SitesView& view) {
+  return view.days[0].matched == 0;
+}
+
+int sitesRoseMidpoint(uint16_t directions) {
+  if (!directions) return -1;
+  if (directions == 0xFFFF) return 0;
+  int start = 0, longest = 0;
+  for (int sector = 0; sector < 16; ++sector) {
+    if (!(directions & (1u << sector)) ||
+        (directions & (1u << ((sector + 15) % 16)))) continue;
+    int length = 1;
+    while (length < 16 && (directions & (1u << ((sector + length) % 16)))) ++length;
+    if (length > longest) { start = sector; longest = length; }
+  }
+  return (start * 2 + longest - 1) % 32;
+}
+
+void sitesRoseLabels(const SitesView& view, SitesRoseLabels& labels) {
+  labels = SitesRoseLabels();
+  for (int i = 0; i < std::min<int>(view.roseCount, SITES_MAX_ACTIVE); ++i) {
+    const int angle = sitesRoseMidpoint(view.rose[i].directions);
+    int side = angle > 0 && angle < 16 ? 1 : angle > 16 ? 0 :
+        (labels.counts[0] <= labels.counts[1] ? 0 : 1);
+    if (labels.counts[side] == SITES_ROSE_LABELS_PER_SIDE) side = 1 - side;
+    if (labels.counts[side] == SITES_ROSE_LABELS_PER_SIDE) { ++labels.omitted; continue; }
+    labels.indices[side][labels.counts[side]++] = i;
+  }
+  for (int side = 0; side < 2; ++side) {
+    std::sort(labels.indices[side], labels.indices[side] + labels.counts[side],
+              [&](int a, int b) {
+      const int left = sitesRoseMidpoint(view.rose[a].directions);
+      const int right = sitesRoseMidpoint(view.rose[b].directions);
+      if (left < 0 || right < 0) return left >= 0 && right < 0;
+      const int leftY = std::min(left, 32 - left);
+      const int rightY = std::min(right, 32 - right);
+      return leftY == rightY ? a < b : leftY < rightY;
+    });
+  }
+}
+
+int sitesRosePageCount(const SitesView&) { return 1; }
 
 }  // namespace flat

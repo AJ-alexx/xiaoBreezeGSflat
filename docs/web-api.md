@@ -60,6 +60,54 @@ include the saved flag. Missing flags in older direct API requests mean `false`;
 non-boolean values are rejected. The flag is saved in display NVS v7;
 v1-v6 settings migrate with the clock disabled and all existing fields retained.
 
+### Launch-site display filter
+
+`config` and `sites_config` include `sitesShowSlope` and `sitesShowTowing`.
+`save_sites` accepts these booleans independently; omitted fields retain their
+stored values. Both default to true for existing and new installations. They
+filter forecast suggestions on all display days without changing the saved
+site selections or favorites. Both false shows no suggestions.
+
+The additional wind-rose page uses selected slope sites independently of these
+forecast filters. Towing sites never appear there.
+Each watched site keeps its last successfully fetched local forecast until a
+newer one was fetched successfully; a failed, empty or invalid fetch never
+removes it. Rows from a local forecast older than three hours carry `*`
+directly after the site name ("forecast not current") and are still assessed
+with the normal wind and direction limits. Only a site without any usable
+local forecast uses a fresh station forecast instead, marked with a tiny `S`
+after the name; stale or future-dated station forecasts are never used as a
+fallback. Site forecasts are held in RAM only and are fetched again after a
+restart. `sitesStatus` reports how many local forecasts are loaded, how many
+are not current and for how many the latest fetch returned nothing. On the
+wind-rose page favorites are labelled `Fav` instead of `*`.
+
+As groundwork for a future today page, the forecast parser can optionally
+extract up to 24 local-hour winds for the first forecast date. This is not
+yet used by the runtime, a display page or an API field. It uses the same
+model choice, site elevation and gust rule as the existing forecast. Missing
+or repeated civil hours are invalid, not zero. The caller must roll the data
+with the forecast when the date changes; tomorrow's values are not invented.
+The optional output is bounded to one day and adds nothing to the site cache.
+The hourly site model can assess these values with the existing limits,
+launch sectors and local/station fallback policy; empty hours produce no pages.
+Runtime collection, the page and its setting are not yet connected.
+
+Paged `sites_user` replies include `sitesUserRevision`; backup export rejects
+changes between pages instead of writing a mixed database. The exported
+`sitesUserDb` includes edited base records, custom sites and deletion tombstones.
+Live records also include `elevation` in whole metres above sea level, or `null`
+when unknown; imports without this field remain compatible and use the database value.
+Import stages the complete overlay before committing it to NVS. The browser
+then reads all records back and compares IDs, names, coordinates, elevations,
+directions, types and deletions before confirming success. The JSON import limit is 256 KiB;
+WebSocket slices stay below 8 KiB.
+
+The display settings `displaySitesIntro` and `displayDhvIntro` are independent
+booleans for the image pages before site forecasts and DHV-XC. Missing fields
+in older `save_display` requests or backups preserve the existing choices.
+The settings do not disable the forecast or DHV-XC content pages.
+
 ### ntfy display messages
 
 `save_ntfy` is protected like `save_display`. Required fields:
@@ -101,6 +149,8 @@ Reading stays open. Without a password everything is open as before.
 | `auth_button` | `{"authButton":120}`; a press of the station's button within that time sends the session: `{"auth":{"token":...,"via":"button"}}` |
 | `logout` | `{"auth":{"valid":false}}` |
 | `set_password` `{"password":...}` | empty removes it; ends all other sessions |
+| `backup_auth` `{"requestId":...}` | with a session (or no password): `{"type":"backup_auth","salt":<32 hex>,"hash":<64 hex>}`, all zero without a password; otherwise `{"error":...}` |
+| `save_backup_auth` `{"salt":...,"hash":...,"requestId":...}` | protected like `set_password`; restores the verifier of a settings backup. `save_result` with `required`, `unchanged` and, for a different password, `token`/`expiresIn` of the only remaining session. All-zero removes the password. Malformed values or a failed NVS write answer `ok:false` and change nothing |
 
 A session lasts one hour from its start and survives a software restart of the
 station (RTC memory), not a power cycle. `POST /update` and `POST /reboot` take the
@@ -130,7 +180,11 @@ it.
 data, with one read position per client. When a ring is full the oldest frame
 goes, and a client that had not received it gets `{"resync":true}`.
 
-`status` reports `heap`, `heapMin`, `heapBlock` (largest free block) and
+`status` reports `heap`, `heapMin`, `heapBlock` (free, lowest and largest free
+block over all heaps, which includes PSRAM on this board), `memory.internal`
+and `memory.psram` (each `free`, `min_free`, `largest`, `total` in bytes for
+internal RAM and PSRAM separately; `memory.psram.total` is 0 when no PSRAM
+was found and the web UI then shows "not available") and
 `ws.clients`, `ws.dropped`, `ws.resyncs`, `ws.oversize`, `ws.jobsLost`. Below 16 KB free heap
 live packets are dropped and counted.
 
@@ -186,7 +240,7 @@ source labels are combined. No location/name heuristics are used for identity.
 
 ### Internet weather widgets
 
-Display NVS version 6 preserves version 1/2 favorites and filters, version 3
+Display NVS version 8 preserves version 1/2 favorites and filters, version 3
 widget settings, and version 4/5 background/page preferences. OGN starts
 disabled on migration. Versions 1-3 default to white background and three
 weather symbols per day. This describes NVS migration, not web backup import:
@@ -198,7 +252,9 @@ The protected save/config/export protocol adds:
 | `widgetRadar` | Integer 0 (none) or 1-12, referring to a configured slot |
 | `widgetInterval` | Integer 10-120 seconds, in steps of 10 |
 | `widgetGrid` | Boolean: four widgets per page instead of one |
-| `widgetForecast` | Boolean: include weather forecast and layered-cloud page in idle rotation |
+| `widgetForecast` | Boolean: include weather forecast in idle rotation |
+| `displayClouds` | Boolean: include the cloud-layers page independently |
+| `displaySitesRose` | Boolean: include the Hangstart wind rose when the launch-site page is enabled |
 | `displayBackground` | String: `white` (default), `black` or `alternating`; applies to all e-paper pages, including ntfy. Alternating starts white and defers page-triggered color changes until the next regular full refresh (at least 180 seconds apart). Intermediate updates use partial refresh. Manual fixed-color changes can force an immediate full refresh. |
 | `forecastView` | Integer 0 (one daily symbol with wind), 1 (both views in rotation), 2 (morning/midday/evening symbols, default) |
 | `widgetId1` ... `widgetId12` | String: empty, positive 32-bit numeric ID, or ID prefixed with `w` |
@@ -214,11 +270,13 @@ Legacy NVS page flags and old backup values no longer suppress configured
 stations. The per-widget page checkbox is removed from the web client.
 The retained NVS byte preserves the existing settings layout.
 
+Old stored display settings migrate the previous forecast switch to the cloud
+switch so existing page visibility is preserved. Omitted new fields in a
+`save_display` request retain the stored choices; backups include both fields.
 Thermal and visibility pages have been removed. The cloud page displays today
 before 12:00 local time and tomorrow from 12:00; it does not cycle forecast days.
 Layer labels are low, middle and high, without displayed or stored heights.
 The shading represents cloud cover, not measured cloud heights or cloud bases.
-No additional persistent fields or NVS migration are required.
 `forecastStatus` reports complete cloud periods (of 18), as well as fetch/stale errors.
 
 Configuration responses normalize IDs to digits. Each slot is independent, including

@@ -23,6 +23,15 @@ void bd_auth_logout(const char* token);
 // Sets the password, or removes it when empty. Ends all other sessions.
 void bd_auth_set_password(const char* password, const char* keep_token);
 
+// Password verifier (salt and hash as hex) for the settings backup of an
+// unlocked client. Restoring a different one ends all sessions and opens a
+// new one in `token`, which stays empty when the password is removed or
+// `unchanged`. False for a malformed verifier or a failed write, which keeps
+// the old password and sessions.
+void bd_auth_backup(char salt[33], char hash[65]);
+bool bd_auth_restore(const char* salt, const char* hash, char token[BD_AUTH_TOKEN_LEN + 1],
+                     bool* unchanged);
+
 // The forgotten-password way in: a client asks, and a press of the button on
 // the station within two minutes gives it a session, which is sent to it.
 void bd_auth_button_request(int sockfd);
