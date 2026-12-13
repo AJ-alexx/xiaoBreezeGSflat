@@ -289,7 +289,7 @@ static void runPanel(void*) {
       // last ordinary frame then instead of waiting for the next publish.
       if (faulted || !frame.config.enabled) continue;
       const bool advertisingEnded = advertising.onPanel() &&
-          !advertising.update(millis(), advertisingIntervalMs(frame));
+          !advertising.update(millis(), advertisingIntervalMs(frame), frame.notice.visible);
       if (!advertisingEnded) continue;
     }
     if (!frame.config.enabled) {
@@ -319,13 +319,15 @@ static void runPanel(void*) {
     while (pageButtonQueue && xQueueReceive(pageButtonQueue, &action, 0) == pdTRUE) {
       frame.notice = notice;
       frame.sequence = sequence;
-      navigation.apply(frame, action);
-      if (action == flat::PageButtonAction::Automatic ||
-          action == flat::PageButtonAction::AllPages) {
-        if (frame.status.showAdvertising) advertising.trigger(millis());
-      } else {
-        // Manual paging returns to the ordinary view immediately.
-        advertising.stop();
+      const bool consumed = navigation.apply(frame, action);
+      if (!consumed) {
+        if (action == flat::PageButtonAction::Automatic ||
+            action == flat::PageButtonAction::AllPages) {
+          if (frame.status.showAdvertising) advertising.trigger(millis());
+        } else {
+          // Manual paging returns to the ordinary view immediately.
+          advertising.stop();
+        }
       }
       buttonChanged = true;
     }
@@ -337,7 +339,7 @@ static void runPanel(void*) {
     const bool headerChanged = header.radarCount != lastHeader.radarCount ||
         strcmp(header.ognNames, lastHeader.ognNames);
     const uint32_t now = millis();
-    if (advertising.update(now, advertisingIntervalMs(frame))) {
+    if (advertising.update(now, advertisingIntervalMs(frame), frame.notice.visible)) {
       if (advertising.onPanel()) {
         // The unchanged splash stays as presented; no refresh per snapshot.
         navigation.presented(frame);

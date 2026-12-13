@@ -1171,10 +1171,11 @@ Automatik wieder eingeschaltet wird.
 durch alle Radar-Listenunterseiten und OGN-Piloten im eingestellten
 Seitenintervall, sonst zwischen den konfigurierten
 Widget-, Wetter- und Uhrseiten. Nach einem Neustart startet die Automatik.
-Auch von einer sichtbaren ntfy-Seite blaettert ein kurzer Tastendruck weiter;
-die aktuelle Nachricht bleibt danach ausgeblendet. Eine neue Nachricht
-oder die Rueckkehr zur Automatik zeigt ntfy wieder, sofern die Nachricht
-noch aktiv ist. Nach Neustart startet die
+Eine sichtbare ntfy-Nachricht hat Vorrang. Halte den Taster mindestens
+drei Sekunden, um sie zu bestaetigen und zur vorherigen Ansicht
+zurueckzukehren; kurze Tastendruecke blaettern dabei nicht. Die bestaetigte
+Nachricht bleibt ausgeblendet, eine neue Nachricht erscheint wieder.
+Nach Neustart startet die
 Automatik; geaenderte Seitenkonfigurationen koennen die manuelle Auswahl
 aendern. Ohne angeschlossenen Taster bleibt die Automatik aktiv.
 Das E-Paper braucht mehrere Sekunden pro Aktualisierung; Tastendruecke

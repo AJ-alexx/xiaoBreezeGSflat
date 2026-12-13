@@ -633,6 +633,7 @@ int main() {
     assert(!splash.update(1000, 30000) && !splash.onPanel());
     splash.trigger(1000);
     assert(splash.update(1000, 30000));
+    assert(!splash.update(1000, 30000, true));  // A notice takes priority.
     assert(splash.update(20000, 30000));  // drawing may take long; still due
     splash.presented(true, 21000);
     assert(splash.onPanel());
@@ -759,14 +760,20 @@ int main() {
     navigation.apply(frame);
     assert(frame.notice.visible);
     navigation.presented(frame);
-    navigation.apply(frame, PageButtonAction::Next);
-    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Forecast);
-    navigation.presented(frame);
+    assert(navigation.apply(frame, PageButtonAction::Next));
+    assert(frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Widgets);
+    assert(navigation.apply(frame, PageButtonAction::Automatic));
+    assert(frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Widgets);
+    assert(navigation.apply(frame, PageButtonAction::AllPages));
+    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Widgets);
     frame.notice.visible = true;
     navigation.apply(frame);
     assert(!frame.notice.visible);
-    navigation.apply(frame, PageButtonAction::Previous);
-    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    frame.notice.visible = true;
+    navigation.apply(frame, PageButtonAction::Automatic);
+    assert(!frame.notice.visible);
     // Alternating notifications must not reappear on their next visible interval.
     frame.notice.alternate = true;
     frame.notice.visible = false;
@@ -778,11 +785,8 @@ int main() {
     frame.notice.visible = true;
     navigation.apply(frame);
     assert(frame.notice.visible);
-    navigation.apply(frame, PageButtonAction::Next);
-    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Forecast);
-    frame.notice.visible = true;
-    navigation.apply(frame, PageButtonAction::Automatic);
-    assert(frame.notice.visible && frame.manualPage == -1);
+    assert(navigation.apply(frame, PageButtonAction::AllPages));
+    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Widgets);
   }
   {
     Snapshot frame;
@@ -790,13 +794,15 @@ int main() {
     frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     frame.notice.visible = true;
     PageNavigation navigation;
-    navigation.apply(frame, PageButtonAction::Next);
-    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Status);
+    assert(navigation.apply(frame, PageButtonAction::Next));
+    assert(frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Empty);
+    assert(navigation.apply(frame, PageButtonAction::AllPages));
+    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Empty);
     frame.notice.visible = true;
     navigation.apply(frame);
     assert(!frame.notice.visible);
     navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    assert(displayPage(frame).kind == DisplayPageKind::Status);
   }
   {
     for (bool forecast : {false, true}) {

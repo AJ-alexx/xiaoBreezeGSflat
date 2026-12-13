@@ -180,7 +180,7 @@ class PageButton {
 
 class PageNavigation {
  public:
-  void apply(Snapshot& snapshot, PageButtonAction action = PageButtonAction::None);
+  bool apply(Snapshot& snapshot, PageButtonAction action = PageButtonAction::None);
   void presented(const Snapshot& snapshot);
  private:
   int page_ = -1, shownPage_ = 0;
@@ -200,7 +200,7 @@ class AdvertisingSplash {
  public:
   void trigger(uint32_t now);
   void stop() { active_ = false; }
-  bool update(uint32_t now, uint32_t intervalMs);
+  bool update(uint32_t now, uint32_t intervalMs, bool noticeVisible = false);
   bool onPanel() const { return onPanel_; }
   void presented(bool advertising, uint32_t now);
  private:

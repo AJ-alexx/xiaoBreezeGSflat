@@ -579,10 +579,11 @@ startet das Intervall neu. Die gewaehlte Betriebsart gilt dabei ab sofort;
 nur die Anzeige wartet das Intervall ab. Beim Start oder durch Empfang
 erscheint das Bild nie von selbst.
 
-Auch eine sichtbare ntfy-Seite laesst sich manuell verlassen. Die aktuelle
-Nachricht bleibt dann ausgeblendet, auch beim 15-Sekunden-Wechsel. Eine neue
-Nachricht hat wieder Vorrang; ein Dreifachklick zeigt eine noch aktive
-Nachricht wieder an. Geaenderte Seitenkonfigurationen koennen die manuelle
+Eine sichtbare ntfy-Nachricht hat Vorrang. Halte den Taster mindestens drei
+Sekunden, um sie zu bestaetigen und zur vorherigen Ansicht zurueckzukehren.
+Kurze Tastendruecke blaettern dabei nicht. Die bestaetigte Nachricht bleibt
+auch beim 15-Sekunden-Wechsel und beim Wechsel zur Automatik ausgeblendet;
+eine neue Nachricht hat wieder Vorrang. Geaenderte Seitenkonfigurationen koennen die manuelle
 Auswahl aendern. Eine konfigurierte OGN-Seite bleibt im vollstaendigen
 manuellen Umlauf an derselben Stelle; ohne Empfang steht dort ausdruecklich
 **Keine frischen OGN-Positionen**.

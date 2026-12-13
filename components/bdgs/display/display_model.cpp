@@ -59,7 +59,8 @@ void AdvertisingSplash::trigger(uint32_t now) {
   if (onPanel_) presentedAt_ = now;
 }
 
-bool AdvertisingSplash::update(uint32_t now, uint32_t intervalMs) {
+bool AdvertisingSplash::update(uint32_t now, uint32_t intervalMs, bool noticeVisible) {
+  if (noticeVisible) return false;
   if (active_ && onPanel_ && now-presentedAt_ >= intervalMs) active_ = false;
   return active_;
 }
@@ -216,7 +217,18 @@ bool clockTime(const Snapshot& snapshot, int& hour, int& minute, char* date, siz
   return strftime(date, capacity, "%d.%m.%Y", &local) != 0;
 }
 
-void PageNavigation::apply(Snapshot& snapshot, PageButtonAction action) {
+bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action) {
+  if (snapshot.notice.revision != dismissedNoticeRevision_)
+    noticeDismissed_ = false;
+  const bool noticeActive = snapshot.notice.visible && !noticeDismissed_;
+  const bool consumed = noticeActive && action != PageButtonAction::None;
+  if (noticeActive) {
+    if (action == PageButtonAction::AllPages) {
+      dismissedNoticeRevision_ = snapshot.notice.revision;
+      noticeDismissed_ = true;
+    }
+    action = PageButtonAction::None;
+  }
   const bool active = snapshot.targetCount || snapshot.ognCount;
   const bool newRadar = snapshot.targetCount && !radarReceived_;
   const bool newOgn = snapshot.ognCount && !ognReceived_;
@@ -239,21 +251,14 @@ void PageNavigation::apply(Snapshot& snapshot, PageButtonAction action) {
   snapshot.ognFavorite = -1;
   if (automatic) {
     manualReception_ = false;
-    noticeDismissed_ = false;
     const auto page = receptionDisplayPage(snapshot, snapshot.receptionElapsedMs);
     shownPage_ = manualPageIndex(snapshot, page);
     if (page.kind == DisplayPageKind::Radar) sequence_ = page.index;
     shownOgn_ = page.kind == DisplayPageKind::Ogn ? snapshot.ognOrder[0] : -1;
   }
-  if (snapshot.notice.revision != dismissedNoticeRevision_)
-    noticeDismissed_ = false;
   const bool next = action == PageButtonAction::Next;
   const bool previous = action == PageButtonAction::Previous;
   if (next || previous || unlock) {
-    if (snapshot.notice.visible) {
-      dismissedNoticeRevision_ = snapshot.notice.revision;
-      noticeDismissed_ = true;
-    }
     if (unlock) allPages_ = true;
     if (unlock || active) manualReception_ = true;
     if (page_ < 0) page_ = arrived && !unlock ? manualPageIndex(snapshot,
@@ -323,6 +328,7 @@ void PageNavigation::apply(Snapshot& snapshot, PageButtonAction action) {
     const auto page = receptionDisplayPage(snapshot, snapshot.receptionElapsedMs);
     if (page.kind == DisplayPageKind::Radar) snapshot.sequence = page.index;
   }
+  return consumed;
 }
 
 void PageNavigation::presented(const Snapshot& snapshot) {
