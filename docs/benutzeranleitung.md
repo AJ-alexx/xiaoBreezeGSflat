@@ -871,7 +871,7 @@ Bei `15/25` bedeutet **15** den naeherungsweisen Hoehenwind und **25**
 die modellierte Boee in 10 m ueber dem lokalen Modellboden. Der Seitenkopf
 kennzeichnet sie als Bodenboee (10 m). Die Boee ist
 keine Hoehenboee; beide Werte koennen die tatsaechlichen Verhaeltnisse am
-Startplatz deutlich verfehlen. Ein kleines `S` kennzeichnet stattdessen den
+Startplatz deutlich verfehlen. Zwei Sternchen `**` kennzeichnen stattdessen den
 Bericht der Bodenstation, bei dem auch der Wind bodennah ist.
 
 ![Beispiel: Dreitagesansicht mit wenigen Treffern und grosser Schrift](images/bedienung-fluggelaende-wenig.png)
@@ -886,14 +886,14 @@ nicht als guenstiger Wind interpretiert.
 Hat ein Gelaende noch gar keine eigene nutzbare Ortsprognose (zum Beispiel
 kurz nach dem Start oder nach dem Anhaken), wird der Wetterbericht der
 Bodenstation uebernommen, sofern dieser hoechstens drei Stunden alt ist.
-Ein **sehr kleines, hochgestelltes `S` hinter dem Gelaendenamen** und eine
+Zwei kleine hochgestellte Sternchen `**` hinter dem Gelaendenamen und eine
 kurze Legende im Seitenkopf kennzeichnen diesen Ersatz unauffaellig. Aeltere
 eigene Ortsdaten haben immer Vorrang vor dem Stationsersatz. Sobald eine
 Ortsprognose geladen ist, wird diese verwendet. Stationswind kann vom Wind am
 Gelaende erheblich abweichen. Ohne gueltige Stationsprognose bleibt der Wert
 fehlend und wird im Kopf unter **Daten fehlen** gezaehlt.
 
-![Beispiel: Stern fuer nicht aktuellen Wetterbericht, kleines S fuer den Bericht der Bodenstation](images/fluggelaende-markierungen.png)
+![Beispiel: Stern fuer nicht aktuellen Wetterbericht, zwei Sternchen fuer den Bericht der Bodenstation](images/fluggelaende-markierungen.png)
 
 Weder aktuelle noch aeltere Prognosen sind eine Flugfreigabe oder eine Aussage
 zur Flugsicherheit; es gibt keine Gewaehr fuer die tatsaechlichen Bedingungen.

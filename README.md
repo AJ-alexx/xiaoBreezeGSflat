@@ -76,7 +76,7 @@ den Stationsersatz zurueck oder aus der Anzeige).
 - **`*` direkt hinter dem Gelaendenamen: Der Wetterbericht dieses Gelaendes
   ist nicht aktuell** (aelter als drei Stunden). Hinweis, kein Ausschluss.
   Aeltere Prognosen koennen von den tatsaechlichen Bedingungen abweichen.
-- **Sehr kleines hochgestelltes `S` hinter dem Namen:** Fuer dieses Gelaende
+- **Zwei kleine hochgestellte Sternchen `**` hinter dem Namen:** Fuer dieses Gelaende
   wurde noch nie eine nutzbare eigene Prognose geladen; es gilt der hoechstens
   drei Stunden alte Wetterbericht der Bodenstation. Eigene aeltere Daten haben
   immer Vorrang vor diesem Ersatz.
@@ -965,8 +965,8 @@ zusaetzlichen Favoriten ausserhalb des Umkreises am aeussersten Ring und
 deren echter Entfernung am Namen. Neu in flat.39: Die zuletzt geladene
 Ortsprognose jedes Gelaendes bleibt bis zum naechsten erfolgreichen Abruf in
 Gebrauch (`*` hinter dem Namen = nicht aktuell); nur Gelaende ohne eigene
-nutzbare Prognose uebernehmen den aktuellen Bericht der Bodenstation (kleines
-`S`). Ortsprognosen ueberdauern keinen Neustart. Die Speicheranzeige unter
+nutzbare Prognose uebernehmen den aktuellen Bericht der Bodenstation (`**`).
+Ortsprognosen ueberdauern keinen Neustart. Die Speicheranzeige unter
 Settings unterscheidet fehlendes PSRAM von belegtem.
 **Achtung: Der Komplettflash ab `0x0` loescht das NVS und damit alle
 Einstellungen. Vorher im WLAN-Menue die Konfiguration exportieren und nach

@@ -1294,8 +1294,8 @@ static void sitesRow(Adafruit_GFX& g, int x, int y, int width, int rowHeight, in
   const int windX = kmX - 6 - int(strlen(wind)) * 6;
   encodedSmallText(g, windX, cy - 4, wind, 1);
   // The mark follows the (possibly shortened) name and keeps its own room:
-  // "*" = local forecast not current, tiny "S" = station forecast substitute.
-  const int markWidth = row.localOld ? 7 : row.stationFallback ? 6 : 0;
+  // "*" = local forecast not current, "**" = station forecast substitute.
+  const int markWidth = row.localOld ? 7 : row.stationFallback ? 13 : 0;
   const int nameWidth = windX - 6 - (x + 6) - markWidth;
   const char* name = row.name;
   int markY = cy - 4;
@@ -1331,11 +1331,7 @@ static void sitesRow(Adafruit_GFX& g, int x, int y, int width, int rowHeight, in
   if (row.localOld) {
     encodedSmallText(g, markX, markY, "*", 1);
   } else if (row.stationFallback) {
-    // 4x5 pixels: smaller than every name face, deliberately unobtrusive.
-    static const uint8_t kTinyS[5] = {0x7, 0x8, 0x6, 0x1, 0xE};
-    for (int py = 0; py < 5; ++py)
-      for (int px = 0; px < 4; ++px)
-        if (kTinyS[py] & (0x8 >> px)) g.drawPixel(markX + 1 + px, markY + py, BLACK);
+    encodedSmallText(g, markX, markY, "**", 1);
   }
 }
 
@@ -1435,11 +1431,11 @@ static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPag
   char line[160];
   titleText(g, 14, 24, "Windprognose & Fluggel\u00e4nde");
   smallText(g, 14, 34, view.forecastOld && view.forecastFallback ?
-      "Wind/Bodenb\u00f6e (10 m) km/h | * nicht aktuell | S: Bodenstation" :
+      "Wind/Bodenb\u00f6e (10 m) km/h | * nicht aktuell | ** Bodenstation" :
       view.forecastOld ?
       "Wind/Bodenb\u00f6e (10 m) km/h | * nicht aktuell" :
       view.forecastFallback ?
-      "Wind/Bodenb\u00f6e (10 m) km/h | S: Bodenstation" :
+      "Wind/Bodenb\u00f6e (10 m) km/h | ** Bodenstation" :
       "Wind/Bodenb\u00f6e (10 m) km/h");
   if (reception.radarCount || reception.ognNames[0]) {
     specialReceptionHeader(g, reception, 460);

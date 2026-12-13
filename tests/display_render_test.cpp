@@ -583,7 +583,7 @@ static void checkSitesRender(const char* examples) {
   view.forecastFallback = 1;
   const Pixels fallback = image(frame);
   assert(shows(fallback, 14, 34, 1,
-               "Wind/Bodenb\224e (10 m) km/h | S: Bodenstation"));
+               "Wind/Bodenb\224e (10 m) km/h | ** Bodenstation"));
   today.rows[0].stationFallback = false;
   view.forecastFallback = 0;
   // "*" directly after the name means: this site's forecast is not current.
@@ -605,7 +605,7 @@ static void checkSitesRender(const char* examples) {
   view.forecastMissing = 0;
   view.watched = 3;
   assert(shows(marked, 14, 34, 1, "Wind/Bodenb\224e (10 m) km/h | * nicht aktuell | "
-               "S: Bodenstation"));
+               "** Bodenstation"));
   today.rows[1].stationFallback = false;
   view.forecastFallback = 0;
   today.rows[0].localOld = false;
@@ -625,8 +625,7 @@ static void checkSitesRender(const char* examples) {
     return count;
   };
   const int starInk = added(old), stationInk = added(fallback);
-  assert(stationInk == 10);  // the ten pixels of one 4x5 "S"
-  assert(starInk > stationInk);
+  assert(stationInk > starInk);  // station fallback has two stars, stale local data one
   assert(ink(full, 0, 477, 800, 3) == 0);
   assert(ink(full, 0, 462, 11, 18) == 0);
   assert(ink(full, 263, 462, 10, 18) == 0);
