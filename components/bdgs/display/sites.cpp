@@ -40,6 +40,16 @@ struct SitesState {
 SitesState* state = nullptr;
 SemaphoreHandle_t mutex = nullptr;
 
+struct LegacyUserSiteRecordV1 {
+  uint32_t id;
+  int32_t latE6, lonE6;
+  uint16_t directions;
+  uint8_t kind, flags;
+  char name[flat::SITE_NAME_BYTES];
+};
+static_assert(sizeof(LegacyUserSiteRecordV1) == 16 + flat::SITE_NAME_BYTES,
+              "Preserve the version-1 stored record layout.");
+
 bool validSelection(flat::SitesSelection& config) {
   if (config.version != 2 || config.radiusKm < flat::SITES_RADIUS_MIN ||
       config.radiusKm > flat::SITES_RADIUS_MAX ||
@@ -80,11 +90,15 @@ bool validUserRecord(const flat::UserSiteRecord& record) {
   if (record.deleted()) {
     // Tombstone of a deleted site: everything except the ID stays zeroed.
     return record.latE6 == 0 && record.lonE6 == 0 && record.directions == 0 &&
-           record.kind == 0 && record.name[0] == '\0';
+           record.kind == 0 && record.name[0] == '\0' &&
+           record.elevationM == flat::SITE_ELEVATION_UNKNOWN;
   }
   if (record.kind != flat::SITE_TOWING && record.kind != flat::SITE_SLOPE) return false;
   if (record.latE6 < -90000000 || record.latE6 > 90000000 ||
       record.lonE6 < -180000000 || record.lonE6 > 180000000) return false;
+  if (record.elevationM != flat::SITE_ELEVATION_UNKNOWN &&
+      (record.elevationM < flat::SITE_ELEVATION_MIN ||
+       record.elevationM > flat::SITE_ELEVATION_MAX)) return false;
   if (record.name[sizeof(record.name) - 1] != '\0') return false;
   const int length = validUtf8Name(record.name);
   if (length < 0) return false;
@@ -111,9 +125,50 @@ bool loadUserDb(flat::UserSitesDb& db, Preferences& storage) {
   if (!storage.isKey("user1")) return true;  // nothing stored yet
   const size_t length = storage.getBytesLength("user1");
   if (length < flat::SITES_USER_HEADER || length > sizeof(db)) return false;
-  if (storage.getBytes("user1", &db, length) != length) return false;
-  if (db.version != 1 || db.count > flat::SITES_USER_MAX ||
-      length != userDbStoredSize(db) || !db.nextCustomId) return false;
+  if (storage.getBytes("user1", &db, flat::SITES_USER_HEADER) != flat::SITES_USER_HEADER)
+    return false;
+  if (db.version == 1) {
+    const size_t legacyRecordSize = sizeof(LegacyUserSiteRecordV1);
+    if (db.count > flat::SITES_USER_MAX ||
+        length != flat::SITES_USER_HEADER + legacyRecordSize * size_t(db.count) ||
+        !db.nextCustomId) return false;
+    void* legacyMemory = heap_caps_malloc(length, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!legacyMemory) return false;
+    const bool read = storage.getBytes("user1", legacyMemory, length) == length;
+    if (!read) {
+      heap_caps_free(legacyMemory);
+      return false;
+    }
+    const auto* bytes = static_cast<const uint8_t*>(legacyMemory);
+    db.version = 2;
+    const auto* records = reinterpret_cast<const LegacyUserSiteRecordV1*>(
+        bytes + flat::SITES_USER_HEADER);
+    for (int i = 0; i < db.count; ++i) {
+      flat::UserSiteRecord& target = db.records[i];
+      target.id = records[i].id;
+      target.latE6 = records[i].latE6;
+      target.lonE6 = records[i].lonE6;
+      target.directions = records[i].directions;
+      target.kind = records[i].kind;
+      target.flags = records[i].flags;
+      memcpy(target.name, records[i].name, sizeof(target.name));
+      target.elevationM = flat::SITE_ELEVATION_UNKNOWN;
+      if (!target.custom() && !target.deleted()) {
+        const int baseIndex = flat::siteIndexById(target.id);
+        if (baseIndex >= 0) target.elevationM = flat::kSiteDb[baseIndex].elevationM;
+      }
+    }
+    heap_caps_free(legacyMemory);
+    for (int i = 0; i < db.count; ++i)
+      if (!validUserRecord(db.records[i])) return false;
+    const size_t upgradedSize = userDbStoredSize(db);
+    if (storage.putBytes("user1", &db, upgradedSize) != upgradedSize)
+      ESP_LOGW("sites", "Could not persist version-1 site database migration");
+    return true;
+  }
+  if (db.version != 2 || db.count > flat::SITES_USER_MAX ||
+      length != flat::SITES_USER_HEADER + sizeof(flat::UserSiteRecord) * size_t(db.count) ||
+      storage.getBytes("user1", &db, length) != length || !db.nextCustomId) return false;
   for (int i = 0; i < db.count; ++i)
     if (!validUserRecord(db.records[i])) return false;
   return true;
@@ -213,6 +268,10 @@ void describeSite(JsonObject entry, const flat::EffectiveSite& site, float km, b
   // Full stored precision so the editor round-trips coordinates untouched.
   entry["lat"] = site.latE6 / 1000000.0;
   entry["lon"] = site.lonE6 / 1000000.0;
+  if (site.elevationM != flat::SITE_ELEVATION_UNKNOWN)
+    entry["elevation"] = site.elevationM;
+  else
+    entry["elevation"] = nullptr;
   if (withKm) entry["km"] = int(km * 10 + 0.5f) / 10.0;
   entry["checked"] = selectionHas(selection.checked, selection.checkedCount, site.id);
   entry["favorite"] = selectionHas(selection.favorites, selection.favoriteCount, site.id);
@@ -333,7 +392,8 @@ bool sitesNextForecast(double latitude, double longitude, bool stationValid,
     for (int i = 0; i < count && !keep; ++i) {
       if (ids[i] != cached.id) continue;
       const auto site = flat::sitesEffectiveByIndex(active[i].index);
-      keep = site.latE6 == cached.latE6 && site.lonE6 == cached.lonE6;
+      keep = site.latE6 == cached.latE6 && site.lonE6 == cached.lonE6 &&
+          site.elevationM == cached.elevationM;
     }
     if (!keep) { cached = flat::SiteForecast(); ++state->forecastRevision; }
   }
@@ -351,6 +411,7 @@ bool sitesNextForecast(double latitude, double longitude, bool stationValid,
       cached->id = site.id;
       cached->latE6 = site.latE6;
       cached->lonE6 = site.lonE6;
+      cached->elevationM = site.elevationM;
     }
     if (cached->attempted && nowMs - cached->attemptedMs < cached->retryMs) continue;
     cached->attempted = true;
@@ -359,6 +420,7 @@ bool sitesNextForecast(double latitude, double longitude, bool stationValid,
     request.id = site.id;
     request.latE6 = site.latE6;
     request.lonE6 = site.lonE6;
+    request.elevationM = site.elevationM;
     xSemaphoreGive(mutex);
     return true;
   }
@@ -371,7 +433,8 @@ void sitesFinishForecast(const SiteForecastRequest& request, const flat::Forecas
   if (!state) return;
   xSemaphoreTake(mutex, portMAX_DELAY);
   for (auto& entry : state->forecasts) {
-    if (entry.id != request.id || entry.latE6 != request.latE6 || entry.lonE6 != request.lonE6)
+    if (entry.id != request.id || entry.latE6 != request.latE6 || entry.lonE6 != request.lonE6 ||
+        entry.elevationM != request.elevationM)
       continue;
     entry.retryMs = retryMs;
     entry.failed = !forecast;
@@ -672,6 +735,18 @@ int parseSiteFields(JsonVariantConst src, uint32_t id, int baseIndex,
   const double latVal = lat.as<double>(), lonVal = lon.as<double>();
   if (!(latVal >= -90.0 && latVal <= 90.0) || !(lonVal >= -180.0 && lonVal <= 180.0))
     return fail("Fluggelaende: Breite -90..90 und Laenge -180..180 Grad angeben.");
+  int16_t elevationM = flat::SITE_ELEVATION_UNKNOWN;
+  const JsonVariantConst elevation = src["elevation"];
+  if (elevation.isUnbound()) {
+    if (baseIndex >= 0) elevationM = flat::kSiteDb[baseIndex].elevationM;
+  } else if (!elevation.isNull()) {
+    if (!elevation.is<int>())
+      return fail("Fluggelaende: Hoehe muss eine ganze Meterzahl sein.");
+    const int value = elevation.as<int>();
+    if (value < flat::SITE_ELEVATION_MIN || value > flat::SITE_ELEVATION_MAX)
+      return fail("Fluggelaende: Hoehe muss zwischen -500 und 9000 m liegen.");
+    elevationM = int16_t(value);
+  }
   const JsonVariantConst kind = src["kind"], dirs = src["dirs"];
   if (!kind.is<int>() ||
       (kind.as<int>() != flat::SITE_TOWING && kind.as<int>() != flat::SITE_SLOPE))
@@ -682,6 +757,7 @@ int parseSiteFields(JsonVariantConst src, uint32_t id, int baseIndex,
   out.id = id;
   out.latE6 = int32_t(llround(latVal * 1e6));
   out.lonE6 = int32_t(llround(lonVal * 1e6));
+  out.elevationM = elevationM;
   out.directions = uint16_t(dirs.as<int>());
   out.kind = uint8_t(kind.as<int>());
   if (baseIndex >= 0) {
@@ -692,7 +768,8 @@ int parseSiteFields(JsonVariantConst src, uint32_t id, int baseIndex,
     out.flags = 0;
     if (!sameName) flat::siteCopyName(out.name, sizeof(out.name), name);
     if (sameName && out.latE6 == base.latE6 && out.lonE6 == base.lonE6 &&
-        out.directions == base.directions && out.kind == base.kind)
+        out.directions == base.directions && out.kind == base.kind &&
+        out.elevationM == base.elevationM)
       return 0;  // matches the base record exactly; no overlay needed
     return 1;
   }
@@ -941,6 +1018,10 @@ void sitesUserList(JsonVariantConst request, JsonDocument& response) {
     entry["name"] = name;
     entry["lat"] = record.latE6 / 1000000.0;
     entry["lon"] = record.lonE6 / 1000000.0;
+    if (record.elevationM != flat::SITE_ELEVATION_UNKNOWN)
+      entry["elevation"] = record.elevationM;
+    else
+      entry["elevation"] = nullptr;
     entry["dirs"] = record.directions;
     entry["kind"] = record.kind;
     entry["custom"] = record.custom();

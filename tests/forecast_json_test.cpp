@@ -17,9 +17,12 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (argc == 2 && !strcmp(argv[1], "--url")) {
-    char url[flat::FORECAST_URL_CAPACITY], shortUrl[32];
+    char url[flat::FORECAST_URL_CAPACITY], shortUrl[32], elevated[flat::FORECAST_URL_CAPACITY];
     assert(flat::forecastUrl(-33.123456, 151.234567, url, sizeof(url)));
     assert(strstr(url, "latitude=-33.123456&longitude=151.234567"));
+    assert(flat::forecastUrl(47.5, 11, elevated, sizeof(elevated), 1340));
+    assert(strstr(elevated, "longitude=11.000000&elevation=1340&hourly="));
+    assert(!flat::forecastUrl(47.5, 11, elevated, sizeof(elevated), 9001));
     assert(!flat::forecastUrl(91, 0, url, sizeof(url)));
     assert(!flat::forecastUrl(0, 0, shortUrl, sizeof(shortUrl)));
     assert(!strstr(url, "sensible_heat_flux") && !strstr(url, "visibility") &&

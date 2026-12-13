@@ -47,7 +47,8 @@ struct Forecast {
 bool knownWeatherCode(int code);
 void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHour& eu,
                      int localHour = -1);
-bool forecastUrl(double latitude, double longitude, char* output, size_t capacity);
+bool forecastUrl(double latitude, double longitude, char* output, size_t capacity,
+                 int elevationM = INT16_MIN);
 const char* forecastSource(ForecastSource source);
 const char* forecastWindDirection(float direction);
 const char* forecastModel(const ForecastDay& day);

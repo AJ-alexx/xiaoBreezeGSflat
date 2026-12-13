@@ -36,10 +36,10 @@ bool deferForecast(char* error, size_t size) {
 }
 
 bool download(double lat, double lon, flat::Forecast& result, char* error, size_t errorSize,
-              bool& deferred, bool& throttled) {
+              bool& deferred, bool& throttled, int elevationM = INT16_MIN) {
   if (deferForecast(error, errorSize)) { deferred = true; return false; }
   char url[flat::FORECAST_URL_CAPACITY];
-  if (!flat::forecastUrl(lat, lon, url, sizeof(url))) {
+  if (!flat::forecastUrl(lat, lon, url, sizeof(url), elevationM)) {
     snprintf(error, errorSize, "Wetter: Stationskoordinaten oder Anfrage ungueltig");
     return false;
   }
@@ -166,7 +166,7 @@ void runForecast(void*) {
           bool ok = false, deferred = false, throttled = false;
           const bool ran = bd_net_run([&]() {
             ok = download(request.latE6 / 1e6, request.lonE6 / 1e6, next,
-                          error, sizeof(error), deferred, throttled);
+                          error, sizeof(error), deferred, throttled, request.elevationM);
           });
           if (!ran) snprintf(error, sizeof(error), "Gelaendewetter: Netzwerk beschaeftigt");
           if (throttled) { rateLimited = true; rateLimitAt = millis(); }

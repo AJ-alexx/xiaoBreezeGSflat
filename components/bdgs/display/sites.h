@@ -9,6 +9,7 @@
 struct SiteForecastRequest {
   uint32_t id = 0;
   int32_t latE6 = 0, lonE6 = 0;
+  int16_t elevationM = flat::SITE_ELEVATION_UNKNOWN;
 };
 
 void sitesBegin(bool resetSettings);

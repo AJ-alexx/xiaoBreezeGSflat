@@ -329,6 +329,16 @@ void checkViewAndInvalidation() {
   request["sitesMaxWind"] = 40;
   request["sitesMaxGust"] = 60;
   assert(save(request, error, sizeof(error)));
+  JsonDocument elevationEdit, elevationSaved;
+  elevationEdit["id"] = site.id;
+  elevationEdit["name"] = site.name;
+  elevationEdit["lat"] = site.latE6 / 1e6;
+  elevationEdit["lon"] = site.lonE6 / 1e6;
+  elevationEdit["kind"] = site.kind;
+  elevationEdit["dirs"] = site.directions;
+  elevationEdit["elevation"] = 1340;
+  assert(sitesSaveSite(elevationEdit.as<JsonVariantConst>(), elevationSaved,
+                       error, sizeof(error)));
   sitesBegin(false);  // the saved selection must also drive the page after reboot
 
   flat::Forecast forecast;
@@ -344,6 +354,7 @@ void checkViewAndInvalidation() {
   SiteForecastRequest weatherRequest;
   assert(sitesNextForecast(LAT, LON, true, 100, weatherRequest));
   assert(weatherRequest.id == site.id);
+  assert(weatherRequest.elevationM == 1340);
   sitesFinishForecast(weatherRequest, nullptr, 15000);
   SiteForecastRequest retry;
   assert(!sitesNextForecast(LAT, LON, true, 15099, retry));
@@ -419,6 +430,20 @@ void checkViewAndInvalidation() {
   assert(view.watched == 1);
   sitesRead(view, LAT + 5, LON, true, forecast);
   assert(view.watched == 0);  // checked, but not a favorite: radius applies
+
+  JsonDocument changedElevation, changedElevationResponse;
+  changedElevation["id"] = site.id;
+  changedElevation["name"] = site.name;
+  changedElevation["lat"] = site.latE6 / 1e6;
+  changedElevation["lon"] = site.lonE6 / 1e6;
+  changedElevation["kind"] = site.kind;
+  changedElevation["dirs"] = site.directions;
+  changedElevation["elevation"] = 1341;
+  assert(sitesSaveSite(changedElevation.as<JsonVariantConst>(), changedElevationResponse,
+                       error, sizeof(error)));
+  SiteForecastRequest updatedElevationRequest;
+  assert(sitesNextForecast(LAT, LON, true, 20000, updatedElevationRequest));
+  assert(updatedElevationRequest.elevationM == 1341);
 }
 
 // Per-site reload: every three hours, individual retries, and the last
@@ -685,6 +710,17 @@ void checkEditorPersistence() {
                  flat::kSiteDb[nearest].kind == flat::SITE_SLOPE ? flat::SITE_TOWING
                                                                  : flat::SITE_SLOPE,
                  0x0101);
+  JsonDocument invalidElevation, invalidElevationResponse;
+  invalidElevation["id"] = baseId;
+  fillSiteFields(invalidElevation, flat::kSiteDb[nearest].name,
+                 flat::kSiteDb[nearest].latE6 / 1e6,
+                 flat::kSiteDb[nearest].lonE6 / 1e6,
+                 flat::kSiteDb[nearest].kind, flat::kSiteDb[nearest].directions);
+  invalidElevation["elevation"] = 9001;
+  assert(!sitesSaveSite(invalidElevation.as<JsonVariantConst>(),
+                        invalidElevationResponse, error, sizeof(error)));
+  assert(strstr(error, "zwischen -500 und 9000"));
+  edit["elevation"] = 1234;
   assert(sitesSaveSite(edit.as<JsonVariantConst>(), response, error, sizeof(error)));
   assert(response["sitesSavedId"].as<uint32_t>() == baseId);
   assert(response["sitesUserCount"].as<int>() == 1);
@@ -692,12 +728,14 @@ void checkEditorPersistence() {
   assert(flat::sitesEffectiveById(baseId, effective));
   assert(!strcmp(effective.name, "Testwiese Pr\u00fcfstand"));
   assert(effective.directions == 0x0101 && !effective.custom);
+  assert(effective.elevationM == 1234);
   assert(searchTotal("pr\u00fcfstand") == 1);  // the effective database answers
 
   // Survives a restart; the overlay is the persisted source of the edit.
   sitesBegin(false);
   assert(flat::sitesEffectiveById(baseId, effective));
   assert(!strcmp(effective.name, "Testwiese Pr\u00fcfstand"));
+  assert(effective.elevationM == 1234);
 
   // Reverting to the exact base values drops the stored override.
   JsonDocument revert, revertOut;
@@ -1010,6 +1048,51 @@ void checkFullBackupRoundtrip() {
   assert(flat::sitesEffectiveIndexById(deletedId) < 0);
 }
 
+void checkLegacyUserDbUpgrade() {
+  struct LegacyHeader {
+    uint32_t version;
+    uint16_t count, reserved;
+    uint32_t nextCustomId;
+  };
+  struct LegacyRecord {
+    uint32_t id;
+    int32_t latE6, lonE6;
+    uint16_t directions;
+    uint8_t kind, flags;
+    char name[flat::SITE_NAME_BYTES];
+  };
+  struct LegacyDb {
+    LegacyHeader header;
+    LegacyRecord record;
+  };
+  static_assert(sizeof(LegacyHeader) == flat::SITES_USER_HEADER);
+  static_assert(sizeof(LegacyRecord) == 16 + flat::SITE_NAME_BYTES);
+
+  sitesBegin(true);
+  const flat::SiteRecord& base = flat::kSiteDb[0];
+  LegacyDb legacy = {};
+  legacy.header.version = 1;
+  legacy.header.count = 1;
+  legacy.header.nextCustomId = 1;
+  legacy.record.id = base.id;
+  legacy.record.latE6 = base.latE6;
+  legacy.record.lonE6 = base.lonE6;
+  legacy.record.directions = base.directions;
+  legacy.record.kind = base.kind;
+  nvsStore["user1"] = std::string(reinterpret_cast<const char*>(&legacy), sizeof(legacy));
+
+  sitesBegin(false);
+  flat::EffectiveSite restored;
+  assert(flat::sitesEffectiveById(base.id, restored));
+  assert(base.elevationM != flat::SITE_ELEVATION_UNKNOWN);
+  assert(restored.elevationM == base.elevationM);
+  assert(nvsStore["user1"].size() ==
+         flat::SITES_USER_HEADER + sizeof(flat::UserSiteRecord));
+  uint32_t version = 0;
+  memcpy(&version, nvsStore["user1"].data(), sizeof(version));
+  assert(version == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -1021,6 +1104,7 @@ int main() {
   checkForecastRetention();
   checkFullSelection();
   checkEditorPersistence();
+  checkLegacyUserDbUpgrade();
   checkDeleteAndImport();
   checkFullBackupRoundtrip();
   // Bounded PSRAM state (selection + user overlay + the cached full view with

@@ -791,7 +791,12 @@ Seite erscheint im Seitenwechsel direkt **nach der Wolkenverteilung** und
 vergleicht fuer jedes beobachtete Gelaende eine eigene Ortsprognose
 (ICON-D2/ICON-EU ueber Open-Meteo) fuer heute, morgen und uebermorgen
 mit dessen Startrichtungen und den eingestellten Windgrenzen. Der
-Wetterbericht selbst bleibt die Prognose fuer den Stationsstandort.
+Wetterbericht selbst bleibt die Prognose fuer den Stationsstandort. Fuer die
+Ortsprognosen gehen die Koordinaten und eine gespeicherte Startplatzhoehe in
+die jeweilige Open-Meteo-Anfrage ein. Ist keine Hoehe hinterlegt, bestimmt der
+Wetterdienst die Modellhoehe selbst. Fuer 971 der 982 eingebauten Gelaende
+ist eine Hoehe aus der hochgeladenen DHV-Datenbank hinterlegt; bei elf
+Gelaenden fehlt eine eindeutige Zuordnung oder Hoehenangabe.
 Die Ortsprognosen werden nacheinander abgerufen; jedes Gelaende wird drei
 Stunden nach seinem letzten Abruf erneut geladen. Bei Tracking, OTA oder
 weniger als 64 KiB freiem internem RAM wird der Wetterabruf zurueckgestellt
@@ -951,8 +956,13 @@ Datenbestand:
   sich ueber den Knopf **Bearbeiten** direkt an jeder Zeile der
   Umkreisliste, der Namenssuche und der Favoritenliste oeffnen -
   unabhaengig davon, ob es angehakt ist - und vollstaendig
-  aendern: Name (UTF-8 mit Umlauten), Breite/Laenge, Art (Hangstart oder
-  Schleppgelaende) und die zugelassenen Startrichtungen. Die Gelaende-ID
+  aendern: Name (UTF-8 mit Umlauten), Breite/Laenge, Startplatzhoehe,
+  Art (Hangstart oder Schleppgelaende) und die zugelassenen Startrichtungen.
+  Die Hoehe kann im Editor manuell eingetragen oder anhand der Koordinaten
+  beim Open-Meteo-Hoehenmodell abgefragt werden. Modellwerte sind keine
+  Vermessung und sollten mit den DHV-Gelaendedaten abgeglichen werden. Die
+  gespeicherte Hoehe beeinflusst die Ortsprognose; sie wird nicht zusaetzlich
+  auf dem externen Display ausgegeben. Die Gelaende-ID
   bleibt dabei immer erhalten - Haken, Favoriten und Sicherungen zeigen
   weiter auf dasselbe Gelaende. Wird ein eingebautes Gelaende exakt auf
   seine Originalwerte zurueckgestellt, verschwindet der gespeicherte

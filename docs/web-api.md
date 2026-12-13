@@ -85,9 +85,11 @@ wind-rose page favorites are labelled `Fav` instead of `*`.
 Paged `sites_user` replies include `sitesUserRevision`; backup export rejects
 changes between pages instead of writing a mixed database. The exported
 `sitesUserDb` includes edited base records, custom sites and deletion tombstones.
+Live records also include `elevation` in whole metres above sea level, or `null`
+when unknown; imports without this field remain compatible and use the database value.
 Import stages the complete overlay before committing it to NVS. The browser
-then reads all records back and compares IDs, names, coordinates, directions,
-types and deletions before confirming success. The JSON import limit is 256 KiB;
+then reads all records back and compares IDs, names, coordinates, elevations,
+directions, types and deletions before confirming success. The JSON import limit is 256 KiB;
 WebSocket slices stay below 8 KiB.
 
 The display settings `displaySitesIntro` and `displayDhvIntro` are independent

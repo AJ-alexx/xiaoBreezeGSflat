@@ -15,6 +15,7 @@ static int sem, ticks, triggerAt, closed, cleaned, parsed, httpStatus = 200, con
 static int delayRemaining;
 static uint32_t clockMs = 10000, delayAdvance;
 static bool tracking, ota, otaUploadInProgress, wifiConnected = true, failPsram;
+static bool expectSiteElevation;
 static size_t freeInternal = 65536;
 static void* allocated;
 static uint32_t millis() { return clockMs; }
@@ -53,7 +54,11 @@ struct { double latitude = 47, longitude = 11; } settings;
 static void settings_lock() {}
 static void settings_unlock() {}
 static bool isRequiredSetupComplete() { return true; }
-struct SiteForecastRequest { uint32_t id = 0; int32_t latE6 = 0, lonE6 = 0; };
+struct SiteForecastRequest {
+  uint32_t id = 0;
+  int32_t latE6 = 0, lonE6 = 0;
+  int16_t elevationM = INT16_MIN;
+};
 static bool sitesNextForecast(double, double, bool, uint32_t, SiteForecastRequest&) { return false; }
 static void sitesFinishForecast(const SiteForecastRequest&, const flat::Forecast*, uint32_t) {}
 #define ESP_LOGE(...) ((void)0)
@@ -72,7 +77,12 @@ static Client client;
 static int esp_crt_bundle_attach(void*) { return 0; }
 static Client* esp_http_client_init(const esp_http_client_config_t* config) {
   assert(config->timeout_ms == 5000 && config->disable_auto_redirect);
-  assert(strstr(config->url, "latitude=47.000000&longitude=11.000000"));
+  if (expectSiteElevation) {
+    assert(strstr(config->url,
+                  "latitude=47.123456&longitude=11.654321&elevation=1340&"));
+  } else {
+    assert(strstr(config->url, "latitude=47.000000&longitude=11.000000"));
+  }
   ++connections;
   client.offset = 0;
   return &client;
@@ -128,6 +138,11 @@ int main() {
   tracking = false; ticks = 0; triggerAt = 0; deferred = false;
   assert(download(47, 11, forecast, error, sizeof(error), deferred, throttled) && !deferred);
   assert(!allocated && forecast.available && parsed == 1);
+  expectSiteElevation = true; deferred = throttled = false;
+  assert(download(47.123456, 11.654321, forecast, error, sizeof(error),
+                  deferred, throttled, 1340));
+  assert(parsed == 2 && !allocated);
+  expectSiteElevation = false;
   failPsram = true; deferred = false;
   assert(!download(47, 11, forecast, error, sizeof(error), deferred, throttled) && !deferred);
   assert(!allocated && strstr(error, "error"));

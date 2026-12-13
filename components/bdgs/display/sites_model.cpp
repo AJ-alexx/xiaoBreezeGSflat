@@ -109,6 +109,7 @@ EffectiveSite effectiveFromBase(int index) {
   site.id = base.id;
   site.latE6 = base.latE6;
   site.lonE6 = base.lonE6;
+  site.elevationM = base.elevationM;
   site.directions = base.directions;
   site.kind = base.kind;
   site.name = base.name;
@@ -116,6 +117,7 @@ EffectiveSite effectiveFromBase(int index) {
     site.edited = true;
     site.latE6 = edit->latE6;
     site.lonE6 = edit->lonE6;
+    site.elevationM = edit->elevationM;
     site.directions = edit->directions;
     site.kind = edit->kind;
     if (edit->name[0]) site.name = edit->name;  // empty keeps the base name
@@ -128,6 +130,7 @@ EffectiveSite effectiveFromCustom(const UserSiteRecord& record) {
   site.id = record.id;
   site.latE6 = record.latE6;
   site.lonE6 = record.lonE6;
+  site.elevationM = record.elevationM;
   site.directions = record.directions;
   site.kind = record.kind;
   site.custom = true;
@@ -408,7 +411,8 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
     const Forecast* weather = nullptr;
     for (int j = 0; j < forecastCount; ++j) {
       if (forecasts[j].id == site.id && forecasts[j].latE6 == site.latE6 &&
-          forecasts[j].lonE6 == site.lonE6) {
+          forecasts[j].lonE6 == site.lonE6 &&
+          forecasts[j].elevationM == site.elevationM) {
         weather = &forecasts[j].forecast;
         break;
       }

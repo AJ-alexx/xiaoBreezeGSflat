@@ -6,17 +6,28 @@
 #include <math.h>
 
 namespace flat {
-bool forecastUrl(double latitude, double longitude, char* output, size_t capacity) {
+bool forecastUrl(double latitude, double longitude, char* output, size_t capacity,
+                 int elevationM) {
   if (!isfinite(latitude) || !isfinite(longitude) || latitude < -90 || latitude > 90 ||
-      longitude < -180 || longitude > 180 || !capacity) return false;
+      longitude < -180 || longitude > 180 || !capacity ||
+      (elevationM != INT16_MIN && (elevationM < -500 || elevationM > 9000))) return false;
   int length = snprintf(output, capacity,
-      "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f"
-      "&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m"
+      "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&",
+      latitude, longitude);
+  if (length < 0 || static_cast<size_t>(length) >= capacity) return false;
+  if (elevationM != INT16_MIN) {
+    const int added = snprintf(output + length, capacity - size_t(length),
+                               "elevation=%d&", elevationM);
+    if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
+    length += added;
+  }
+  const int added = snprintf(output + length, capacity - size_t(length),
+      "hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m"
       ",cloud_cover_low,cloud_cover_mid,cloud_cover_high"
       "&models=icon_d2,icon_eu&forecast_days=3&timezone=auto"
-      "&wind_speed_unit=kmh&temperature_unit=celsius&precipitation_unit=mm",
-      latitude, longitude);
-  return length >= 0 && static_cast<size_t>(length) < capacity;
+      "&wind_speed_unit=kmh&temperature_unit=celsius&precipitation_unit=mm");
+  if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
+  return true;
 }
 
 const char* forecastSource(ForecastSource source) {

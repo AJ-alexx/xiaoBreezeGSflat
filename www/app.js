@@ -1952,8 +1952,9 @@ function sitesEntryHtml(entry, extra) {
   const dir = entry.dir && entry.dir !== 'keine Angabe' ? `Start ${entry.dir}` : 'keine Richtungsangabe';
   const km = typeof entry.km === 'number' ? `${entry.km.toFixed(1)} km | ` : '';
   const place = typeof entry.lat === 'number' ? ` | ${entry.lat.toFixed(4)}, ${entry.lon.toFixed(4)}` : '';
+  const elevation = Number.isInteger(entry.elevation) ? ` | ${entry.elevation} m ü. NN` : ' | Höhe unbekannt';
   const origin = entry.custom ? ' | eigenes Gelände' : entry.edited ? ' | geändert' : '';
-  return `<span class="text">${esc(entry.name)}<small>${km}${esc(entry.kind)} | ${esc(dir)}${place}${origin}${extra || ''}</small></span>`;
+  return `<span class="text">${esc(entry.name)}<small>${km}${esc(entry.kind)} | ${esc(dir)}${elevation}${place}${origin}${extra || ''}</small></span>`;
 }
 
 function renderSitesCounts() {
@@ -2263,6 +2264,7 @@ function siteEditorOpen(entry) {
   $('siteEditName').value = entry ? entry.name : '';
   $('siteEditLat').value = entry && typeof entry.lat === 'number' ? entry.lat.toFixed(6) : '';
   $('siteEditLon').value = entry && typeof entry.lon === 'number' ? entry.lon.toFixed(6) : '';
+  $('siteEditElevation').value = entry && Number.isInteger(entry.elevation) ? String(entry.elevation) : '';
   const kind = entry ? (entry.kindId !== undefined ? entry.kindId : entry.kind) : 1;
   $('siteEditKind').value = String(Number(kind) === 0 ? 0 : 1);
   const dirs = entry ? (entry.dirs || 0) : 0;
@@ -2286,13 +2288,57 @@ function siteEditorPayload() {
       !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) {
     throw new Error('Fluggelände: Breite -90..90 und Länge -180..180 Grad angeben.');
   }
+  const elevationRaw = $('siteEditElevation').value;
+  const elevation = elevationRaw === '' ? null : Number(elevationRaw);
+  if (elevation !== null && (!Number.isInteger(elevation) || elevation < -500 || elevation > 9000)) {
+    throw new Error('Fluggelände: Höhe muss eine ganze Meterzahl zwischen -500 und 9000 sein.');
+  }
   let dirs = 0;
   document.querySelectorAll('#siteEditDirs [data-site-dir]').forEach(box => {
     if (box.checked) dirs |= 1 << Number(box.dataset.siteDir);
   });
-  const payload = { cmd: 'save_site', name, lat, lon, kind: Number($('siteEditKind').value), dirs };
+  const payload = { cmd: 'save_site', name, lat, lon, elevation,
+    kind: Number($('siteEditKind').value), dirs };
   if (siteEditor.id) payload.id = siteEditor.id;
   return payload;
+}
+
+async function siteEditorLookupElevation() {
+  const lat = Number($('siteEditLat').value), lon = Number($('siteEditLon').value);
+  if ($('siteEditLat').value === '' || $('siteEditLon').value === '' ||
+      !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) {
+    setText('siteEditStatus', 'Bitte zuerst gültige Koordinaten eingeben.');
+    return;
+  }
+  const button = $('siteEditElevationBtn');
+  button.disabled = true;
+  setText('siteEditStatus', 'Modellhöhe wird abgefragt …');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const query = new URLSearchParams({ latitude: String(lat), longitude: String(lon) });
+    const response = await fetch(`https://api.open-meteo.com/v1/elevation?${query}`, {
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`Höhendienst antwortet mit HTTP ${response.status}.`);
+    const data = await response.json();
+    const value = Array.isArray(data.elevation) ? data.elevation[0] : null;
+    if (!Number.isFinite(value) || value < -500 || value > 9000) {
+      throw new Error('Der Höhendienst hat keinen gültigen Höhenwert geliefert.');
+    }
+    if (Number($('siteEditLat').value) !== lat || Number($('siteEditLon').value) !== lon) {
+      throw new Error('Koordinaten wurden geändert; Höhe bitte erneut abfragen.');
+    }
+    $('siteEditElevation').value = String(Math.round(value));
+    setText('siteEditStatus', 'Modellhöhe übernommen. Bitte mit den Geländedaten abgleichen.');
+  } catch (error) {
+    setText('siteEditStatus', error.name === 'AbortError'
+      ? 'Höhenabfrage hat das Zeitlimit überschritten.'
+      : error.message || 'Höhenabfrage fehlgeschlagen.');
+  } finally {
+    clearTimeout(timeout);
+    button.disabled = false;
+  }
 }
 
 function renderSitesUser() {
@@ -2308,6 +2354,7 @@ function renderSitesUser() {
       dauerhaft entfernt, Wiederherstellen nur über Sicherungs-Import | ID ${entry.id}</small></span></div>` : `
     <div class="check"><span class="text">${esc(entry.name)}<small>${entry.custom ? 'Eigenes Gelände' : 'Geänderter Datenbank-Eintrag'} |
       ${entry.kind === 1 ? 'Hangstart' : 'Schleppgelände'} | Start ${esc(siteDirsText(entry.dirs))} |
+      ${Number.isInteger(entry.elevation) ? `${entry.elevation} m ü. NN` : 'Höhe unbekannt'} |
       ${entry.lat.toFixed(4)}, ${entry.lon.toFixed(4)} | ID ${entry.id}</small></span>
       <button type="button" data-site-edit-user="${i}">Bearbeiten</button></div>`).join('') ||
     '<p class="hint">Noch keine geänderten oder eigenen Gelände gespeichert.</p>';
@@ -2375,6 +2422,7 @@ $('sitesUserList').addEventListener('click', (event) => {
 });
 
 $('siteNewBtn').addEventListener('click', () => siteEditorOpen(null));
+$('siteEditElevationBtn').addEventListener('click', siteEditorLookupElevation);
 $('siteEditCancelBtn').addEventListener('click', () => {
   $('siteEditor').hidden = true;
   siteEditor.id = null;

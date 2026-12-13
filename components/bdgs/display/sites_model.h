@@ -25,6 +25,8 @@ constexpr uint8_t SITE_TOWING = 0;  // Schleppgelaende: GS without SP/LP marker
 constexpr uint8_t SITE_SLOPE = 1;   // Hangstart: SP with GS
 constexpr uint8_t SITE_HIDE_SLOPE = 1;
 constexpr uint8_t SITE_HIDE_TOWING = 2;
+constexpr int16_t SITE_ELEVATION_UNKNOWN = INT16_MIN;
+constexpr int SITE_ELEVATION_MIN = -500, SITE_ELEVATION_MAX = 9000;
 
 // One site of the generated read-only database (sites_db.inc, in flash).
 struct SiteRecord {
@@ -33,6 +35,7 @@ struct SiteRecord {
   uint16_t directions;   // launch sectors, bit 0 = N ... bit 15 = NNW; 0 = no data
   uint8_t kind;          // SITE_TOWING or SITE_SLOPE
   const char* name;      // UTF-8, lives in flash for the program's lifetime
+  int16_t elevationM = SITE_ELEVATION_UNKNOWN;  // metres above sea level; unknown until sourced
 };
 extern const SiteRecord kSiteDb[];
 extern const int kSiteDbCount;
@@ -59,14 +62,15 @@ struct UserSiteRecord {
   uint8_t kind = 0;                  // SITE_TOWING or SITE_SLOPE
   uint8_t flags = 0;                 // SITE_USER_CUSTOM | SITE_USER_DELETED
   char name[SITE_NAME_BYTES] = {};   // UTF-8; empty on an edit keeps the base name
+  int16_t elevationM = SITE_ELEVATION_UNKNOWN;
   bool custom() const { return flags & SITE_USER_CUSTOM; }
   bool deleted() const { return flags & SITE_USER_DELETED; }
 };
-static_assert(sizeof(UserSiteRecord) == 16 + SITE_NAME_BYTES,
+static_assert(sizeof(UserSiteRecord) == 20 + SITE_NAME_BYTES,
               "Keep the stored user-site record layout.");
 
 struct UserSitesDb {
-  uint32_t version = 1;
+  uint32_t version = 2;
   uint16_t count = 0;
   uint16_t reserved = 0;
   uint32_t nextCustomId = 1;  // monotonic; IDs never reused after deletion-free edits
@@ -82,6 +86,7 @@ static_assert(sizeof(UserSitesDb) == SITES_USER_HEADER + sizeof(UserSiteRecord)*
 struct EffectiveSite {
   uint32_t id = 0;
   int32_t latE6 = 0, lonE6 = 0;
+  int16_t elevationM = SITE_ELEVATION_UNKNOWN;
   uint16_t directions = 0;
   uint8_t kind = 0;
   bool custom = false;  // user-created site
@@ -165,6 +170,7 @@ struct SiteRow {
 struct SiteForecast {
   uint32_t id = 0;
   int32_t latE6 = 0, lonE6 = 0;
+  int16_t elevationM = SITE_ELEVATION_UNKNOWN;
   Forecast forecast;
   uint32_t attemptedMs = 0, retryMs = 0;
   bool attempted = false;

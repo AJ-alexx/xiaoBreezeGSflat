@@ -578,6 +578,19 @@ Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
   deutschen Kompasspunkte (N bis NNW, O statt E) werden als Sektoren von
   22,5 Grad verglichen; Bereiche laufen im Uhrzeigersinn und duerfen ueber
   Nord wickeln.
+- **Startplatzhoehen und Ortsprognosen.** `dhvgelaende_elevation.csv` enthaelt
+  971 Hoehen aus dem hochgeladenen DHV-KML-PDF (Export vom 13.12.2026,
+  Git-Blob `5ac7e1cc50ad0d308f117f1d20e6b4badb9488e7`). Die Zuordnung erfolgte
+  anhand identischer GPS-Koordinaten, bei abweichenden Hoehen zusaetzlich
+  anhand identischer Namen. Fuer elf der 982 Gelaende fehlt eine eindeutige
+  Hoehe. `tools/import_dhv_elevations.py` kann UTF-8-Text aus diesem PDF
+  erneut zuordnen; `tools/generate_sites_db.py` uebernimmt die CSV anhand
+  stabiler Gelaende-IDs in die Flash-Tabelle. Das alternative Werkzeug
+  `tools/fetch_site_elevations.py` ersetzt die CSV durch Modellhoehen von
+  Open-Meteo; Modellhoehen sind keine Vermessungswerte. Im WLAN-Editor
+  koennen Hoehen abgefragt, geprueft und angepasst werden. Eine gespeicherte
+  Hoehe wird bei der jeweiligen Ortsprognose mit Koordinaten an Open-Meteo
+  uebergeben; ohne Hoehe bestimmt der Wetterdienst die Modellhoehe selbst.
 - **Neue E-Paper-Seite "Windprognose & Fluggelände".** Direkt nach der
   Wolkenverteilung (vor OGN/DHV/Uhr) zeigt eine Seite alle drei Prognosetage
   untereinander: pro Tag die gemeldete Windrichtung, -staerke und Boee der
