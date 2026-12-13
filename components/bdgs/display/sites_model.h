@@ -36,13 +36,6 @@ struct SiteRecord {
   uint8_t kind;          // SITE_TOWING or SITE_SLOPE
   const char* name;      // UTF-8, lives in flash for the program's lifetime
   int16_t elevationM = SITE_ELEVATION_UNKNOWN;  // metres above sea level; unknown until sourced
-
-  constexpr SiteRecord(uint32_t idValue, int32_t latitudeE6, int32_t longitudeE6,
-                       uint16_t launchDirections, uint8_t siteKind, const char* siteName,
-                       int16_t elevation = SITE_ELEVATION_UNKNOWN)
-      : id(idValue), latE6(latitudeE6), lonE6(longitudeE6),
-        directions(launchDirections), kind(siteKind), name(siteName),
-        elevationM(elevation) {}
 };
 extern const SiteRecord kSiteDb[];
 extern const int kSiteDbCount;

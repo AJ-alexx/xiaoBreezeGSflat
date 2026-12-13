@@ -959,7 +959,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 ## USB flashen
 
 Das fertig gebaute [USB-Testimage flat.41-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
-liegt direkt im Repository unter `firmware/usb/` (Quellstand `7bb795b`).
+liegt direkt im Repository unter `firmware/usb/` (Quellstand `3ad3240`).
 Es enthaelt die Hoehenwind-Naeherung mit Bodenboeen und die Kennzeichnung
 `**` fuer den Stationsersatz. Es enthaelt auch die
 **einseitige Hangstart-Windrose** mit Startbereichen an den Gelaendenamen,
@@ -1011,9 +1011,10 @@ des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Das Image wurde
 mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Quellstand
-`7bb795b`); es ist 8.388.608 Bytes gross und hat SHA256
-`d7673e423904ec46b8ec335fac51b5220c1743f29e223f72de9e5505497dba46`.
-Firmware-Build und kompletter CI-Logiktest waren erfolgreich.
+`3ad3240`); es ist 8.388.608 Bytes gross und hat SHA256
+`d103d6c3872603b1cbfe06bb3dee4132d467a893fff9b2240bb37b90f8e839d2`.
+Der Firmware-Build war erfolgreich, die gezielten Display- und Gelaendetests
+bestanden. Der separate CI-Testlauf schlug bei zwei C++11-Hosttests fehl.
 Live-Wetterabruf, Hardware, Heap-Sicherheit und Dauerbetrieb sind fuer diesen
 Stand nicht verifiziert.
 
