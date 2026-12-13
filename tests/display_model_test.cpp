@@ -1015,6 +1015,9 @@ int main() {
     frame.ognCount = 2;
     header = receptionHeader(frame);
     assert(!strcmp(header.ognNames, "FLARM:ABC123, Ben"));
+    frame.config.favorites[0].match[0] = '\0';
+    header = receptionHeader(frame);
+    assert(!strcmp(header.ognNames, "FLRABC123, Ben"));
     frame.ognCount = 0;
     frame.targetCount = 0;
     header = receptionHeader(frame);

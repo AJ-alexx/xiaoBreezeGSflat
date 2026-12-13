@@ -343,8 +343,10 @@ ReceptionHeader receptionHeader(const Snapshot& snapshot) {
   if (!snapshot.notice.visible && page.kind == DisplayPageKind::Ogn) return header;
   size_t used = 0;
   for (int i = 0; i < snapshot.ognCount; ++i) {
-    const auto& favorite = snapshot.config.favorites[snapshot.ognOrder[i]];
-    const char* name = favorite.label[0] ? favorite.label : favorite.match;
+    const int index = snapshot.ognOrder[i];
+    const auto& favorite = snapshot.config.favorites[index];
+    const char* name = favorite.label[0] ? favorite.label :
+        favorite.match[0] ? favorite.match : snapshot.config.ogn[index].callsign;
     const int count = snprintf(header.ognNames+used, sizeof(header.ognNames)-used,
                                "%s%s", used ? ", " : "", name);
     if (count < 0 || size_t(count) >= sizeof(header.ognNames)-used) break;
