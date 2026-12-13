@@ -5,12 +5,17 @@ Not firmware. Draws with the firmware's own bitmap fonts (FlatSansBold GFX
 headers + classic 5x7 glcdfont) so glyph metrics match the real panel 1:1.
 
 Usage:
-  Install Pillow, then run: python3 docs/prognose-entwurf/render_prognose_mockup.py
+  Install Pillow, then run: python3 docs/prognose-entwurf/render_prognose_mockup.py [TERRAIN_M]
+TERRAIN_M (argument or env, default 200) is the site's ground elevation in m ASL.
+Height winds are absolute ASL levels: every level <= TERRAIN_M is omitted from
+curves, legend and arrow rows (never reinterpreted as "above ground").
+Non-default terrain writes fluggelaende-prognose-mockup-boden<TERRAIN_M>[@2x].png.
 Optional: BDGS_REPO=/path/to/xiaoBreezeGSflat (read-only, fonts only).
 """
 import math
 import os
 import re
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -32,7 +37,9 @@ FROM_GROUND = [195, 200, 210, 220, 230, 240, 245, 250, 255, 265, 275, 285]
 FROM_500 = [225, 230, 235, 240, 245, 250, 255, 260, 265, 270, 280, 290]
 FROM_1000 = [250, 250, 255, 260, 260, 265, 270, 275, 280, 285, 290, 300]
 FROM_2000 = [270, 270, 275, 275, 280, 285, 290, 295, 300, 305, 310, 315]
-TERRAIN_M = 200
+TERRAIN_M = int(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("TERRAIN_M", 200))
+LEVEL_DATA = {500: (W500, FROM_500), 1000: (W1000, FROM_1000), 2000: (W2000, FROM_2000)}
+LEVELS = [h for h in sorted(LEVEL_DATA) if h > TERRAIN_M]      # skip <= ground
 
 # ----------------------------------------------------------------- geometry
 COL_X0, COL_W = 92, 58                          # 12 shared time columns
@@ -42,7 +49,11 @@ FRAME_L, FRAME_R = 6, 793
 CHART_T, CHART_B = 49, 274
 PLOT_T, PLOT_B, V_MAX = 91, 241, 50             # 3 px per km/h
 ARROW_T, ARROW_B = 280, 459
-ROW_Y = {2000: 311, 1000: 348, 500: 385, 0: 422}
+ROW_TOP, ROW_GROUND = 311, 422                  # top height row .. ground row
+_order = LEVELS[::-1] + [0]                     # top -> bottom, 0 = ground
+ROW_Y = {k: round(ROW_TOP + i * (ROW_GROUND - ROW_TOP) / max(1, len(_order) - 1))
+         for i, k in enumerate(_order)}
+ARROW_LEN = {4: 30, 3: 36}.get(len(_order), 40)  # fewer rows -> larger arrows
 GROUND_Y = 445
 
 
@@ -161,14 +172,15 @@ SOLID = [(1, 0)]
 DOTTED = [(1, 7)]                        # 500 m
 DASHED = [(9, 6)]                        # 1000 m
 DASHDOT = [(12, 5), (1.5, 5.5)]          # 2000 m
+PATTERN = {500: DOTTED, 1000: DASHED, 2000: DASHDOT}   # fixed per level on every site
 
 
-def flow_arrow(x, y, from_deg, length=30):
+def flow_arrow(x, y, from_deg, length=ARROW_LEN):
     """North-up arrow pointing where the air moves TO (FROM bearing + 180)."""
     a = math.radians(from_deg + 180)
     ux, uy = math.sin(a), -math.cos(a)
     nx, ny = -uy, ux
-    half, head_l, head_w, shaft = length / 2, 13, 7, 1.5
+    half, head_l, head_w, shaft = length / 2, round(length * 0.43), round(length * 0.23), 1.5
     tip = (x + ux * half, y + uy * half)
     tail = (x - ux * half, y - uy * half)
     neck = (tip[0] - ux * head_l, tip[1] - uy * head_l)
@@ -221,16 +233,15 @@ for i, h in enumerate(HOURS):
     title(cx(i), 267, f"{h:02d}", 12, align="c")
 
 # curves over the band
-styled_line([(cx(i), vy(v)) for i, v in enumerate(W500)], DOTTED, thick=3)
-styled_line([(cx(i), vy(v)) for i, v in enumerate(W1000)], DASHED)
-styled_line([(cx(i), vy(v)) for i, v in enumerate(W2000)], DASHDOT)
+for h in LEVELS:
+    styled_line([(cx(i), vy(v)) for i, v in enumerate(LEVEL_DATA[h][0])],
+                PATTERN[h], 3 if h == 500 else 2)
 styled_line(ground_pts, SOLID)
 for x, y in ground_pts:
     d.ellipse((x - 3, y - 3, x + 4, y + 4), fill=BLACK)
 
 # legend, one evenly spread row
-LEGEND = [("Boden", "ground"), ("Böen", "gust"), ("500 m", DOTTED),
-          ("1000 m", DASHED), ("2000 m", DASHDOT)]
+LEGEND = [("Boden", "ground"), ("Böen", "gust")] + [(f"{h} m", PATTERN[h]) for h in LEVELS]
 SAMPLE, GAP = 38, 7
 widths = [SAMPLE + GAP + title_width(t) for t, _ in LEGEND]
 space = (COL_X1 - 4 - 20 - sum(widths)) // (len(LEGEND) - 1)
@@ -255,8 +266,7 @@ for (text, kind), wd in zip(LEGEND, widths):
 frame(FRAME_L, ARROW_T, FRAME_R, ARROW_B)
 small(LABEL_R, ARROW_T + 6, "m ü. M.", align="r")
 small(COL_X1 - 2, ARROW_T + 6, "Strömungsrichtung | Nord oben", align="r")
-ROWS = [(2000, FROM_2000, "2000"), (1000, FROM_1000, "1000"),
-        (500, FROM_500, "500"), (0, FROM_GROUND, "Boden")]
+ROWS = [(h, LEVEL_DATA[h][1], str(h)) for h in LEVELS[::-1]] + [(0, FROM_GROUND, "Boden")]
 for key, bearings, label in ROWS:
     y = ROW_Y[key]
     title(LABEL_R, y + 9, label, 12, align="r")
@@ -265,7 +275,7 @@ for key, bearings, label in ROWS:
 # column guides between the hours, only in the gaps between arrow rows
 for i in range(1, 12):
     x = COL_X0 + i * COL_W
-    for y in range(ROW_Y[2000] - 12, GROUND_Y - 4, 4):
+    for y in range(ROW_TOP - 12, GROUND_Y - 4, 4):
         dot(x, y)
 # terrain: solid ground line with hatching below
 d.rectangle((COL_X0, GROUND_Y, COL_X1, GROUND_Y + 1), fill=BLACK)
@@ -281,6 +291,7 @@ small(12, 469, "Modellprognose - keine Flugfreigabe | DWD ICON-D2 / Open-Meteo (
       "Höhen in m ü. M.")
 
 out = img.point(lambda v: 255 if v > 127 else 0).convert("1")
-out.save(HERE / "fluggelaende-prognose-mockup.png")
-out.resize((W * 2, H * 2), Image.NEAREST).save(HERE / "fluggelaende-prognose-mockup@2x.png")
-print("wrote", HERE / "fluggelaende-prognose-mockup.png")
+stem = "fluggelaende-prognose-mockup" + ("" if TERRAIN_M == 200 else f"-boden{TERRAIN_M}")
+out.save(HERE / f"{stem}.png")
+out.resize((W * 2, H * 2), Image.NEAREST).save(HERE / f"{stem}@2x.png")
+print("wrote", HERE / f"{stem}.png")

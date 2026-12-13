@@ -43,7 +43,8 @@ int main(int argc, char** argv) {
   const int64_t now = mode == "live" ? time(nullptr) : 1700000000;
   const bool site = mode.compare(0, 5, "site_") == 0;
   const int elevation = mode == "site_unknown" ? INT16_MIN : mode == "site_example" ? 521 :
-      mode == "site_profile_high" ? 2500 : 700;
+      mode == "site_profile_high" ? 2500 : mode == "site_profile_ground500" ? 500 :
+      mode == "site_profile_ground550" ? 550 : 700;
   const bool ok = flat::parseForecast(&json[0], json.size(), now, result, error, sizeof(error),
                                       elevation, site, &timeline);
   if (!ok) std::fprintf(stderr, "%s\n", error);

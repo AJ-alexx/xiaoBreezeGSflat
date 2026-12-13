@@ -186,6 +186,8 @@ class ForecastTest(unittest.TestCase):
         data["hourly"]["wind_speed_10m_icon_d2"][36] = None
         self.check_fixture(data, "site_profile")
         self.check_fixture(data, "site_profile_high")
+        self.check_fixture(data, "site_profile_ground500")
+        self.check_fixture(data, "site_profile_ground550")
         for mode, models in [("site_profile_eu", ["d2"]),
                              ("site_profile_missing", ["d2", "eu"])]:
             changed = copy.deepcopy(data)

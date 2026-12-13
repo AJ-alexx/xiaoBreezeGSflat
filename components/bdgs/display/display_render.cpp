@@ -1487,6 +1487,8 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
       eu |= hour.source == ForecastSource::IconEU;
     }
     for (int level = 0; level < FORECAST_PROFILE_LEVELS; ++level) {
+      if (detail.elevationM == SITE_ELEVATION_UNKNOWN ||
+          FORECAST_PROFILE_HEIGHTS[level] <= detail.elevationM) continue;
       if (!hour.profile[level].valid) continue;
       maximum = std::max(maximum, hour.profile[level].speed);
       eu |= hour.profileSource[level] == ForecastSource::IconEU;
@@ -1529,6 +1531,8 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
   }
   int windHours = 0;
   for (int series = 0; series < 5; ++series) {
+    if (series >= 2 && (detail.elevationM == SITE_ELEVATION_UNKNOWN ||
+        FORECAST_PROFILE_HEIGHTS[series-2] <= detail.elevationM)) continue;
     bool previous = false;
     Point last;
     int phase = 0;
@@ -1547,15 +1551,20 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
   }
   if (!windHours) smallText(g, 230, 166, "Bodenwinddaten fehlen", 2);
   const char* legends[] = {"Boden/B\u00f6en", "500 m", "1.000 m", "2.000 m"};
+  int legendCount = 1, legend = 0;
+  for (int height : FORECAST_PROFILE_HEIGHTS)
+    if (detail.elevationM != SITE_ELEVATION_UNKNOWN && height > detail.elevationM) ++legendCount;
   for (int series = 0; series < 4; ++series) {
-    const int x = 18+series*194;
+    if (series && (detail.elevationM == SITE_ELEVATION_UNKNOWN ||
+        FORECAST_PROFILE_HEIGHTS[series-1] <= detail.elevationM)) continue;
+    const int x = 18+(legend++)*776/legendCount;
     int phase = 0;
     forecastLine(g, Point(x, 284), Point(x+33, 284), series, phase);
     smallText(g, x+42, 276, legends[series], 2);
   }
   smallText(g, 14, 300, "Windrichtung: Pfeile zeigen die Str\u00f6mung", 2);
   g.drawRoundRect(12, 322, 776, 138, 6, BLACK);
-  constexpr int directionTop = 334, groundY = 445;
+  constexpr int directionTop = 334, groundY = 435;
   const bool heightValid = detail.elevationM != SITE_ELEVATION_UNKNOWN && detail.elevationM < 2000;
   int heightRows = 0, heightRow = 0;
   for (int height : FORECAST_PROFILE_HEIGHTS)
@@ -1577,6 +1586,12 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
         smallText(g, xAt(hour)-3, y-4, "-");
       }
     }
+    if (detail.elevationM != SITE_ELEVATION_UNKNOWN) {
+      snprintf(line, sizeof(line), "%d m", detail.elevationM);
+      smallText(g, 18, 448, line);
+    }
+    g.drawFastHLine(left, 452, right-left+1, BLACK);
+    for (int x = left; x < right-5; x += 6) g.drawLine(x, 458, x+5, 453, BLACK);
   }
   if (!heightValid) smallText(g, 110, 352, "Hoehenprofil: Startplatzhoehe fehlt oder >= 2.000 m");
   smallText(g, 14, 470, eu ? "ICON-D2/EU | H\u00f6hen \u00fcber Meeresspiegel | L\u00fccken: keine Daten | keine Flugfreigabe" :

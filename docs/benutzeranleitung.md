@@ -840,6 +840,10 @@ Die Höhenzeilen sind von Gelände-Boden (unten) bis 2.000 m (oben) geordnet; di
 Zeilenabstände sind für Lesbarkeit gleichmässig, keine massstäbliche
 Höhenachse. Niveaus unter dem Startplatz und Werte ohne gültige umschliessende
 Druckniveaus bleiben leer. Fehlende ICON-D2-Werte können aus ICON-EU stammen.
+Liegt Gelände-Boden auf oder über 500 m, entfallen die separate 500-m-Kurve,
+ihr Legendeneintrag und ihre Pfeilzeile. Auf oder über 1.000 m entfällt auch
+die 1.000-m-Schicht. Die unterste Zeile bleibt immer **Boden mit der
+tatsächlichen Geländehöhe**; höhere Schichten bleiben absolut über Meeresspiegel.
 Bei Gelände über 2.000 m gibt es kein Höhenprofil in diesem Bereich.
 Fehlende Daten sind Lücken bzw. `-`, niemals Windstille.
 Ein Stationsprognose-Ersatz erzeugt keine geländebezogene Stundenseite.
@@ -851,6 +855,8 @@ noch nicht als fertiges Firmwarelayout freigegeben. Das Böenband reicht nur
 von der gemeldeten Böenstärke bis zum jeweiligen Grundwind.
 
 ![Fable-Entwurf für die Windprognose 09–20 Uhr](prognose-entwurf/fluggelaende-prognose-mockup.png)
+
+![Fable-Entwurf bei Gelände-Boden auf 550 m: nur 1.000 und 2.000 m darüber](prognose-entwurf/fluggelaende-prognose-mockup-boden550.png)
 
 
 **Die zuletzt erfolgreich geladene Ortsprognose eines Gelaendes bleibt

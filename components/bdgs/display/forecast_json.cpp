@@ -251,7 +251,7 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
           }
           for (int level = 0; level < FORECAST_PROFILE_LEVELS; ++level) {
             const int height = FORECAST_PROFILE_HEIGHTS[level];
-            if (elevationM == INT16_MIN || height < elevationM) continue;
+            if (elevationM == INT16_MIN || height <= elevationM) continue;
             for (int model = 0; model < 2; ++model) {
               ForecastWind& profile = saved.profile[level];
               if (!siteWind(windLevels[model], surfacePressure[model], hour, height,
