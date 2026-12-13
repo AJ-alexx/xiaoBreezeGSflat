@@ -37,27 +37,59 @@ int main(int argc, char** argv) {
   std::ifstream input(argv[1]);
   std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
   flat::Forecast result;
+  flat::ForecastToday today;
+  strcpy(today.date, "unchanged");
   char error[128] = {};
   const std::string mode = argv[2];
   const int64_t now = mode == "live" ? time(nullptr) : 1700000000;
   const bool site = mode.compare(0, 5, "site_") == 0;
   const int elevation = mode == "site_unknown" ? INT16_MIN : mode == "site_example" ? 521 : 700;
-  const bool ok = flat::parseForecast(&json[0], json.size(), now, result, error, sizeof(error),
-                                      elevation, site);
+  std::string legacyJson = json;
+  flat::Forecast legacy;
+  char legacyError[128] = {};
+  const bool legacyOk = flat::parseForecast(&legacyJson[0], legacyJson.size(), now, legacy,
+                                             legacyError, sizeof(legacyError), elevation, site);
+  const bool ok = flat::parseForecastWithToday(&json[0], json.size(), now, result, today,
+                                               error, sizeof(error), elevation, site);
+  assert(legacyOk == ok);
   if (!ok) std::fprintf(stderr, "%s\n", error);
   if (mode == "invalid" || mode == "site_invalid") {
-    assert(!ok && error[0] && !result.available);
+    assert(!ok && error[0] && !result.available && !strcmp(today.date, "unchanged"));
     return 0;
   }
   assert(ok && result.available && result.days[0].date[0]);
+  assert(!strcmp(today.date, result.days[0].date));
+  if (mode == "hourly" || mode == "hourly_duplicate" ||
+      mode == "hourly_missing" || mode == "hourly_gap") {
+    assert(today.winds[0].valid && today.winds[0].direction == 0);
+    if (mode == "hourly_duplicate") {
+      assert(!today.winds[2].valid);
+    } else if (mode == "hourly_missing" || mode == "hourly_gap") {
+      assert(!today.winds[2].valid);
+    } else {
+      assert(today.winds[2].valid && today.winds[2].direction == 30);
+      assert(today.winds[7].valid && today.winds[7].direction == 270);
+      assert(today.winds[7].speed == 35 && today.winds[7].gust == 50);
+    }
+    assert(today.winds[23].valid && today.winds[23].direction == 345);
+    flat::rollForecast(result, now + 86400);
+    flat::rollForecastToday(today, result);
+    assert(!today.date[0]);
+    for (const auto& hour : today.winds) assert(!hour.valid);
+    return 0;
+  }
   if (site) {
     const auto& wind = result.days[0].winds[0];
     if (mode == "site_missing" || mode == "site_unknown") {
       assert(!wind.valid);
+      assert(!today.winds[7].valid);
     } else {
       assert(wind.valid);
       if (mode == "site_daily_max") {
         assert(wind.speed == 30 && wind.gust == 40);
+        assert(today.winds[8].speed == 30 && today.winds[8].gust == 40);
+        assert(today.winds[15].speed == 40 && today.winds[15].gust == 40);
+        assert(!today.winds[16].valid);
         assert(result.days[0].winds[1].speed < 20 && result.days[0].winds[1].gust == 20);
         assert(result.days[0].winds[2].speed == 30 && result.days[0].winds[2].gust == 30);
         assert(result.days[1].winds[0].gust == 20);
@@ -69,6 +101,8 @@ int main(int argc, char** argv) {
         if (mode == "site_eu") assert(result.days[0].euHours > 0);
       } else {
         assert(wind.gust == 20);
+        assert(today.winds[7].valid);
+        assert(std::fabs(today.winds[7].speed - 9.848f) < 0.01f);
         assert(std::fabs(wind.speed - 9.848f) < 0.01f);
         assert(wind.direction < 0.01f || wind.direction > 359.99f);
       }

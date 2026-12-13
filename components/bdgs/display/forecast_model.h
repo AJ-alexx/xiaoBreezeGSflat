@@ -48,6 +48,12 @@ struct Forecast {
   int64_t fetchedAt = 0;
   char error[112] = "Warte auf WLAN, Uhrzeit und Stationskoordinaten";
 };
+// Optional, transient extraction; it is not embedded in every site cache.
+struct ForecastToday {
+  char date[11] = {};
+  ForecastWind winds[24];
+};
+void rollForecastToday(ForecastToday& today, const Forecast& forecast);
 bool knownWeatherCode(int code);
 const ForecastHour& preferredForecastHour(const ForecastHour& d2, const ForecastHour& eu);
 void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHour& eu,

@@ -82,6 +82,14 @@ restart. `sitesStatus` reports how many local forecasts are loaded, how many
 are not current and for how many the latest fetch returned nothing. On the
 wind-rose page favorites are labelled `Fav` instead of `*`.
 
+As groundwork for a future today page, the forecast parser can optionally
+extract up to 24 local-hour winds for the first forecast date. This is not
+yet used by the runtime, a display page or an API field. It uses the same
+model choice, site elevation and gust rule as the existing forecast. Missing
+or repeated civil hours are invalid, not zero. The caller must roll the data
+with the forecast when the date changes; tomorrow's values are not invented.
+The optional output is bounded to one day and adds nothing to the site cache.
+
 Paged `sites_user` replies include `sitesUserRevision`; backup export rejects
 changes between pages instead of writing a mixed database. The exported
 `sitesUserDb` includes edited base records, custom sites and deletion tombstones.

@@ -153,6 +153,10 @@ void rollForecast(Forecast& forecast, int64_t now) {
   for (int i = 0; i < 3; ++i) forecast.days[i] = next[i];
   forecast.stale = now < forecast.fetchedAt || now - forecast.fetchedAt > FORECAST_VALID_SECONDS;
 }
+void rollForecastToday(ForecastToday& today, const Forecast& forecast) {
+  if (!forecast.available || !today.date[0] || strcmp(today.date, forecast.days[0].date))
+    today = ForecastToday();
+}
 bool showForecast(int targets, int weather, uint32_t sequence) {
   return !targets && (!weather || (sequence / 3) % 2);
 }

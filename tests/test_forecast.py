@@ -60,6 +60,26 @@ class ForecastTest(unittest.TestCase):
     def test_d2_then_eu_and_midnight_rollover(self):
         self.check_fixture(self.fixture, "full")
 
+    def test_hourly_winds_use_same_model_and_expire_at_midnight(self):
+        data = copy.deepcopy(self.fixture)
+        data["hourly"]["wind_direction_10m_icon_d2"][7] = None
+        data["hourly"]["wind_speed_10m_icon_eu"][7] = 35
+        data["hourly"]["wind_gusts_10m_icon_eu"][7] = 50
+        self.check_fixture(data, "hourly")
+
+    def test_ambiguous_or_missing_hour_is_not_a_recommendation(self):
+        duplicate = copy.deepcopy(self.fixture)
+        duplicate["hourly"]["time"][3] = duplicate["hourly"]["time"][2]
+        self.check_fixture(duplicate, "hourly_duplicate")
+        missing = copy.deepcopy(self.fixture)
+        for model in ["d2", "eu"]:
+            missing["hourly"][f"wind_gusts_10m_icon_{model}"][2] = None
+        self.check_fixture(missing, "hourly_missing")
+        gap = copy.deepcopy(self.fixture)
+        for values in gap["hourly"].values():
+            values.pop(2)
+        self.check_fixture(gap, "hourly_gap")
+
     def extended_fixture(self):
         data = copy.deepcopy(self.fixture)
         extra = {"cloud_cover_low": ("%", 25), "cloud_cover_mid": ("%", 50),

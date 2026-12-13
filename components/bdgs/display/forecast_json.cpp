@@ -87,8 +87,9 @@ class ForecastAllocator final : public ArduinoJson::Allocator {
 };
 #endif
 
-bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
-                   char* error, size_t errorSize, int elevationM, bool siteForecast) {
+static bool parseForecastImpl(char* json, size_t length, int64_t now, Forecast& result,
+                              ForecastToday* today, char* error, size_t errorSize,
+                              int elevationM, bool siteForecast) {
 #ifdef ESP_PLATFORM
   ForecastAllocator allocator;
   JsonDocument doc(&allocator);
@@ -155,12 +156,14 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
     }
   }
   Forecast next;
+  ForecastToday nextToday;
   next.utcOffset = doc["utc_offset_seconds"].as<int>();
   if (next.utcOffset < -50400 || next.utcOffset > 50400) return fail("Ungueltige Zeitzone");
   next.fetchedAt = now;
   int dayIndex = -1, validHours = 0;
   float siteDailyWindMax[3] = {};
   bool siteDailyWindAvailable[3] = {};
+  uint32_t firstDayHoursSeen = 0;
   char previous[17] = {};
   for (size_t hour = 0; hour < count; ++hour) {
     const char* stamp = times[hour] | "";
@@ -223,6 +226,24 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
     }
     if (models[0].valid || models[1].valid) ++validHours;
     addForecastHour(next.days[dayIndex], models[0], models[1], localHour);
+    if (today && dayIndex == 0) {
+      memcpy(nextToday.date, next.days[0].date, sizeof(nextToday.date));
+      const uint32_t bit = uint32_t(1) << localHour;
+      ForecastWind& target = nextToday.winds[localHour];
+      if (firstDayHoursSeen & bit) {
+        // A repeated civil hour at the DST transition is ambiguous.
+        target = ForecastWind();
+      } else {
+        const ForecastHour& wind = preferredForecastHour(models[0], models[1]);
+        if (wind.valid && wind.hasDirection) {
+          target.speed = wind.wind;
+          target.gust = wind.gust;
+          target.direction = wind.direction;
+          target.valid = true;
+        }
+      }
+      firstDayHoursSeen |= bit;
+    }
     if (siteForecast) {
       const ForecastHour& wind = preferredForecastHour(models[0], models[1]);
       if (wind.valid && wind.hasDirection) {
@@ -239,12 +260,31 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
         if (wind.valid && wind.gust < wind.speed)
           wind.gust = siteDailyWindMax[day];
       }
+      if (today && day == 0)
+        for (ForecastWind& wind : nextToday.winds)
+          if (wind.valid && wind.gust < wind.speed)
+            wind.gust = siteDailyWindMax[day];
     }
   }
   next.available = true;
   next.error[0] = '\0';
   rollForecast(next, now);
+  if (today) {
+    rollForecastToday(nextToday, next);
+    *today = nextToday;
+  }
   result = next;
   return true;
+}
+bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
+                   char* error, size_t errorSize, int elevationM, bool siteForecast) {
+  return parseForecastImpl(json, length, now, result, nullptr, error, errorSize,
+                           elevationM, siteForecast);
+}
+bool parseForecastWithToday(char* json, size_t length, int64_t now, Forecast& result,
+                            ForecastToday& today, char* error, size_t errorSize,
+                            int elevationM, bool siteForecast) {
+  return parseForecastImpl(json, length, now, result, &today, error, errorSize,
+                           elevationM, siteForecast);
 }
 }
