@@ -816,8 +816,10 @@ dauern. Schlaegt der Abruf eines Gelaendes fehl, wird nur dieses Gelaende
 fruehestens nach fuenf Minuten erneut versucht (nach einer Zurueckstellung
 nach 15 Sekunden); die anderen Gelaende sind davon nicht betroffen.
 
-Nach den Geländeübersichten folgen **Stundenseiten für jedes dort angezeigte
-Gelände und jeden passenden Tag mit eigener Ortsprognose**. Sie sind automatisch
+Nach den Geländeübersichten folgen **Stundendiagramme ausschliesslich für heute,
+für jedes heute angezeigte Gelände mit eigener Ortsprognose**. Morgen und
+übermorgen bekommen kein solches Diagramm; die Dreitagesübersicht bleibt.
+Die heutigen Diagramme sind automatisch
 und mit der Seitentaste erreichbar. Im Kopf stehen Geländename, Koordinaten,
 Startplatzhöhe, lokales Datum und Abrufzeit; die Daten stammen nicht vom
 Stationsstandort. Sämtliche Prognosen berücksichtigen **09–20 Uhr Ortszeit**:
@@ -827,8 +829,9 @@ auf diese zwölf Stunden. Die Übersichtstermine sind 09/12/18 Uhr.
 Im oberen Diagramm stehen zwölf stündliche Werte von 09 bis 20 Uhr. Der
 tatsächliche 10-m-Bodenwind ist dünn durchgezogen, die Bodenböen bilden ein
 sehr helles, dünn umrandetes Band bis zum Grundwind. Die Höhenwindkurven
-liegen darüber: **500 m gepunktet, 1.000 m gestrichelt, 2.000 m Strichpunkt**.
-Alle drei Höhen gelten über Meeresspiegel, nicht über dem Startplatz.
+liegen darüber: **500 m gepunktet, 1.000 m kurz gestrichelt, 1.500 m lang
+gestrichelt, 2.000 m Strichpunkt**. Alle vier Höhen gelten über Meeresspiegel,
+nicht über dem Startplatz; jede verfügbare Schicht hat auch Richtungspfeile.
 Der Böenbereich wird mit 1/16 schwarzen Rasterpunkten dargestellt, damit
 kreuzende Linien sichtbar bleiben. Kein Tages-Höhenwind-Ersatz im Böenband.
 
@@ -836,14 +839,20 @@ Darunter zeigen Pfeile die Strömungsrichtung je Stunde und Höhe. Die
 Bezeichnung **Boden meint den Boden des jeweiligen Geländes**, also dessen
 gespeicherte Startplatzhöhe, nicht den Meeresspiegel oder die Bodenstation.
 Der Bodenwind ist die 10-m-Prognose über diesem Gelände-Boden.
-Die Höhenzeilen sind von Gelände-Boden (unten) bis 2.000 m (oben) geordnet; die
-Zeilenabstände sind für Lesbarkeit gleichmässig, keine massstäbliche
-Höhenachse. Niveaus unter dem Startplatz und Werte ohne gültige umschliessende
+Das untere Diagramm nutzt immer die feste Höhenachse **0–2.000 m über
+Meeresspiegel**. Die Fläche von 0 bis zur gespeicherten Startplatzhöhe ist
+schraffiert und die Gelände-Oberkante markiert. Bodenwindpfeile stehen an
+dieser Oberkante; unterhalb gibt es keine Windschichten. Nur das untere
+Höhendiagramm wird so schraffiert, nicht das obere km/h-Diagramm.
+Bei sehr nahen Schichten werden Pfeile innerhalb ihrer Stundenspalte leicht
+seitlich versetzt, damit sie sich nicht überdecken. Niveaus unter dem
+Startplatz und Werte ohne gültige umschliessende
 Druckniveaus bleiben leer. Fehlende ICON-D2-Werte können aus ICON-EU stammen.
 Liegt Gelände-Boden auf oder über 500 m, entfallen die separate 500-m-Kurve,
 ihr Legendeneintrag und ihre Pfeilzeile. Auf oder über 1.000 m entfällt auch
-die 1.000-m-Schicht. Die unterste Zeile bleibt immer **Boden mit der
-tatsächlichen Geländehöhe**; höhere Schichten bleiben absolut über Meeresspiegel.
+die 1.000-m-Schicht; auf oder über 1.500 m entfällt auch diese Schicht.
+**Boden bleibt die tatsächliche Geländehöhe**;
+die untere Achsengrenze 0 ist nicht mit Gelände-Boden gleichzusetzen.
 Bei Gelände über 2.000 m gibt es kein Höhenprofil in diesem Bereich.
 Fehlende Daten sind Lücken bzw. `-`, niemals Windstille.
 Ein Stationsprognose-Ersatz erzeugt keine geländebezogene Stundenseite.
@@ -856,7 +865,7 @@ von der gemeldeten Böenstärke bis zum jeweiligen Grundwind.
 
 ![Fable-Entwurf für die Windprognose 09–20 Uhr](prognose-entwurf/fluggelaende-prognose-mockup.png)
 
-![Fable-Entwurf bei Gelände-Boden auf 550 m: nur 1.000 und 2.000 m darüber](prognose-entwurf/fluggelaende-prognose-mockup-boden550.png)
+![Fable-Entwurf bei Gelände-Boden auf 550 m: 1.000, 1.500 und 2.000 m darüber](prognose-entwurf/fluggelaende-prognose-mockup-boden550.png)
 
 
 **Die zuletzt erfolgreich geladene Ortsprognose eines Gelaendes bleibt

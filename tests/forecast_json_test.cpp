@@ -77,10 +77,11 @@ int main(int argc, char** argv) {
           for (const auto& level : hour.profile) assert(!level.valid);
       } else {
         assert(day.hours[0].profile[1].valid && day.hours[0].profile[1].speed == 20);
-        assert(day.hours[0].profile[2].valid == (mode != "site_profile_missing"));
-        if (day.hours[0].profile[2].valid) {
-          assert(day.hours[0].profile[2].speed == 40);  // 2000 m ASL, not site + 2000
-          assert(day.hours[0].profileSource[2] == (mode == "site_profile_eu" ?
+        assert(day.hours[0].profile[2].valid && day.hours[0].profile[2].speed == 30);
+        assert(day.hours[0].profile[3].valid == (mode != "site_profile_missing"));
+        if (day.hours[0].profile[3].valid) {
+          assert(day.hours[0].profile[3].speed == 40);  // 2000 m ASL, not site + 2000
+          assert(day.hours[0].profileSource[3] == (mode == "site_profile_eu" ?
               flat::ForecastSource::IconEU : flat::ForecastSource::IconD2));
         }
       }

@@ -24,8 +24,8 @@ struct ForecastWind {
   float speed = 0, gust = 0, direction = 0;
   bool valid = false;
 };
-constexpr int FORECAST_PROFILE_HEIGHTS[] = {500, 1000, 2000};
-constexpr int FORECAST_PROFILE_LEVELS = 3;
+constexpr int FORECAST_PROFILE_HEIGHTS[] = {500, 1000, 1500, 2000};
+constexpr int FORECAST_PROFILE_LEVELS = 4;
 constexpr int SITE_FORECAST_FIRST_HOUR = 9, SITE_FORECAST_HOURS = 12;
 struct SiteForecastHour {
   ForecastWind wind;

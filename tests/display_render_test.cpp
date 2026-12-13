@@ -954,25 +954,38 @@ static void checkSiteHourlyRender(const char* examples) {
   assert(shows(original, 14, 34, 1, "Windprognose 09-20 Uhr"));
   assert(shows(original, 78, 248, 2, "09"));
   assert(shows(original, 752, 248, 2, "20"));
-  assert(shows(original, 60, 276, 2, "Boden/B\224en"));
-  assert(shows(original, 254, 276, 2, "500 m"));
-  assert(shows(original, 18, 427, 2, "Boden"));
+  assert(shows(original, 60, 276, 2, "Boden"));
+  assert(shows(original, 215, 276, 2, "500 m"));
+  assert(shows(original, 525, 276, 2, "1.500 m"));
+  assert(shows(original, 18, 427, 2, "0"));
+  assert(shows(original, 90, 448, 1, "Boden: 400 m"));
   if (examples) {
     std::ofstream output(std::string(examples)+"/fluggelaende-stunden.pbm", std::ios::binary);
     output << "P4\n800 480\n";
     for (uint8_t pixel : original) output.put(char(~pixel));
   }
+  auto& at1500 = detail.forecast.hours[5].profile[2];
+  const float originalDirection = at1500.direction;
+  at1500.direction = 0;
+  const Pixels turned1500 = image(frame);
+  assert(sameArea(original, turned1500, 90, 94, 675, 145));
+  assert(!sameArea(original, turned1500, 385, 348, 23, 25));
+  at1500.direction = originalDirection;
+  const float originalSpeed = at1500.speed;
+  at1500.speed += 3;
+  assert(!sameArea(original, image(frame), 90, 94, 675, 145));
+  at1500.speed = originalSpeed;
   detail.forecast.hours[5].wind.speed += 5;
   const Pixels changed = image(frame);
   assert(!sameArea(original, changed, 90, 94, 675, 145));
   assert(sameArea(original, changed, 90, 322, 675, 138));
   detail.forecast.hours[5].wind.direction = 90;
-  assert(!sameArea(changed, image(frame), 386, 420, 23, 27));
+  assert(!sameArea(changed, image(frame), 372, 402, 25, 27));
   detail.forecast.hours[5].wind.valid = false;
   for (auto& hour : detail.forecast.hours)
     for (auto& level : hour.profile) level.valid = false;
   const Pixels missing = image(frame);
-  assert(shows(missing, 393, 431, 1, "-"));
+  assert(shows(missing, 381, 411, 1, "-"));
   checkBackground(frame);
   for (auto& hour : detail.forecast.hours) {
     hour.wind.valid = true;
@@ -988,8 +1001,8 @@ static void checkSiteHourlyRender(const char* examples) {
   assert(ink(image(frame), 100, 178, 20, 1) > ink(band, 100, 178, 20, 1));
   detail.elevationM = 500;
   const Pixels at500 = image(frame);
-  assert(shows(at500, 18, 448, 1, "500 m"));
-  assert(shows(at500, 318, 276, 2, "1.000 m"));
+  assert(shows(at500, 90, 448, 1, "Boden: 500 m"));
+  assert(shows(at500, 254, 276, 2, "1.000 m"));
   for (auto& hour : detail.forecast.hours) {
     hour.profile[0].speed = 500;
     hour.profile[0].direction = 180;
@@ -997,12 +1010,14 @@ static void checkSiteHourlyRender(const char* examples) {
   assert(image(frame) == at500);  // a 500 m layer at terrain level is not a separate wind
   detail.elevationM = 550;
   const Pixels at550 = image(frame);
-  assert(shows(at550, 18, 448, 1, "550 m"));
+  assert(shows(at550, 90, 448, 1, "Boden: 550 m"));
+  assert(ink(at550, 120, 424, 20, 10) >= 20);  // below the 550 m surface is hatched
+  assert(ink(at550, 120, 390, 20, 10) == 0);  // above surface, between arrow columns
   for (auto& hour : detail.forecast.hours) hour.profile[0].speed = 1;
   assert(image(frame) == at550);  // 500 m lies below the terrain's ground
   detail.elevationM = 2000;
   const Pixels at2000 = image(frame);
-  assert(shows(at2000, 18, 448, 1, "2000 m"));
+  assert(shows(at2000, 90, 448, 1, "Boden: 2000 m"));
   for (auto& hour : detail.forecast.hours)
     for (auto& level : hour.profile) level.speed = 500;
   assert(image(frame) == at2000);

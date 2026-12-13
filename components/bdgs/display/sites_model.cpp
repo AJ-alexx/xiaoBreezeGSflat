@@ -484,7 +484,7 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
       row.stationFallback = stationFallback;
       row.localOld = localOld;
       for (int slot = 0; slot < SITES_SLOTS; ++slot) row.winds[slot] = slots[slot];
-      if (!stationFallback && timeline && timeline->available) {
+      if (day == 0 && !stationFallback && timeline && timeline->available) {
         for (const SiteForecastDay& candidate : timeline->days) {
           if (strcmp(candidate.date, target.date)) continue;
           SitesDay::Hourly& detail = target.hourly[rowIndex];
@@ -564,21 +564,19 @@ bool sitesHourlyPagePosition(const SitesView& view, int page, int& day, int& row
   day = row = -1;
   page -= sitesOverviewPageCount(view);
   if (page < 0) return false;
-  for (int d = 0; d < 3; ++d) {
-    const SitesDay& data = view.days[d];
-    for (int r = 0; r < std::min<int>(data.rowCount, SITES_DAY_ROWS); ++r) {
-      if (!data.hourly[r].forecast.date[0] || data.rows[r].stationFallback) continue;
-      if (!page--) { day = d; row = r; return true; }
-    }
+  const SitesDay& data = view.days[0];
+  for (int r = 0; r < std::min<int>(data.rowCount, SITES_DAY_ROWS); ++r) {
+    if (!data.hourly[r].forecast.date[0] || data.rows[r].stationFallback) continue;
+    if (!page--) { day = 0; row = r; return true; }
   }
   return false;
 }
 
 int sitesPageCount(const SitesView& view) {
   int pages = sitesOverviewPageCount(view);
-  for (const SitesDay& day : view.days)
-    for (int row = 0; row < std::min<int>(day.rowCount, SITES_DAY_ROWS); ++row)
-      if (day.hourly[row].forecast.date[0] && !day.rows[row].stationFallback) ++pages;
+  const SitesDay& day = view.days[0];
+  for (int row = 0; row < std::min<int>(day.rowCount, SITES_DAY_ROWS); ++row)
+    if (day.hourly[row].forecast.date[0] && !day.rows[row].stationFallback) ++pages;
   return pages;
 }
 

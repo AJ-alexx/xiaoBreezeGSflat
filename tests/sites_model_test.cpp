@@ -481,6 +481,10 @@ void testLocalForecasts() {
   assert(sitesHourlyPagePosition(view, 1, hourlyDay, hourlyRow) && hourlyDay == 0 && hourlyRow == 0);
   assert(sitesHourlyPagePosition(view, 2, hourlyDay, hourlyRow) && hourlyDay == 0 && hourlyRow == 1);
   assert(!sitesHourlyPagePosition(view, 3, hourlyDay, hourlyRow));
+  view.days[1].rowCount = 1;
+  strcpy(view.days[1].hourly[0].forecast.date, "2023-11-15");
+  assert(sitesPageCount(view) == 3);
+  assert(!sitesHourlyPagePosition(view, 3, hourlyDay, hourlyRow));
   assert(view.days[0].hourly[0].forecast.hours[0].wind.speed == 12);
   assert(view.days[0].hourly[1].forecast.hours[0].wind.speed == 13);
   assert(view.days[0].hourly[0].latE6 == local[0].latE6);

@@ -1421,21 +1421,25 @@ Browserstandort. Die Station benoetigt Internet und eine gueltige NTP-Uhrzeit.
 HTTPS prueft das Serverzertifikat ueber das ESP-IDF-Zertifikatsbuendel.
 
 Geländebezogene Abrufe behalten zusätzlich zwölf Stundenwerte von 09–20 Uhr
-und die jeweiligen Höhenwinde in PSRAM. Die Profilhöhen 500/1.000/2.000 m
+und die jeweiligen Höhenwinde in PSRAM. Die Profilhöhen 500/1.000/1.500/2.000 m
 beziehen sich auf den Meeresspiegel, nicht auf die Startplatzhöhe. Unterhalb
 des Geländes oder ohne umschliessende gültige Modellniveaus bleibt das Profil
 leer; fehlende ICON-D2-Profilwerte dürfen aus ICON-EU kommen.
 Nach den Geländeübersichten rotieren die Stundenseiten der angezeigten
-Gelände/Tage mit eigener Ortsprognose. Oben: Grundwind dünn durchgezogen,
+Gelände mit eigener Ortsprognose **nur für den heutigen Tag**; morgen und
+übermorgen bleiben auf die Übersicht beschränkt. Oben: Grundwind dünn durchgezogen,
 Böen als sehr helles (1/16) umrandetes Rasterband, Höhenwind bei 500 m
-gepunktet, 1.000 m gestrichelt und 2.000 m Strichpunkt. Darunter:
-Strömungspfeile je Stunde, nach Höhe von Boden bis 2.000 m geordnet
-(gleichmässige Zeilenabstände für Lesbarkeit, keine massstäbliche Höhenachse).
+gepunktet, 1.000 m kurz gestrichelt, 1.500 m lang gestrichelt und 2.000 m
+Strichpunkt. Darunter:
+Strömungspfeile je Stunde auf einer festen 0–2.000-m-Höhenachse, mit
+schraffierter Fläche von 0 bis zur Startplatzhöhe und Bodenwind an der
+Gelände-Oberkante. Sehr nahe Pfeilreihen werden innerhalb der Stundenspalte
+leicht seitlich versetzt. Die Schraffur gehört nur ins untere Höhendiagramm.
 Das Band nutzt tatsächlichen 10-m-Wind/Bodenböen, nicht den
 Tages-Höhenwind-Ersatz. Stationsersatzdaten erzeugen keine geländebezogene
 Stundenseite; fehlende Stunden unterbrechen die Kurven.
 Der begrenzte Gelände-PSRAM-Zustand inklusive 144 Ortsprognosen und aller
-Stundenseiten belegt im Hosttest 925.560 Bytes (vorher unter 200 KiB);
+Stundenseiten belegt im Hosttest 1.132.920 Bytes (vorher unter 200 KiB);
 die drei Display-Snapshots werden ebenfalls grösser und bleiben in PSRAM.
 Die Speichermessung am realen Board wird dadurch nicht ersetzt.
 

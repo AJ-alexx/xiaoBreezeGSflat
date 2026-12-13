@@ -1430,9 +1430,9 @@ static void forecastLine(Adafruit_GFX& g, Point from, Point to, int style, int& 
   const int dy = -abs(to.y-from.y), sy = from.y < to.y ? 1 : -1;
   int error = dx+dy;
   for (;;) {
-    const int pattern = phase++ % (style == 1 ? 5 : style == 2 ? 12 : 16);
+    const int pattern = phase++ % (style == 1 ? 5 : style == 2 ? 12 : style == 4 ? 20 : 16);
     const bool ink = style == 0 || (style == 1 ? pattern == 0 :
-        style == 2 ? pattern < 7 : pattern < 7 || pattern == 11);
+        style == 2 ? pattern < 7 : style == 4 ? pattern < 14 : pattern < 7 || pattern == 11);
     if (ink) g.drawPixel(from.x, from.y, BLACK);
     if (from.x == to.x && from.y == to.y) break;
     const int twice = 2*error;
@@ -1530,7 +1530,8 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
     smallText(g, xAt(hour)-12, 248, line, 2);
   }
   int windHours = 0;
-  for (int series = 0; series < 5; ++series) {
+  const int styles[] = {0, 1, 2, 4, 3};
+  for (int series = 0; series < FORECAST_PROFILE_LEVELS+2; ++series) {
     if (series >= 2 && (detail.elevationM == SITE_ELEVATION_UNKNOWN ||
         FORECAST_PROFILE_HEIGHTS[series-2] <= detail.elevationM)) continue;
     bool previous = false;
@@ -1542,7 +1543,7 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
       if (!wind.valid) { previous = false; phase = 0; continue; }
       const float value = series == 1 ? wind.gust : wind.speed;
       const Point point(xAt(hour), yAt(value));
-      if (previous) forecastLine(g, last, point, series < 2 ? 0 : series-1, phase);
+      if (previous) forecastLine(g, last, point, series < 2 ? 0 : styles[series-1], phase);
       else g.drawPixel(point.x, point.y, BLACK);
       if (!series) { ++windHours; g.fillCircle(point.x, point.y, 2, BLACK); }
       last = point;
@@ -1550,50 +1551,62 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
     }
   }
   if (!windHours) smallText(g, 230, 166, "Bodenwinddaten fehlen", 2);
-  const char* legends[] = {"Boden/B\u00f6en", "500 m", "1.000 m", "2.000 m"};
+  const char* legends[] = {"Boden", "500 m", "1.000 m", "1.500 m", "2.000 m"};
   int legendCount = 1, legend = 0;
   for (int height : FORECAST_PROFILE_HEIGHTS)
     if (detail.elevationM != SITE_ELEVATION_UNKNOWN && height > detail.elevationM) ++legendCount;
-  for (int series = 0; series < 4; ++series) {
+  for (int series = 0; series < FORECAST_PROFILE_LEVELS+1; ++series) {
     if (series && (detail.elevationM == SITE_ELEVATION_UNKNOWN ||
         FORECAST_PROFILE_HEIGHTS[series-1] <= detail.elevationM)) continue;
     const int x = 18+(legend++)*776/legendCount;
     int phase = 0;
-    forecastLine(g, Point(x, 284), Point(x+33, 284), series, phase);
+    forecastLine(g, Point(x, 284), Point(x+33, 284), styles[series], phase);
     smallText(g, x+42, 276, legends[series], 2);
   }
-  smallText(g, 14, 300, "Windrichtung: Pfeile zeigen die Str\u00f6mung", 2);
+  smallText(g, 14, 300, "Windrichtung nach H\u00f6he (m \u00fc. M.)", 2);
   g.drawRoundRect(12, 322, 776, 138, 6, BLACK);
-  constexpr int directionTop = 334, groundY = 435;
-  const bool heightValid = detail.elevationM != SITE_ELEVATION_UNKNOWN && detail.elevationM < 2000;
-  int heightRows = 0, heightRow = 0;
-  for (int height : FORECAST_PROFILE_HEIGHTS)
-    if (heightValid && height > detail.elevationM) ++heightRows;
-  for (int level = -1; level < FORECAST_PROFILE_LEVELS; ++level) {
-    const int height = level < 0 ? detail.elevationM : FORECAST_PROFILE_HEIGHTS[level];
-    if (level >= 0 && (!heightValid || height <= detail.elevationM)) continue;
-    const int y = level < 0 ? groundY :
-        groundY-(++heightRow)*(groundY-directionTop)/heightRows;
-    if (level < 0) snprintf(line, sizeof(line), "Boden");
-    else snprintf(line, sizeof(line), "%d", height);
+  constexpr int directionTop = 334, zeroY = 435;
+  const auto heightY = [](int height) { return zeroY-height*(zeroY-directionTop)/2000; };
+  const bool heightKnown = detail.elevationM != SITE_ELEVATION_UNKNOWN;
+  const bool groundInRange = heightKnown && detail.elevationM >= 0 && detail.elevationM <= 2000;
+  const int surfaceY = heightY(std::max(0, std::min(2000, int(detail.elevationM))));
+  if (heightKnown && detail.elevationM > 0) {
+    for (int y = surfaceY; y <= zeroY; ++y)
+      for (int x = left; x <= right; ++x)
+        if (!((x+y)%10)) g.drawPixel(x, y, BLACK);
+    g.drawFastHLine(left, surfaceY, right-left+1, BLACK);
+  }
+  const int ticks[] = {0, 500, 1000, 1500, 2000};
+  for (int height : ticks) {
+    const int y = heightY(height);
+    snprintf(line, sizeof(line), "%d", height);
     smallText(g, 18, y-8, line, 2);
     for (int x = left; x <= right; x += 6) g.drawPixel(x, y, BLACK);
+  }
+  bool closeToGround = false;
+  for (int height : FORECAST_PROFILE_HEIGHTS)
+    closeToGround |= groundInRange && height > detail.elevationM &&
+        abs(heightY(height)-surfaceY) < 22;
+  for (int level = -1; level < FORECAST_PROFILE_LEVELS; ++level) {
+    const int height = level < 0 ? detail.elevationM : FORECAST_PROFILE_HEIGHTS[level];
+    if (level < 0 ? !groundInRange : !heightKnown || height <= detail.elevationM) continue;
+    const int y = heightY(height);
+    const int offset = level < 0 ? (closeToGround ? -12 : 0) :
+        groundInRange && abs(y-surfaceY) < 22 ? 12 : 0;
     for (int hour = 0; hour < SITE_FORECAST_HOURS; ++hour) {
       const ForecastWind& wind = level < 0 ? data.hours[hour].wind : data.hours[hour].profile[level];
-      if (wind.valid) forecastDirection(g, xAt(hour), y, wind.direction);
-      else {
-        g.fillRect(xAt(hour)-3, y-4, 6, 8, WHITE);
-        smallText(g, xAt(hour)-3, y-4, "-");
-      }
+      const int x = xAt(hour)+offset;
+      const int haloLeft = std::max(13, x-11), haloRight = std::min(786, x+11);
+      const int haloTop = std::max(323, y-11), haloBottom = std::min(458, y+11);
+      g.fillRect(haloLeft, haloTop, haloRight-haloLeft+1, haloBottom-haloTop+1, WHITE);
+      if (wind.valid) forecastDirection(g, x, y, wind.direction);
+      else smallText(g, x-3, y-4, "-");
     }
-    if (detail.elevationM != SITE_ELEVATION_UNKNOWN) {
-      snprintf(line, sizeof(line), "%d m", detail.elevationM);
-      smallText(g, 18, 448, line);
-    }
-    g.drawFastHLine(left, 452, right-left+1, BLACK);
-    for (int x = left; x < right-5; x += 6) g.drawLine(x, 458, x+5, 453, BLACK);
   }
-  if (!heightValid) smallText(g, 110, 352, "Hoehenprofil: Startplatzhoehe fehlt oder >= 2.000 m");
+  if (heightKnown) snprintf(line, sizeof(line), "Boden: %d m%s", detail.elevationM,
+                           groundInRange ? "" : " (ausserhalb 0-2000 m)");
+  else snprintf(line, sizeof(line), "Startplatzhoehe fehlt");
+  smallText(g, 90, 448, line);
   smallText(g, 14, 470, eu ? "ICON-D2/EU | H\u00f6hen \u00fcber Meeresspiegel | L\u00fccken: keine Daten | keine Flugfreigabe" :
                                     "ICON-D2 | H\u00f6hen \u00fcber Meeresspiegel | L\u00fccken: keine Daten | keine Flugfreigabe");
 }

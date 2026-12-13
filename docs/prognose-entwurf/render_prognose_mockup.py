@@ -31,14 +31,17 @@ GROUND = [7, 8, 10, 12, 14, 15, 16, 15, 13, 11, 9, 8]          # 10 m mean, km/h
 GUST = [13, 15, 19, 24, 28, 31, 33, 30, 25, 19, 15, 13]        # 10 m gusts
 W500 = [15, 16, 17, 19, 21, 22, 24, 23, 22, 20, 19, 18]        # 500 m MSL
 W1000 = [24, 25, 25, 26, 27, 29, 30, 31, 31, 30, 29, 28]       # 1000 m MSL
+W1500 = [30, 31, 32, 33, 35, 36, 38, 38, 37, 36, 35, 34]       # 1500 m MSL
 W2000 = [36, 37, 39, 41, 43, 44, 45, 44, 42, 41, 40, 40]       # 2000 m MSL
 # Meteorological bearings (wind comes FROM); arrows are drawn FROM+180 = flow.
 FROM_GROUND = [195, 200, 210, 220, 230, 240, 245, 250, 255, 265, 275, 285]
 FROM_500 = [225, 230, 235, 240, 245, 250, 255, 260, 265, 270, 280, 290]
 FROM_1000 = [250, 250, 255, 260, 260, 265, 270, 275, 280, 285, 290, 300]
+FROM_1500 = [260, 260, 265, 268, 270, 275, 280, 285, 290, 295, 300, 308]
 FROM_2000 = [270, 270, 275, 275, 280, 285, 290, 295, 300, 305, 310, 315]
 TERRAIN_M = int(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("TERRAIN_M", 200))
-LEVEL_DATA = {500: (W500, FROM_500), 1000: (W1000, FROM_1000), 2000: (W2000, FROM_2000)}
+LEVEL_DATA = {500: (W500, FROM_500), 1000: (W1000, FROM_1000),
+              1500: (W1500, FROM_1500), 2000: (W2000, FROM_2000)}
 LEVELS = [h for h in sorted(LEVEL_DATA) if h > TERRAIN_M]      # skip <= ground
 
 # ----------------------------------------------------------------- geometry
@@ -48,13 +51,21 @@ LABEL_R = 84                                    # right edge of left label colum
 FRAME_L, FRAME_R = 6, 793
 CHART_T, CHART_B = 49, 274
 PLOT_T, PLOT_B, V_MAX = 91, 241, 50             # 3 px per km/h
-ARROW_T, ARROW_B = 280, 459
-ROW_TOP, ROW_GROUND = 311, 422                  # top height row .. ground row
-_order = LEVELS[::-1] + [0]                     # top -> bottom, 0 = ground
-ROW_Y = {k: round(ROW_TOP + i * (ROW_GROUND - ROW_TOP) / max(1, len(_order) - 1))
-         for i, k in enumerate(_order)}
-ARROW_LEN = {4: 30, 3: 36}.get(len(_order), 40)  # fewer rows -> larger arrows
-GROUND_Y = 445
+ARROW_T, ARROW_B = 280, 460
+# Lower diagram: fixed, proportional height axis 0..2000 m ASL on every site.
+ALT_MAX, ALT_Y_TOP, ALT_Y0 = 2000, 299, 453
+
+
+def alt_y(m):
+    return ALT_Y0 - m * (ALT_Y0 - ALT_Y_TOP) / ALT_MAX
+
+
+GROUND_Y = round(alt_y(TERRAIN_M))              # terrain surface
+ROW_Y = {h: round(alt_y(h)) for h in LEVELS}
+ROW_Y[0] = GROUND_Y                             # ground wind sits on the surface
+_ys = sorted(ROW_Y.values())
+_gap = min((b - a for a, b in zip(_ys, _ys[1:])), default=99)
+ARROW_LEN = max(18, min(32, _gap - 2))          # never let two rows touch
 
 
 def cx(i):
@@ -170,9 +181,10 @@ def styled_line(points, pattern, thick=2):
 
 SOLID = [(1, 0)]
 DOTTED = [(1, 7)]                        # 500 m
-DASHED = [(9, 6)]                        # 1000 m
+DASHED = [(7, 5)]                        # 1000 m, short dash
+LONGDASH = [(18, 6)]                     # 1500 m, long dash
 DASHDOT = [(12, 5), (1.5, 5.5)]          # 2000 m
-PATTERN = {500: DOTTED, 1000: DASHED, 2000: DASHDOT}   # fixed per level on every site
+PATTERN = {500: DOTTED, 1000: DASHED, 1500: LONGDASH, 2000: DASHDOT}   # fixed per level on every site
 
 
 def flow_arrow(x, y, from_deg, length=ARROW_LEN):
@@ -184,6 +196,16 @@ def flow_arrow(x, y, from_deg, length=ARROW_LEN):
     tip = (x + ux * half, y + uy * half)
     tail = (x - ux * half, y - uy * half)
     neck = (tip[0] - ux * head_l, tip[1] - uy * head_l)
+    body = [(tail[0] + nx * shaft, tail[1] + ny * shaft),
+            (neck[0] + nx * shaft, neck[1] + ny * shaft),
+            (neck[0] - nx * shaft, neck[1] - ny * shaft),
+            (tail[0] - nx * shaft, tail[1] - ny * shaft)]
+    head = [tip, (neck[0] + nx * head_w, neck[1] + ny * head_w),
+            (neck[0] - nx * head_w, neck[1] - ny * head_w)]
+    for ox in range(-3, 4):                     # white halo over hatch / level lines
+        for oy in range(-3, 4):
+            for poly in (body, head):
+                d.polygon([(px_ + ox, py_ + oy) for px_, py_ in poly], fill=WHITE, outline=WHITE)
     d.polygon([(tail[0] + nx * shaft, tail[1] + ny * shaft),
                (neck[0] + nx * shaft, neck[1] + ny * shaft),
                (neck[0] - nx * shaft, neck[1] - ny * shaft),
@@ -242,7 +264,7 @@ for x, y in ground_pts:
 
 # legend, one evenly spread row
 LEGEND = [("Boden", "ground"), ("Böen", "gust")] + [(f"{h} m", PATTERN[h]) for h in LEVELS]
-SAMPLE, GAP = 38, 7
+SAMPLE, GAP = (38, 7) if len(LEGEND) <= 5 else (30, 5)
 widths = [SAMPLE + GAP + title_width(t) for t, _ in LEGEND]
 space = (COL_X1 - 4 - 20 - sum(widths)) // (len(LEGEND) - 1)
 lx, base = 20, 77
@@ -264,31 +286,45 @@ for (text, kind), wd in zip(LEGEND, widths):
 
 # ----------------------------------------------------------------- flow arrows
 frame(FRAME_L, ARROW_T, FRAME_R, ARROW_B)
-small(LABEL_R, ARROW_T + 6, "m ü. M.", align="r")
-small(COL_X1 - 2, ARROW_T + 6, "Strömungsrichtung | Nord oben", align="r")
-ROWS = [(h, LEVEL_DATA[h][1], str(h)) for h in LEVELS[::-1]] + [(0, FROM_GROUND, "Boden")]
-for key, bearings, label in ROWS:
-    y = ROW_Y[key]
-    title(LABEL_R, y + 9, label, 12, align="r")
+small(LABEL_R, ALT_Y_TOP + 13, "m ü. M.", align="r")
+
+# underground: hatched from 0 m up to the terrain surface, thin boundary on top
+for y in range(GROUND_Y + 1, ALT_Y0):
+    for x in range(COL_X0 + 1, COL_X1):
+        if (x - y) % 7 == 0:                    # "\\" hatch, against the usual flow
+            dot(x, y)
+d.line((COL_X0, GROUND_Y, COL_X1, GROUND_Y), fill=BLACK, width=1)
+d.line((COL_X0, ALT_Y0, COL_X1, ALT_Y0), fill=BLACK, width=1)
+d.line((COL_X0, ALT_Y_TOP, COL_X0, ALT_Y0), fill=BLACK, width=1)
+
+# ground label block: bold "Boden" centred on the surface, exact elevation below
+blocked = [(GROUND_Y - 10, GROUND_Y + 21)]
+title(LABEL_R, GROUND_Y + 9, "Boden", 12, align="r")
+small(LABEL_R, GROUND_Y + 13, f"{TERRAIN_M} m", align="r")
+
+# fixed scale 0/500/1000/1500/2000: bold where a wind row exists, small marker otherwise
+for m in (0, 500, 1000, 1500, 2000):
+    y = round(alt_y(m))
+    d.line((COL_X0 - 4, y, COL_X0, y), fill=BLACK, width=1)
+    if m in LEVELS:
+        for x in range(COL_X0 + 3, COL_X1 + 1, 6):
+            dot(x, y)
+        title(LABEL_R, y + 9, str(m), 12, align="r")
+    else:
+        top = min(y - 3, ALT_Y0 - 7)
+        if all(top + 8 <= a or top >= b for a, b in blocked):
+            small(LABEL_R, top, str(m), align="r")
+
+# arrows: only levels above terrain, plus the ground wind on the surface itself
+for key in LEVELS[::-1] + [0]:
+    bearings = FROM_GROUND if key == 0 else LEVEL_DATA[key][1]
     for i, b in enumerate(bearings):
-        flow_arrow(cx(i), y, b)
-# column guides between the hours, only in the gaps between arrow rows
-for i in range(1, 12):
-    x = COL_X0 + i * COL_W
-    for y in range(ROW_TOP - 12, GROUND_Y - 4, 4):
-        dot(x, y)
-# terrain: solid ground line with hatching below
-d.rectangle((COL_X0, GROUND_Y, COL_X1, GROUND_Y + 1), fill=BLACK)
-for x in range(COL_X0 + 2, COL_X1 + 6, 6):
-    for k in range(1, 7):
-        if COL_X0 <= x - k <= COL_X1:
-            dot(x - k, GROUND_Y + 1 + k)
-small(LABEL_R, GROUND_Y - 3, f"{TERRAIN_M} m", align="r")
+        flow_arrow(cx(i), ROW_Y[key], b)
 
 # ----------------------------------------------------------------- footer
 d.line((0, 463, W - 1, 463), fill=BLACK, width=1)
 small(12, 469, "Modellprognose - keine Flugfreigabe | DWD ICON-D2 / Open-Meteo (CC BY 4.0) | "
-      "Höhen in m ü. M.")
+      "Höhen m ü. M. | Pfeil = Strömungsrichtung, Nord oben")
 
 out = img.point(lambda v: 255 if v > 127 else 0).convert("1")
 stem = "fluggelaende-prognose-mockup" + ("" if TERRAIN_M == 200 else f"-boden{TERRAIN_M}")
