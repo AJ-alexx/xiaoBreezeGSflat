@@ -1444,15 +1444,21 @@ static void forecastLine(Adafruit_GFX& g, Point from, Point to, int style, int& 
 static void forecastDirection(Adafruit_GFX& g, int x, int y, float direction, int length) {
   constexpr float radians = 0.017453292519943295f;
   const float ux = -sinf(direction*radians), uy = cosf(direction*radians);
-  const float half = length/2.0f, head = std::max(6, length/3), width = length >= 28 ? 5 : 4;
+  const float half = length/2.0f, head = length*0.43f;
+  const float headWidth = length*0.23f, shaftHalf = 1.5f;
+  const float nx = -uy, ny = ux;
   const Point tip(x+int(lroundf(half*ux)), y+int(lroundf(half*uy)));
-  for (int side = -1; side <= 1; ++side)
-    g.drawLine(x-int(lroundf(half*ux+side*uy)), y-int(lroundf(half*uy-side*ux)),
-               tip.x-int(lroundf(side*uy)), tip.y+int(lroundf(side*ux)), BLACK);
-  g.fillTriangle(tip.x, tip.y, x+int(lroundf((half-head)*ux-width*uy)),
-                 y+int(lroundf((half-head)*uy+width*ux)),
-                 x+int(lroundf((half-head)*ux+width*uy)),
-                 y+int(lroundf((half-head)*uy-width*ux)), BLACK);
+  const Point neck(x+int(lroundf((half-head)*ux)), y+int(lroundf((half-head)*uy)));
+  const Point tail(x-int(lroundf(half*ux)), y-int(lroundf(half*uy)));
+  const auto offset = [](Point p, float nx, float ny, float amount) {
+    return Point(p.x+int(lroundf(nx*amount)), p.y+int(lroundf(ny*amount)));
+  };
+  const Point tailLeft=offset(tail,nx,ny,shaftHalf), tailRight=offset(tail,nx,ny,-shaftHalf);
+  const Point neckLeft=offset(neck,nx,ny,shaftHalf), neckRight=offset(neck,nx,ny,-shaftHalf);
+  g.fillTriangle(tailLeft.x,tailLeft.y,neckLeft.x,neckLeft.y,neckRight.x,neckRight.y,BLACK);
+  g.fillTriangle(tailLeft.x,tailLeft.y,neckRight.x,neckRight.y,tailRight.x,tailRight.y,BLACK);
+  const Point headLeft=offset(neck,nx,ny,headWidth), headRight=offset(neck,nx,ny,-headWidth);
+  g.fillTriangle(tip.x,tip.y,headLeft.x,headLeft.y,headRight.x,headRight.y,BLACK);
 }
 
 static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
@@ -1466,7 +1472,7 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
   sitesDayDate(data.date, date, sizeof(date));
   fitTitle(g, 13, 34, row.name, 260, BLACK, &FlatSansBold18pt);
   const int subtitleX = g.getCursorX()+10;
-  snprintf(line, sizeof(line), "%.2s %.2s.%.2s. | Wind 09-20 Uhr",
+  snprintf(line, sizeof(line), "%.2s %.2s.%.2s. \u00b7 Wind 09-20 Uhr",
            date, data.date+8, data.date+5);
   fitTitle(g, subtitleX, 34, line,
            (reception.radarCount || reception.ognNames[0] ? 445 : 525)-subtitleX);
@@ -1618,9 +1624,6 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
     for (int x = left; x <= right; x += 6) g.drawPixel(x, y, BLACK);
   }
   g.drawLine(left, directionTop, left, zeroY, BLACK);
-  for (int column = 0; column <= SITE_FORECAST_HOURS; ++column)
-    for (int y = directionTop; y <= zeroY; y += 6)
-      g.drawPixel(left+column*58, y, BLACK);
   int gap = zeroY-directionTop, previousY = groundInRange ? surfaceY : zeroY;
   for (int height : FORECAST_PROFILE_HEIGHTS) {
     if (!heightKnown || height <= detail.elevationM) continue;
