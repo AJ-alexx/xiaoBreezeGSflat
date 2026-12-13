@@ -1435,6 +1435,10 @@ Strömungspfeile je Stunde auf einer festen 0–2.000-m-Höhenachse, mit
 schraffierter Fläche von 0 bis zur Startplatzhöhe und Bodenwind an der
 Gelände-Oberkante. Sehr nahe Pfeilreihen werden innerhalb der Stundenspalte
 leicht seitlich versetzt. Die Schraffur gehört nur ins untere Höhendiagramm.
+Das freigegebene Fable-Layout nutzt gemeinsame Stundenspalten, die Legende im
+oberen Rahmen und ein vergrössertes Höhendiagramm; die Windskala passt sich
+an die vorhandenen Werte an. Ein direkt gerendertes 550-m-Beispiel steht in
+der Benutzeranleitung neben dem grafischen Entwurf.
 Das Band nutzt tatsächlichen 10-m-Wind/Bodenböen, nicht den
 Tages-Höhenwind-Ersatz. Stationsersatzdaten erzeugen keine geländebezogene
 Stundenseite; fehlende Stunden unterbrechen die Kurven.

@@ -859,13 +859,20 @@ Ein Stationsprognose-Ersatz erzeugt keine geländebezogene Stundenseite.
 Höhenwind bleibt eine Modellnäherung und keine Flugfreigabe.
 
 **Fable-Grafikentwurf:** Die folgende Vorschau nutzt synthetische Beispieldaten
-und die tatsächlichen Display-Schriften. Sie ist als Entwurf gesichert,
-noch nicht als fertiges Firmwarelayout freigegeben. Das Böenband reicht nur
-von der gemeldeten Böenstärke bis zum jeweiligen Grundwind.
+und die tatsächlichen Display-Schriften. Das freigegebene Layout ist im
+Firmware-Renderer umgesetzt: gemeinsame Stundenspalten, Legende im oberen
+Rahmen und ein vergrössertes Höhendiagramm. Die Windskala passt sich an die
+vorhandenen Werte an. Das Böenband reicht nur von der gemeldeten Böenstärke
+bis zum jeweiligen Grundwind.
 
 ![Fable-Entwurf für die Windprognose 09–20 Uhr](prognose-entwurf/fluggelaende-prognose-mockup.png)
 
 ![Fable-Entwurf bei Gelände-Boden auf 550 m: 1.000, 1.500 und 2.000 m darüber](prognose-entwurf/fluggelaende-prognose-mockup-boden550.png)
+
+Die folgende Abbildung kommt direkt aus dem Firmware-Renderer, ebenfalls mit
+synthetischen Beispieldaten und Gelände-Boden auf 550 m:
+
+![Tatsächlicher Firmware-Renderer bei 550 m Gelände-Boden](prognose-entwurf/fluggelaende-firmware-boden550.png)
 
 
 **Die zuletzt erfolgreich geladene Ortsprognose eines Gelaendes bleibt

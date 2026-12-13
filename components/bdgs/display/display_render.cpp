@@ -1205,10 +1205,10 @@ static const char* sitesSlotMessage(const SitesView& view, const SitesSlot& slot
 // Proportional bold text, truncated with ".." at the actual rendered width so
 // long UTF-8 names keep every pixel of available room before the ellipsis.
 static void fitTitle(Adafruit_GFX& g, int x, int baseline, const char* raw, int width,
-                     uint16_t color = BLACK) {
+                     uint16_t color = BLACK, const GFXfont* font = &FlatSansBold12pt) {
   char encoded[160];
   panelText(encoded, sizeof(encoded), raw, PanelEncoding::Latin1);  // one byte per glyph
-  g.setFont(&FlatSansBold12pt);
+  g.setFont(font);
   g.setTextSize(1);
   int16_t left, top;
   uint16_t w, h;
@@ -1441,13 +1441,18 @@ static void forecastLine(Adafruit_GFX& g, Point from, Point to, int style, int& 
   }
 }
 
-static void forecastDirection(Adafruit_GFX& g, int x, int y, float direction) {
+static void forecastDirection(Adafruit_GFX& g, int x, int y, float direction, int length) {
   constexpr float radians = 0.017453292519943295f;
   const float ux = -sinf(direction*radians), uy = cosf(direction*radians);
-  const Point tip(x+int(lroundf(10*ux)), y+int(lroundf(10*uy)));
-  g.drawLine(x-int(lroundf(10*ux)), y-int(lroundf(10*uy)), tip.x, tip.y, BLACK);
-  g.fillTriangle(tip.x, tip.y, x+int(lroundf(3*ux-4*uy)), y+int(lroundf(3*uy+4*ux)),
-                 x+int(lroundf(3*ux+4*uy)), y+int(lroundf(3*uy-4*ux)), BLACK);
+  const float half = length/2.0f, head = std::max(6, length/3), width = length >= 28 ? 5 : 4;
+  const Point tip(x+int(lroundf(half*ux)), y+int(lroundf(half*uy)));
+  for (int side = -1; side <= 1; ++side)
+    g.drawLine(x-int(lroundf(half*ux+side*uy)), y-int(lroundf(half*uy-side*ux)),
+               tip.x-int(lroundf(side*uy)), tip.y+int(lroundf(side*ux)), BLACK);
+  g.fillTriangle(tip.x, tip.y, x+int(lroundf((half-head)*ux-width*uy)),
+                 y+int(lroundf((half-head)*uy+width*ux)),
+                 x+int(lroundf((half-head)*ux+width*uy)),
+                 y+int(lroundf((half-head)*uy-width*ux)), BLACK);
 }
 
 static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
@@ -1458,27 +1463,30 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
   const SitesDay::Hourly& detail = day.hourly[rowIndex];
   const SiteForecastDay& data = detail.forecast;
   char line[160], date[64], elevation[24] = "Hoehe unbekannt";
-  fitTitle(g, 14, 24, row.name, 435);
-  smallText(g, 14, 34, "Windprognose 09-20 Uhr | am Fluggel\u00e4nde");
+  sitesDayDate(data.date, date, sizeof(date));
+  fitTitle(g, 13, 34, row.name, 260, BLACK, &FlatSansBold18pt);
+  const int subtitleX = g.getCursorX()+10;
+  snprintf(line, sizeof(line), "%.2s %.2s.%.2s. | Wind 09-20 Uhr",
+           date, data.date+8, data.date+5);
+  fitTitle(g, subtitleX, 34, line,
+           (reception.radarCount || reception.ognNames[0] ? 445 : 525)-subtitleX);
   if (reception.radarCount || reception.ognNames[0]) specialReceptionHeader(g, reception, 460);
   else {
     snprintf(line, sizeof(line), "%s | Seite %d/%d", snapshot.station, page.index+1, page.pages);
-    smallText(g, 786-int(strlen(line))*6, 10, line);
+    fitText(g, 535, 5, line, 251);
+    if (detail.elevationM != SITE_ELEVATION_UNKNOWN)
+      snprintf(elevation, sizeof(elevation), "%d m \u00fc. M.", detail.elevationM);
+    snprintf(line, sizeof(line), "%s | %.4f, %.4f", elevation,
+             double(detail.latE6)/1e6, double(detail.lonE6)/1e6);
+    fitText(g, 535, 19, line, 251);
+    const time_t stamp = static_cast<time_t>(detail.fetchedAt+detail.utcOffset);
+    struct tm local;
+    char stand[24] = "unbekannt";
+    if (gmtime_r(&stamp, &local)) strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
+    snprintf(line, sizeof(line), "Stand %s%s", stand, row.localOld ? " | * alt" : "");
+    fitText(g, 535, 33, line, 251);
   }
   g.fillRect(0, 44, 800, 2, BLACK);
-  sitesDayDate(data.date, date, sizeof(date));
-  if (detail.elevationM != SITE_ELEVATION_UNKNOWN)
-    snprintf(elevation, sizeof(elevation), "%d m \u00fc. M.", detail.elevationM);
-  snprintf(line, sizeof(line), "%s | %s | %.5f, %.5f", date, elevation,
-           double(detail.latE6)/1e6, double(detail.lonE6)/1e6);
-  smallText(g, 14, 55, line);
-  const time_t stamp = static_cast<time_t>(detail.fetchedAt+detail.utcOffset);
-  struct tm local;
-  char stand[24] = "unbekannt";
-  if (gmtime_r(&stamp, &local)) strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
-  snprintf(line, sizeof(line), "Stand %s Ortszeit%s | ICON-D2, ersatzweise ICON-EU",
-           stand, row.localOld ? " | * nicht aktuell" : "");
-  smallText(g, 14, 73, line);
   float maximum = 20;
   bool eu = false;
   for (const SiteForecastHour& hour : data.hours) {
@@ -1494,14 +1502,15 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
       eu |= hour.profileSource[level] == ForecastSource::IconEU;
     }
   }
-  maximum = ceilf(maximum/20)*20;
-  constexpr int left = 90, right = 764, top = 94, bottom = 238;
-  const auto xAt = [](int hour) { return left+hour*(right-left)/(SITE_FORECAST_HOURS-1); };
+  const float tickStep = std::max(10.0f, ceilf(maximum/60)*10);
+  maximum = ceilf(maximum/tickStep)*tickStep;
+  constexpr int left = 92, right = 788, top = 91, bottom = 241;
+  const auto xAt = [](int hour) { return left+29+hour*58; };
   const auto yAt = [maximum](float speed) {
     return bottom-int(lroundf((bottom-top)*speed/maximum));
   };
-  g.drawRoundRect(12, 84, 776, 189, 6, BLACK);
-  smallText(g, 20, 92, "km/h");
+  g.drawRoundRect(6, 49, 788, 226, 6, BLACK);
+  smallText(g, 84-4*6, 88, "km/h");
   // 1/16 black pixels is a light grey on the monochrome panel. Curves are
   // drawn afterwards so even crossing height winds remain clearly visible.
   for (int hour = 1; hour < SITE_FORECAST_HOURS; ++hour) {
@@ -1517,17 +1526,24 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
         if (!(x%4) && !(y%4)) g.drawPixel(x, y, BLACK);
     }
   }
-  for (int tick = 0; tick <= 4; ++tick) {
-    const int y = bottom-tick*(bottom-top)/4;
+  for (int tick = 0; tick <= int(lroundf(maximum/tickStep)); ++tick) {
+    const int y = yAt(tick*tickStep);
     for (int x = left; x <= right; x += 6) g.drawPixel(x, y, BLACK);
-    snprintf(line, sizeof(line), "%.0f", double(maximum)*tick/4);
-    smallText(g, left-12-int(strlen(line))*12, y-8, line, 2);
+    if (y == top) continue;
+    snprintf(line, sizeof(line), "%.0f", double(tick*tickStep));
+    g.setFont(&FlatSansBold12pt);
+    g.setTextSize(1);
+    int16_t labelLeft, labelTop;
+    uint16_t labelWidth, labelHeight;
+    g.getTextBounds(line, 0, 0, &labelLeft, &labelTop, &labelWidth, &labelHeight);
+    fitTitle(g, 84-labelWidth-labelLeft, y+9, line, 70);
   }
   g.drawLine(left, top, left, bottom, BLACK);
   g.drawLine(left, bottom, right, bottom, BLACK);
   for (int hour = 0; hour < SITE_FORECAST_HOURS; ++hour) {
     snprintf(line, sizeof(line), "%02d", hour+SITE_FORECAST_FIRST_HOUR);
-    smallText(g, xAt(hour)-12, 248, line, 2);
+    g.drawFastVLine(xAt(hour), bottom, 5, BLACK);
+    centredTitle(g, xAt(hour), 267, line, BLACK);
   }
   int windHours = 0;
   const int styles[] = {0, 1, 2, 4, 3};
@@ -1550,22 +1566,35 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
       previous = true;
     }
   }
+  for (int hour = 0; hour < SITE_FORECAST_HOURS; ++hour) {
+    const ForecastWind& wind = data.hours[hour].wind;
+    if (wind.valid && (!hour || !data.hours[hour-1].wind.valid ||
+        hour == SITE_FORECAST_HOURS-1 || !data.hours[hour+1].wind.valid))
+      g.drawLine(xAt(hour), yAt(wind.speed), xAt(hour), yAt(wind.gust), BLACK);
+  }
   if (!windHours) smallText(g, 230, 166, "Bodenwinddaten fehlen", 2);
-  const char* legends[] = {"Boden", "500 m", "1.000 m", "1.500 m", "2.000 m"};
-  int legendCount = 1, legend = 0;
+  const char* legends[] = {"Boden", "B\u00f6en", "500 m", "1000 m", "1500 m", "2000 m"};
+  int legendCount = 2, legend = 0;
   for (int height : FORECAST_PROFILE_HEIGHTS)
     if (detail.elevationM != SITE_ELEVATION_UNKNOWN && height > detail.elevationM) ++legendCount;
-  for (int series = 0; series < FORECAST_PROFILE_LEVELS+1; ++series) {
-    if (series && (detail.elevationM == SITE_ELEVATION_UNKNOWN ||
-        FORECAST_PROFILE_HEIGHTS[series-1] <= detail.elevationM)) continue;
-    const int x = 18+(legend++)*776/legendCount;
+  for (int series = 0; series < FORECAST_PROFILE_LEVELS+2; ++series) {
+    if (series >= 2 && (detail.elevationM == SITE_ELEVATION_UNKNOWN ||
+        FORECAST_PROFILE_HEIGHTS[series-2] <= detail.elevationM)) continue;
+    const int x = 20+(legend++)*768/legendCount;
     int phase = 0;
-    forecastLine(g, Point(x, 284), Point(x+33, 284), styles[series], phase);
-    smallText(g, x+42, 276, legends[series], 2);
+    if (series == 1) {
+      g.drawRect(x, 61, 28, 16, BLACK);
+      for (int y = 62; y < 77; ++y)
+        for (int px = x+1; px < x+27; ++px)
+          if (!(px%4) && !(y%4)) g.drawPixel(px, y, BLACK);
+    } else {
+      forecastLine(g, Point(x, 69), Point(x+27, 69), series ? styles[series-1] : 0, phase);
+      if (!series) g.fillCircle(x+13, 69, 2, BLACK);
+    }
+    fitTitle(g, x+33, 76, legends[series], 768/legendCount-36);
   }
-  smallText(g, 14, 300, "Windrichtung nach H\u00f6he (m \u00fc. M.)", 2);
-  g.drawRoundRect(12, 322, 776, 138, 6, BLACK);
-  constexpr int directionTop = 334, zeroY = 435;
+  g.drawRoundRect(6, 280, 788, 180, 6, BLACK);
+  constexpr int directionTop = 299, zeroY = 453;
   const auto heightY = [](int height) { return zeroY-height*(zeroY-directionTop)/2000; };
   const bool heightKnown = detail.elevationM != SITE_ELEVATION_UNKNOWN;
   const bool groundInRange = heightKnown && detail.elevationM >= 0 && detail.elevationM <= 2000;
@@ -1579,36 +1608,57 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
   const int ticks[] = {0, 500, 1000, 1500, 2000};
   for (int height : ticks) {
     const int y = heightY(height);
-    snprintf(line, sizeof(line), "%d", height);
-    smallText(g, 18, y-8, line, 2);
+    if (!groundInRange || abs(y-surfaceY) >= 22) {
+      snprintf(line, sizeof(line), "%d", height);
+      if (heightKnown && height <= detail.elevationM)
+        smallText(g, 84-int(strlen(line))*6, y-4, line);
+      else fitTitle(g, 18, y+7, line, 66);
+    }
+    g.drawFastHLine(left-4, y, 4, BLACK);
     for (int x = left; x <= right; x += 6) g.drawPixel(x, y, BLACK);
   }
+  g.drawLine(left, directionTop, left, zeroY, BLACK);
+  for (int column = 0; column <= SITE_FORECAST_HOURS; ++column)
+    for (int y = directionTop; y <= zeroY; y += 6)
+      g.drawPixel(left+column*58, y, BLACK);
+  int gap = zeroY-directionTop, previousY = groundInRange ? surfaceY : zeroY;
+  for (int height : FORECAST_PROFILE_HEIGHTS) {
+    if (!heightKnown || height <= detail.elevationM) continue;
+    const int y = heightY(height);
+    gap = std::min(gap, previousY-y);
+    previousY = y;
+  }
+  const int arrowLength = std::max(18, std::min(32, gap-2)), halfArrow = arrowLength/2+1;
   bool closeToGround = false;
   for (int height : FORECAST_PROFILE_HEIGHTS)
     closeToGround |= groundInRange && height > detail.elevationM &&
-        abs(heightY(height)-surfaceY) < 22;
+        abs(heightY(height)-surfaceY) < arrowLength+2;
   for (int level = -1; level < FORECAST_PROFILE_LEVELS; ++level) {
     const int height = level < 0 ? detail.elevationM : FORECAST_PROFILE_HEIGHTS[level];
     if (level < 0 ? !groundInRange : !heightKnown || height <= detail.elevationM) continue;
     const int y = heightY(height);
     const int offset = level < 0 ? (closeToGround ? -12 : 0) :
-        groundInRange && abs(y-surfaceY) < 22 ? 12 : 0;
+        groundInRange && abs(y-surfaceY) < arrowLength+2 ? 12 : 0;
+    const int arrowY = std::max(282+halfArrow, std::min(458-halfArrow, y));
     for (int hour = 0; hour < SITE_FORECAST_HOURS; ++hour) {
       const ForecastWind& wind = level < 0 ? data.hours[hour].wind : data.hours[hour].profile[level];
       const int x = xAt(hour)+offset;
-      const int haloLeft = std::max(13, x-11), haloRight = std::min(786, x+11);
-      const int haloTop = std::max(323, y-11), haloBottom = std::min(458, y+11);
+      const int haloLeft = x-halfArrow, haloRight = x+halfArrow;
+      const int haloTop = arrowY-halfArrow, haloBottom = arrowY+halfArrow;
       g.fillRect(haloLeft, haloTop, haloRight-haloLeft+1, haloBottom-haloTop+1, WHITE);
-      if (wind.valid) forecastDirection(g, x, y, wind.direction);
-      else smallText(g, x-3, y-4, "-");
+      if (wind.valid) {
+        if (arrowY != y) g.drawLine(x, y, x, arrowY, BLACK);
+        forecastDirection(g, x, arrowY, wind.direction, arrowLength);
+      } else smallText(g, x-3, arrowY-4, "-");
     }
   }
-  if (heightKnown) snprintf(line, sizeof(line), "Boden: %d m%s", detail.elevationM,
-                           groundInRange ? "" : " (ausserhalb 0-2000 m)");
-  else snprintf(line, sizeof(line), "Startplatzhoehe fehlt");
-  smallText(g, 90, 448, line);
-  smallText(g, 14, 470, eu ? "ICON-D2/EU | H\u00f6hen \u00fcber Meeresspiegel | L\u00fccken: keine Daten | keine Flugfreigabe" :
-                                    "ICON-D2 | H\u00f6hen \u00fcber Meeresspiegel | L\u00fccken: keine Daten | keine Flugfreigabe");
+  if (groundInRange) {
+    fitTitle(g, 12, std::min(452, surfaceY+7), "Boden", 72);
+    snprintf(line, sizeof(line), "%d m", detail.elevationM);
+    smallText(g, 84-int(strlen(line))*6, surfaceY+23 <= 458 ? surfaceY+15 : surfaceY-29, line);
+  } else smallText(g, 100, 441, heightKnown ? "Boden ausserhalb 0-2000 m" : "Startplatzhoehe fehlt");
+  smallText(g, 14, 465, eu ? "ICON-D2/EU | m \u00fc. M. | Pfeile: Stroemung | L\u00fccken: keine Daten | keine Flugfreigabe" :
+                                    "ICON-D2 | m \u00fc. M. | Pfeile: Stroemung | L\u00fccken: keine Daten | keine Flugfreigabe");
 }
 
 static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage& page,
