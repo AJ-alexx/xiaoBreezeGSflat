@@ -959,7 +959,9 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 ## USB flashen
 
 Das fertig gebaute [USB-Testimage flat.41-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
-liegt direkt im Repository unter `firmware/usb/`. Es enthaelt die
+liegt direkt im Repository unter `firmware/usb/` (Quellstand `3ad3240`).
+Es enthaelt die Hoehenwind-Naeherung mit Bodenboeen und die Kennzeichnung
+`**` fuer den Stationsersatz. Es enthaelt auch die
 **einseitige Hangstart-Windrose** mit Startbereichen an den Gelaendenamen,
 zusaetzlichen Favoriten ausserhalb des Umkreises am aeussersten Ring und
 deren echter Entfernung am Namen. Neu in flat.39: Die zuletzt geladene
@@ -1007,25 +1009,14 @@ Task und keinen zusaetzlichen Task-Stack. `main`, `neobeta`, `newbeta` und
 Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
-[SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Dieses Image wurde
-mit ESP-IDF 5.5.6 als Firmware **0.7.5-flat.41-testneobeta2** nativ gebaut
-(Quellstand `9a126a0`, ESP32-S3, hoechstens zwei parallele Buildprozesse,
-ohne Docker). Wegen der hier nicht erreichbaren Espressif-Registry kamen die
-unveraenderten GitHub-Originalquellen von ArduinoJson 7.4.3, RadioLib 8.0.0
-und LittleFS 1.23.4 ueber `EXTRA_COMPONENT_DIRS` zum Einsatz.
-Die Anwendung ist 2.305.008 Bytes gross und passt mit 12 Prozent Reserve
-(316.432 Bytes) in die 2,5-MiB-App-Partition; das Web-Dateisystem passt in
-512 KiB. Die Stackpruefung bestand fuer alle neun Tasks (kleinste rechnerische
-Reserve: httpd 1.504 Bytes, main 1.680 Bytes; statische Abschaetzung, keine
-Messung). Die gezielten Hosttests fuer Seitenmodell, Display, WLAN-Formular
-und Sicherung liefen erfolgreich. Das Heap-Pruefskript meldet ausdruecklich, dass noch kein
-kalibriertes Speicherbudget fuer dieses PSRAM-Board vorliegt:
-**Heap-Sicherheit und Dauerbetrieb sind damit nicht verifiziert.**
-Das Merge-Skript prueft alle eingebetteten Partitionen und erzeugt genau
-8.388.608 Bytes; SHA256
-(`d1c4151be6d75e283de5c8bf9339c1bdbaff5876fb6f012fa13e073c2533fe96`) sowie die
-Firmware- und Web-Version wurden kontrolliert.
-Am Board ist flat.41 nicht getestet.
+[SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Das Image wurde
+mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Quellstand
+`3ad3240`); es ist 8.388.608 Bytes gross und hat SHA256
+`d103d6c3872603b1cbfe06bb3dee4132d467a893fff9b2240bb37b90f8e839d2`.
+Der Firmware-Build war erfolgreich, die gezielten Display- und Gelaendetests
+bestanden. Der separate CI-Testlauf schlug bei zwei C++11-Hosttests fehl.
+Live-Wetterabruf, Hardware, Heap-Sicherheit und Dauerbetrieb sind fuer diesen
+Stand nicht verifiziert.
 
 Beim vorherigen Image flat.29 wurden **65 Host-Tests** einschliesslich der erweiterten Fluggelaende-Tests
 (deterministische CSV-Konvertierung gegen die eingecheckte Datenbank samt
