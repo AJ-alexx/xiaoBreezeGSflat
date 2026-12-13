@@ -7,7 +7,7 @@
 
 namespace flat {
 bool forecastUrl(double latitude, double longitude, char* output, size_t capacity,
-                 int elevationM) {
+                 int elevationM, bool siteForecast) {
   if (!isfinite(latitude) || !isfinite(longitude) || latitude < -90 || latitude > 90 ||
       longitude < -180 || longitude > 180 || !capacity ||
       (elevationM != INT16_MIN && (elevationM < -500 || elevationM > 9000))) return false;
@@ -21,9 +21,24 @@ bool forecastUrl(double latitude, double longitude, char* output, size_t capacit
     if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
     length += added;
   }
-  const int added = snprintf(output + length, capacity - size_t(length),
+  int added = snprintf(output + length, capacity - size_t(length),
       "hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m"
-      ",cloud_cover_low,cloud_cover_mid,cloud_cover_high"
+      ",cloud_cover_low,cloud_cover_mid,cloud_cover_high");
+  if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
+  length += added;
+  if (siteForecast) {
+    added = snprintf(output + length, capacity - size_t(length), ",surface_pressure");
+    if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
+    length += added;
+    for (int level : FORECAST_WIND_LEVELS) {
+      added = snprintf(output + length, capacity - size_t(length),
+                       ",wind_speed_%dhPa,wind_direction_%dhPa,geopotential_height_%dhPa",
+                       level, level, level);
+      if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
+      length += added;
+    }
+  }
+  added = snprintf(output + length, capacity - size_t(length),
       "&models=icon_d2,icon_eu&forecast_days=3&timezone=auto"
       "&wind_speed_unit=kmh&temperature_unit=celsius&precipitation_unit=mm");
   if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;

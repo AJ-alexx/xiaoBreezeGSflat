@@ -80,6 +80,7 @@ static Client* esp_http_client_init(const esp_http_client_config_t* config) {
   if (expectSiteElevation) {
     assert(strstr(config->url,
                   "latitude=47.123456&longitude=11.654321&elevation=1340&"));
+    assert(strstr(config->url, "wind_speed_950hPa"));
   } else {
     assert(strstr(config->url, "latitude=47.000000&longitude=11.000000"));
   }
@@ -103,7 +104,10 @@ static void esp_http_client_close(Client*) { ++closed; }
 static void esp_http_client_cleanup(Client*) { ++cleaned; }
 static const char* esp_err_to_name(int) { return "error"; }
 namespace flat {
-bool parseForecast(char*, size_t, int64_t, Forecast& result, char*, size_t) {
+bool parseForecast(char*, size_t, int64_t, Forecast& result, char*, size_t,
+                   int elevationM, bool siteForecast) {
+  assert(siteForecast == expectSiteElevation);
+  if (siteForecast) assert(elevationM == 1340);
   ++parsed;
   result.available = true;
   return true;
@@ -140,7 +144,7 @@ int main() {
   assert(!allocated && forecast.available && parsed == 1);
   expectSiteElevation = true; deferred = throttled = false;
   assert(download(47.123456, 11.654321, forecast, error, sizeof(error),
-                  deferred, throttled, 1340));
+                  deferred, throttled, 1340, true));
   assert(parsed == 2 && !allocated);
   expectSiteElevation = false;
   failPsram = true; deferred = false;

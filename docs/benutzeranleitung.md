@@ -793,8 +793,13 @@ vergleicht fuer jedes beobachtete Gelaende eine eigene Ortsprognose
 mit dessen Startrichtungen und den eingestellten Windgrenzen. Der
 Wetterbericht selbst bleibt die Prognose fuer den Stationsstandort. Fuer die
 Ortsprognosen gehen die Koordinaten und eine gespeicherte Startplatzhoehe in
-die jeweilige Open-Meteo-Anfrage ein. Ist keine Hoehe hinterlegt, bestimmt der
-Wetterdienst die Modellhoehe selbst. Fuer 971 der 982 eingebauten Gelaende
+die jeweilige Open-Meteo-Anfrage ein. Windstaerke und Richtung werden aus
+verfuegbaren Druckniveaus zur Startplatzhoehe hin interpoliert; liegt kein
+geeigneter Wert darunter vor, wird das naechste Niveau oberhalb verwendet.
+Unter dem Modell-Bodendruck liegende Niveaus werden nicht verwendet. Das
+Niveau kann deutlich ueber dem Startplatz liegen: **Der Höhenwind ist nur
+eine Naeherung, keine Messung am Startplatz.** Wenn die Startplatzhoehe oder
+ein geeignetes Niveau fehlt, ist kein Hoehenwind verfuegbar. Fuer 971 der 982 eingebauten Gelaende
 ist eine Hoehe aus der hochgeladenen DHV-Datenbank hinterlegt; bei elf
 Gelaenden fehlt eine eindeutige Zuordnung oder Hoehenangabe.
 Die Ortsprognosen werden nacheinander abgerufen; jedes Gelaende wird drei
@@ -854,13 +859,20 @@ Datum) mit je **drei Zeitbaendern** (FRUEH 8 Uhr oben, MITTAG 12 Uhr mittig,
 ABEND 18 Uhr unten). Jedes Band nennt die Uhrzeit.
 Darunter stehen die zur Stunde passenden Gelaende, **nach Entfernung
 sortiert - das naechste zur Station zuerst**: Name, direkt dahinter die
-lokale Windstaerke/Boee in km/h (z. B. `15/25`) und die tatsaechliche
+Höhenwind/Bodenböe in km/h (z. B. `15/25`) und die tatsaechliche
 Entfernung in km. Rechts zeigt ein **Kompassring** den
 zugelassenen Startsektor des Gelaendes (Norden fest oben, Osten rechts);
 ein **duenner Pfeil ganz aussen** auf der Seite, **aus der der Wind kommt**,
 endet mit der Spitze am Ring und zeigt nach innen. Der Pfeil folgt dem
 **exakten Gradwert der Prognose**, nicht gerundeten Himmelsrichtungen.
 Buchstaben am Ring gibt es bewusst keine.
+
+Bei `15/25` bedeutet **15** den naeherungsweisen Hoehenwind und **25**
+die modellierte Boee in 10 m ueber dem lokalen Modellboden. Der Seitenkopf
+kennzeichnet sie als Bodenboee (10 m). Die Boee ist
+keine Hoehenboee; beide Werte koennen die tatsaechlichen Verhaeltnisse am
+Startplatz deutlich verfehlen. Ein kleines `S` kennzeichnet stattdessen den
+Bericht der Bodenstation, bei dem auch der Wind bodennah ist.
 
 ![Beispiel: Dreitagesansicht mit wenigen Treffern und grosser Schrift](images/bedienung-fluggelaende-wenig.png)
 

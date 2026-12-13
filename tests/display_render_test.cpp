@@ -578,12 +578,12 @@ static void checkSitesRender(const char* examples) {
   assert(sitesCount == 1);  // the single fixed page
   const Pixels full = image(frame);
   assert(full != unselected);
-  assert(shows(full, 14, 34, 1, "Ausgew\204hlte Gel\204nde \372 nach Entfernung \372 Wind / B\224e in km/h"));
+  assert(shows(full, 14, 34, 1, "Wind/Bodenb\224e (10 m) km/h"));
   today.rows[0].stationFallback = true;
   view.forecastFallback = 1;
   const Pixels fallback = image(frame);
   assert(shows(fallback, 14, 34, 1,
-               "Wind / B\224e km/h | kleines S = Bericht der Bodenstation"));
+               "Wind/Bodenb\224e (10 m) km/h | S: Bodenstation"));
   today.rows[0].stationFallback = false;
   view.forecastFallback = 0;
   // "*" directly after the name means: this site's forecast is not current.
@@ -591,7 +591,7 @@ static void checkSitesRender(const char* examples) {
   view.forecastOld = 1;
   const Pixels old = image(frame);
   assert(shows(old, 14, 34, 1,
-               "Wind / B\224e km/h | * = Wetterbericht nicht aktuell"));
+               "Wind/Bodenb\224e (10 m) km/h | * nicht aktuell"));
   today.rows[1].stationFallback = true;
   view.forecastFallback = 1;
   const Pixels marked = image(frame);
@@ -604,8 +604,8 @@ static void checkSitesRender(const char* examples) {
   view.forecastOld = 1;
   view.forecastMissing = 0;
   view.watched = 3;
-  assert(shows(marked, 14, 34, 1, "Wind / B\224e km/h | * nicht aktuell | "
-               "kleines S: Bodenstation"));
+  assert(shows(marked, 14, 34, 1, "Wind/Bodenb\224e (10 m) km/h | * nicht aktuell | "
+               "S: Bodenstation"));
   today.rows[1].stationFallback = false;
   view.forecastFallback = 0;
   today.rows[0].localOld = false;
@@ -627,8 +627,6 @@ static void checkSitesRender(const char* examples) {
   const int starInk = added(old), stationInk = added(fallback);
   assert(stationInk == 10);  // the ten pixels of one 4x5 "S"
   assert(starInk > stationInk);
-  // No footer rule or text anywhere below the column frames and in the
-  // bottom margins - the page ends with the band boxes themselves.
   assert(ink(full, 0, 477, 800, 3) == 0);
   assert(ink(full, 0, 462, 11, 18) == 0);
   assert(ink(full, 263, 462, 10, 18) == 0);
@@ -637,7 +635,7 @@ static void checkSitesRender(const char* examples) {
     for (int slot = 0; slot < 3; ++slot) {
       assert(ink(full, bandX(day), bandY(slot), 242, 1) == 242);          // box top
       assert(ink(full, bandX(day), bandY(slot)+17, 242, 1) == 242);       // header rule
-      assert(ink(full, bandX(day), bandY(slot)+121, 242, 1) == 242);      // box bottom
+      assert(ink(full, bandX(day), bandY(slot)+121, 242, 1) == 242);
     }
   // Inverted day headers with their local dates (white on black).
   for (int day = 0; day < 3; ++day)
@@ -769,6 +767,14 @@ static void checkSitesRender(const char* examples) {
   assert(ink(four, bandX(0), bandY(1)+121, 242, 1) == 242);
   assert(ink(four, bandX(0)+242, bandY(1)+18, 3, 103) == 0);
 
+  for (int i = 0; i < 4; ++i) {
+    today.rows[i].slots = 0x4;
+    today.rows[i].winds[2] = today.slots[2];
+  }
+  const Pixels bottomBand = image(frame);
+  assert(shows(bottomBand, 14, 34, 1, "Wind/Bodenb\224e (10 m) km/h"));
+  assert(shows(bottomBand, bandX(0)+6, bandY(2)+18+12+25*3-4, 1, "Gel\204nde 4"));
+
   // Overflow: eight matches in one band still keep the SINGLE page. Only the
   // four nearest sites are shown, "+4" names the hidden remainder and the
   // other day columns remain visible - no extra day or part pages exist.
@@ -786,6 +792,7 @@ static void checkSitesRender(const char* examples) {
   findSitesPages();
   assert(sitesCount == 4);
   const Pixels crowded = image(frame);
+  assert(shows(crowded, 14, 34, 1, "Wind/Bodenb\224e (10 m) km/h"));
   for (int i = 0; i < 12; ++i) {
     char name[16];
     snprintf(name, sizeof(name), "Gel\204nde %d", i + 1);

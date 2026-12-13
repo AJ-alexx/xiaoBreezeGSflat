@@ -27,6 +27,52 @@ static bool number(JsonArrayConst values, size_t index, float low, float high, f
   output = parsed;
   return true;
 }
+
+struct WindLevel {
+  JsonArrayConst speed, direction, height;
+};
+
+static bool siteWind(const WindLevel* levels, JsonArrayConst surfacePressure, size_t hour,
+                     int elevationM, float& speed, float& direction) {
+  if (elevationM == INT16_MIN) return false;
+  float surface;
+  if (!number(surfacePressure, hour, 300, 1100, surface)) return false;
+  struct Point { float height, speed, direction; };
+  Point below = {}, above = {};
+  bool hasBelow = false, hasAbove = false;
+  for (size_t i = 0; i < FORECAST_WIND_LEVEL_COUNT; ++i) {
+    if (FORECAST_WIND_LEVELS[i] > surface) continue;
+    Point point;
+    if (!number(levels[i].height, hour, -1000, 20000, point.height) ||
+        !number(levels[i].speed, hour, 0, 500, point.speed) ||
+        !number(levels[i].direction, hour, 0, 360, point.direction)) continue;
+    if (point.height <= elevationM && (!hasBelow || point.height > below.height)) {
+      below = point;
+      hasBelow = true;
+    }
+    if (point.height >= elevationM && (!hasAbove || point.height < above.height)) {
+      above = point;
+      hasAbove = true;
+    }
+  }
+  if (!hasAbove) return false;
+  if (!hasBelow || above.height == below.height) {
+    speed = above.speed;
+    direction = above.direction == 360 ? 0 : above.direction;
+    return true;
+  }
+  const float fraction = (elevationM - below.height) / (above.height - below.height);
+  constexpr float radians = 0.017453292519943295f;
+  const float x = below.speed * sinf(below.direction * radians) * (1 - fraction) +
+                  above.speed * sinf(above.direction * radians) * fraction;
+  const float y = below.speed * cosf(below.direction * radians) * (1 - fraction) +
+                  above.speed * cosf(above.direction * radians) * fraction;
+  speed = hypotf(x, y);
+  if (speed < 0.001f) return false;
+  direction = atan2f(x, y) / radians;
+  if (direction < 0) direction += 360;
+  return true;
+}
 #ifdef ESP_PLATFORM
 class ForecastAllocator final : public ArduinoJson::Allocator {
  public:
@@ -42,7 +88,7 @@ class ForecastAllocator final : public ArduinoJson::Allocator {
 #endif
 
 bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
-                   char* error, size_t errorSize) {
+                   char* error, size_t errorSize, int elevationM, bool siteForecast) {
 #ifdef ESP_PLATFORM
   ForecastAllocator allocator;
   JsonDocument doc(&allocator);
@@ -62,6 +108,8 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
   if (count < 48 || count > 75) return fail("Unerwarteter Vorhersagezeitraum");
   JsonArrayConst values[2][6];
   JsonArrayConst extraValues[2][3];
+  JsonArrayConst surfacePressure[2];
+  WindLevel windLevels[2][FORECAST_WIND_LEVEL_COUNT];
   const auto optional = [&](const char* key, const char* expected, JsonArrayConst& array) {
     JsonVariantConst raw = doc["hourly"][key];
     if (raw.isNull()) return true;
@@ -84,6 +132,26 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
       snprintf(key, sizeof(key), "%s_icon_%s", extras[field], model ? "eu" : "d2");
       if (!optional(key, extraUnits[field], extraValues[model][field]))
         return fail("Zusatzdaten: Zeitachse oder Einheit ungueltig");
+    }
+    if (siteForecast) {
+      char key[64];
+      snprintf(key, sizeof(key), "surface_pressure_icon_%s", model ? "eu" : "d2");
+      if (!optional(key, "hPa", surfacePressure[model]) ||
+          surfacePressure[model].size() != count)
+        return fail("Gelaendewetter: Luftdruck fehlt oder ist ungueltig");
+      for (size_t level = 0; level < FORECAST_WIND_LEVEL_COUNT; ++level) {
+        WindLevel& wind = windLevels[model][level];
+        const char* names[] = {"wind_speed", "wind_direction", "geopotential_height"};
+        const char* levelUnits[] = {"km/h", "\xc2\xb0", "m"};
+        JsonArrayConst* arrays[] = {&wind.speed, &wind.direction, &wind.height};
+        for (int field = 0; field < 3; ++field) {
+          snprintf(key, sizeof(key), "%s_%dhPa_icon_%s", names[field],
+                   FORECAST_WIND_LEVELS[level], model ? "eu" : "d2");
+          if (!optional(key, levelUnits[field], *arrays[field]) ||
+              arrays[field]->size() != count)
+            return fail("Gelaendewetter: Hoehenwind fehlt oder ist ungueltig");
+        }
+      }
     }
   }
   Forecast next;
@@ -136,6 +204,11 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
           models[model].direction = degrees == 360 ? 0 : degrees;
           models[model].hasDirection = true;
         }
+      }
+      if (siteForecast) {
+        models[model].hasDirection = siteWind(windLevels[model], surfacePressure[model],
+                                               hour, elevationM, models[model].wind,
+                                               models[model].direction);
       }
       models[model].valid = true;
       for (int layer = 0; layer < 3; ++layer) {

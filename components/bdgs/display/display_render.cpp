@@ -1433,17 +1433,14 @@ static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPag
                       const ReceptionHeader& reception) {
   const SitesView& view = snapshot.sites;
   char line[160];
-  // Own white page header exactly like the approved sample: bold title left,
-  // unobtrusive station / page / forecast date and the unit right - no
-  // explanatory subtitle and no footer anywhere on this page.
   titleText(g, 14, 24, "Windprognose & Fluggel\u00e4nde");
   smallText(g, 14, 34, view.forecastOld && view.forecastFallback ?
-      "Wind / B\u00f6e km/h | * nicht aktuell | kleines S: Bodenstation" :
+      "Wind/Bodenb\u00f6e (10 m) km/h | * nicht aktuell | S: Bodenstation" :
       view.forecastOld ?
-      "Wind / B\u00f6e km/h | * = Wetterbericht nicht aktuell" :
+      "Wind/Bodenb\u00f6e (10 m) km/h | * nicht aktuell" :
       view.forecastFallback ?
-      "Wind / B\u00f6e km/h | kleines S = Bericht der Bodenstation" :
-      "Ausgew\u00e4hlte Gel\u00e4nde \u00b7 nach Entfernung \u00b7 Wind / B\u00f6e in km/h");
+      "Wind/Bodenb\u00f6e (10 m) km/h | S: Bodenstation" :
+      "Wind/Bodenb\u00f6e (10 m) km/h");
   if (reception.radarCount || reception.ognNames[0]) {
     specialReceptionHeader(g, reception, 460);
   } else {

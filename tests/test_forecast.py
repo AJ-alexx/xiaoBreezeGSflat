@@ -74,6 +74,54 @@ class ForecastTest(unittest.TestCase):
     def test_url_validation(self):
         subprocess.run([str(self.binary), "--url"], check=True)
 
+    def test_site_wind_interpolation_and_above_ground_fallback(self):
+        data = copy.deepcopy(self.fixture)
+        levels = [1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250]
+        for model in ["d2", "eu"]:
+            key = f"surface_pressure_icon_{model}"
+            data["hourly_units"][key] = "hPa"
+            data["hourly"][key] = [1000] * 72
+            for level in levels:
+                for field, unit in [("wind_speed", "km/h"), ("wind_direction", "°"),
+                                    ("geopotential_height", "m")]:
+                    key = f"{field}_{level}hPa_icon_{model}"
+                    data["hourly_units"][key] = unit
+                    value = ({950: {"wind_speed": 10, "wind_direction": 350,
+                                    "geopotential_height": 600},
+                              925: {"wind_speed": 10, "wind_direction": 10,
+                                    "geopotential_height": 800}}
+                             .get(level, {}).get(field))
+                    data["hourly"][key] = [value] * 72
+        self.check_fixture(data, "site_interpolate")
+        below_ground = copy.deepcopy(data)
+        for model in ["d2", "eu"]:
+            below_ground["hourly"][f"surface_pressure_icon_{model}"] = [930] * 72
+        self.check_fixture(below_ground, "site_nearest")
+        eu_fallback = copy.deepcopy(below_ground)
+        eu_fallback["hourly"]["wind_speed_925hPa_icon_d2"] = [None] * 72
+        self.check_fixture(eu_fallback, "site_eu")
+        no_above = copy.deepcopy(data)
+        for model in ["d2", "eu"]:
+            no_above["hourly"][f"wind_speed_925hPa_icon_{model}"] = [None] * 72
+        self.check_fixture(no_above, "site_missing")
+        self.check_fixture(data, "site_unknown")
+        invalid = copy.deepcopy(data)
+        invalid["hourly_units"]["geopotential_height_925hPa_icon_eu"] = "ft"
+        self.check_fixture(invalid, "site_invalid")
+
+        # 08:00 values from the user's Open-Meteo example; surface pressure
+        # is synthetic because it was not included in that response.
+        example = copy.deepcopy(data)
+        for field, value in [("wind_speed_950hPa", 21.8),
+                             ("wind_direction_950hPa", 237),
+                             ("geopotential_height_950hPa", 557),
+                             ("wind_speed_925hPa", 32.9),
+                             ("wind_direction_925hPa", 257),
+                             ("geopotential_height_925hPa", 774.66),
+                             ("wind_gusts_10m", 24.1)]:
+            example["hourly"][f"{field}_icon_d2"][8] = value
+        self.check_fixture(example, "site_example")
+
     def test_tracking_heap_and_ota_interrupt_forecast_transport(self):
         source = (DISPLAY / "forecast.cpp").read_text()
         (self.directory / "forecast_runtime.inc").write_text(source[source.index("namespace {"):])

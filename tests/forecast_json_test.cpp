@@ -22,6 +22,10 @@ int main(int argc, char** argv) {
     assert(strstr(url, "latitude=-33.123456&longitude=151.234567"));
     assert(flat::forecastUrl(47.5, 11, elevated, sizeof(elevated), 1340));
     assert(strstr(elevated, "longitude=11.000000&elevation=1340&hourly="));
+    assert(flat::forecastUrl(47.5, 11, elevated, sizeof(elevated), 1340, true));
+    assert(strstr(elevated, "surface_pressure,wind_speed_1000hPa"));
+    assert(strstr(elevated, "wind_direction_950hPa,geopotential_height_950hPa"));
+    assert(strstr(elevated, "wind_speed_250hPa"));
     assert(!flat::forecastUrl(47.5, 11, elevated, sizeof(elevated), 9001));
     assert(!flat::forecastUrl(91, 0, url, sizeof(url)));
     assert(!flat::forecastUrl(0, 0, shortUrl, sizeof(shortUrl)));
@@ -36,13 +40,36 @@ int main(int argc, char** argv) {
   char error[128] = {};
   const std::string mode = argv[2];
   const int64_t now = mode == "live" ? time(nullptr) : 1700000000;
-  const bool ok = flat::parseForecast(&json[0], json.size(), now, result, error, sizeof(error));
+  const bool site = mode.compare(0, 5, "site_") == 0;
+  const int elevation = mode == "site_unknown" ? INT16_MIN : mode == "site_example" ? 521 : 700;
+  const bool ok = flat::parseForecast(&json[0], json.size(), now, result, error, sizeof(error),
+                                      elevation, site);
   if (!ok) std::fprintf(stderr, "%s\n", error);
-  if (mode == "invalid") {
+  if (mode == "invalid" || mode == "site_invalid") {
     assert(!ok && error[0] && !result.available);
     return 0;
   }
   assert(ok && result.available && result.days[0].date[0]);
+  if (site) {
+    const auto& wind = result.days[0].winds[0];
+    if (mode == "site_missing" || mode == "site_unknown") {
+      assert(!wind.valid);
+    } else {
+      assert(wind.valid);
+      if (mode == "site_example") {
+        assert(std::fabs(wind.speed - 21.8f) < 0.01f);
+        assert(wind.direction == 237 && std::fabs(wind.gust - 24.1f) < 0.01f);
+      } else if (mode == "site_nearest" || mode == "site_eu") {
+        assert(wind.speed == 10 && wind.direction == 10 && wind.gust == 20);
+        if (mode == "site_eu") assert(result.days[0].euHours > 0);
+      } else {
+        assert(wind.gust == 20);
+        assert(std::fabs(wind.speed - 9.848f) < 0.01f);
+        assert(wind.direction < 0.01f || wind.direction > 359.99f);
+      }
+    }
+    return 0;
+  }
   if (mode == "live") {
     assert(result.days[0].d2Hours + result.days[1].d2Hours > 0);
     assert(result.days[2].euHours > 0);

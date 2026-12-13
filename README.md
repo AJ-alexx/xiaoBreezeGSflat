@@ -590,7 +590,12 @@ Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
   Open-Meteo; Modellhoehen sind keine Vermessungswerte. Im WLAN-Editor
   koennen Hoehen abgefragt, geprueft und angepasst werden. Eine gespeicherte
   Hoehe wird bei der jeweiligen Ortsprognose mit Koordinaten an Open-Meteo
-  uebergeben; ohne Hoehe bestimmt der Wetterdienst die Modellhoehe selbst.
+  uebergeben. Der Wind wird aus Druckniveaus interpoliert oder ersatzweise
+  vom naechsten hoeheren Niveau uebernommen; die Boee bleibt ein Modellwert in
+  10 m ueber dem lokalen Boden. Fehlt die Startplatzhoehe oder ein passendes Niveau, fehlt der
+  Hoehenwind. Ohne eigene Prognose ist ein gesondert mit `S` markierter
+  Stationsersatz moeglich. Weder Modellwerte noch Stationsersatz sind eine
+  Flugfreigabe.
 - **Neue E-Paper-Seite "Windprognose & Fluggelände".** Direkt nach der
   Wolkenverteilung (vor OGN/DHV/Uhr) zeigt eine Seite alle drei Prognosetage
   untereinander: pro Tag die gemeldete Windrichtung, -staerke und Boee der

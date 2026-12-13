@@ -10,6 +10,10 @@ constexpr size_t FORECAST_URL_CAPACITY = 2048;
 constexpr int64_t FORECAST_VALID_SECONDS = 10800;
 constexpr uint32_t FORECAST_REFRESH_MS = 10800000;
 constexpr int FORECAST_CLOUD_HOURS[] = {6, 9, 12, 15, 18, 21};
+constexpr int FORECAST_WIND_LEVELS[] = {
+    1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250};
+constexpr size_t FORECAST_WIND_LEVEL_COUNT =
+    sizeof(FORECAST_WIND_LEVELS) / sizeof(FORECAST_WIND_LEVELS[0]);
 enum class ForecastSource : uint8_t { None, IconD2, IconEU };
 struct ForecastCloud {
   uint8_t cover[3] = {};
@@ -48,7 +52,7 @@ bool knownWeatherCode(int code);
 void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHour& eu,
                      int localHour = -1);
 bool forecastUrl(double latitude, double longitude, char* output, size_t capacity,
-                 int elevationM = INT16_MIN);
+                 int elevationM = INT16_MIN, bool siteForecast = false);
 const char* forecastSource(ForecastSource source);
 const char* forecastWindDirection(float direction);
 const char* forecastModel(const ForecastDay& day);

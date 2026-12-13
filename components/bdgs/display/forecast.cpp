@@ -36,10 +36,11 @@ bool deferForecast(char* error, size_t size) {
 }
 
 bool download(double lat, double lon, flat::Forecast& result, char* error, size_t errorSize,
-              bool& deferred, bool& throttled, int elevationM = INT16_MIN) {
+              bool& deferred, bool& throttled, int elevationM = INT16_MIN,
+              bool siteForecast = false) {
   if (deferForecast(error, errorSize)) { deferred = true; return false; }
   char url[flat::FORECAST_URL_CAPACITY];
-  if (!flat::forecastUrl(lat, lon, url, sizeof(url), elevationM)) {
+  if (!flat::forecastUrl(lat, lon, url, sizeof(url), elevationM, siteForecast)) {
     snprintf(error, errorSize, "Wetter: Stationskoordinaten oder Anfrage ungueltig");
     return false;
   }
@@ -84,7 +85,8 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
       if (!deferred && count >= 0 && used <= MAX_BODY && esp_timer_get_time()-started < 30000000 &&
           esp_http_client_is_complete_data_received(client)) {
         body[used] = '\0';
-        ok = flat::parseForecast(body, used, time(nullptr), result, error, errorSize);
+        ok = flat::parseForecast(body, used, time(nullptr), result, error, errorSize,
+                                 elevationM, siteForecast);
       } else if (!deferred) {
         snprintf(error, errorSize, "Wetterantwort unvollstaendig oder zu gross");
       }
@@ -166,7 +168,7 @@ void runForecast(void*) {
           bool ok = false, deferred = false, throttled = false;
           const bool ran = bd_net_run([&]() {
             ok = download(request.latE6 / 1e6, request.lonE6 / 1e6, next,
-                          error, sizeof(error), deferred, throttled, request.elevationM);
+                          error, sizeof(error), deferred, throttled, request.elevationM, true);
           });
           if (!ran) snprintf(error, sizeof(error), "Gelaendewetter: Netzwerk beschaeftigt");
           if (throttled) { rateLimited = true; rateLimitAt = millis(); }
