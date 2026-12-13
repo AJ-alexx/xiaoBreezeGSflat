@@ -621,6 +621,71 @@ void testOldLocalForecasts() {
   assert(view.forecastMissing == 1);       // counted once as incomplete
 }
 
+void testToday() {
+  const int64_t now = 1714564800;
+  SitesSelection selection = limits_10_30_40();
+  selection.checkedCount = 2;
+  selection.checked[0] = 1;
+  selection.checked[1] = 2;
+  Forecast station;
+  station.available = true;
+  station.fetchedAt = now;
+  strcpy(station.days[0].date, "2024-05-01");
+  strcpy(station.days[1].date, "2024-05-02");
+  strcpy(station.days[2].date, "2024-05-03");
+  ForecastToday stationToday;
+  strcpy(stationToday.date, "2024-05-01");
+  stationToday.winds[7] = wind(0, 10, 40);
+  stationToday.winds[8] = wind(180, 20, 25);
+  stationToday.winds[9] = wind(0, 20, NAN);
+  stationToday.winds[10] = wind(0, 20, 41);
+  SiteForecast local[1];
+  local[0].id = 1;
+  local[0].latE6 = kSiteDb[0].latE6;
+  local[0].lonE6 = kSiteDb[0].lonE6;
+  local[0].forecast = station;
+  ForecastToday localToday = stationToday;
+  localToday.winds[7] = wind(11.25f, 20, 25);  // NNO, not the N launch sector
+  localToday.winds[8] = wind(0, 30, 40);
+  const ForecastToday* hourly[] = {&localToday};
+  SitesTodayView view;
+  sitesComputeToday(view, selection, true, LAT, LON, station, &stationToday,
+                    local, hourly, 1, now, 0);
+  assert(view.counts[7] == 1 && view.counts[8] == 1);
+  assert(view.counts[9] == 0 && view.counts[10] == 0);
+  assert(sitesTodayPageCount(view) == 2 && view.selectedHour == 7 && view.rowCount == 1);
+  assert(!strcmp(view.rows[0].name, "Bravo") && view.rows[0].stationFallback);
+  sitesComputeToday(view, selection, true, LAT, LON, station, &stationToday,
+                    local, hourly, 1, now + 1, 1);
+  assert(view.selectedHour == 8 && view.rowCount == 1);
+  assert(!strcmp(view.rows[0].name, "Alpha") && !view.rows[0].stationFallback);
+  assert(view.rows[0].wind.speed == 30 && view.rows[0].wind.gust == 40);
+
+  local[0].forecast.fetchedAt = now - FORECAST_VALID_SECONDS - 1;
+  station.fetchedAt = now - FORECAST_VALID_SECONDS - 1;
+  sitesComputeToday(view, selection, true, LAT, LON, station, &stationToday,
+                    local, hourly, 1, now, 0);
+  assert(view.counts[7] == 0 && view.counts[8] == 1);
+  assert(view.rows[0].localOld && !view.rows[0].stationFallback);
+  strcpy(localToday.date, "2024-04-30");
+  sitesComputeToday(view, selection, true, LAT, LON, station, &stationToday,
+                    local, hourly, 1, now, 0);
+  assert(!sitesTodayPageCount(view));  // old local data never borrows station hours
+
+  selection.hiddenKinds = SITE_HIDE_SLOPE | SITE_HIDE_TOWING;
+  station.fetchedAt = now;
+  sitesComputeToday(view, selection, true, LAT, LON, station, &stationToday,
+                    nullptr, nullptr, 0, now, 0);
+  assert(!sitesTodayPageCount(view));
+  selection.hiddenKinds = 0;
+  selection.limitsConfigured = false;
+  sitesComputeToday(view, selection, true, LAT, LON, station, &stationToday,
+                    nullptr, nullptr, 0, now, 0);
+  assert(!sitesTodayPageCount(view));
+  view.counts[3] = 13;
+  assert(sitesTodayPageCount(view) == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -636,6 +701,7 @@ int main() {
   testPages();
   testLocalForecasts();
   testOldLocalForecasts();
+  testToday();
   printf("sites model tests passed\n");
   return 0;
 }

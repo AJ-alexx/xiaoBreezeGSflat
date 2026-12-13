@@ -89,6 +89,9 @@ model choice, site elevation and gust rule as the existing forecast. Missing
 or repeated civil hours are invalid, not zero. The caller must roll the data
 with the forecast when the date changes; tomorrow's values are not invented.
 The optional output is bounded to one day and adds nothing to the site cache.
+The hourly site model can assess these values with the existing limits,
+launch sectors and local/station fallback policy; empty hours produce no pages.
+Runtime collection, the page and its setting are not yet connected.
 
 Paged `sites_user` replies include `sitesUserRevision`; backup export rejects
 changes between pages instead of writing a mixed database. The exported

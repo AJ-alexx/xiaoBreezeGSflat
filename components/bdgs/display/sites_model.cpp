@@ -487,6 +487,104 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
   view.forecastStale = !view.forecastAvailable && stale;
 }
 
+int sitesTodayPageCount(const SitesTodayView& view) {
+  int pages = 0;
+  for (uint8_t count : view.counts)
+    pages += (count + SITES_TODAY_PAGE_ROWS - 1) / SITES_TODAY_PAGE_ROWS;
+  return pages;
+}
+
+void sitesComputeToday(SitesTodayView& view, const SitesSelection& selection, bool stationValid,
+                       double lat, double lon, const Forecast& station,
+                       const ForecastToday* stationToday, const SiteForecast* forecasts,
+                       const ForecastToday* const* hourly, int forecastCount,
+                       int64_t now, int selectedPage) {
+  view = SitesTodayView();
+  char dates[3][11] = {};
+  for (int day = 0; day < 3; ++day) {
+    if (station.days[day].date[0]) {
+      memcpy(dates[day], station.days[day].date, sizeof(dates[day]));
+      dates[day][10] = '\0';
+    } else {
+      const time_t stamp = static_cast<time_t>(now + day * 86400);
+      struct tm local;
+      if (localtime_r(&stamp, &local))
+        strftime(dates[day], sizeof(dates[day]), "%Y-%m-%d", &local);
+    }
+  }
+  memcpy(view.date, dates[0], sizeof(view.date));
+  if (!selection.enabled || !stationValid || !view.date[0]) return;
+  ActiveSite active[SITES_MAX_ACTIVE];
+  const int count = sitesActive(selection, lat, lon, active, SITES_MAX_ACTIVE);
+  const bool stationFresh = station.available && !station.stale && station.fetchedAt > 0 &&
+      now >= station.fetchedAt && now - station.fetchedAt <= FORECAST_VALID_SECONDS;
+  int skip = 0;
+  const auto scan = [&](bool fill) {
+    int matched = 0;
+    for (int i = 0; i < count; ++i) {
+      const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
+      if (!site.directions ||
+          (site.kind == SITE_SLOPE && (selection.hiddenKinds & SITE_HIDE_SLOPE)) ||
+          (site.kind == SITE_TOWING && (selection.hiddenKinds & SITE_HIDE_TOWING))) continue;
+      const Forecast* weather = nullptr;
+      const ForecastToday* data = nullptr;
+      for (int j = 0; j < forecastCount; ++j) {
+        if (forecasts[j].id == site.id && forecasts[j].latE6 == site.latE6 &&
+            forecasts[j].lonE6 == site.lonE6 && forecasts[j].elevationM == site.elevationM) {
+          weather = &forecasts[j].forecast;
+          data = hourly ? hourly[j] : nullptr;
+          break;
+        }
+      }
+      bool usable = false;
+      if (weather && weather->available)
+        for (const auto& candidate : weather->days)
+          for (const auto& date : dates)
+            usable = usable || (date[0] && !strcmp(candidate.date, date));
+      bool fallback = false, old = false;
+      if (usable) {
+        old = now < weather->fetchedAt || now - weather->fetchedAt > FORECAST_VALID_SECONDS;
+      } else {
+        if (!stationFresh) continue;
+        data = stationToday;
+        fallback = true;
+      }
+      if (!data || strcmp(data->date, view.date)) continue;
+      for (int hour = 0; hour < 24; ++hour) {
+        if (fill && hour != view.selectedHour) continue;
+        const ForecastWind& wind = data->winds[hour];
+        if (siteSlotState(wind, selection) != SlotState::Eligible ||
+            !siteMatchesWind(site.directions, wind.direction)) continue;
+        if (!fill) {
+          ++view.counts[hour];
+        } else if (matched++ >= skip && view.rowCount < SITES_TODAY_PAGE_ROWS) {
+          SitesTodayRow& row = view.rows[view.rowCount++];
+          siteCopyName(row.name, sizeof(row.name), site.name);
+          row.km = active[i].km;
+          row.directions = site.directions;
+          row.wind = wind;
+          row.stationFallback = fallback;
+          row.localOld = old;
+        }
+      }
+    }
+  };
+  scan(false);
+  if (selectedPage < 0) return;
+  int page = selectedPage;
+  for (int hour = 0; hour < 24; ++hour) {
+    const int pages = (view.counts[hour] + SITES_TODAY_PAGE_ROWS - 1) / SITES_TODAY_PAGE_ROWS;
+    if (page < pages) {
+      view.selectedPage = selectedPage;
+      view.selectedHour = hour;
+      skip = page * SITES_TODAY_PAGE_ROWS;
+      scan(true);
+      return;
+    }
+    page -= pages;
+  }
+}
+
 uint32_t sitesForecastFingerprint(const Forecast& forecast) {
   uint32_t hash = 2166136261u;
   const auto mix = [&hash](const void* data, size_t size) {

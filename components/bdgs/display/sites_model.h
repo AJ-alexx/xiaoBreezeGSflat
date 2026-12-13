@@ -185,6 +185,23 @@ struct SitesDay {
   SiteRow rows[SITES_DAY_ROWS];
 };
 
+constexpr int SITES_TODAY_PAGE_ROWS = 12;
+struct SitesTodayRow {
+  char name[SITE_ROW_NAME_BYTES] = {};
+  float km = 0;
+  uint16_t directions = 0;
+  ForecastWind wind;
+  bool stationFallback = false, localOld = false;
+};
+struct SitesTodayView {
+  char date[11] = {};
+  uint8_t counts[24] = {};
+  int16_t selectedPage = -1;
+  int8_t selectedHour = -1;
+  uint8_t rowCount = 0;
+  SitesTodayRow rows[SITES_TODAY_PAGE_ROWS];
+};
+
 // Travels in the display snapshot; plain data plus flash name pointers.
 struct SitesView {
   bool enabled = false;
@@ -203,6 +220,7 @@ struct SitesView {
   SitesDay days[3];
   uint16_t roseCount = 0;
   SiteRow rose[SITES_MAX_ACTIVE];  // selected slopes, independent of forecast eligibility
+  SitesTodayView today;
 };
 
 // In-place resets: SitesView and UserSitesDb are tens of kilobytes; a value
@@ -245,6 +263,12 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
 void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool stationValid,
                        double lat, double lon, const Forecast& station,
                        const SiteForecast* forecasts, int forecastCount, int64_t now);
+int sitesTodayPageCount(const SitesTodayView& view);
+void sitesComputeToday(SitesTodayView& view, const SitesSelection& selection, bool stationValid,
+                       double lat, double lon, const Forecast& station,
+                       const ForecastToday* stationToday, const SiteForecast* forecasts,
+                       const ForecastToday* const* hourly, int forecastCount,
+                       int64_t now, int selectedPage = -1);
 
 // Fingerprint of the forecast fields this feature depends on: availability,
 // staleness, dates and per-hour wind validity/direction/speed/gust. A re-fetch
