@@ -22,6 +22,8 @@ struct WidgetConfig {
 };
 
 enum class ForecastView : uint8_t { Daily = 0, Alternating = 1, Periods = 2 };
+constexpr uint8_t HIDE_CLOUDS = 1, HIDE_SITES_ROSE = 2,
+    HIDE_SITES_INTRO = 4, HIDE_DHV_INTRO = 8;
 
 struct WidgetSettings {
   WidgetConfig slots[MAX_WIDGETS];
@@ -31,9 +33,11 @@ struct WidgetSettings {
   bool forecast = true;
   ForecastView forecastView = ForecastView::Periods;
   bool clock = false;
+  uint8_t hiddenPages = 0;
 };
-// The clock flag occupies old tail padding; existing NVS offsets stay intact.
-static_assert(offsetof(WidgetSettings, clock) == 630 && sizeof(WidgetSettings) == 632,
+// The page flags occupy old tail padding; existing NVS offsets stay intact.
+static_assert(offsetof(WidgetSettings, clock) == 630 &&
+              offsetof(WidgetSettings, hiddenPages) == 631 && sizeof(WidgetSettings) == 632,
               "Keep the stored widget settings layout.");
 
 struct WidgetImage {
@@ -43,7 +47,7 @@ struct WidgetImage {
   char error[96] = {};
 };
 
-enum class DisplayPageKind { Radar, Widgets, Forecast, Clouds, Empty, Ogn, Status, Clock, Dhv, Sites };
+enum class DisplayPageKind { Radar, Widgets, Forecast, Clouds, Empty, Ogn, Status, Clock, Dhv, Sites, SitesIntro, DhvIntro, ReceptionIntro };
 struct WidgetPage {
   DisplayPageKind kind = DisplayPageKind::Empty;
   ForecastView forecastView = ForecastView::Periods;

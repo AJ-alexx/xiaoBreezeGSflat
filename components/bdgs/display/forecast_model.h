@@ -5,7 +5,15 @@
 namespace flat {
 constexpr size_t FORECAST_BODY_LIMIT = 196608;
 constexpr size_t FORECAST_URL_CAPACITY = 2048;
-constexpr int FORECAST_CLOUD_HOURS[] = {6, 9, 12, 15, 18, 21};
+// A forecast older than this is marked as old; the station forecast and each
+// launch-site forecast are fetched again after the same time.
+constexpr int64_t FORECAST_VALID_SECONDS = 10800;
+constexpr uint32_t FORECAST_REFRESH_MS = 10800000;
+constexpr int FORECAST_CLOUD_HOURS[] = {9, 11, 13, 15, 17, 20};
+constexpr int FORECAST_WIND_LEVELS[] = {
+    1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250};
+constexpr size_t FORECAST_WIND_LEVEL_COUNT =
+    sizeof(FORECAST_WIND_LEVELS) / sizeof(FORECAST_WIND_LEVELS[0]);
 enum class ForecastSource : uint8_t { None, IconD2, IconEU };
 struct ForecastCloud {
   uint8_t cover[3] = {};
@@ -16,6 +24,24 @@ struct ForecastWind {
   float speed = 0, gust = 0, direction = 0;
   bool valid = false;
 };
+constexpr int FORECAST_PROFILE_HEIGHTS[] = {500, 1000, 1500, 2000};
+constexpr int FORECAST_PROFILE_LEVELS = 4;
+constexpr int SITE_FORECAST_FIRST_HOUR = 9, SITE_FORECAST_HOURS = 12;
+struct SiteForecastHour {
+  ForecastWind wind;
+  ForecastWind profile[FORECAST_PROFILE_LEVELS];
+  ForecastSource source = ForecastSource::None;
+  ForecastSource profileSource[FORECAST_PROFILE_LEVELS] = {};
+};
+struct SiteForecastDay {
+  char date[11] = {};
+  SiteForecastHour hours[SITE_FORECAST_HOURS];
+};
+// Kept separately from Forecast so station forecasts and task stacks stay small.
+struct SiteForecastTimeline {
+  SiteForecastDay days[3];
+  bool available = false;
+};
 struct ForecastHour {
   float temperature = 0, precipitation = 0, wind = 0, gust = 0;
   float direction = 0;
@@ -23,7 +49,7 @@ struct ForecastHour {
   bool valid = false, hasDirection = false;
   ForecastCloud clouds;
 };
-constexpr int FORECAST_PERIOD_HOURS[] = {8, 12, 18};
+constexpr int FORECAST_PERIOD_HOURS[] = {9, 12, 18};
 struct ForecastDay {
   char date[11] = {};
   float low = 0, high = 0, rain = 0, wind = 0, gust = 0;
@@ -41,9 +67,11 @@ struct Forecast {
   char error[112] = "Warte auf WLAN, Uhrzeit und Stationskoordinaten";
 };
 bool knownWeatherCode(int code);
+const ForecastHour& preferredForecastHour(const ForecastHour& d2, const ForecastHour& eu);
 void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHour& eu,
                      int localHour = -1);
-bool forecastUrl(double latitude, double longitude, char* output, size_t capacity);
+bool forecastUrl(double latitude, double longitude, char* output, size_t capacity,
+                 int elevationM = INT16_MIN, bool siteForecast = false);
 const char* forecastSource(ForecastSource source);
 const char* forecastWindDirection(float direction);
 const char* forecastModel(const ForecastDay& day);

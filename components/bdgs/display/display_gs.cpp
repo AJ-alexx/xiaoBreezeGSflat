@@ -117,6 +117,22 @@ static PanelState panelState = PanelState::Starting;
 // of internal RAM, written per published snapshot under panelStatusMux.
 static uint8_t ognShownCount = 0;
 static uint8_t ognEnabledCount = 0;
+
+bool displayTrackingActive() {
+  portENTER_CRITICAL(&panelStatusMux);
+  const bool ognActive = ognShownCount != 0;
+  portEXIT_CRITICAL(&panelStatusMux);
+  if (ognActive) return true;
+  const uint32_t now = millis();
+  bool active = false;
+  store_lock();
+  for (int i = 0; i < MAX_DEVICES && !active; ++i) {
+    const trackingData& target = trackingStore[i];
+    active = flat::targetFresh(target.received, target.receivedMs, now);
+  }
+  store_unlock();
+  return active;
+}
 static uint32_t panelConfigRevision = 1;
 static uint32_t publishedRevision = 0;
 static constexpr gpio_num_t PAGE_BUTTON_PIN = GPIO_NUM_3;
@@ -212,9 +228,35 @@ static_assert(sizeof(kAdvertisingImage) == 48000,
 #include "launch_sites_intro_image.inc"
 static_assert(sizeof(kLaunchSitesIntroImage) == 48000,
               "Launch-sites intro must cover the full 800x480 framebuffer.");
+// Alternative when no site is displayed for today, including missing data.
+// This is not a verdict on actual flying conditions.
+#include "launch_sites_nomatch_image.inc"
+static_assert(sizeof(kLaunchSitesNoMatchImage) == 48000,
+              "Launch-sites no-match intro must cover the full 800x480 framebuffer.");
+#include "dhv_xc_intro_image.inc"
+static_assert(sizeof(kDhvXcIntroImage) == 48000,
+              "DHV-XC intro must cover the full 800x480 framebuffer.");
+#include "reception_quiet_image.inc"
+#include "reception_active_image.inc"
+static_assert(sizeof(kReceptionQuietImage) == 48000 &&
+              sizeof(kReceptionActiveImage) == 48000,
+              "Reception images must cover the full 800x480 framebuffer.");
 
 static uint32_t advertisingIntervalMs(const flat::Snapshot& frame) {
   return std::max(10u, unsigned(frame.config.widgets.intervalSeconds)) * 1000u;
+}
+
+static void logSitesMemory(const char* phase) {
+  const uint32_t internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  const uint32_t external = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+  ESP_LOGI("sites", "%s: internal free/min/largest=%u/%u/%u; PSRAM=%u/%u/%u; epaper stack min=%u",
+           phase, unsigned(heap_caps_get_free_size(internal)),
+           unsigned(heap_caps_get_minimum_free_size(internal)),
+           unsigned(heap_caps_get_largest_free_block(internal)),
+           unsigned(heap_caps_get_free_size(external)),
+           unsigned(heap_caps_get_minimum_free_size(external)),
+           unsigned(heap_caps_get_largest_free_block(external)),
+           unsigned(uxTaskGetStackHighWaterMark(nullptr)));
 }
 
 static void runPanel(void*) {
@@ -226,7 +268,9 @@ static void runPanel(void*) {
   flat::DisplayBackgroundState background;
   flat::PageNavigation navigation;
   flat::AdvertisingSplash advertising;
-  flat::SitesIntroSplash sitesIntro;
+  flat::SitesPageTimer sitesTimer;
+  flat::DisplayPageKind imageOnPanel = flat::DisplayPageKind::Empty;
+  bool imageVariantOnPanel = false;
   flat::ReceptionHeader lastHeader;
   uint64_t lastSignature = 0;
   uint32_t noticeRevision = 0;
@@ -246,14 +290,12 @@ static void runPanel(void*) {
   for (;;) {
     displayTick();
     if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) {
-      // The splash or intro interval can end between snapshots; redraw the
+      // The splash interval can end between snapshots; redraw the
       // last ordinary frame then instead of waiting for the next publish.
       if (faulted || !frame.config.enabled) continue;
       const bool advertisingEnded = advertising.onPanel() &&
-          !advertising.update(millis(), advertisingIntervalMs(frame));
-      const bool introEnded = sitesIntro.onPanel() &&
-          !sitesIntro.update(flat::displayPage(frame).kind, frame.notice.visible, millis());
-      if (!advertisingEnded && !introEnded) continue;
+          !advertising.update(millis(), advertisingIntervalMs(frame), frame.notice.visible);
+      if (!advertisingEnded) continue;
     }
     if (!frame.config.enabled) {
       mapsRequest(frame);
@@ -268,11 +310,13 @@ static void runPanel(void*) {
       clockShown = false;
       background = flat::DisplayBackgroundState();
       advertising = flat::AdvertisingSplash();
-      sitesIntro = flat::SitesIntroSplash();
+      sitesTimer = flat::SitesPageTimer();
+      imageOnPanel = flat::DisplayPageKind::Empty;
       setPanelState(PanelState::Off);
       continue;
     }
     if (faulted) continue;
+    sitesTimer.update(frame, millis());
     const auto notice = frame.notice;
     const uint32_t sequence = frame.sequence;
     bool buttonChanged = false;
@@ -280,24 +324,27 @@ static void runPanel(void*) {
     while (pageButtonQueue && xQueueReceive(pageButtonQueue, &action, 0) == pdTRUE) {
       frame.notice = notice;
       frame.sequence = sequence;
-      navigation.apply(frame, action);
-      if (action == flat::PageButtonAction::Automatic ||
-          action == flat::PageButtonAction::AllPages) {
-        if (frame.status.showAdvertising) advertising.trigger(millis());
-      } else {
-        // Manual paging returns to the ordinary view immediately.
-        advertising.stop();
+      const bool consumed = navigation.apply(frame, action);
+      if (!consumed) {
+        if (action == flat::PageButtonAction::Automatic ||
+            action == flat::PageButtonAction::AllPages) {
+          if (frame.status.showAdvertising) advertising.trigger(millis());
+        } else {
+          // Manual paging returns to the ordinary view immediately.
+          advertising.stop();
+        }
       }
       buttonChanged = true;
     }
     if (!buttonChanged) navigation.apply(frame);
+    sitesTimer.update(frame, millis());
     if (!frame.status.showAdvertising) advertising.stop();
     mapsRequest(frame);
     const auto header = flat::receptionHeader(frame);
     const bool headerChanged = header.radarCount != lastHeader.radarCount ||
         strcmp(header.ognNames, lastHeader.ognNames);
     const uint32_t now = millis();
-    if (advertising.update(now, advertisingIntervalMs(frame))) {
+    if (advertising.update(now, advertisingIntervalMs(frame), frame.notice.visible)) {
       if (advertising.onPanel()) {
         // The unchanged splash stays as presented; no refresh per snapshot.
         navigation.presented(frame);
@@ -319,6 +366,7 @@ static void runPanel(void*) {
         continue;
       }
       advertising.presented(true, millis());
+      imageOnPanel = flat::DisplayPageKind::Empty;
       navigation.presented(frame);
       // The panel no longer shows a tracked page; force a clean full redraw
       // of the ordinary view once the splash interval ends.
@@ -329,18 +377,29 @@ static void runPanel(void*) {
       setPanelState(PanelState::Ready);
       continue;
     }
-    if (sitesIntro.update(flat::displayPage(frame).kind, frame.notice.visible, now)) {
-      if (sitesIntro.onPanel()) {
-        // The unchanged intro stays as presented; no refresh per snapshot.
+    const auto pageKind = flat::displayPage(frame).kind;
+    if (!frame.notice.visible && (pageKind == flat::DisplayPageKind::SitesIntro ||
+                                  pageKind == flat::DisplayPageKind::DhvIntro ||
+                                  pageKind == flat::DisplayPageKind::ReceptionIntro)) {
+      const bool variant = pageKind == flat::DisplayPageKind::SitesIntro ?
+          flat::sitesTodayAssessedNoMatch(frame.sites) :
+          pageKind == flat::DisplayPageKind::ReceptionIntro && flat::receptionImageActive(frame);
+      if (imageOnPanel == pageKind && imageVariantOnPanel == variant) {
+        sitesTimer.presented(frame, millis());
         navigation.presented(frame);
         continue;
       }
       setPanelState(PanelState::Updating);
+      logSitesMemory("intro");
       esp_pm_lock_acquire(awake);
       if (!initialized) initialized = flat_epaper_init();
       bool shown = initialized;
       if (shown) {
-        memcpy(pixels, kLaunchSitesIntroImage, sizeof(kLaunchSitesIntroImage));
+        const uint8_t* image = pageKind == flat::DisplayPageKind::DhvIntro ?
+            kDhvXcIntroImage : pageKind == flat::DisplayPageKind::ReceptionIntro ?
+            (variant ? kReceptionActiveImage : kReceptionQuietImage) :
+            (variant ? kLaunchSitesNoMatchImage : kLaunchSitesIntroImage);
+        memcpy(pixels, image, 48000);
         shown = flat_epaper_present(pixels, true);
       }
       esp_pm_lock_release(awake);
@@ -350,10 +409,11 @@ static void runPanel(void*) {
         setPanelState(PanelState::Error);
         continue;
       }
-      sitesIntro.presented(true, millis());
+      imageOnPanel = pageKind;
+      imageVariantOnPanel = variant;
+      sitesTimer.presented(frame, millis());
       navigation.presented(frame);
-      // The panel no longer shows a tracked page; force a clean full redraw
-      // of the launch-sites page once the intro ends.
+      advertising.presented(false, millis());
       background = flat::DisplayBackgroundState();
       lastSignature = 0;
       noticeShown = false;
@@ -411,9 +471,10 @@ static void runPanel(void*) {
     } else {
       background.presented(frame.config.background, currentPage, nextDarkBackground,
                            fullRefresh, millis());
+      imageOnPanel = flat::DisplayPageKind::Empty;
+      sitesTimer.presented(frame, millis());
       navigation.presented(frame);
       advertising.presented(false, millis());
-      sitesIntro.presented(false, millis());
       noticeShown = frame.notice.visible;
       clockShown = clockVisible;
       clockMinute = minute;
@@ -447,11 +508,12 @@ void displayBegin(bool resetSettings) {
     bool loaded = false;
     if (size == sizeof(panelConfig)) {
       loaded = storage.getBytes("config", &panelConfig, sizeof(panelConfig)) == sizeof(panelConfig);
-      loaded = loaded && (panelConfig.version == 6 || panelConfig.version == 7) &&
+      loaded = loaded && (panelConfig.version == 6 || panelConfig.version == 7 || panelConfig.version == 8) &&
           uint8_t(panelConfig.background) <= uint8_t(flat::DisplayBackground::Alternating);
-      if (loaded && panelConfig.version == 6) {
-        panelConfig.widgets.clock = false;
-        panelConfig.version = 7;
+      if (loaded && panelConfig.version < 8) {
+        if (panelConfig.version == 6) panelConfig.widgets.clock = false;
+        panelConfig.widgets.hiddenPages = panelConfig.widgets.forecast ? 0 : flat::HIDE_CLOUDS;
+        panelConfig.version = 8;
       }
     } else if (size == sizeof(LegacyDisplayConfigV5)) {
       LegacyDisplayConfigV5 legacy;
@@ -468,6 +530,7 @@ void displayBegin(bool resetSettings) {
         panelConfig.radarWeather = legacy.radarWeather;
         panelConfig.widgets = legacy.widgets;
         panelConfig.widgets.clock = false;
+        panelConfig.widgets.hiddenPages = panelConfig.widgets.forecast ? 0 : flat::HIDE_CLOUDS;
         panelConfig.background = legacy.background;
         ESP_LOGI("epaper", "Loaded display v4/v5; OGN favorites start disabled");
         loaded = true;
@@ -489,6 +552,7 @@ void displayBegin(bool resetSettings) {
         panelConfig.widgets.radarSlot = legacy.widgets.radarSlot;
         panelConfig.widgets.grid = legacy.widgets.grid;
         panelConfig.widgets.forecast = legacy.widgets.forecast;
+        panelConfig.widgets.hiddenPages = panelConfig.widgets.forecast ? 0 : flat::HIDE_CLOUDS;
         ESP_LOGI("epaper", "Loaded display v3; keeping white background and three weather symbols");
         loaded = true;
       }
@@ -608,6 +672,10 @@ void displayReadSettings(JsonDocument& response) {
     response["widgetRadar"] = panelConfig.widgets.radarSlot;
     response["widgetGrid"] = panelConfig.widgets.grid;
     response["widgetForecast"] = panelConfig.widgets.forecast;
+    response["displayClouds"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_CLOUDS);
+    response["displaySitesRose"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_SITES_ROSE);
+    response["displaySitesIntro"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_SITES_INTRO);
+    response["displayDhvIntro"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_DHV_INTRO);
     response["displayClock"] = panelConfig.widgets.clock;
     response["widgetInterval"] = panelConfig.widgets.intervalSeconds;
     for (int i = 0; i < flat::MAX_WIDGETS; ++i) {
@@ -740,6 +808,12 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
   next.widgets.intervalSeconds = request["widgetInterval"].as<int>();
   next.widgets.grid = request["widgetGrid"].as<bool>();
   next.widgets.forecast = request["widgetForecast"].as<bool>();
+  for (const char* field : {"displayClouds", "displaySitesRose", "displaySitesIntro", "displayDhvIntro"}) {
+    if (!request[field].isUnbound() && !request[field].is<bool>()) {
+      error = "Displayseiten: Schalter muss ein oder aus sein.";
+      return false;
+    }
+  }
   for (int i = 0; i < flat::MAX_WIDGETS; ++i) {
     const String number = String(i+1);
     auto& widget = next.widgets.slots[i];
@@ -829,6 +903,23 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
   if (xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) != pdTRUE) {
     error = "Display beschaeftigt. Bitte erneut speichern.";
     return false;
+  }
+  next.widgets.hiddenPages = panelConfig.widgets.hiddenPages;
+  if (!request["displayClouds"].isUnbound()) {
+    if (request["displayClouds"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_CLOUDS;
+    else next.widgets.hiddenPages |= flat::HIDE_CLOUDS;
+  }
+  if (!request["displaySitesRose"].isUnbound()) {
+    if (request["displaySitesRose"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_SITES_ROSE;
+    else next.widgets.hiddenPages |= flat::HIDE_SITES_ROSE;
+  }
+  if (!request["displaySitesIntro"].isUnbound()) {
+    if (request["displaySitesIntro"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_SITES_INTRO;
+    else next.widgets.hiddenPages |= flat::HIDE_SITES_INTRO;
+  }
+  if (!request["displayDhvIntro"].isUnbound()) {
+    if (request["displayDhvIntro"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_DHV_INTRO;
+    else next.widgets.hiddenPages |= flat::HIDE_DHV_INTRO;
   }
   Preferences storage;
   const bool opened = storage.begin("flat_display", false);

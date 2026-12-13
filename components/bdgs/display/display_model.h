@@ -51,7 +51,7 @@ struct DisplayBackgroundState {
 };
 
 struct DisplayConfig {
-  uint32_t version = 7;
+  uint32_t version = 8;
   bool enabled = true;
   Favorite favorites[FAVORITES];
   char title[33] = {};
@@ -146,6 +146,8 @@ struct Snapshot {
   char updated[16] = "--:--:--";
   uint32_t sequence = 0;
   uint32_t elapsedMs = 0;
+  uint32_t widgetElapsedMs = 0;
+  bool widgetClock = false;
   uint32_t receptionElapsedMs = 0;
   bool receptionClock = false;
   int8_t ognFavorite = -1;
@@ -178,7 +180,7 @@ class PageButton {
 
 class PageNavigation {
  public:
-  void apply(Snapshot& snapshot, PageButtonAction action = PageButtonAction::None);
+  bool apply(Snapshot& snapshot, PageButtonAction action = PageButtonAction::None);
   void presented(const Snapshot& snapshot);
  private:
   int page_ = -1, shownPage_ = 0;
@@ -198,7 +200,7 @@ class AdvertisingSplash {
  public:
   void trigger(uint32_t now);
   void stop() { active_ = false; }
-  bool update(uint32_t now, uint32_t intervalMs);
+  bool update(uint32_t now, uint32_t intervalMs, bool noticeVisible = false);
   bool onPanel() const { return onPanel_; }
   void presented(bool advertising, uint32_t now);
  private:
@@ -206,22 +208,16 @@ class AdvertisingSplash {
   uint32_t presentedAt_ = 0;
 };
 
-// Full-screen photo intro when the "Windprognose & Fluggelände" page is
-// entered, by manual paging and by the automatic rotation alike: one panel
-// refresh, then the ordinary page after SITES_INTRO_MS measured from the
-// successful presentation. Leaving the page ends it at once, and it does not
-// replay while the page stays the shown one (new snapshots, notices).
-constexpr uint32_t SITES_INTRO_MS = 5000;
-class SitesIntroSplash {
+// Give sites and intro pages a full interval after the panel refresh.
+class SitesPageTimer {
  public:
-  // kind is the page about to be rendered; overlay = a notice currently
-  // replaces the ordinary page content, so the intro must not cover it.
-  bool update(DisplayPageKind kind, bool overlay, uint32_t now);
-  bool onPanel() const { return onPanel_; }
-  void presented(bool intro, uint32_t now);
+  void update(Snapshot& snapshot, uint32_t now);
+  void presented(const Snapshot& snapshot, uint32_t now);
  private:
-  bool active_ = false, onPanel_ = false, entered_ = false;
-  uint32_t presentedAt_ = 0;
+  uint32_t offset_ = 0, started_ = 0, heldElapsed_ = 0;
+  int sitePage_ = -1;
+  DisplayPageKind pageKind_ = DisplayPageKind::Empty;
+  bool pending_ = false, inSites_ = false;
 };
 
 struct ReceptionHeader {
@@ -230,6 +226,7 @@ struct ReceptionHeader {
 };
 
 ReceptionHeader receptionHeader(const Snapshot& snapshot);
+bool receptionImageActive(const Snapshot& snapshot);
 
 struct Point {
   int x, y;

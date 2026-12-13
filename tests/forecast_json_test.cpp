@@ -17,9 +17,16 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (argc == 2 && !strcmp(argv[1], "--url")) {
-    char url[flat::FORECAST_URL_CAPACITY], shortUrl[32];
+    char url[flat::FORECAST_URL_CAPACITY], shortUrl[32], elevated[flat::FORECAST_URL_CAPACITY];
     assert(flat::forecastUrl(-33.123456, 151.234567, url, sizeof(url)));
     assert(strstr(url, "latitude=-33.123456&longitude=151.234567"));
+    assert(flat::forecastUrl(47.5, 11, elevated, sizeof(elevated), 1340));
+    assert(strstr(elevated, "longitude=11.000000&elevation=1340&hourly="));
+    assert(flat::forecastUrl(47.5, 11, elevated, sizeof(elevated), 1340, true));
+    assert(strstr(elevated, "surface_pressure,wind_speed_1000hPa"));
+    assert(strstr(elevated, "wind_direction_950hPa,geopotential_height_950hPa"));
+    assert(strstr(elevated, "wind_speed_250hPa"));
+    assert(!flat::forecastUrl(47.5, 11, elevated, sizeof(elevated), 9001));
     assert(!flat::forecastUrl(91, 0, url, sizeof(url)));
     assert(!flat::forecastUrl(0, 0, shortUrl, sizeof(shortUrl)));
     assert(!strstr(url, "sensible_heat_flux") && !strstr(url, "visibility") &&
@@ -30,16 +37,80 @@ int main(int argc, char** argv) {
   std::ifstream input(argv[1]);
   std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
   flat::Forecast result;
+  flat::SiteForecastTimeline timeline;
   char error[128] = {};
   const std::string mode = argv[2];
   const int64_t now = mode == "live" ? time(nullptr) : 1700000000;
-  const bool ok = flat::parseForecast(&json[0], json.size(), now, result, error, sizeof(error));
+  const bool site = mode.compare(0, 5, "site_") == 0;
+  const int elevation = mode == "site_unknown" ? INT16_MIN : mode == "site_example" ? 521 :
+      mode == "site_profile_high" ? 2500 : mode == "site_profile_ground500" ? 500 :
+      mode == "site_profile_ground550" ? 550 : 700;
+  const bool ok = flat::parseForecast(&json[0], json.size(), now, result, error, sizeof(error),
+                                      elevation, site, &timeline);
   if (!ok) std::fprintf(stderr, "%s\n", error);
-  if (mode == "invalid") {
+  if (mode == "invalid" || mode == "site_invalid") {
     assert(!ok && error[0] && !result.available);
     return 0;
   }
   assert(ok && result.available && result.days[0].date[0]);
+  if (mode == "daytime") {
+    const auto& day = result.days[0];
+    assert(day.expectedHours == 12 && day.d2Hours == 12);
+    assert(day.low == -2 && day.high == 9 && day.rain == 14);
+    assert(day.wind == 17 && day.gust == 27 && day.code == 2);
+    for (const auto& shown : result.days) assert(shown.expectedHours == 12);
+    assert(day.winds[0].direction == 135);
+    return 0;
+  }
+  if (site) {
+    if (mode.compare(0, 12, "site_profile") == 0) {
+      assert(timeline.available && !strcmp(timeline.days[0].date, result.days[0].date));
+      assert(!timeline.days[0].hours[3].wind.valid);
+      assert(timeline.days[0].hours[0].wind.valid);
+      assert(timeline.days[0].hours[0].wind.speed == 10);  // actual 10 m wind, not height interpolation
+      assert(timeline.days[0].hours[0].source == flat::ForecastSource::IconD2);
+      assert(timeline.days[1].hours[3].source == flat::ForecastSource::IconEU);
+      const auto& day = timeline.days[0];
+      assert(!day.hours[0].profile[0].valid);  // 500 m is below the launch site
+      if (mode == "site_profile_high") {
+        for (const auto& hour : day.hours)
+          for (const auto& level : hour.profile) assert(!level.valid);
+      } else {
+        assert(day.hours[0].profile[1].valid && day.hours[0].profile[1].speed == 20);
+        assert(day.hours[0].profile[2].valid && day.hours[0].profile[2].speed == 30);
+        assert(day.hours[0].profile[3].valid == (mode != "site_profile_missing"));
+        if (day.hours[0].profile[3].valid) {
+          assert(day.hours[0].profile[3].speed == 40);  // 2000 m ASL, not site + 2000
+          assert(day.hours[0].profileSource[3] == (mode == "site_profile_eu" ?
+              flat::ForecastSource::IconEU : flat::ForecastSource::IconD2));
+        }
+      }
+      return 0;
+    }
+    const auto& wind = result.days[0].winds[0];
+    if (mode == "site_missing" || mode == "site_unknown") {
+      assert(!wind.valid);
+    } else {
+      assert(wind.valid);
+      if (mode == "site_daily_max") {
+        assert(wind.speed == 30 && wind.gust == 40);
+        assert(result.days[0].winds[1].speed < 20 && result.days[0].winds[1].gust == 20);
+        assert(result.days[0].winds[2].speed == 30 && result.days[0].winds[2].gust == 30);
+        assert(result.days[1].winds[0].gust == 20);
+      } else if (mode == "site_example") {
+        assert(std::fabs(wind.speed - 21.8f) < 0.01f);
+        assert(wind.direction == 237 && std::fabs(wind.gust - 24.1f) < 0.01f);
+      } else if (mode == "site_nearest" || mode == "site_eu") {
+        assert(wind.speed == 10 && wind.direction == 10 && wind.gust == 20);
+        if (mode == "site_eu") assert(result.days[0].euHours > 0);
+      } else {
+        assert(wind.gust == 20);
+        assert(std::fabs(wind.speed - 9.848f) < 0.01f);
+        assert(wind.direction < 0.01f || wind.direction > 359.99f);
+      }
+    }
+    return 0;
+  }
   if (mode == "live") {
     assert(result.days[0].d2Hours + result.days[1].d2Hours > 0);
     assert(result.days[2].euHours > 0);
@@ -69,8 +140,9 @@ int main(int argc, char** argv) {
     return 0;
   }
   assert(!std::string(result.days[2].date).compare("2023-11-16"));
-  assert(result.days[2].d2Hours == 0 && result.days[2].euHours == 24);
-  assert(result.days[2].rain == 48 && result.days[2].low == 22);
+  assert(!timeline.available);  // station forecasts never masquerade as site timelines
+  assert(result.days[2].d2Hours == 0 && result.days[2].euHours == 12);
+  assert(result.days[2].rain == 24 && result.days[2].low == 22);
   for (const auto& wind : result.days[2].winds)
     assert(wind.valid && wind.direction == 270 && wind.speed == 10 && wind.gust == 20);
   if (mode == "periods") {
@@ -100,21 +172,21 @@ int main(int argc, char** argv) {
     assert(!result.days[0].winds[0].valid);
     assert(result.days[0].winds[1].valid && result.days[0].winds[2].valid);
   } else {
-    assert(result.days[0].winds[0].valid && result.days[0].winds[0].direction == 120);
+    assert(result.days[0].winds[0].valid && result.days[0].winds[0].direction == 135);
     assert(result.days[0].winds[2].valid && result.days[0].winds[2].direction == 270);
   }
   if (mode == "mixed" || mode == "wind") {
-    assert(result.days[0].d2Hours == 23 && result.days[0].euHours == 1);
-    assert(result.days[0].rain == 25);
+    assert(result.days[0].d2Hours == 11 && result.days[0].euHours == 1);
+    assert(result.days[0].rain == 13);
     if (mode == "mixed") assert(result.days[0].code == 95);
     assert(std::string(flat::forecastModel(result.days[0])) == "ICON-D2 + ICON-EU");
   } else if (mode == "partial" || mode == "missing_period") {
-    assert(result.days[0].d2Hours == 23 && result.days[0].euHours == 0);
-    assert(result.days[0].expectedHours == 24 && result.days[0].rain == 23);
+    assert(result.days[0].d2Hours == 11 && result.days[0].euHours == 0);
+    assert(result.days[0].expectedHours == 12 && result.days[0].rain == 11);
     assert(result.days[0].low == 5);
   } else {
-    assert(result.days[0].d2Hours == 24 && !result.days[0].euHours);
-    assert(result.days[1].d2Hours == 24 && result.days[0].rain == 24);
+    assert(result.days[0].d2Hours == 12 && !result.days[0].euHours);
+    assert(result.days[1].d2Hours == 12 && result.days[0].rain == 12);
     assert(result.days[0].low == 5 && result.days[1].high == 6);
   }
   flat::rollForecast(result, now+86400);

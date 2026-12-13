@@ -1,7 +1,9 @@
 import hashlib
 import importlib.util
 import os
+import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -142,6 +144,98 @@ class SitesTest(unittest.TestCase):
         self.assertIn('"Aasrücken SP"', text)
         self.assertIn("Weingartshälden", text)
         self.assertNotIn("Ã¼", text)  # the double-encoding artefact
+
+    def test_converter_uses_only_valid_site_id_elevation_overrides(self):
+        converter = load_converter()
+        line = next(line for line in (DISPLAY / "sites_db.inc").read_text().splitlines()
+                    if re.match(r"\s*\{0x[0-9A-F]{8}u,", line))
+        identity = int(re.search(r"0x([0-9A-F]{8})u", line).group(1), 16)
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            elevation_source = directory / "elevations.csv"
+            elevation_source.write_text(
+                f"id,elevation_m\n0x{identity:08X},1340\n", encoding="utf-8")
+            output = directory / "sites.inc"
+            counts = converter.convert(output=output, elevations=elevation_source)
+            site_line = next(line for line in output.read_text().splitlines()
+                             if f"0x{identity:08X}u" in line)
+            self.assertIn(", 1340},", site_line)
+            self.assertEqual(counts["elevated"], 1)
+
+            elevation_source.write_text("id,elevation_m\n0xDEADBEEF,1340\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                converter.convert(output=output, elevations=elevation_source)
+
+    def test_dhv_elevations_match_coordinates_and_resolve_conflicting_names(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "import_dhv_elevations", ROOT / "tools/import_dhv_elevations.py")
+            importer = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(importer)
+        finally:
+            sys.path.pop(0)
+
+        def placemark(name, lat, lon, height, kind="startplatz"):
+            return (f"<Placemark><name>{name}</name><description>"
+                    f"{'Höhe NN ' + str(height) + 'm' if height is not None else ''}"
+                    f"</description><styleUrl>#dhv_{kind}</styleUrl><Point>"
+                    f"<coordinates>{lon},{lat}</coordinates></Point></Placemark>")
+
+        text = (placemark("Launch", "49.000000", "9.000000", 288)
+                + placemark("Landing", "49.000000", "9.000000", 249, "landeplatz")
+                + placemark("No height", "50.000000", "9.000000", None))
+        database = ('{0x00000001u, 49000000, 9000000, 0x0001u, 1, "Launch"},\n'
+                    '{0x00000002u, 49000000, 9000000, 0x0001u, 1, "Unknown"},\n'
+                    '{0x00000003u, 50000000, 9000000, 0x0001u, 0, "No height"},\n'
+                    '{0x00000004u, 51000000, 9000000, 0x0001u, 1, "No point"},')
+        elevations, unresolved = importer.match_sites(
+            database, importer.parse_placemarks(text))
+        self.assertEqual(elevations, {1: 288})
+        self.assertEqual(unresolved, ["Unknown", "No height", "No point"])
+        with self.assertRaises(ValueError):
+            importer.parse_placemarks("not a KML export")
+
+    def test_elevation_fetcher_batches_points_and_writes_csv(self):
+        spec = importlib.util.spec_from_file_location(
+            "fetch_site_elevations", ROOT / "tools/fetch_site_elevations.py")
+        fetcher = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fetcher)
+
+        class Response:
+            def __init__(self, values):
+                self.values = values
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def read(self):
+                import json
+                return json.dumps({"elevation": self.values}).encode()
+
+        calls = []
+
+        def opener(url, timeout):
+            from urllib.parse import parse_qs, urlparse
+            query = parse_qs(urlparse(url).query)
+            values = [500 + i for i, _ in enumerate(query["latitude"][0].split(","))]
+            calls.append((timeout, len(values)))
+            return Response(values)
+
+        fetcher.BATCH_SIZE = 2
+        sites = [(1, 48000000, 11000000), (2, 49000000, 12000000),
+                 (3, 50000000, 13000000)]
+        result = fetcher.fetch_all(sites, opener)
+        self.assertEqual(result, {1: 500, 2: 501, 3: 500})
+        self.assertEqual(calls, [(30, 2), (30, 1)])
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "elevations.csv"
+            fetcher.write_csv(result, output)
+            self.assertEqual(output.read_text(), "id,elevation_m\n0x00000001,500\n"
+                                                  "0x00000002,501\n0x00000003,500\n")
 
     def test_model_sectors_matching_and_fingerprint(self):
         with tempfile.TemporaryDirectory() as directory:

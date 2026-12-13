@@ -196,6 +196,9 @@ void testCompute() {
   sitesCompute(view, s, true, LAT, LON, f);
   assert(view.enabled && view.stationValid && view.limitsConfigured);
   assert(view.watched == 5);
+  assert(view.roseCount == 3);
+  assert(!strcmp(view.rose[0].name, "Alpha"));
+  assert(view.rose[2].favorite && !strcmp(view.rose[2].name, "Charlie"));
   assert(view.unknownDirection == 1);  // Delta has no source directions
   assert(strcmp(view.days[0].date, "2024-05-01") == 0);
 
@@ -212,6 +215,29 @@ void testCompute() {
   assert(strcmp(d0.rows[3].name, "Charlie") == 0 && d0.rows[3].favorite);
   assert(fabsf(d0.rows[0].km - 5.56f) < 0.02f);
   assert(d0.rows[0].kind == SITE_SLOPE && d0.rows[2].kind == SITE_TOWING);
+
+  // Filter proposals, including distant favorites, on every forecast day.
+  f.days[1].winds[0] = wind(0, 20, 25);
+  s.favorites[1] = 2;
+  s.favoriteCount = 2;
+  s.hiddenKinds = SITE_HIDE_TOWING;
+  sitesCompute(view, s, true, LAT, LON, f);
+  assert(view.watched == 5 && view.days[0].matched == 3 && view.days[1].matched == 2);
+  for (int day = 0; day < 2; ++day)
+    for (int i = 0; i < view.days[day].rowCount; ++i)
+      assert(view.days[day].rows[i].kind == SITE_SLOPE);
+  s.hiddenKinds = SITE_HIDE_SLOPE;
+  sitesCompute(view, s, true, LAT, LON, f);
+  assert(view.roseCount == 3);
+  assert(view.days[0].matched == 1 && view.days[1].matched == 1);
+  assert(view.days[0].rows[0].kind == SITE_TOWING && view.days[0].rows[0].favorite);
+  s.hiddenKinds = SITE_HIDE_SLOPE | SITE_HIDE_TOWING;
+  sitesCompute(view, s, true, LAT, LON, f);
+  assert(view.watched == 5 && view.days[0].matched == 0 && view.days[1].matched == 0);
+  s.hiddenKinds = 0;
+  s.favoriteCount = 1;
+  f.days[1].winds[0] = wind(0, 70, 80);
+  sitesCompute(view, s, true, LAT, LON, f);
 
   // Day 1: every hour above the limit - nothing recommended.
   assert(view.days[1].slots[0].state == SlotState::WindHigh);
@@ -270,6 +296,38 @@ void testCompute() {
   assert(strcmp(view.days[0].rows[0].name, "R1") == 0);  // nearest of the batch
 }
 
+void testRosePages() {
+  SitesView view;
+  view.stationValid = true;
+  assert(sitesRosePageCount(view) == 1);
+  view.roseCount = 5;
+  view.rose[0].directions = 0x0001;
+  view.rose[1].directions = 0x8000;
+  view.rose[2].directions = 0x0004;
+  view.rose[3].directions = 0;
+  view.rose[4].directions = 0x0001;
+  assert(sitesRosePageCount(view) == 1);
+  assert(sitesRoseMidpoint(0) == -1);
+  assert(sitesRoseMidpoint(0xC001) == 30);  // NW, NNW, N -> NNW
+  assert(sitesRoseMidpoint(0x0003) == 1);   // N-NNO -> half-sector midpoint
+  assert(sitesRoseMidpoint(0xFFFF) == 0);
+  SitesRoseLabels labels;
+  sitesRoseLabels(view, labels);
+  assert(labels.counts[0] + labels.counts[1] == 5 && labels.omitted == 0);
+  view.roseCount = SITES_MAX_ACTIVE;
+  for (int i = 0; i < SITES_MAX_ACTIVE; ++i) view.rose[i].directions = 0x0001;
+  sitesRoseLabels(view, labels);
+  assert(sitesRosePageCount(view) == 1);
+  assert(labels.counts[0] == 18 && labels.counts[1] == 18 && labels.omitted == 108);
+  bool seen[36] = {};
+  for (int side = 0; side < 2; ++side)
+    for (int i = 0; i < labels.counts[side]; ++i) {
+      const int index = labels.indices[side][i];
+      assert(index >= 0 && index < 36 && !seen[index]);
+      seen[index] = true;
+    }
+}
+
 void testFingerprint() {
   Forecast f = baseForecast();
   f.days[0].winds[0] = wind(0, 20, 25);
@@ -307,6 +365,284 @@ void testFingerprint() {
   assert(sitesForecastFingerprint(changed) != base);
 }
 
+void testPages() {
+  SitesView view;
+  view.enabled = true;
+  view.stationValid = true;
+  view.limitsConfigured = true;
+  view.forecastAvailable = true;
+  view.watched = 3;
+  for (SitesDay& day : view.days)
+    for (SitesSlot& slot : day.slots) { slot.valid = true; slot.state = SlotState::Eligible; }
+
+  assert(sitesPageCount(view) == 1);
+  assert(sitesMaxBandRows(view) == 0);
+
+  // Fullest band (any day, any slot) decides the row density.
+  view.days[1].rowCount = 6;
+  for (int i = 0; i < 6; ++i) view.days[1].rows[i].slots = i < 5 ? 0x4 : 0x1;
+  view.days[0].rowCount = 2;
+  view.days[0].rows[0].slots = 0x7;
+  view.days[0].rows[1].slots = 0x3;
+  assert(sitesMaxBandRows(view) == 5);  // tomorrow's ABEND band
+  assert(sitesPageCount(view) == 3);
+  int day, part;
+  for (int page = 0; page < 3; ++page) {
+    sitesPagePosition(view, page, day, part);
+    assert(day == page && part == 0);
+  }
+  view.days[1].rowCount = 13;
+  for (int i = 0; i < 13; ++i) view.days[1].rows[i].slots = 0x4;
+  assert(sitesPageCount(view) == 4);
+  sitesPagePosition(view, 2, day, part);
+  assert(day == 1 && part == 1);
+  sitesPagePosition(view, 3, day, part);
+  assert(day == 2 && part == 0);
+
+  // Today has a match: launch photo, never the sitting pilot.
+  view.days[0].matched = 1;
+  assert(!sitesTodayAssessedNoMatch(view));
+
+  // Match only tomorrow with fully assessed valid data today: a bad day today.
+  view.days[0].matched = 0;
+  view.days[0].rowCount = 0;
+  view.days[1].matched = 6;
+  for (SitesSlot& slot : view.days[0].slots) slot.state = SlotState::WindHigh;
+  assert(sitesTodayAssessedNoMatch(view));
+  view.days[0].slots[2].state = SlotState::GustHigh;
+  assert(sitesTodayAssessedNoMatch(view));
+
+  // An empty displayed day uses the sitting image even if data is missing.
+  view.days[0].slots[1].state = SlotState::Missing;
+  assert(sitesTodayAssessedNoMatch(view));
+  view.days[0].slots[1].state = SlotState::GustMissing;
+  assert(sitesTodayAssessedNoMatch(view));
+  view.days[0].slots[1].state = SlotState::NoLimits;
+  assert(sitesTodayAssessedNoMatch(view));
+  view.days[0].slots[1].state = SlotState::WindLow;
+  assert(sitesTodayAssessedNoMatch(view));
+
+  // The image represents displayed matches, not a weather verdict.
+  view.forecastStale = true;
+  assert(sitesTodayAssessedNoMatch(view));
+  view.forecastStale = false;
+  view.forecastAvailable = false;
+  assert(sitesTodayAssessedNoMatch(view));
+  view.forecastAvailable = true;
+  view.limitsConfigured = false;
+  assert(sitesTodayAssessedNoMatch(view));
+  view.limitsConfigured = true;
+  view.watched = 0;
+  assert(sitesTodayAssessedNoMatch(view));
+  view.watched = 3;
+  view.stationValid = false;
+  assert(sitesTodayAssessedNoMatch(view));
+  view.stationValid = true;
+  view.enabled = false;
+  assert(sitesTodayAssessedNoMatch(view));
+  view.enabled = true;
+  assert(sitesTodayAssessedNoMatch(view));
+}
+
+void testLocalForecasts() {
+  SitesSelection selection = limits_10_30_40();
+  selection.checked[0] = 1;
+  selection.checked[1] = 9;
+  selection.checkedCount = 2;
+  Forecast station = baseForecast();
+  station.days[0].winds[0] = wind(0, 20, 25);
+  SiteForecast local[2];
+  local[0].id = 1;
+  local[0].latE6 = kSiteDb[0].latE6;
+  local[0].lonE6 = kSiteDb[0].lonE6;
+  local[0].forecast = baseForecast();
+  local[0].forecast.days[0].winds[0] = wind(0, 15, 25);
+  local[1].id = 9;
+  local[1].latE6 = kSiteDb[4].latE6;
+  local[1].lonE6 = kSiteDb[4].lonE6;
+  local[1].forecast = baseForecast();
+  local[1].forecast.days[0].winds[0] = wind(180, 18, 30);
+  for (int i = 0; i < 2; ++i) {
+    local[i].timeline.available = true;
+    // The forecast cache may have rolled its dates since the timeline was fetched.
+    strcpy(local[i].timeline.days[2].date, local[i].forecast.days[0].date);
+    local[i].timeline.days[2].hours[0].wind.valid = true;
+    local[i].timeline.days[2].hours[0].wind.speed = 12+i;
+  }
+  SitesView view;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 2);
+  assert(view.days[0].rows[0].winds[0].speed == 15);
+  assert(view.days[0].rows[1].winds[0].direction == 180);
+  assert(view.forecastFallback == 0 && !view.days[0].rows[0].stationFallback);
+  assert(sitesOverviewPageCount(view) == 1 && sitesPageCount(view) == 3);
+  int hourlyDay, hourlyRow;
+  assert(!sitesHourlyPagePosition(view, 0, hourlyDay, hourlyRow));
+  assert(sitesHourlyPagePosition(view, 1, hourlyDay, hourlyRow) && hourlyDay == 0 && hourlyRow == 0);
+  assert(sitesHourlyPagePosition(view, 2, hourlyDay, hourlyRow) && hourlyDay == 0 && hourlyRow == 1);
+  assert(!sitesHourlyPagePosition(view, 3, hourlyDay, hourlyRow));
+  view.days[1].rowCount = 1;
+  strcpy(view.days[1].hourly[0].forecast.date, "2023-11-15");
+  assert(sitesPageCount(view) == 3);
+  assert(!sitesHourlyPagePosition(view, 3, hourlyDay, hourlyRow));
+  assert(view.days[0].hourly[0].forecast.hours[0].wind.speed == 12);
+  assert(view.days[0].hourly[1].forecast.hours[0].wind.speed == 13);
+  assert(view.days[0].hourly[0].latE6 == local[0].latE6);
+  local[0].forecast.available = false;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 2 && view.forecastMissing == 2 && view.forecastFallback == 1);
+  assert(view.days[0].rows[0].stationFallback && view.days[0].rows[0].winds[0].speed == 20);
+  assert(!view.days[0].rows[1].stationFallback && view.days[0].rows[1].winds[0].speed == 18);
+  assert(sitesPageCount(view) == 2);  // station substitute is never a site hourly forecast
+  assert(!view.days[0].hourly[0].forecast.date[0]);
+  station.stale = true;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 1 && view.forecastFallback == 0);
+  station.stale = false;
+  station.fetchedAt = 1700000020;  // never use a future timestamp
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 1 && view.forecastFallback == 0);
+  station.fetchedAt = 1700000000;
+  local[0].forecast.available = true;
+  local[1].forecast.days[0].winds[0].gust = 60;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 1);
+  local[0].latE6++;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 1 && view.forecastMissing >= 1);
+  assert(view.days[0].rows[0].stationFallback);
+  local[0].latE6--;
+  // Past three hours the local forecasts stay in use and are only marked;
+  // the gust limit still excludes the second site.
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700010801);
+  assert(view.days[0].matched == 1 && view.forecastOld == 2 && view.forecastFallback == 0);
+  assert(view.days[0].rows[0].localOld && !view.days[0].rows[0].stationFallback);
+  selection.hiddenKinds = SITE_HIDE_SLOPE | SITE_HIDE_TOWING;
+  selection.checked[2] = 2;  // towing stays watched, never enters the rose
+  selection.checkedCount = 3;
+  selection.favorites[0] = 3;  // distant Hangstart, beyond the fixed radius
+  selection.favoriteCount = 1;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.days[0].matched == 0 && view.watched == 4 && view.roseCount == 3);
+  assert(view.rose[2].favorite && view.rose[2].km > view.radiusKm);
+  sitesComputeLocal(view, selection, true, LAT, LON, station, nullptr, 0, 1700000010);
+  assert(view.forecastAvailable && view.forecastFallback == 4 && view.roseCount == 3);
+}
+
+// The last successfully loaded forecast of a site is kept and shown with a
+// mark once it is older than three hours; it is never replaced by the
+// station forecast and the usual wind and direction filters keep applying.
+void testOldLocalForecasts() {
+  SitesSelection selection = limits_10_30_40();
+  selection.checked[0] = 1;  // launches N
+  selection.checked[1] = 9;  // launches S
+  selection.checkedCount = 2;
+  // Complete data for all nine hours; calm wind recommends nothing by itself.
+  const auto complete = []() {
+    Forecast f = baseForecast();
+    for (auto& day : f.days)
+      for (auto& slot : day.winds) slot = wind(90, 2, 3);
+    return f;
+  };
+  Forecast station = complete();
+  station.days[0].winds[0] = wind(0, 20, 25);
+  SiteForecast local[2];
+  local[0].id = 1;
+  local[0].latE6 = kSiteDb[0].latE6;
+  local[0].lonE6 = kSiteDb[0].lonE6;
+  local[0].forecast = complete();
+  local[0].forecast.days[0].winds[0] = wind(0, 15, 25);
+  local[1].id = 9;
+  local[1].latE6 = kSiteDb[4].latE6;
+  local[1].lonE6 = kSiteDb[4].lonE6;
+  local[1].forecast = complete();
+  local[1].forecast.days[0].winds[0] = wind(180, 18, 30);
+  const int64_t fetched = 1700000000;
+  SitesView view;
+
+  // Exactly three hours old is still current; one second more is marked.
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2,
+                    fetched + FORECAST_VALID_SECONDS);
+  assert(view.days[0].matched == 2 && view.forecastOld == 0 && view.forecastMissing == 0);
+  assert(!view.days[0].rows[0].localOld && !view.days[0].rows[1].localOld);
+  station.fetchedAt = fetched + FORECAST_VALID_SECONDS;  // a fresh station forecast exists
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2,
+                    fetched + FORECAST_VALID_SECONDS + 1);
+  assert(view.days[0].matched == 2 && view.forecastOld == 2);
+  assert(view.forecastMissing == 0 && view.forecastFallback == 0);
+  for (int i = 0; i < 2; ++i) {
+    assert(view.days[0].rows[i].localOld && !view.days[0].rows[i].stationFallback);
+    assert(view.days[0].rows[i].slots == 1);
+  }
+  // Still the local values, not the station's 20 km/h from the north.
+  assert(view.days[0].rows[0].winds[0].speed == 15);
+  assert(view.days[0].rows[1].winds[0].speed == 18 &&
+         view.days[0].rows[1].winds[0].direction == 180);
+  assert(view.forecastAvailable && view.forecastFetchedAt == fetched);
+  assert(!sitesTodayAssessedNoMatch(view));
+
+  // The mark is a hint, not a filter - but the filters themselves stay.
+  local[0].forecast.days[0].winds[0] = wind(180, 15, 25);  // wrong direction
+  local[1].forecast.days[0].winds[0] = wind(180, 18, 60);  // gust above the limit
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, fetched + 20000);
+  assert(view.days[0].matched == 0 && view.forecastOld == 2 && view.forecastFallback == 0);
+  local[0].forecast.days[0].winds[0] = wind(0, 15, 25);
+  local[1].forecast.days[0].winds[0] = wind(180, 18, 30);
+
+  // One site refreshed successfully: only the other one keeps its mark.
+  local[1].forecast.fetchedAt = fetched + 19990;
+  local[1].forecast.days[0].winds[0] = wind(180, 22, 30);
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, fetched + 20000);
+  assert(view.days[0].matched == 2 && view.forecastOld == 1);
+  assert(view.days[0].rows[0].localOld && view.days[0].rows[0].winds[0].speed == 15);
+  assert(!view.days[0].rows[1].localOld && view.days[0].rows[1].winds[0].speed == 22);
+  // ... and later the first one as well: no mark is left.
+  local[0].forecast.fetchedAt = fetched + 20000;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, fetched + 20000);
+  assert(view.forecastOld == 0 && !view.days[0].rows[0].localOld);
+
+  // A fetch time in the future (clock set back) is not trusted as current.
+  local[0].forecast.fetchedAt = fetched + 30000;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, fetched + 20000);
+  assert(view.days[0].matched == 2 && view.days[0].rows[0].localOld && view.forecastOld == 1);
+  local[0].forecast.fetchedAt = fetched;
+
+  // Station substitute only without any usable local forecast: never loaded,
+  // or so old that it covers none of the displayed days any more.
+  station.fetchedAt = fetched + 20000;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local + 1, 1, fetched + 20000);
+  assert(view.days[0].matched == 2 && view.forecastFallback == 1 && view.forecastMissing == 1);
+  assert(view.days[0].rows[0].stationFallback && !view.days[0].rows[0].localOld);
+  assert(view.days[0].rows[0].winds[0].speed == 20);
+  for (auto& day : local[0].forecast.days) strcpy(day.date, "2024-04-01");
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, fetched + 20000);
+  assert(view.forecastFallback == 1 && view.forecastOld == 0);
+  assert(view.days[0].rows[0].stationFallback && !view.days[0].rows[0].localOld);
+  // Without a fresh station forecast such a site is counted as missing data.
+  station.fetchedAt = fetched;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, fetched + 20000);
+  assert(view.days[0].matched == 1 && view.forecastFallback == 0 && view.forecastMissing == 1);
+  assert(!view.days[0].rows[0].stationFallback && !view.days[0].rows[0].localOld);
+
+  // An old local forecast that still covers part of the displayed days is
+  // used for those days and never mixed with the station forecast.
+  station.fetchedAt = fetched + 90000;
+  strcpy(station.days[0].date, "2024-05-02");
+  strcpy(station.days[1].date, "2024-05-03");
+  strcpy(station.days[2].date, "2024-05-04");
+  station.days[0].winds[0] = wind(0, 20, 25);
+  station.days[2].winds[0] = wind(0, 20, 25);
+  local[0].forecast = complete();
+  local[0].forecast.days[1].winds[0] = wind(0, 12, 20);  // 2024-05-02, now "today"
+  selection.checkedCount = 1;  // only this site
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 1, fetched + 90000);
+  assert(view.days[0].matched == 1 && view.days[0].rows[0].localOld);
+  assert(view.days[0].rows[0].winds[0].speed == 12);
+  assert(view.days[2].matched == 0);       // no station values for the uncovered day
+  assert(view.forecastOld == 1 && view.forecastFallback == 0);
+  assert(view.forecastMissing == 1);       // counted once as incomplete
+}
+
 }  // namespace
 
 int main() {
@@ -317,7 +653,11 @@ int main() {
   testSlotState();
   testActive();
   testCompute();
+  testRosePages();
   testFingerprint();
+  testPages();
+  testLocalForecasts();
+  testOldLocalForecasts();
   printf("sites model tests passed\n");
   return 0;
 }

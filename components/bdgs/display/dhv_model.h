@@ -9,6 +9,8 @@
 namespace flat {
 
 constexpr int DHV_CLUBS = 2;
+constexpr int DHV_GENERAL = DHV_CLUBS;
+constexpr int DHV_LISTS = DHV_CLUBS + 1;
 constexpr int DHV_PAGE_FLIGHTS = 6;
 // At most twelve flights of a club's newest flying day are shown: two pages.
 constexpr int DHV_DAY_FLIGHTS = 12;
@@ -72,14 +74,15 @@ struct DhvClubView {
 
 // Travels in the display snapshot: page counts only.
 struct DhvView {
-  uint8_t pages[DHV_CLUBS] = {};
-  DhvClubView clubs[DHV_CLUBS];
+  uint8_t pages[DHV_LISTS] = {};
+  DhvClubView clubs[DHV_LISTS];
 };
 
 // A whole number as the widget's club attribute takes it; empty = no club.
 // A club is never looked up or guessed from a name.
 bool dhvClubId(const char* text, char* output, size_t capacity);
 bool dhvUrl(const char* id, int start, char* output, size_t capacity);
+bool dhvGeneralUrl(int start, char* output, size_t capacity);
 // What follows an answer: the offset of the next request, or one of these.
 constexpr int DHV_DONE = -1;      // the list is complete for display
 constexpr int DHV_UNSORTED = -2;  // more than twelve flights, but not ordered by points
@@ -106,7 +109,7 @@ inline int dhvPageCount(const DhvView& view) {
 // Resolves a page of the DHV section; false when there is no such page.
 inline bool dhvLocate(const DhvView& view, int index, int& club, int& page) {
   if (index < 0) return false;
-  for (club = 0; club < DHV_CLUBS; ++club) {
+  for (club = 0; club < DHV_LISTS; ++club) {
     if (index < view.pages[club]) { page = index; return true; }
     index -= view.pages[club];
   }

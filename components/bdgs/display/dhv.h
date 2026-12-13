@@ -7,6 +7,7 @@
 // HTTPS runs in the net task, flight lists live in PSRAM only.
 void dhvBegin(bool resetSettings);
 void dhvTick();
+void dhvGeneralTick();
 // Page counts for the next display snapshot.
 void dhvRead(flat::DhvView& view);
 // Flight lists for rendering; they stay valid until dhvUnlock().

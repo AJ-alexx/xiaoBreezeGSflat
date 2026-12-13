@@ -6,8 +6,10 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include <map>
+#include <set>
 #include <string>
 
 #include "esp_heap_caps.h"
@@ -67,10 +69,29 @@ bool save(JsonDocument& request, char* error, size_t size) {
 }
 
 void checkDefaultsAndValidation() {
+  // The old layout stored an 8-bit radius followed by a zero reserved byte.
+  flat::SitesSelection legacy;
+  legacy.version = 1;
+  legacy.checkedCount = 1;
+  legacy.checked[0] = flat::kSiteDb[0].id;
+  for (const int radius : {100, 300}) {
+    legacy.radiusKm = radius;
+    nvsStore["config"] = std::string(reinterpret_cast<const char*>(&legacy),
+                                   offsetof(flat::SitesSelection, hiddenKinds));
+    assert(static_cast<unsigned char>(nvsStore["config"][6]) == (radius & 255));
+    assert(static_cast<unsigned char>(nvsStore["config"][7]) == (radius >> 8));
+    sitesBegin(false);
+    JsonDocument migrated;
+    sitesReadSettings(migrated);
+    assert(migrated["sitesRadius"] == radius && migrated["sitesChecked"].size() == 1);
+    assert(migrated["sitesChecked"][0].as<uint32_t>() == legacy.checked[0]);
+    assert(migrated["sitesShowSlope"] == true && migrated["sitesShowTowing"] == true);
+  }
   sitesBegin(true);
   JsonDocument settings;
-  sitesReadSettings(settings, LAT, LON, true);
+  sitesReadSettings(settings);
   assert(settings["sitesEnabled"] == true);
+  assert(settings["sitesShowSlope"] == true && settings["sitesShowTowing"] == true);
   assert(settings["sitesRadius"] == 30);
   assert(settings["sitesLimitsConfigured"] == false);
   assert(settings["sitesChecked"].size() == 0);   // nothing watched initially
@@ -83,10 +104,21 @@ void checkDefaultsAndValidation() {
   assert(!save(request, error, sizeof(error)) && strstr(error, "Anzeige an/aus"));
   request["sitesEnabled"] = true;
   request["sitesRadius"] = 4;
-  assert(!save(request, error, sizeof(error)) && strstr(error, "5 bis 100"));
-  request["sitesRadius"] = 101;
-  assert(!save(request, error, sizeof(error)) && strstr(error, "5 bis 100"));
+  assert(!save(request, error, sizeof(error)) && strstr(error, "5 bis 300"));
+  request["sitesRadius"] = 301;
+  assert(!save(request, error, sizeof(error)) && strstr(error, "5 bis 300"));
+  request["sitesRadius"] = 300;
+  assert(save(request, error, sizeof(error)));
+  sitesBegin(false);
+  JsonDocument wideRadius;
+  sitesReadSettings(wideRadius);
+  assert(wideRadius["sitesRadius"] == 300);
   request["sitesRadius"] = 30;
+  request["sitesShowSlope"] = "ja";
+  assert(!save(request, error, sizeof(error)) && strstr(error, "Gelaendearten"));
+  request["sitesShowSlope"] = nullptr;
+  assert(!save(request, error, sizeof(error)) && strstr(error, "Gelaendearten"));
+  request.remove("sitesShowSlope");
   // Unknown IDs never create phantom sites - a hard error, not a skip.
   request["sitesChecked"].to<JsonArray>().add(unknownId());
   assert(!save(request, error, sizeof(error)) && strstr(error, "unbekannte Gelaende-ID"));
@@ -107,7 +139,7 @@ void checkDefaultsAndValidation() {
   assert(save(request, error, sizeof(error)));
 
   JsonDocument saved;
-  sitesReadSettings(saved, LAT, LON, true);
+  sitesReadSettings(saved);
   assert(saved["sitesLimitsConfigured"] == true);
   assert(saved["sitesMinWind"].as<float>() == 10);
   assert(saved["sitesMaxWind"].as<float>() == 40);
@@ -140,24 +172,26 @@ void checkSelectionPersistenceAndInfo() {
   assert(save(request, error, sizeof(error)));
 
   JsonDocument settings;
-  sitesReadSettings(settings, LAT, LON, true);
+  sitesReadSettings(settings);
   assert(settings["sitesChecked"].size() == 2);
   assert(settings["sitesFavorites"].size() == 1);
-  // Resolved info lists are nearest first with name, kind and distance.
-  const auto info = settings["sitesCheckedInfo"];
-  assert(info.size() == 2);
-  assert(info[0]["id"].as<uint32_t>() == (km(nearest) < km(second) ? nearId : secondId));
+  // Descriptions are paged separately, nearest first, including favorites.
+  JsonDocument selectedRequest, selectedResponse;
+  selectedRequest["generation"] = 42;
+  sitesSelected(selectedRequest.as<JsonVariantConst>(), selectedResponse, LAT, LON, true);
+  const auto info = selectedResponse["sitesList"];
+  assert(info.size() == 3 && selectedResponse["generation"] == 42);
+  assert(info[0]["id"].as<uint32_t>() == nearId);
   assert(!strcmp(info[0]["name"].as<const char*>(), flat::kSiteDb[nearest].name));
   assert(info[0]["checked"] == true && info[0]["favorite"] == false);
   assert(info[0]["km"].as<double>() <= info[1]["km"].as<double>());
-  const auto favorites = settings["sitesFavoritesInfo"];
-  assert(favorites.size() == 1 && favorites[0]["favorite"] == true);
-  assert(favorites[0]["km"].as<double>() > 100);
+  assert(info[2]["id"].as<uint32_t>() == farId && info[2]["favorite"] == true);
+  assert(info[2]["km"].as<double>() > 100);
 
   // Survives a restart (NVS), limits kept when a backup omits them.
   sitesBegin(false);
   JsonDocument reloaded;
-  sitesReadSettings(reloaded, LAT, LON, true);
+  sitesReadSettings(reloaded);
   assert(reloaded["sitesChecked"].size() == 2);
   assert(reloaded["sitesFavorites"].size() == 1);
   assert(reloaded["sitesLimitsConfigured"] == true);
@@ -171,9 +205,19 @@ void checkSelectionPersistenceAndInfo() {
   withoutLimits["sitesFavorites"].to<JsonArray>().add(farId);
   assert(save(withoutLimits, error, sizeof(error)));
   JsonDocument after;
-  sitesReadSettings(after, LAT, LON, true);
+  sitesReadSettings(after);
   assert(after["sitesLimitsConfigured"] == true);  // an older backup keeps them
   assert(after["sitesMinWind"].as<float>() == 10);
+  withoutLimits["sitesLimitsConfigured"] = false;
+  assert(save(withoutLimits, error, sizeof(error)));
+  sitesBegin(false);
+  JsonDocument cleared;
+  sitesReadSettings(cleared);
+  assert(cleared["sitesLimitsConfigured"] == false);
+  assert(cleared["sitesChecked"].size() == 2);
+  assert(cleared["sitesFavorites"].size() == 1);
+  withoutLimits["sitesLimitsConfigured"] = true;
+  assert(!save(withoutLimits, error, sizeof(error)));
 }
 
 void checkNearbyAndSearch() {
@@ -193,13 +237,45 @@ void checkNearbyAndSearch() {
   for (size_t i = 1; i < list.size(); ++i)  // ascending distance, nearest first
     assert(list[i - 1]["km"].as<double>() <= list[i]["km"].as<double>());
 
+  // A preview radius does not alter the stored selection.
+  JsonDocument preview, previewOut, unchanged;
+  preview["radius"] = 300;
+  preview["generation"] = 7;
+  sitesNearby(preview.as<JsonVariantConst>(), previewOut, LAT, LON, true);
+  assert(previewOut["sitesRadius"] == 300 && previewOut["generation"] == 7);
+  assert(previewOut["sitesTotal"].as<int>() > total);
+  int expectedWide = 0;
+  for (int i = 0; i < flat::kSiteDbCount; ++i) if (km(i) <= 300) ++expectedWide;
+  assert(previewOut["sitesTotal"] == expectedWide);
+  std::set<uint32_t> ids;
+  int offset = 0;
+  while (offset < expectedWide) {
+    preview["offset"] = offset;
+    previewOut.clear();
+    sitesNearby(preview.as<JsonVariantConst>(), previewOut, LAT, LON, true);
+    assert(previewOut["sitesOffset"] == offset && measureJson(previewOut) < 8192);
+    JsonArrayConst entries = previewOut["sitesList"].as<JsonArrayConst>();
+    assert(!entries.isNull() && entries.size() > 0 && entries.size() <= 20);
+    for (JsonVariantConst entry : entries) {
+      assert(ids.insert(entry["id"].as<uint32_t>()).second);
+      ++offset;
+    }
+  }
+  assert(ids.size() == size_t(expectedWide));
+  sitesReadSettings(unchanged);
+  assert(unchanged["sitesRadius"] == 30);
+  preview["radius"] = 301;
+  previewOut.clear();
+  sitesNearby(preview.as<JsonVariantConst>(), previewOut, LAT, LON, true);
+  assert(!previewOut["sitesError"].isNull());
+
   // Paging: the second page starts where the first ended.
-  if (total > 40) {
+  if (total > 20) {
     JsonDocument paged, pagedResponse;
-    paged["offset"] = 40;
+    paged["offset"] = 20;
     sitesNearby(paged.as<JsonVariantConst>(), pagedResponse, LAT, LON, true);
-    assert(pagedResponse["sitesOffset"] == 40);
-    assert(pagedResponse["sitesList"].size() == size_t(std::min(total - 40, 40)));
+    assert(pagedResponse["sitesOffset"] == 20);
+    assert(pagedResponse["sitesList"].size() == size_t(std::min(total - 20, 20)));
   }
 
   // Search: partial names, case- and umlaut-tolerant, never phantom results.
@@ -253,10 +329,21 @@ void checkViewAndInvalidation() {
   request["sitesMaxWind"] = 40;
   request["sitesMaxGust"] = 60;
   assert(save(request, error, sizeof(error)));
+  JsonDocument elevationEdit, elevationSaved;
+  elevationEdit["id"] = site.id;
+  elevationEdit["name"] = site.name;
+  elevationEdit["lat"] = site.latE6 / 1e6;
+  elevationEdit["lon"] = site.lonE6 / 1e6;
+  elevationEdit["kind"] = site.kind;
+  elevationEdit["dirs"] = site.directions;
+  elevationEdit["elevation"] = 1340;
+  assert(sitesSaveSite(elevationEdit.as<JsonVariantConst>(), elevationSaved,
+                       error, sizeof(error)));
+  sitesBegin(false);  // the saved selection must also drive the page after reboot
 
   flat::Forecast forecast;
   forecast.available = true;
-  forecast.fetchedAt = 1700000000;
+  forecast.fetchedAt = time(nullptr);
   strcpy(forecast.days[0].date, "2024-05-01");
   forecast.days[0].winds[0].valid = true;
   forecast.days[0].winds[0].direction = sector * 22.5f;
@@ -264,23 +351,65 @@ void checkViewAndInvalidation() {
   forecast.days[0].winds[0].gust = 30;
 
   flat::SitesView view;
+  SiteForecastRequest weatherRequest;
+  assert(sitesNextForecast(LAT, LON, true, 100, weatherRequest));
+  assert(weatherRequest.id == site.id);
+  assert(weatherRequest.elevationM == 1340);
+  sitesFinishForecast(weatherRequest, nullptr, 15000);
+  SiteForecastRequest retry;
+  assert(!sitesNextForecast(LAT, LON, true, 15099, retry));
+  assert(sitesNextForecast(LAT, LON, true, 15100, retry));
+  assert(retry.id == weatherRequest.id);
+  sitesFinishForecast(weatherRequest, &forecast, 10800000);
   sitesRead(view, LAT, LON, true, forecast);
   assert(view.watched == 1 && view.days[0].matched == 1);
   assert(!strcmp(view.days[0].rows[0].name, site.name));
+  assert(!flat::sitesTodayAssessedNoMatch(view));
+
+  // Saving the kind filter invalidates the cached view without removing the site.
+  request["sitesShowSlope"] = site.kind != flat::SITE_SLOPE;
+  request["sitesShowTowing"] = site.kind != flat::SITE_TOWING;
+  assert(save(request, error, sizeof(error)));
+  sitesRead(view, LAT, LON, true, forecast);
+  assert(view.watched == 1 && view.days[0].matched == 0);
+  assert(view.roseCount == (site.kind == flat::SITE_SLOPE ? 1 : 0));
+  sitesBegin(false);
+  JsonDocument filtered;
+  sitesReadSettings(filtered);
+  assert(filtered["sitesShowSlope"].as<bool>() == (site.kind != flat::SITE_SLOPE));
+  assert(filtered["sitesShowTowing"].as<bool>() == (site.kind != flat::SITE_TOWING));
+  assert(filtered["sitesChecked"].size() == 1);
+  request.remove("sitesShowSlope");
+  request.remove("sitesShowTowing");
+  assert(save(request, error, sizeof(error)));  // legacy clients preserve filters
+  JsonDocument legacy;
+  sitesReadSettings(legacy);
+  assert(legacy["sitesShowSlope"].as<bool>() == (site.kind != flat::SITE_SLOPE));
+  assert(legacy["sitesShowTowing"].as<bool>() == (site.kind != flat::SITE_TOWING));
+  request["sitesShowSlope"] = true;
+  request["sitesShowTowing"] = true;
+  assert(save(request, error, sizeof(error)));
+  assert(sitesNextForecast(LAT, LON, true, 15100, weatherRequest));
+  sitesFinishForecast(weatherRequest, &forecast, 10800000);
+  sitesRead(view, LAT, LON, true, forecast);
+  assert(view.days[0].matched == 1);
 
   // A re-fetch with identical weather: the cached view is reused, only the
   // "as of" time moves.
-  forecast.fetchedAt += 6 * 3600;
+  forecast.fetchedAt -= 60;
+  sitesFinishForecast(weatherRequest, &forecast, 10800000);
   sitesRead(view, LAT, LON, true, forecast);
-  assert(view.forecastFetchedAt == 1700000000 + 6 * 3600);
+  assert(view.forecastFetchedAt == forecast.fetchedAt);
   assert(view.days[0].matched == 1);
 
   // A gust now above the limit after a real weather change: no proposals.
   forecast.days[0].winds[0].gust = 80;
+  sitesFinishForecast(weatherRequest, &forecast, 10800000);
   sitesRead(view, LAT, LON, true, forecast);
   assert(view.days[0].matched == 0);
-  assert(view.days[0].slots[0].state == flat::SlotState::GustHigh);
+  assert(flat::sitesTodayAssessedNoMatch(view));
   forecast.days[0].winds[0].gust = 30;
+  sitesFinishForecast(weatherRequest, &forecast, 10800000);
 
   // Unchecking promptly invalidates: saved selection empties the view.
   JsonDocument clear;
@@ -301,6 +430,259 @@ void checkViewAndInvalidation() {
   assert(view.watched == 1);
   sitesRead(view, LAT + 5, LON, true, forecast);
   assert(view.watched == 0);  // checked, but not a favorite: radius applies
+
+  JsonDocument changedElevation, changedElevationResponse;
+  changedElevation["id"] = site.id;
+  changedElevation["name"] = site.name;
+  changedElevation["lat"] = site.latE6 / 1e6;
+  changedElevation["lon"] = site.lonE6 / 1e6;
+  changedElevation["kind"] = site.kind;
+  changedElevation["dirs"] = site.directions;
+  changedElevation["elevation"] = 1341;
+  assert(sitesSaveSite(changedElevation.as<JsonVariantConst>(), changedElevationResponse,
+                       error, sizeof(error)));
+  SiteForecastRequest updatedElevationRequest;
+  assert(sitesNextForecast(LAT, LON, true, 20000, updatedElevationRequest));
+  assert(updatedElevationRequest.elevationM == 1341);
+}
+
+// Per-site reload: every three hours, individual retries, and the last
+// successfully loaded forecast of a site stays until a newer one arrived.
+void checkForecastRetention() {
+  sitesBegin(true);
+  int a = -1, b = -1;
+  for (int i = 0; i < flat::kSiteDbCount; ++i) {
+    if (!flat::kSiteDb[i].directions || flat::kSiteDb[i].directions == 0xFFFF || km(i) > 30)
+      continue;
+    if (a < 0 || km(i) < km(a)) { b = a; a = i; }
+    else if (b < 0 || km(i) < km(b)) b = i;
+  }
+  assert(a >= 0 && b >= 0 && km(a) < km(b));
+  const auto& siteA = flat::kSiteDb[a];
+  const auto& siteB = flat::kSiteDb[b];
+  const auto sectorOf = [](const flat::SiteRecord& site) {
+    int sector = 0;
+    while (!(site.directions & (1u << sector))) ++sector;
+    return sector;
+  };
+  char error[160];
+  JsonDocument request;
+  request["sitesEnabled"] = true;
+  request["sitesRadius"] = 30;
+  request["sitesChecked"].to<JsonArray>().add(siteA.id);
+  request["sitesChecked"].add(siteB.id);
+  request["sitesMinWind"] = 5;
+  request["sitesMaxWind"] = 40;
+  request["sitesMaxGust"] = 60;
+  assert(save(request, error, sizeof(error)));
+
+  const int64_t now = time(nullptr);
+  const auto weather = [&](const flat::SiteRecord& site, float speed, int64_t fetchedAt) {
+    flat::Forecast forecast;
+    forecast.available = true;
+    forecast.fetchedAt = fetchedAt;
+    forecast.error[0] = '\0';
+    strcpy(forecast.days[0].date, "2024-05-01");
+    forecast.days[0].winds[0].valid = true;
+    forecast.days[0].winds[0].direction = sectorOf(site) * 22.5f;
+    forecast.days[0].winds[0].speed = speed;
+    forecast.days[0].winds[0].gust = speed + 5;
+    return forecast;
+  };
+  const flat::Forecast station = weather(siteA, 20, now);  // fresh, would also match A
+  flat::SitesView view;
+  const auto row = [&](const flat::SiteRecord& site) -> const flat::SiteRow* {
+    for (int i = 0; i < view.days[0].rowCount; ++i)
+      if (!strcmp(view.days[0].rows[i].name, site.name)) return &view.days[0].rows[i];
+    return nullptr;
+  };
+  const auto status = [&](const char* text) {
+    JsonDocument response;
+    sitesReadStatus(response);
+    return strstr(response["sitesStatus"].as<const char*>(), text) != nullptr;
+  };
+
+  // Nearest first. A was loaded more than three hours ago, B fails at once.
+  SiteForecastRequest first, second, none;
+  assert(sitesNextForecast(LAT, LON, true, 1000, first) && first.id == siteA.id);
+  const flat::Forecast oldA = weather(siteA, 15, now - flat::FORECAST_VALID_SECONDS - 1);
+  flat::SiteForecastTimeline timelineA;
+  timelineA.available = true;
+  strcpy(timelineA.days[0].date, oldA.days[0].date);
+  timelineA.days[0].hours[7].wind.valid = true;
+  timelineA.days[0].hours[7].wind.speed = 17;
+  sitesFinishForecast(first, &oldA, flat::FORECAST_REFRESH_MS, &timelineA);
+  assert(sitesNextForecast(LAT, LON, true, 1000, second) && second.id == siteB.id);
+  sitesFinishForecast(second, nullptr, 300000);
+  assert(!sitesNextForecast(LAT, LON, true, 1000, none));
+  sitesRead(view, LAT, LON, true, station);
+  // A keeps its own old values with the mark instead of the station's.
+  assert(row(siteA) && row(siteA)->localOld && !row(siteA)->stationFallback);
+  assert(row(siteA)->winds[0].speed == 15);
+  for (int i = 0; i < view.days[0].rowCount; ++i)
+    if (!strcmp(view.days[0].rows[i].name, siteA.name))
+      assert(view.days[0].hourly[i].forecast.hours[7].wind.speed == 17);
+  // B never had a forecast of its own: station substitute.
+  assert(view.forecastOld == 1 && view.forecastFallback == 1);
+  assert(status("1 geladen, 1 nicht aktuell") && status("1 letzter Abruf ohne Ergebnis"));
+
+  // B is retried on its own after five minutes; A is not asked again yet.
+  assert(!sitesNextForecast(LAT, LON, true, 300999, none));
+  assert(sitesNextForecast(LAT, LON, true, 301000, second) && second.id == siteB.id);
+  const flat::Forecast freshB = weather(siteB, 18, now);
+  sitesFinishForecast(second, &freshB, flat::FORECAST_REFRESH_MS);
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteB) && !row(siteB)->localOld && !row(siteB)->stationFallback);
+  assert(row(siteB)->winds[0].speed == 18 && view.forecastFallback == 0);
+  assert(row(siteA) && row(siteA)->localOld && row(siteA)->winds[0].speed == 15);
+
+  // Three hours after its last attempt A is due - not one millisecond earlier.
+  assert(!sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS - 1, none));
+  assert(sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS, first));
+  assert(first.id == siteA.id);
+  // The reload fails (no answer, empty or invalid data): nothing is lost,
+  // neither A's old forecast nor B's successful update.
+  sitesFinishForecast(first, nullptr, 300000);
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteA) && row(siteA)->localOld && !row(siteA)->stationFallback);
+  assert(row(siteA)->winds[0].speed == 15);
+  assert(row(siteB) && !row(siteB)->localOld && row(siteB)->winds[0].speed == 18);
+  for (int i = 0; i < view.days[0].rowCount; ++i)
+    if (!strcmp(view.days[0].rows[i].name, siteA.name))
+      assert(view.days[0].hourly[i].forecast.hours[7].wind.speed == 17);
+  assert(view.forecastOld == 1 && view.forecastFallback == 0);
+  assert(status("2 geladen, 1 nicht aktuell") && status("1 letzter Abruf ohne Ergebnis"));
+
+  // A deferred attempt (15 s) and a second failure change nothing either.
+  assert(!sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS + 299999, none));
+  assert(sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS + 300000, first));
+  sitesFinishForecast(first, nullptr, 15000);
+  assert(sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS + 315000, first));
+  assert(first.id == siteA.id);
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteA) && row(siteA)->localOld && row(siteA)->winds[0].speed == 15);
+
+  // Finally a newer local forecast arrives: it replaces the old one, unmarked.
+  const flat::Forecast freshA = weather(siteA, 25, now);
+  sitesFinishForecast(first, &freshA, flat::FORECAST_REFRESH_MS);
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteA) && !row(siteA)->localOld && !row(siteA)->stationFallback);
+  assert(row(siteA)->winds[0].speed == 25);
+  assert(view.forecastOld == 0 && view.forecastFallback == 0);
+  assert(status("2 geladen, 0 nicht aktuell") && status("0 letzter Abruf ohne Ergebnis"));
+
+  // Actual limit: the forecasts live in RAM only. After a restart they are
+  // gone, both sites are fetched again and use the station forecast meanwhile.
+  sitesBegin(false);
+  sitesRead(view, LAT, LON, true, station);
+  assert(view.watched == 2 && view.forecastOld == 0 && view.forecastFallback == 2);
+  assert(status("0 geladen"));
+  assert(sitesNextForecast(LAT, LON, true, 0, first) && first.id == siteA.id);
+}
+
+void checkFullSelection() {
+  sitesBegin(true);
+  constexpr double lat = 48.0, lon = 10.0;
+  JsonDocument request;
+  request["sitesEnabled"] = true;
+  request["sitesRadius"] = 100;
+  request["sitesMinWind"] = 5;
+  request["sitesMaxWind"] = 40;
+  request["sitesMaxGust"] = 60;
+  JsonArray checked = request["sitesChecked"].to<JsonArray>();
+  JsonArray favorites = request["sitesFavorites"].to<JsonArray>();
+  int chosen[flat::SITES_MAX_ACTIVE];
+  int count = 0;
+  bool selected[982] = {};
+  for (int i = 0; i < flat::kSiteDbCount && count < flat::SITES_MAX_CHECKED; ++i) {
+    const auto& site = flat::kSiteDb[i];
+    if (flat::siteDistanceKm(lat, lon, site.latE6 / 1e6, site.lonE6 / 1e6) > 100) continue;
+    checked.add(site.id);
+    selected[i] = true;
+    chosen[count++] = i;
+  }
+  assert(count == flat::SITES_MAX_CHECKED);
+  for (int i = 0; i < flat::kSiteDbCount && count < flat::SITES_MAX_ACTIVE; ++i) {
+    if (selected[i]) continue;
+    favorites.add(flat::kSiteDb[i].id);
+    chosen[count++] = i;
+  }
+  assert(count == flat::SITES_MAX_ACTIVE);
+  char error[160];
+  assert(save(request, error, sizeof(error)));
+  sitesBegin(false);
+
+  JsonDocument settings;
+  sitesReadSettings(settings);
+  assert(settings["sitesChecked"].size() == flat::SITES_MAX_CHECKED);
+  assert(settings["sitesFavorites"].size() == flat::SITES_MAX_FAVORITES);
+  assert(measureJson(settings) < 2500);
+  bool seen[flat::SITES_MAX_ACTIVE] = {};
+  int received = 0;
+  while (received < count) {
+    JsonDocument pageRequest, page;
+    pageRequest["offset"] = received;
+    pageRequest["generation"] = 17;
+    sitesSelected(pageRequest.as<JsonVariantConst>(), page, lat, lon, true);
+    assert(page["sitesTotal"] == count && page["sitesOffset"] == received);
+    assert(page["generation"] == 17 && measureJson(page) < 8192);
+    JsonArrayConst entries = page["sitesList"].as<JsonArrayConst>();
+    assert(entries.size() > 0 && entries.size() <= 20);
+    for (JsonVariantConst entry : entries) {
+      int index = 0;
+      while (index < count && flat::kSiteDb[chosen[index]].id != entry["id"].as<uint32_t>())
+        ++index;
+      assert(index < count && !seen[index]);
+      seen[index] = true;
+      ++received;
+    }
+  }
+  assert(received == count);
+
+  flat::Forecast forecast;
+  forecast.available = true;
+  forecast.fetchedAt = time(nullptr);
+  for (int day = 0; day < 3; ++day) {
+    snprintf(forecast.days[day].date, sizeof(forecast.days[day].date),
+             "2024-05-%02d", day + 1);
+    for (int slot = 0; slot < 3; ++slot) {
+      auto& wind = forecast.days[day].winds[slot];
+      wind.valid = true;
+      wind.direction = slot * 90.0f;
+      wind.speed = 20;
+      wind.gust = 30;
+    }
+  }
+  int expected[3] = {}, unionCount = 0;
+  for (int i = 0; i < count; ++i) {
+    const uint16_t directions = flat::kSiteDb[chosen[i]].directions;
+    if (directions & 0x0111) ++unionCount;
+    for (int slot = 0; slot < 3; ++slot)
+      if (directions & (1u << (slot * 4))) ++expected[slot];
+  }
+  flat::SitesView view;
+  for (int i = 0; i < count; ++i) {
+    SiteForecastRequest weatherRequest;
+    assert(sitesNextForecast(lat, lon, true, 100, weatherRequest));
+    sitesFinishForecast(weatherRequest, &forecast, 10800000);
+  }
+  SiteForecastRequest none;
+  assert(!sitesNextForecast(lat, lon, true, 100, none));
+  const size_t before = psramLive;
+  for (int iteration = 0; iteration < 20; ++iteration) {
+    sitesRead(view, lat, lon, true, forecast);
+    assert(view.watched == flat::SITES_MAX_ACTIVE);
+    for (const auto& day : view.days) {
+      assert(day.matched == unionCount && day.rowCount == unionCount);
+      for (int slot = 0; slot < 3; ++slot) {
+        assert(expected[slot] > flat::SITES_BAND_ROWS_MAX);
+        assert(flat::sitesSlotRows(day, slot) == expected[slot]);
+      }
+      for (int i = 1; i < day.rowCount; ++i)
+        assert(day.rows[i - 1].km <= day.rows[i].km);
+    }
+  }
+  assert(psramLive == before);
 }
 
 int searchTotal(const char* text) {
@@ -339,6 +721,17 @@ void checkEditorPersistence() {
                  flat::kSiteDb[nearest].kind == flat::SITE_SLOPE ? flat::SITE_TOWING
                                                                  : flat::SITE_SLOPE,
                  0x0101);
+  JsonDocument invalidElevation, invalidElevationResponse;
+  invalidElevation["id"] = baseId;
+  fillSiteFields(invalidElevation, flat::kSiteDb[nearest].name,
+                 flat::kSiteDb[nearest].latE6 / 1e6,
+                 flat::kSiteDb[nearest].lonE6 / 1e6,
+                 flat::kSiteDb[nearest].kind, flat::kSiteDb[nearest].directions);
+  invalidElevation["elevation"] = 9001;
+  assert(!sitesSaveSite(invalidElevation.as<JsonVariantConst>(),
+                        invalidElevationResponse, error, sizeof(error)));
+  assert(strstr(error, "zwischen -500 und 9000"));
+  edit["elevation"] = 1234;
   assert(sitesSaveSite(edit.as<JsonVariantConst>(), response, error, sizeof(error)));
   assert(response["sitesSavedId"].as<uint32_t>() == baseId);
   assert(response["sitesUserCount"].as<int>() == 1);
@@ -346,12 +739,14 @@ void checkEditorPersistence() {
   assert(flat::sitesEffectiveById(baseId, effective));
   assert(!strcmp(effective.name, "Testwiese Pr\u00fcfstand"));
   assert(effective.directions == 0x0101 && !effective.custom);
+  assert(effective.elevationM == 1234);
   assert(searchTotal("pr\u00fcfstand") == 1);  // the effective database answers
 
   // Survives a restart; the overlay is the persisted source of the edit.
   sitesBegin(false);
   assert(flat::sitesEffectiveById(baseId, effective));
   assert(!strcmp(effective.name, "Testwiese Pr\u00fcfstand"));
+  assert(effective.elevationM == 1234);
 
   // Reverting to the exact base values drops the stored override.
   JsonDocument revert, revertOut;
@@ -455,7 +850,7 @@ void checkDeleteAndImport() {
   assert(flat::sitesEffectiveCount() == effectiveBefore - 1);
   assert(nearbyTotal() == nearbyBefore - 1);
   JsonDocument settings;
-  sitesReadSettings(settings, LAT, LON, true);
+  sitesReadSettings(settings);
   assert(settings["sitesChecked"].size() == 1);
   assert(settings["sitesChecked"][0].as<uint32_t>() == keepId);
   assert(settings["sitesFavorites"].size() == 0);
@@ -467,7 +862,7 @@ void checkDeleteAndImport() {
   for (int i = 0; i < flat::sitesEffectiveCount(); ++i)
     assert(flat::sitesEffectiveByIndex(i).id != deleteId);
   JsonDocument reloaded;
-  sitesReadSettings(reloaded, LAT, LON, true);
+  sitesReadSettings(reloaded);
   assert(reloaded["sitesChecked"].size() == 1 && reloaded["sitesFavorites"].size() == 0);
   JsonDocument again, againOut;
   again["id"] = deleteId;
@@ -573,6 +968,140 @@ void checkDeleteAndImport() {
   assert(strstr(error, "unvollstaendig"));
   assert(flat::sitesEffectiveCount() == before);
   assert(flat::sitesEffectiveIndexById(deleteId) < 0);
+
+  // A backup record that equals the current base record is kept explicitly,
+  // so the restore can read every entry back; the same ID twice is rejected
+  // even then. Backups without the "custom" metadata import the same way.
+  const flat::SiteRecord& base = flat::kSiteDb[1];
+  const auto addBase = [&](JsonArray records) {
+    JsonObject entry = records.add<JsonObject>();
+    entry["id"] = base.id;
+    entry["name"] = std::string("  ") + base.name + " ";
+    entry["lat"] = base.latE6 / 1e6;
+    entry["lon"] = base.lonE6 / 1e6;
+    entry["kind"] = base.kind;
+    entry["dirs"] = base.directions;
+  };
+  JsonDocument twice;
+  twice["sitesUserTotal"] = 2;
+  twice["sitesUserOffset"] = 0;
+  addBase(twice["sitesUserDb"].to<JsonArray>());
+  addBase(twice["sitesUserDb"].as<JsonArray>());
+  assert(!sitesImportUserDb(twice.as<JsonVariantConst>(), error, sizeof(error)));
+  assert(strstr(error, "doppelte Gelaende-ID"));
+  assert(flat::sitesEffectiveIndexById(deleteId) < 0);  // old overlay kept
+  JsonDocument same;
+  same["sitesUserTotal"] = 1;
+  same["sitesUserOffset"] = 0;
+  addBase(same["sitesUserDb"].to<JsonArray>());
+  assert(sitesImportUserDb(same.as<JsonVariantConst>(), error, sizeof(error)));
+  sitesBegin(false);  // persisted and valid after a restart
+  JsonDocument all, kept;
+  sitesUserList(all.as<JsonVariantConst>(), kept);
+  assert(kept["sitesUserTotal"] == 1 && kept["sitesUserDb"][0]["id"] == base.id);
+  assert(strcmp(kept["sitesUserDb"][0]["name"] | "", base.name) == 0);
+  assert(kept["sitesUserDb"][0]["lat"].as<double>() == base.latE6 / 1e6);
+  assert(kept["sitesUserDb"][0]["dirs"] == base.directions);
+  assert(kept["sitesUserDb"][0]["custom"] == false);
+  const flat::EffectiveSite site =
+      flat::sitesEffectiveByIndex(flat::sitesEffectiveIndexById(base.id));
+  assert(strcmp(site.name, base.name) == 0 && site.latE6 == base.latE6);
+  // The editor keeps its behaviour: saving the base values drops the override.
+  JsonDocument resave, resaveOut;
+  fillSiteFields(resave, base.name, base.latE6 / 1e6, base.lonE6 / 1e6, base.kind,
+                 base.directions);
+  resave["id"] = base.id;
+  assert(sitesSaveSite(resave.as<JsonVariantConst>(), resaveOut, error, sizeof(error)));
+  assert(resaveOut["sitesUserCount"] == 0);
+}
+
+void checkFullBackupRoundtrip() {
+  sitesBegin(true);
+  char error[160];
+  int index = -1;
+  for (int i = 0; i < flat::kSiteDbCount; ++i)
+    if (strlen(flat::kSiteDb[i].name) >= flat::SITE_NAME_BYTES) { index = i; break; }
+  assert(index >= 0);
+  const auto& base = flat::kSiteDb[index];
+  JsonDocument edit, edited;
+  edit["id"] = base.id;
+  fillSiteFields(edit, base.name, base.latE6 / 1e6, base.lonE6 / 1e6,
+                 base.kind, base.directions ^ 1);
+  assert(sitesSaveSite(edit.as<JsonVariantConst>(), edited, error, sizeof(error)));
+  JsonDocument create, created;
+  fillSiteFields(create, "Eigene Wiese", LAT, LON, 1, 7);
+  assert(sitesSaveSite(create.as<JsonVariantConst>(), created, error, sizeof(error)));
+  const uint32_t customId = created["sitesSavedId"].as<uint32_t>();
+  const uint32_t deletedId = flat::kSiteDb[(index + 1) % flat::kSiteDbCount].id;
+  JsonDocument remove, removed;
+  remove["id"] = deletedId;
+  assert(sitesDeleteSite(remove.as<JsonVariantConst>(), removed, error, sizeof(error)));
+  JsonDocument request, backup;
+  sitesUserList(request.as<JsonVariantConst>(), backup);
+  assert(backup["sitesUserTotal"] == 3);
+  std::string file;
+  serializeJson(backup["sitesUserDb"], file);
+  JsonDocument fromFile;
+  assert(!deserializeJson(fromFile, file));
+  sitesBegin(true);
+  JsonDocument restore;
+  restore["sitesUserTotal"] = 3;
+  restore["sitesUserOffset"] = 0;
+  restore["sitesUserDb"].set(fromFile);
+  assert(sitesImportUserDb(restore.as<JsonVariantConst>(), error, sizeof(error)));
+  sitesBegin(false);
+  flat::EffectiveSite restored;
+  assert(flat::sitesEffectiveById(base.id, restored));
+  assert(!strcmp(restored.name, base.name));
+  assert(restored.directions == (base.directions ^ 1));
+  assert(flat::sitesEffectiveById(customId, restored));
+  assert(!strcmp(restored.name, "Eigene Wiese") && restored.directions == 7);
+  assert(flat::sitesEffectiveIndexById(deletedId) < 0);
+}
+
+void checkLegacyUserDbUpgrade() {
+  struct LegacyHeader {
+    uint32_t version;
+    uint16_t count, reserved;
+    uint32_t nextCustomId;
+  };
+  struct LegacyRecord {
+    uint32_t id;
+    int32_t latE6, lonE6;
+    uint16_t directions;
+    uint8_t kind, flags;
+    char name[flat::SITE_NAME_BYTES];
+  };
+  struct LegacyDb {
+    LegacyHeader header;
+    LegacyRecord record;
+  };
+  static_assert(sizeof(LegacyHeader) == flat::SITES_USER_HEADER);
+  static_assert(sizeof(LegacyRecord) == 16 + flat::SITE_NAME_BYTES);
+
+  sitesBegin(true);
+  const flat::SiteRecord& base = flat::kSiteDb[0];
+  LegacyDb legacy = {};
+  legacy.header.version = 1;
+  legacy.header.count = 1;
+  legacy.header.nextCustomId = 1;
+  legacy.record.id = base.id;
+  legacy.record.latE6 = base.latE6;
+  legacy.record.lonE6 = base.lonE6;
+  legacy.record.directions = base.directions;
+  legacy.record.kind = base.kind;
+  nvsStore["user1"] = std::string(reinterpret_cast<const char*>(&legacy), sizeof(legacy));
+
+  sitesBegin(false);
+  flat::EffectiveSite restored;
+  assert(flat::sitesEffectiveById(base.id, restored));
+  assert(base.elevationM != flat::SITE_ELEVATION_UNKNOWN);
+  assert(restored.elevationM == base.elevationM);
+  assert(nvsStore["user1"].size() ==
+         flat::SITES_USER_HEADER + sizeof(flat::UserSiteRecord));
+  uint32_t version = 0;
+  memcpy(&version, nvsStore["user1"].data(), sizeof(version));
+  assert(version == 2);
 }
 
 }  // namespace
@@ -583,11 +1112,17 @@ int main() {
   checkSelectionPersistenceAndInfo();
   checkNearbyAndSearch();
   checkViewAndInvalidation();
+  checkForecastRetention();
+  checkFullSelection();
   checkEditorPersistence();
+  checkLegacyUserDbUpgrade();
   checkDeleteAndImport();
+  checkFullBackupRoundtrip();
   // Bounded PSRAM state (selection + user overlay + the cached full view with
-  // every match travelling in it) and all request scratch returned.
-  assert(psramLive < 160*1024);
+  // every match and its hourly data travelling in it), including 144 local
+  // timelines. All request scratch must be returned.
+  assert(psramLive < 1280*1024);
+  printf("sites PSRAM state: %zu bytes\n", psramLive);
   printf("sites runtime tests passed\n");
   return 0;
 }

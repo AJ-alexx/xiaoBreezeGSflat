@@ -264,6 +264,8 @@ function handleMessage(data) {
   if (data.authButton) return onAuthButton(data.authButton);
   if (data.locked) {
     toast(data.error, 'error');
+    // Another client may have set, changed or restored the password since.
+    send({ cmd: 'auth_check' });
     return openAuth();
   }
   if (data.repeat_reset) return onRepeatSnapshot({});
@@ -276,6 +278,7 @@ function handleMessage(data) {
   if (data.type === 'dhv_status') return onDhvStatus(data);
   if (data.type === 'sites_config') return onSitesConfig(data, false);
   if (data.type === 'sites_status') return onSitesStatus(data);
+  if (data.type === 'sites_selected') return onSitesSelected(data);
   if (data.type === 'sites_nearby') return onSitesNearby(data);
   if (data.type === 'sites_search') return onSitesSearch(data);
   if (data.type === 'sites_user') return onSitesUser(data);
@@ -494,6 +497,8 @@ function ntpText(n) {
 
 function memoryText(heap) {
   if (!heap) return '-';
+  // A heap without any size does not exist (PSRAM not found), unlike a full one.
+  if (heap.total === 0) return 'not available';
   return `${Math.round(heap.free / 1024)} kB free, lowest ${Math.round(heap.min_free / 1024)} kB`
     + `, largest block ${Math.round(heap.largest / 1024)} kB`;
 }
@@ -518,8 +523,8 @@ function renderDeviceInfo() {
     ['IP', wifi.ip || '-'],
     ['Uptime', s.uptime !== undefined ? durationText(s.uptime) : '-'],
     ['Clock (NTP)', ntpText(s.ntp)],
-    ['Free memory', s.heap ? `${Math.round(s.heap / 1024)} kB (lowest ${Math.round(s.heapMin / 1024)} kB)` : '-'],
-    ['Largest free block', s.heapBlock ? `${Math.round(s.heapBlock / 1024)} kB` : '-'],
+    ['Free memory (all heaps)', s.heap ? `${Math.round(s.heap / 1024)} kB (lowest ${Math.round(s.heapMin / 1024)} kB)` : '-'],
+    ['Largest free block (all heaps)', s.heapBlock ? `${Math.round(s.heapBlock / 1024)} kB` : '-'],
     ['Internal RAM', memoryText(s.memory && s.memory.internal)],
     ['PSRAM', memoryText(s.memory && s.memory.psram)],
     ['APRS telemetry lost', s.aprsDropped ?? '-'],
@@ -1652,7 +1657,7 @@ $('saveNtfyBtn').addEventListener('click', () => {
   catch (error) { ntfyPending = null; toast(error.message, 'error'); }
 });
 
-const DISPLAY_FIELDS = ['displayEnabled', 'displayBackground', 'forecastView', 'displayClock', 'showAdvertising', 'displayTitle', 'displayFanet', 'displayFlarm', 'displayAdsl',
+const DISPLAY_FIELDS = ['displayEnabled', 'displayBackground', 'forecastView', 'displayClock', 'displayClouds', 'displaySitesRose', 'displaySitesIntro', 'displayDhvIntro', 'showAdvertising', 'displayTitle', 'displayFanet', 'displayFlarm', 'displayAdsl',
   'displayParagliders', 'displayAircraft', 'displayPedestrians', 'displayOtherTargets',
   'displayFavoritesOnly', 'displayRadarWeather', ...Array.from({ length: 6 }, (_, i) =>
   [`displayFavorite${i + 1}`, `displayLabel${i + 1}`, `displayOgn${i + 1}`, `displayOgnId${i + 1}`]).flat(),
@@ -1750,8 +1755,8 @@ function displayPayload(source) {
     data[field] = typeof value === 'string' ? value.trim() : value;
   });
   const encoder = new TextEncoder();
-  if (typeof data.displayClock !== 'boolean' || typeof data.showAdvertising !== 'boolean') {
-    throw new Error('Uhrseite / Werbung: Schalter muss ein oder aus sein.');
+  if (['displayClock', 'displayClouds', 'displaySitesRose', 'displaySitesIntro', 'displayDhvIntro', 'showAdvertising'].some(field => typeof data[field] !== 'boolean')) {
+    throw new Error('Displayseiten / Werbung: Schalter muss ein oder aus sein.');
   }
   if (!['black', 'white', 'alternating'].includes(data.displayBackground) || ![0, 1, 2].includes(data.forecastView)) {
     throw new Error('Display-Hintergrund oder Wetteransicht ungueltig.');
@@ -1856,13 +1861,16 @@ function setupComplete(name, lat, lon) {
 // Watch list for the "Windprognose & Fluggelände" page: checkbox selection of
 // nearby database sites plus name-searched favorites beyond the radius. Only
 // real database entries (stable IDs) can be saved - no free-text sites.
-const SITES_SCALAR_FIELDS = ['sitesEnabled', 'sitesRadius', 'sitesMinWind', 'sitesMaxWind', 'sitesMaxGust'];
+const SITES_KIND_FIELDS = ['sitesShowSlope', 'sitesShowTowing'];
+const SITES_SCALAR_FIELDS = ['sitesEnabled', ...SITES_KIND_FIELDS, 'sitesRadius', 'sitesMinWind', 'sitesMaxWind', 'sitesMaxGust'];
 const SITES_BACKUP_FIELDS = [...SITES_SCALAR_FIELDS, 'sitesLimitsConfigured', 'sitesChecked', 'sitesFavorites'];
 const SITES_MAX_FAVORITES = 24;
 const sitesUi = {
   checked: new Set(), favorites: new Set(),   // edited selection (numeric IDs)
   meta: new Map(),                             // id -> {name, km, kind, dir, lat, lon}
   nearby: [], nearbyTotal: null, nearbyLoading: false,
+  nearbyGeneration: 0, nearbyRadius: null, nearbyTimer: null, nearbyError: '',
+  selectedGeneration: 0,
   pending: null,
 };
 
@@ -1891,6 +1899,7 @@ function sitesDirty() {
   if (!sitesHasConfig()) return false;
   const c = state.config;
   if (readField('sitesEnabled') !== c.sitesEnabled) return true;
+  if (SITES_KIND_FIELDS.some(field => readField(field) !== c[field])) return true;
   if ((readField('sitesRadius') ?? NaN) !== c.sitesRadius) return true;
   for (const field of ['sitesMinWind', 'sitesMaxWind', 'sitesMaxGust']) {
     const expected = sitesLimitFromConfig(field);
@@ -1905,9 +1914,10 @@ function sitesPayload(source) {
   const data = { cmd: 'save_sites' };
   const read = f => (source ? source[f] : readField(f));
   data.sitesEnabled = !!read('sitesEnabled');
+  for (const field of SITES_KIND_FIELDS) data[field] = read(field);
   const radius = Number(read('sitesRadius'));
-  if (!Number.isInteger(radius) || radius < 5 || radius > 100) {
-    throw new Error('Fluggelände: Umkreis als ganze Zahl von 5 bis 100 km angeben.');
+  if (!Number.isInteger(radius) || radius < 5 || radius > 300) {
+    throw new Error('Fluggelände: Umkreis als ganze Zahl von 5 bis 300 km angeben.');
   }
   data.sitesRadius = radius;
   const ids = source
@@ -1925,6 +1935,7 @@ function sitesPayload(source) {
   const limits = ['sitesMinWind', 'sitesMaxWind', 'sitesMaxGust'].map(f =>
     source ? (source.sitesLimitsConfigured ? Number(source[f]) : null) : readField(f));
   const provided = limits.filter(v => v !== null).length;
+  data.sitesLimitsConfigured = provided === 3;
   if (provided === 3) {
     const [min, max, gust] = limits;
     if (![min, max, gust].every(v => Number.isFinite(v) && v >= 0 && v <= 300) || min > max) {
@@ -1941,15 +1952,16 @@ function sitesEntryHtml(entry, extra) {
   const dir = entry.dir && entry.dir !== 'keine Angabe' ? `Start ${entry.dir}` : 'keine Richtungsangabe';
   const km = typeof entry.km === 'number' ? `${entry.km.toFixed(1)} km | ` : '';
   const place = typeof entry.lat === 'number' ? ` | ${entry.lat.toFixed(4)}, ${entry.lon.toFixed(4)}` : '';
+  const elevation = Number.isInteger(entry.elevation) ? ` | ${entry.elevation} m ü. NN` : ' | Höhe unbekannt';
   const origin = entry.custom ? ' | eigenes Gelände' : entry.edited ? ' | geändert' : '';
-  return `<span class="text">${esc(entry.name)}<small>${km}${esc(entry.kind)} | ${esc(dir)}${place}${origin}${extra || ''}</small></span>`;
+  return `<span class="text">${esc(entry.name)}<small>${km}${esc(entry.kind)} | ${esc(dir)}${elevation}${place}${origin}${extra || ''}</small></span>`;
 }
 
 function renderSitesCounts() {
   const total = sitesUi.nearbyTotal;
   const checkedNearby = sitesUi.nearby.filter(e => sitesUi.checked.has(e.id)).length;
   setText('sitesNearbyCount', total === null ? '' :
-    `${checkedNearby} angehakt / ${total} im Umkreis`);
+    `${checkedNearby} angehakt / ${total} im Umkreis${sitesUi.nearbyLoading ? ' · wird geladen …' : ''}`);
   setText('sitesFavoriteCount', `${sitesUi.favorites.size} / ${SITES_MAX_FAVORITES}`);
 }
 
@@ -1960,23 +1972,30 @@ function renderSitesNearby() {
     renderSitesCounts();
     return;
   }
+  // Every database entry in the list can be opened in the editor directly
+  // (edit or delete), selected as watched or not.
   const rows = sitesUi.nearby.map(entry => `
     <label class="check"><input type="checkbox" data-site-check="${entry.id}"${sitesUi.checked.has(entry.id) ? ' checked' : ''}>
-      ${sitesEntryHtml(entry)}</label>`);
+      ${sitesEntryHtml(entry)}<button type="button" data-site-edit="${entry.id}">Bearbeiten</button></label>`);
+  if (sitesUi.nearbyError) rows.push(`<p class="hint">${esc(sitesUi.nearbyError)}</p>`);
   // Checked earlier but no longer inside the radius (e.g. station moved):
   // still shown so the checkmark can be removed; watched only while inside.
   const nearbyIds = new Set(sitesUi.nearby.map(e => e.id));
   const outside = [...sitesUi.checked].filter(id => !nearbyIds.has(id));
   if (outside.length) {
-    rows.push('<div class="section-title">Angehakt, derzeit ausserhalb des Umkreises (nicht beobachtet)</div>');
+    const label = sitesUi.nearby.length < sitesUi.nearbyTotal
+      ? 'Angehakt, noch nicht in der geladenen Umkreisliste'
+      : 'Angehakt, derzeit ausserhalb des Umkreises (nicht beobachtet)';
+    rows.push(`<div class="section-title">${label}</div>`);
     for (const id of outside) {
       const entry = sitesUi.meta.get(id) || { id, name: `Gelände ${id}`, kind: '?', dir: '' };
-      rows.push(`<label class="check"><input type="checkbox" data-site-check="${id}" checked>${sitesEntryHtml(entry)}</label>`);
+      const editable = typeof entry.lat === 'number' ? `<button type="button" data-site-edit="${id}">Bearbeiten</button>` : '';
+      rows.push(`<label class="check"><input type="checkbox" data-site-check="${id}" checked>${sitesEntryHtml(entry)}${editable}</label>`);
     }
   }
   container.innerHTML = rows.join('') ||
     '<p class="hint">Keine Gelände der Datenbank im eingestellten Umkreis.</p>';
-  $('sitesNearbyMoreBtn').hidden = sitesUi.nearby.length >= (sitesUi.nearbyTotal || 0);
+  $('sitesNearbyMoreBtn').hidden = !sitesUi.nearbyError;
   renderSitesCounts();
 }
 
@@ -1995,8 +2014,35 @@ function renderSitesFavorites() {
 
 function sitesRequestNearby(offset) {
   if (!connected) return;
+  if (!offset) {
+    clearTimeout(sitesUi.nearbyTimer);
+    sitesUi.nearbyGeneration = (sitesUi.nearbyGeneration % 2147483647) + 1;
+    const radius = Number($('sitesRadius').value);
+    if (!Number.isInteger(radius) || radius < 5 || radius > 300) {
+      sitesUi.nearbyLoading = false;
+      sitesUi.nearbyError = 'Bitte einen Umkreis von 5 bis 300 km eingeben.';
+      sitesUi.nearbyTotal = 0;
+      sitesUi.nearby = [];
+      renderSitesNearby();
+      return;
+    }
+    sitesUi.nearbyRadius = radius;
+    sitesUi.nearby = [];
+    sitesUi.nearbyTotal = null;
+  }
+  clearTimeout(sitesUi.nearbyTimer);
+  sitesUi.nearbyError = '';
   sitesUi.nearbyLoading = true;
-  send({ cmd: 'sites_nearby', offset: offset || 0 });
+  const generation = sitesUi.nearbyGeneration;
+  sitesUi.nearbyTimer = setTimeout(() => {
+    if (generation !== sitesUi.nearbyGeneration) return;
+    sitesUi.nearbyLoading = false;
+    sitesUi.nearbyError = 'Liste unvollständig geladen. Bitte erneut versuchen.';
+    if (sitesUi.nearbyTotal === null) sitesUi.nearbyTotal = 0;
+    renderSitesNearby();
+  }, 15000);
+  renderSitesNearby();
+  send({ cmd: 'sites_nearby', offset: offset || 0, radius: sitesUi.nearbyRadius, generation });
 }
 
 function onSitesStatus(data) {
@@ -2012,6 +2058,7 @@ function onSitesConfig(data, keepEdits) {
   (data.sitesFavoritesInfo || []).forEach(sitesRemember);
   if (data.sitesEnabled !== undefined && !keepEdits) {
     writeField('sitesEnabled', data.sitesEnabled);
+    for (const field of SITES_KIND_FIELDS) writeField(field, data[field]);
     writeField('sitesRadius', data.sitesRadius);
     for (const field of ['sitesMinWind', 'sitesMaxWind', 'sitesMaxGust']) {
       $(field).value = data.sitesLimitsConfigured ? data[field] : '';
@@ -2020,23 +2067,62 @@ function onSitesConfig(data, keepEdits) {
     sitesUi.favorites = new Set(data.sitesFavorites || []);
     renderSitesNearby();
     renderSitesFavorites();
+    if (connected && sitesUi.nearbyTotal !== null &&
+        sitesUi.nearbyRadius !== Number($('sitesRadius').value)) sitesRequestNearby(0);
+  }
+  if (data.sitesEnabled !== undefined && connected) {
+    sitesUi.selectedGeneration = (sitesUi.selectedGeneration % 2147483647) + 1;
+    send({ cmd: 'sites_selected', offset: 0, generation: sitesUi.selectedGeneration });
   }
   sitesUi.pending = null;
   onSitesStatus(data);
   if (data.msg) toast(data.msg);
 }
 
+function onSitesSelected(data) {
+  if (data.generation !== sitesUi.selectedGeneration) return;
+  if (data.sitesError) return toast(data.sitesError, 'error');
+  if (!Array.isArray(data.sitesList) || !Number.isInteger(data.sitesOffset) ||
+      !Number.isInteger(data.sitesTotal) ||
+      (data.sitesOffset < data.sitesTotal && !data.sitesList.length)) {
+    return toast('Geländeauswahl konnte nicht vollständig geladen werden.', 'error');
+  }
+  data.sitesList.forEach(sitesRemember);
+  renderSitesNearby();
+  renderSitesFavorites();
+  const next = data.sitesOffset + data.sitesList.length;
+  if (connected && next < data.sitesTotal)
+    send({ cmd: 'sites_selected', offset: next, generation: sitesUi.selectedGeneration });
+}
+
 function onSitesNearby(data) {
+  if (data.generation !== sitesUi.nearbyGeneration) return;
+  clearTimeout(sitesUi.nearbyTimer);
   sitesUi.nearbyLoading = false;
   if (data.sitesError) {
-    $('sitesNearbyList').innerHTML = `<p class="hint">${esc(data.sitesError)}</p>`;
+    sitesUi.nearbyError = data.sitesError;
+    if (sitesUi.nearbyTotal === null) sitesUi.nearbyTotal = 0;
+    renderSitesNearby();
     return;
   }
-  const entries = data.sitesList || [];
+  const entries = data.sitesList;
+  if (!Array.isArray(entries) || !Number.isInteger(data.sitesTotal) ||
+      data.sitesOffset !== sitesUi.nearby.length ||
+      data.sitesRadius !== sitesUi.nearbyRadius ||
+      data.sitesTotal < data.sitesOffset + entries.length ||
+      (data.sitesOffset < data.sitesTotal && !entries.length)) {
+    sitesUi.nearbyError = 'Liste unvollständig geladen. Bitte erneut versuchen.';
+    if (sitesUi.nearbyTotal === null) sitesUi.nearbyTotal = 0;
+    renderSitesNearby();
+    return;
+  }
   entries.forEach(sitesRemember);
-  if (!data.sitesOffset) sitesUi.nearby = entries;
-  else sitesUi.nearby = sitesUi.nearby.slice(0, data.sitesOffset).concat(entries);
-  sitesUi.nearbyTotal = data.sitesTotal ?? entries.length;
+  sitesUi.nearby = sitesUi.nearby.concat(entries);
+  sitesUi.nearbyTotal = data.sitesTotal;
+  if (sitesUi.nearby.length < sitesUi.nearbyTotal) {
+    sitesRequestNearby(sitesUi.nearby.length);
+    return;
+  }
   renderSitesNearby();
 }
 
@@ -2064,9 +2150,24 @@ function onSitesSearch(data) {
   }).join('') + more;
 }
 
+$('sitesNearbyList').addEventListener('click', (event) => {
+  // "Bearbeiten" opens the editor (with its delete action) for any database
+  // entry of the radius list, watched or not; never toggles the checkbox.
+  const editId = Number(event.target.dataset.siteEdit);
+  if (Number.isInteger(editId) && sitesUi.meta.has(editId)) {
+    event.preventDefault();
+    $('sitesEditorDetails').open = true;
+    siteEditorOpen(sitesUi.meta.get(editId));
+  }
+});
+
 $('sitesNearbyList').addEventListener('change', (event) => {
   const id = Number(event.target.dataset.siteCheck);
   if (!Number.isInteger(id)) return;
+  if (event.target.checked && !sitesUi.checked.has(id) && sitesUi.checked.size >= 120) {
+    event.target.checked = false;
+    return toast('Höchstens 120 Gelände gleichzeitig auswählen.', 'error');
+  }
   if (event.target.checked) sitesUi.checked.add(id);
   else sitesUi.checked.delete(id);
   renderSitesNearby();
@@ -2102,7 +2203,10 @@ $('sitesFavoritesList').addEventListener('click', (event) => {
   renderSitesFavorites();
 });
 
-$('sitesNearbyMoreBtn').addEventListener('click', () => sitesRequestNearby(sitesUi.nearby.length));
+$('sitesNearbyMoreBtn').addEventListener('click', () => sitesRequestNearby(0));
+$('sitesRadius').addEventListener('change', () => {
+  if ($('sitesNearbyDetails').open || sitesUi.nearbyTotal !== null) sitesRequestNearby(0);
+});
 
 $('sitesSearchBtn').addEventListener('click', () => {
   if (!connected) return toast('Keine Verbindung zur Station.', 'error');
@@ -2160,6 +2264,7 @@ function siteEditorOpen(entry) {
   $('siteEditName').value = entry ? entry.name : '';
   $('siteEditLat').value = entry && typeof entry.lat === 'number' ? entry.lat.toFixed(6) : '';
   $('siteEditLon').value = entry && typeof entry.lon === 'number' ? entry.lon.toFixed(6) : '';
+  $('siteEditElevation').value = entry && Number.isInteger(entry.elevation) ? String(entry.elevation) : '';
   const kind = entry ? (entry.kindId !== undefined ? entry.kindId : entry.kind) : 1;
   $('siteEditKind').value = String(Number(kind) === 0 ? 0 : 1);
   const dirs = entry ? (entry.dirs || 0) : 0;
@@ -2183,13 +2288,57 @@ function siteEditorPayload() {
       !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) {
     throw new Error('Fluggelände: Breite -90..90 und Länge -180..180 Grad angeben.');
   }
+  const elevationRaw = $('siteEditElevation').value;
+  const elevation = elevationRaw === '' ? null : Number(elevationRaw);
+  if (elevation !== null && (!Number.isInteger(elevation) || elevation < -500 || elevation > 9000)) {
+    throw new Error('Fluggelände: Höhe muss eine ganze Meterzahl zwischen -500 und 9000 sein.');
+  }
   let dirs = 0;
   document.querySelectorAll('#siteEditDirs [data-site-dir]').forEach(box => {
     if (box.checked) dirs |= 1 << Number(box.dataset.siteDir);
   });
-  const payload = { cmd: 'save_site', name, lat, lon, kind: Number($('siteEditKind').value), dirs };
+  const payload = { cmd: 'save_site', name, lat, lon, elevation,
+    kind: Number($('siteEditKind').value), dirs };
   if (siteEditor.id) payload.id = siteEditor.id;
   return payload;
+}
+
+async function siteEditorLookupElevation() {
+  const lat = Number($('siteEditLat').value), lon = Number($('siteEditLon').value);
+  if ($('siteEditLat').value === '' || $('siteEditLon').value === '' ||
+      !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) {
+    setText('siteEditStatus', 'Bitte zuerst gültige Koordinaten eingeben.');
+    return;
+  }
+  const button = $('siteEditElevationBtn');
+  button.disabled = true;
+  setText('siteEditStatus', 'Modellhöhe wird abgefragt …');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const query = new URLSearchParams({ latitude: String(lat), longitude: String(lon) });
+    const response = await fetch(`https://api.open-meteo.com/v1/elevation?${query}`, {
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`Höhendienst antwortet mit HTTP ${response.status}.`);
+    const data = await response.json();
+    const value = Array.isArray(data.elevation) ? data.elevation[0] : null;
+    if (!Number.isFinite(value) || value < -500 || value > 9000) {
+      throw new Error('Der Höhendienst hat keinen gültigen Höhenwert geliefert.');
+    }
+    if (Number($('siteEditLat').value) !== lat || Number($('siteEditLon').value) !== lon) {
+      throw new Error('Koordinaten wurden geändert; Höhe bitte erneut abfragen.');
+    }
+    $('siteEditElevation').value = String(Math.round(value));
+    setText('siteEditStatus', 'Modellhöhe übernommen. Bitte mit den Geländedaten abgleichen.');
+  } catch (error) {
+    setText('siteEditStatus', error.name === 'AbortError'
+      ? 'Höhenabfrage hat das Zeitlimit überschritten.'
+      : error.message || 'Höhenabfrage fehlgeschlagen.');
+  } finally {
+    clearTimeout(timeout);
+    button.disabled = false;
+  }
 }
 
 function renderSitesUser() {
@@ -2205,6 +2354,7 @@ function renderSitesUser() {
       dauerhaft entfernt, Wiederherstellen nur über Sicherungs-Import | ID ${entry.id}</small></span></div>` : `
     <div class="check"><span class="text">${esc(entry.name)}<small>${entry.custom ? 'Eigenes Gelände' : 'Geänderter Datenbank-Eintrag'} |
       ${entry.kind === 1 ? 'Hangstart' : 'Schleppgelände'} | Start ${esc(siteDirsText(entry.dirs))} |
+      ${Number.isInteger(entry.elevation) ? `${entry.elevation} m ü. NN` : 'Höhe unbekannt'} |
       ${entry.lat.toFixed(4)}, ${entry.lon.toFixed(4)} | ID ${entry.id}</small></span>
       <button type="button" data-site-edit-user="${i}">Bearbeiten</button></div>`).join('') ||
     '<p class="hint">Noch keine geänderten oder eigenen Gelände gespeichert.</p>';
@@ -2222,7 +2372,7 @@ function onSitesUser(data) {
   }
   const entries = data.sitesUserDb || [];
   if (!data.sitesUserOffset) siteEditor.userList = entries;
-  else siteEditor.userList = siteEditor.userList.slice(0, data.sitesUserOffset).concat(entries);
+  else siteEditor.userList = (siteEditor.userList || []).slice(0, data.sitesUserOffset).concat(entries);
   siteEditor.userTotal = data.sitesUserTotal ?? entries.length;
   siteEditor.userMax = data.sitesUserMax ?? siteEditor.userMax;
   if (siteEditor.userList.length < siteEditor.userTotal) sitesUserRequest(siteEditor.userList.length);
@@ -2272,6 +2422,7 @@ $('sitesUserList').addEventListener('click', (event) => {
 });
 
 $('siteNewBtn').addEventListener('click', () => siteEditorOpen(null));
+$('siteEditElevationBtn').addEventListener('click', siteEditorLookupElevation);
 $('siteEditCancelBtn').addEventListener('click', () => {
   $('siteEditor').hidden = true;
   siteEditor.id = null;
@@ -3076,10 +3227,24 @@ function onAuth(a) {
   } else if (a.valid && a.expiresIn) {
     auth.expiresAt = Date.now() + a.expiresIn * 1000;
   }
+  scheduleAuthLock();
+}
+
+function scheduleAuthLock() {
   storeAuth();
   clearTimeout(authTimer);
   if (auth.token) authTimer = setTimeout(applyLock, Math.max(0, auth.expiresAt - Date.now()) + 500);
   applyLock();
+}
+
+// Restoring a backup replaces the password and ends every session; the
+// station answers with the state and, with a password, a fresh session.
+function adoptRestoredSession(response) {
+  auth.required = response.required === true;
+  auth.token = auth.required && typeof response.token === 'string' ? response.token : '';
+  auth.expiresAt = auth.token ? Date.now() + (Number(response.expiresIn) || 0) * 1000 : 0;
+  auth.buttonUntil = 0;
+  scheduleAuthLock();
 }
 
 function onAuthButton(seconds) {
@@ -3542,12 +3707,17 @@ function finishBackupRequest(error, data) {
 }
 
 function handleBackupResponse(data) {
+  const intermediate = { save_display: 'display_config', save_dhv: 'dhv_config',
+    save_sites: 'sites_config', save_ntfy: 'ntfy_config' };
+  if (backupWait && intermediate[backupWait.cmd] === data.type) return true;
   if (!backupWait || data.requestId !== backupWait.id) return false;
   if (data.error || data.ok === false) {
     finishBackupRequest(new Error(data.error || 'Speicherung fehlgeschlagen.'));
   } else if (backupWait.cmd === 'config' && data.type === 'config') {
     finishBackupRequest(null, data);
   } else if (backupWait.cmd === 'sites_user' && data.type === 'sites_user') {
+    finishBackupRequest(null, data);
+  } else if (backupWait.cmd === 'backup_auth' && data.type === 'backup_auth') {
     finishBackupRequest(null, data);
   } else if (data.type === 'save_result' && data.cmd === backupWait.cmd && data.ok === true) {
     finishBackupRequest(null, data);
@@ -3580,14 +3750,19 @@ function backupData(config) {
 // collected page by page; an incomplete transfer aborts the whole export.
 async function fetchSitesUserDb() {
   const records = [];
-  let total = null;
+  let total = null, revision = null;
   do {
     const page = await backupRequest({ cmd: 'sites_user', offset: records.length });
     if (page.sitesError) throw new Error(page.sitesError);
-    if (!Array.isArray(page.sitesUserDb) || !Number.isInteger(page.sitesUserTotal)) {
+    if (!Array.isArray(page.sitesUserDb) || !Number.isInteger(page.sitesUserTotal) ||
+        page.sitesUserTotal < 0 || page.sitesUserTotal > SITES_USER_MAX_DEFAULT ||
+        page.sitesUserOffset !== records.length || !Number.isInteger(page.sitesUserRevision) ||
+        (total !== null && (total !== page.sitesUserTotal || revision !== page.sitesUserRevision)) ||
+        records.length + page.sitesUserDb.length > page.sitesUserTotal) {
       throw new Error('Sicherung: Gelände-Datenbank nicht verfügbar.');
     }
     total = page.sitesUserTotal;
+    revision = page.sitesUserRevision;
     if (!page.sitesUserDb.length && records.length < total) {
       throw new Error('Sicherung: Gelände-Datenbank unvollständig übertragen.');
     }
@@ -3611,7 +3786,7 @@ function sitesUserImportSteps(records) {
     // the full record of an edit or a user-created site.
     const malformed = record && record.del === true ? bad : bad ||
         typeof record.name !== 'string' || !record.name.trim() ||
-        new TextEncoder().encode(record.name.trim()).length > 63 ||
+        new TextEncoder().encode(record.name.trim()).length > (record.custom === false ? 127 : 63) ||
         !Number.isFinite(record.lat) || Math.abs(record.lat) > 90 ||
         !Number.isFinite(record.lon) || Math.abs(record.lon) > 180 ||
         ![0, 1].includes(record.kind) ||
@@ -3643,11 +3818,11 @@ function backupPlan(data, current) {
   // Backups from before flat.25 stored the advertising choice as 0/1 under WLAN.
   if (typeof data.showAdvertising === 'number') data.showAdvertising = data.showAdvertising !== 0;
   const provided = BACKUP_FIELDS.filter(f => Object.hasOwn(data, f));
-  if (!provided.length && !Object.hasOwn(data, 'sitesUserDb')) {
+  if (!provided.length && !Object.hasOwn(data, 'sitesUserDb') && !Object.hasOwn(data, 'webAccess')) {
     throw new Error('Keine bekannten Einstellungen enthalten.');
   }
   for (const field of Object.keys(data)) {
-    if (field === '_backupVersion' || field === 'sitesUserDb') continue;
+    if (field === '_backupVersion' || field === 'sitesUserDb' || field === 'webAccess') continue;
     if (/^widgetPage([1-9]|1[0-2])$/.test(field) && typeof data[field] === 'boolean') continue;
     if (!BACKUP_FIELDS.includes(field)) throw new Error(`Unbekanntes Einstellungsfeld: ${field}.`);
     if (typeof data[field] !== typeof current[field] || data[field] === null ||
@@ -3728,6 +3903,17 @@ function backupPlan(data, current) {
     // Missing tokens in older backups preserve the current token, never clear it.
     steps.push(ntfyPayload(merged));
   }
+  if (Object.hasOwn(data, 'webAccess')) {
+    const access = data.webAccess;
+    if (!access || typeof access !== 'object' || Array.isArray(access) ||
+        Object.keys(access).sort().join(',') !== 'hash,salt' ||
+        typeof access.salt !== 'string' || !/^[0-9a-f]{32}$/i.test(access.salt) ||
+        typeof access.hash !== 'string' || !/^[0-9a-f]{64}$/i.test(access.hash) ||
+        (/^0+$/i.test(access.hash) && !/^0+$/i.test(access.salt))) {
+      throw new Error('Sicherung: Zugriffspasswort ungueltig.');
+    }
+    steps.push({ cmd: 'save_backup_auth', salt: access.salt.toLowerCase(), hash: access.hash.toLowerCase() });
+  }
   if (has(WIFI_FIELDS)) {
     checkTypes(WIFI_FIELDS);
     WIFI_FIELDS.filter(f => typeof merged[f] === 'string').forEach(f => text(f, 63));
@@ -3744,20 +3930,47 @@ async function restoreBackup(data) {
   try {
     for (const step of steps) {
       $('importStatus').textContent = `Speichern ${saved+1}/${steps.length}: ${step.cmd} …`;
-      await backupRequest(step); // WLAN is last; no command races its reconnect.
+      const response = await backupRequest(step); // WLAN is last; no command races its reconnect.
+      // An unchanged password keeps every session, including this one.
+      if (step.cmd === 'save_backup_auth' && response.unchanged !== true) adoptRestoredSession(response);
       ++saved;
     }
     const verified = await backupRequest({ cmd: 'config' });
     for (const step of steps) {
       for (const [field, expected] of Object.entries(step)) {
         if (!BACKUP_FIELDS.includes(field)) continue;
-        // ID lists: the station drops entries missing from its database.
-        if (Array.isArray(expected)) continue;
         const actual = verified[field];
-        const same = typeof expected === 'number' && typeof actual === 'number'
+        const same = Array.isArray(expected)
+          ? Array.isArray(actual) && expected.length === actual.length &&
+            expected.every((value, i) => value === actual[i])
+          : typeof expected === 'number' && typeof actual === 'number'
           ? Math.abs(expected-actual) <= Math.max(0.00001, Math.abs(expected)*1e-6) : actual === expected;
         if (!same) throw new Error(`Ruecklesen stimmt nicht ueberein: ${field}.`);
       }
+    }
+    if (Object.hasOwn(data, 'sitesUserDb')) {
+      const expected = sitesUserImportSteps(data.sitesUserDb).flatMap(step => step.sitesUserDb);
+      const actual = await fetchSitesUserDb();
+      const byId = new Map(actual.map(record => [record.id, record]));
+      // Every record must read back, also an edit that equals the station's
+      // own database record: the import keeps those explicitly. IDs are
+      // unique on both sides, so equal counts leave no stray record either.
+      // The station trims names and stores coordinates in 1e-6 degrees.
+      const differs = byId.size !== actual.length || actual.length !== expected.length ||
+        expected.some(record => {
+          const read = byId.get(record.id);
+          return !read || (record.del === true ? read.del !== true :
+            read.del === true || record.name.trim() !== read.name || record.kind !== read.kind ||
+            record.dirs !== read.dirs || Math.abs(record.lat - read.lat) > 0.000001 ||
+            Math.abs(record.lon - read.lon) > 0.000001);
+        });
+      if (differs) throw new Error('Ruecklesen stimmt nicht ueberein: Gelände-Datenbank.');
+    }
+    if (Object.hasOwn(data, 'webAccess')) {
+      const access = await backupRequest({ cmd: 'backup_auth' });
+      if (access.salt !== data.webAccess.salt.toLowerCase() ||
+          access.hash !== data.webAccess.hash.toLowerCase())
+        throw new Error('Ruecklesen stimmt nicht ueberein: Zugriffspasswort.');
     }
     $('importStatus').textContent = 'Alle enthaltenen Einstellungen in NVS gespeichert und zurueckgelesen.';
     return verified;
@@ -3770,6 +3983,14 @@ async function runBackup(action) {
   if (backupBusy) return;
   if (!connected) return toast('Keine Verbindung zur Station.', 'error');
   if (!unlocked()) return openAuth();
+  // A save still in flight leaves its form dirty until the station answers.
+  if (!state.config || settingsDirty() || wifiDirty() || displayDirty() || sitesDirty() ||
+      ntfyDirty() || dhvDirty() || !$('siteEditor').hidden ||
+      $('newPassword').value || $('newPassword2').value) {
+    $('importFile').value = '';
+    $('importStatus').textContent = 'Zuerst offene Änderungen speichern oder verwerfen und den Gelände-Editor schliessen.';
+    return;
+  }
   backupBusy = true;
   $('exportBtn').disabled = $('importBtn').disabled = true;
   try { await action(); }
@@ -3786,7 +4007,9 @@ $('exportBtn').addEventListener('click', () => runBackup(async () => {
   const c = await backupRequest({ cmd: 'config' });
   if (!unlocked()) throw new Error('Sicherung abgebrochen: Zugriff gesperrt.');
   const data = backupData(c);
-  data.sitesUserDb = await fetchSitesUserDb();  // edited + user-created sites
+  data.sitesUserDb = await fetchSitesUserDb();  // edits, new sites and deletion tombstones
+  const access = await backupRequest({ cmd: 'backup_auth' });
+  data.webAccess = { salt: access.salt, hash: access.hash };
   if (!unlocked()) throw new Error('Sicherung abgebrochen: Zugriff gesperrt.');
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -3797,7 +4020,7 @@ $('exportBtn').addEventListener('click', () => runBackup(async () => {
   a.click();
   a.remove();
   URL.revokeObjectURL(a.href);
-  $('importStatus').textContent = 'Vollstaendige Sicherung exportiert. Datei enthaelt WLAN-Passwoerter und ggf. ntfy-Token: sicher aufbewahren.';
+  $('importStatus').textContent = 'Vollstaendige Sicherung exportiert. Datei enthaelt WLAN-Passwoerter, ggf. ntfy-Token und den Pruefwert des Web-Zugriffspassworts: sicher aufbewahren.';
 }));
 
 $('importBtn').addEventListener('click', () => {
@@ -3807,17 +4030,29 @@ $('importBtn').addEventListener('click', () => {
 $('importFile').addEventListener('change', event => runBackup(async () => {
   const file = event.target.files[0];
   if (!file) return;
-  if (file.size > 65536) throw new Error('Sicherungsdatei groesser als 64 KiB.');
+  if (file.size > 262144) throw new Error('Sicherungsdatei groesser als 256 KiB.');
   let data;
   try { data = JSON.parse(await file.text()); }
   catch (error) { throw new Error('Keine gueltige JSON-Konfigurationsdatei.'); }
-  if (!confirm('Enthaltene Einstellungen wiederherstellen? Fehlende Felder bleiben erhalten. WLAN wird zuletzt angewendet und kann die Verbindung trennen.')) return;
-  await restoreBackup(data);
-  // Imported site edits/new sites: refresh the editor list and nearby entries.
-  siteEditor.userList = null;
-  if (connected) {
-    sitesUserRequest(0);
-    if (sitesUi.nearbyTotal !== null) sitesRequestNearby(0);
+  const access = data && typeof data === 'object' && data.webAccess;
+  const password = !access ? '' : /^0+$/.test(String(access.hash))
+    ? ' Das Web-Zugriffspasswort wird ENTFERNT; andere Sitzungen enden.'
+    : ' Das Web-Zugriffspasswort wird durch das der Sicherung ersetzt; andere Sitzungen enden.';
+  if (!confirm('Enthaltene Einstellungen wiederherstellen? Fehlende Felder bleiben erhalten.' + password +
+      ' WLAN wird zuletzt angewendet und kann die Verbindung trennen.')) return;
+  try {
+    await restoreBackup(data);
+  } catch (error) {
+    // Part of it may be stored: show what the station holds now, not the old forms.
+    if (connected) send({ cmd: 'config' });
+    throw error;
+  } finally {
+    // Imported site edits/new sites: refresh the editor list and nearby entries.
+    siteEditor.userList = null;
+    if (connected) {
+      sitesUserRequest(0);
+      if (sitesUi.nearbyTotal !== null) sitesRequestNearby(0);
+    }
   }
 }));
 

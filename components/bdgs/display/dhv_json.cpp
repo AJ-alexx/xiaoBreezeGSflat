@@ -95,7 +95,7 @@ bool numberOf(JsonVariantConst value, double& output) {
 }  // namespace
 
 bool dhvParse(const char* json, size_t length, DhvClub& club, DhvBatch& batch,
-              char* error, size_t errorSize) {
+              char* error, size_t errorSize, bool general) {
   batch = DhvBatch();
   const auto fail = [&](const char* message) {
     snprintf(error, errorSize, "%s", message);
@@ -152,9 +152,11 @@ bool dhvParse(const char* json, size_t length, DhvClub& club, DhvBatch& batch,
     // of one club, e.g. because the service ignored the club filter.
     char name[sizeof(club.name)];
     copyText(name, sizeof(name), textOf(item["ClubName"]));
-    if (!club.count && batch.received == 1) memcpy(club.name, name, sizeof(name));
-    else if (strcmp(club.name, name))
-      return fail("DHV-XC: Liste nennt mehrere Vereine - Vereins-ID pruefen");
+    if (!general) {
+      if (!club.count && batch.received == 1) memcpy(club.name, name, sizeof(name));
+      else if (strcmp(club.name, name))
+        return fail("DHV-XC: Liste nennt mehrere Vereine - Vereins-ID pruefen");
+    }
     if (club.count && strcmp(flight.date, club.flights[club.count-1].date) > 0)
       return fail("DHV-XC: Liste nicht nach Datum sortiert");
     bool known = false;

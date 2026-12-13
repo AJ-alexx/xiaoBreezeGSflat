@@ -60,6 +60,27 @@ class ForecastTest(unittest.TestCase):
     def test_d2_then_eu_and_midnight_rollover(self):
         self.check_fixture(self.fixture, "full")
 
+    def test_every_summary_uses_only_09_through_20_including_both_endpoints(self):
+        data = copy.deepcopy(self.fixture)
+        for model in ["d2", "eu"]:
+            for hour in range(72):
+                if 9 <= hour % 24 <= 20:
+                    continue
+                for field, value in [("temperature_2m", 80), ("precipitation", 500),
+                                     ("weather_code", 99), ("wind_speed_10m", 500),
+                                     ("wind_gusts_10m", 600)]:
+                    data["hourly"][f"{field}_icon_{model}"][hour] = value
+        data["hourly"]["temperature_2m_icon_d2"][9] = -2
+        for field, value in [("temperature_2m", 9), ("precipitation", 3),
+                             ("wind_speed_10m", 17), ("wind_gusts_10m", 27)]:
+            data["hourly"][f"{field}_icon_d2"][20] = value
+        self.check_fixture(data, "daytime")
+        for model in ["d2", "eu"]:
+            for hour in range(72):
+                if 9 <= hour % 24 <= 20:
+                    data["hourly"][f"temperature_2m_icon_{model}"][hour] = None
+        self.check_fixture(data, "invalid")
+
     def extended_fixture(self):
         data = copy.deepcopy(self.fixture)
         extra = {"cloud_cover_low": ("%", 25), "cloud_cover_mid": ("%", 50),
@@ -73,6 +94,144 @@ class ForecastTest(unittest.TestCase):
 
     def test_url_validation(self):
         subprocess.run([str(self.binary), "--url"], check=True)
+
+    def test_site_wind_interpolation_and_above_ground_fallback(self):
+        data = copy.deepcopy(self.fixture)
+        levels = [1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250]
+        for model in ["d2", "eu"]:
+            key = f"surface_pressure_icon_{model}"
+            data["hourly_units"][key] = "hPa"
+            data["hourly"][key] = [1000] * 72
+            for level in levels:
+                for field, unit in [("wind_speed", "km/h"), ("wind_direction", "°"),
+                                    ("geopotential_height", "m")]:
+                    key = f"{field}_{level}hPa_icon_{model}"
+                    data["hourly_units"][key] = unit
+                    value = ({950: {"wind_speed": 10, "wind_direction": 350,
+                                    "geopotential_height": 600},
+                              925: {"wind_speed": 10, "wind_direction": 10,
+                                    "geopotential_height": 800}}
+                             .get(level, {}).get(field))
+                    data["hourly"][key] = [value] * 72
+        self.check_fixture(data, "site_interpolate")
+        daily_max = copy.deepcopy(data)
+        for model in ["d2", "eu"]:
+            for hour, speed in [(9, 30), (15, 40), (18, 30)]:
+                for level in [950, 925]:
+                    daily_max["hourly"][f"wind_speed_{level}hPa_icon_{model}"][hour] = speed
+                    daily_max["hourly"][f"wind_direction_{level}hPa_icon_{model}"][hour] = 0
+            daily_max["hourly"][f"wind_gusts_10m_icon_{model}"][18] = 30
+            for level in [950, 925]:
+                daily_max["hourly"][f"wind_speed_{level}hPa_icon_{model}"][16] = 300
+                daily_max["hourly"][f"wind_direction_{level}hPa_icon_{model}"][16] = None
+        self.check_fixture(daily_max, "site_daily_max")
+        below_ground = copy.deepcopy(data)
+        for model in ["d2", "eu"]:
+            below_ground["hourly"][f"surface_pressure_icon_{model}"] = [930] * 72
+        self.check_fixture(below_ground, "site_nearest")
+        eu_fallback = copy.deepcopy(below_ground)
+        eu_fallback["hourly"]["wind_speed_925hPa_icon_d2"] = [None] * 72
+        self.check_fixture(eu_fallback, "site_eu")
+        no_above = copy.deepcopy(data)
+        for model in ["d2", "eu"]:
+            no_above["hourly"][f"wind_speed_925hPa_icon_{model}"] = [None] * 72
+        self.check_fixture(no_above, "site_missing")
+        self.check_fixture(data, "site_unknown")
+        invalid = copy.deepcopy(data)
+        invalid["hourly_units"]["geopotential_height_925hPa_icon_eu"] = "ft"
+        self.check_fixture(invalid, "site_invalid")
+
+        # Original example values moved to the first displayed hour, 09:00; surface pressure
+        # is synthetic because it was not included in that response.
+        example = copy.deepcopy(data)
+        for field, value in [("wind_speed_950hPa", 21.8),
+                             ("wind_direction_950hPa", 237),
+                             ("geopotential_height_950hPa", 557),
+                             ("wind_speed_925hPa", 32.9),
+                             ("wind_direction_925hPa", 257),
+                             ("geopotential_height_925hPa", 774.66),
+                             ("wind_gusts_10m", 24.1)]:
+            example["hourly"][f"{field}_icon_d2"][9] = value
+        self.check_fixture(example, "site_example")
+
+    def test_tracking_heap_and_ota_interrupt_forecast_transport(self):
+        source = (DISPLAY / "forecast.cpp").read_text()
+        (self.directory / "forecast_runtime.inc").write_text(source[source.index("namespace {"):])
+        executable = self.directory / "forecast_runtime"
+        subprocess.run([
+            "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+            "-I", str(self.directory), "-I", str(DISPLAY),
+            str(ROOT / "tests/forecast_runtime_test.cpp"), str(DISPLAY / "forecast_model.cpp"),
+            "-o", str(executable),
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
+
+    def test_site_hours_and_absolute_height_profile_with_missing_and_eu_data(self):
+        data = copy.deepcopy(self.fixture)
+        heights = {1000: 0, 975: 250, 950: 500, 925: 1000, 900: 1500,
+                   850: 2000, 800: 2500, 700: 3000, 600: 4000, 500: 5000,
+                   400: 6000, 300: 7000, 250: 8000}
+        for model in ["d2", "eu"]:
+            key = f"surface_pressure_icon_{model}"
+            data["hourly_units"][key] = "hPa"
+            data["hourly"][key] = [1000] * 72
+            for level, height in heights.items():
+                for field, unit, value in [("wind_speed", "km/h", height / 50),
+                                           ("wind_direction", "°", 0),
+                                           ("geopotential_height", "m", height)]:
+                    key = f"{field}_{level}hPa_icon_{model}"
+                    data["hourly_units"][key] = unit
+                    data["hourly"][key] = [value] * 72
+            data["hourly"][f"wind_speed_10m_icon_{model}"][12] = None
+        data["hourly"]["wind_speed_10m_icon_d2"][36] = None
+        self.check_fixture(data, "site_profile")
+        self.check_fixture(data, "site_profile_high")
+        self.check_fixture(data, "site_profile_ground500")
+        self.check_fixture(data, "site_profile_ground550")
+        for mode, models in [("site_profile_eu", ["d2"]),
+                             ("site_profile_missing", ["d2", "eu"])]:
+            changed = copy.deepcopy(data)
+            for model in models:
+                for level, height in heights.items():
+                    if height >= 2000:
+                        changed["hourly"][f"geopotential_height_{level}hPa_icon_{model}"] = [None] * 72
+            self.check_fixture(changed, mode)
+
+    def test_rejects_duplicate_hours_instead_of_overwriting_a_timeline_slot(self):
+        data = copy.deepcopy(self.fixture)
+        data["hourly"]["time"][12] = data["hourly"]["time"][11]
+        self.check_fixture(data, "invalid")
+
+    def test_parser_never_falls_back_to_internal_heap(self):
+        (self.directory / "esp_heap_caps.h").write_text("""
+#pragma once
+#include <cassert>
+#include <cstdlib>
+constexpr int MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8BIT = 2;
+inline void* heap_caps_malloc(size_t size, int caps) {
+  assert(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  return std::getenv("FAIL_PSRAM") ? nullptr : std::malloc(size);
+}
+inline void* heap_caps_realloc(void* ptr, size_t size, int caps) {
+  assert(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  return std::getenv("FAIL_PSRAM") ? nullptr : std::realloc(ptr, size);
+}
+""")
+        executable = self.directory / "forecast_psram"
+        headers = Path(os.environ.get(
+            "ARDUINOJSON_INCLUDE_DIR", ROOT / "host-deps/ArduinoJson/src"))
+        subprocess.run([
+            "g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DESP_PLATFORM",
+            "-I", str(self.directory), "-I", str(DISPLAY), "-I", str(headers),
+            str(ROOT / "tests/forecast_json_test.cpp"),
+            str(DISPLAY / "forecast_json.cpp"), str(DISPLAY / "forecast_model.cpp"),
+            "-o", str(executable),
+        ], check=True)
+        path = self.directory / "psram-response.json"
+        path.write_text(json.dumps(self.fixture))
+        subprocess.run([str(executable), str(path), "full"], check=True)
+        subprocess.run([str(executable), str(path), "invalid"], check=True,
+                       env={**os.environ, "FAIL_PSRAM": "1"})
 
     def test_extended_forecast_clouds(self):
         self.check_fixture(self.extended_fixture(), "extras")
@@ -107,13 +266,13 @@ class ForecastTest(unittest.TestCase):
     def test_missing_both_models_does_not_invent_zero_values(self):
         data = copy.deepcopy(self.fixture)
         for model in ["d2", "eu"]:
-            data["hourly"][f"temperature_2m_icon_{model}"][0] = None
+            data["hourly"][f"temperature_2m_icon_{model}"][10] = None
         self.check_fixture(data, "partial")
 
     def test_wind_direction_uses_local_hours_and_same_model_speed(self):
         data = copy.deepcopy(self.fixture)
         data["utc_offset_seconds"] = 3600
-        data["hourly"]["wind_direction_10m_icon_d2"][8] = 360
+        data["hourly"]["wind_direction_10m_icon_d2"][9] = 360
         data["hourly"]["wind_direction_10m_icon_d2"][12] = None
         data["hourly"]["wind_speed_10m_icon_eu"][12] = 35
         data["hourly"]["wind_gusts_10m_icon_eu"][12] = 50
@@ -125,12 +284,12 @@ class ForecastTest(unittest.TestCase):
             with self.subTest(direction=invalid):
                 data = copy.deepcopy(self.fixture)
                 for model in ["d2", "eu"]:
-                    data["hourly"][f"wind_direction_10m_icon_{model}"][8] = invalid
+                    data["hourly"][f"wind_direction_10m_icon_{model}"][9] = invalid
                 self.check_fixture(data, "missing_wind")
 
     def test_distinct_weather_at_morning_midday_and_evening(self):
         data = copy.deepcopy(self.fixture)
-        for hour, code in [(8, 45), (12, 0), (18, 3)]:
+        for hour, code in [(9, 45), (12, 0), (18, 3)]:
             data["hourly"]["weather_code_icon_d2"][hour] = code
         self.check_fixture(data, "periods")
 

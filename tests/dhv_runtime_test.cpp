@@ -30,6 +30,8 @@ using SemaphoreHandle_t = int*;
 static int semaphore = 0, lockDepth = 0, cleanups = 0, receiveTicks = 0, delays = 0, redirections = 0;
 static bool wifiConnected = true, otaUploadInProgress = false, otaBusy = false, displayOn = true;
 static bool runNetwork = true, takeMutex = true;
+static bool trackingActive = false;
+static size_t freeInternal = 100000;
 static int failAllocation = -1, allocationCount = 0;
 static uint32_t clockMs = 1000;
 static int64_t clockUs = 0, readUs = 0;
@@ -52,6 +54,7 @@ static int xSemaphoreTake(SemaphoreHandle_t handle, int) {
 static void xSemaphoreGive(SemaphoreHandle_t handle) { assert(handle && --lockDepth == 0); }
 static bool ota_gs_busy() { return otaBusy; }
 static bool displayIsEnabled() { return displayOn; }
+static bool displayTrackingActive() { return trackingActive; }
 static void bd_net_receive_tick() { ++receiveTicks; }
 static bool bd_net_call(void (*fn)(void*), void* context, uint32_t timeout) {
   assert(timeout == 250 && lockDepth == 0);  // never wait for the network with the lock held
@@ -161,7 +164,9 @@ static void* heap_caps_malloc(size_t size, int capabilities) {
   allocations[memory] = size;
   return memory;
 }
-static size_t heap_caps_get_free_size(uint32_t) { return 100000; }
+static size_t heap_caps_get_free_size(uint32_t caps) {
+  return caps == (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) ? freeInternal : 100000;
+}
 static size_t heap_caps_get_minimum_free_size(uint32_t) { return 90000; }
 static size_t heap_caps_get_largest_free_block(uint32_t) { return 80000; }
 static void trackedFree(void* memory) {
@@ -269,7 +274,7 @@ int main() {
   assert(requested.empty());
   flat::DhvView view;
   dhvRead(view);
-  assert(!flat::dhvPageCount(view));
+  assert(flat::dhvPageCount(view) == 1 && view.pages[flat::DHV_GENERAL] == 1);
 
   // Invalid settings never reach NVS.
   std::string error;
@@ -601,7 +606,7 @@ int main() {
   takeMutex = true;
   assert(save("{\"dhvClub1\":\"\",\"dhvLabel1\":\"\",\"dhvClub2\":\"\",\"dhvLabel2\":\"\"}"));
   dhvRead(view);
-  assert(!flat::dhvPageCount(view) && allocations.size() == 1);
+  assert(flat::dhvPageCount(view) == 1 && view.pages[flat::DHV_GENERAL] == 1 && allocations.size() == 1);
 
   // Damaged or foreign NVS content configures nothing; a reset clears it.
   assert(save(both));
@@ -614,6 +619,79 @@ int main() {
   assert(save(both));
   reboot(true);
   assert(nvs.empty() && setting("dhvClub1").empty());
+
+  // General requests wait without opening HTTPS while tracking or heap is busy.
+  const size_t beforeGeneral = requested.size();
+  trackingActive = true;
+  dhvGeneralTick();
+  assert(requested.size() == beforeGeneral);
+  shown = locked();
+  assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "Tracking / RAM"));
+  dhvUnlock();
+  trackingActive = false;
+  freeInternal = GENERAL_INTERNAL_FLOOR - 1;
+  clockMs += flat::DHV_BUSY_MS;
+  dhvGeneralTick();
+  assert(requested.size() == beforeGeneral);
+  shown = locked();
+  assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "interner RAM"));
+  dhvUnlock();
+  freeInternal = GENERAL_INTERNAL_FLOOR;
+  clockMs += flat::DHV_BUSY_MS;
+  // The unfiltered page accepts different clubs and never fills up with older days.
+  answers.push_back(list(flights("2026-07-22", 1, 20000, 50, "A") + "," +
+                         flights("2026-07-22", 1, 20001, 40, "B") + "," +
+                         flights("2026-07-21", 1, 20002, 90, "C"), 3));
+  dhvGeneralTick();
+  assert(requested.back().find("&clubid=") == std::string::npos);
+  shown = locked();
+  assert(shown.dhv.pages[flat::DHV_GENERAL] == 1);
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data);
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->latest == 2);
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->shown == 2);
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[0].id == 20000);
+  dhvUnlock();
+
+  // A full latest day is capped at one page and ordered by points.
+  clockMs += flat::DHV_REFRESH_MS;
+  answers.push_back(list(flights("2026-07-23", 13, 21000, 100), 13));
+  dhvGeneralTick();
+  shown = locked();
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->shown == 6);
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[5].id == 21005);
+  dhvUnlock();
+
+  // Traffic arriving during a request interrupts it without replacing the cache.
+  clockMs += flat::DHV_REFRESH_MS;
+  answers.push_back(list(flights("2026-07-24", 13, 23000, 100), 13));
+  duringDownload = []() { trackingActive = true; };
+  dhvGeneralTick();
+  shown = locked();
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[0].id == 21000);
+  assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "Tracking / RAM"));
+  dhvUnlock();
+  trackingActive = false;
+
+  // Falling below the internal heap floor during a request also preserves the cache.
+  clockMs += flat::DHV_BUSY_MS;
+  answers.push_back(list(flights("2026-07-24", 13, 24000, 100), 13));
+  duringDownload = []() { freeInternal = GENERAL_INTERNAL_FLOOR - 1; };
+  dhvGeneralTick();
+  shown = locked();
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[0].id == 21000);
+  assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "interner RAM"));
+  dhvUnlock();
+  freeInternal = 100000;
+
+  // An incorrectly ordered large result is rejected; the old list is marked stale.
+  clockMs += flat::DHV_BUSY_MS;
+  answers.push_back(list(flights("2026-07-24", 7, 22000, 50) + "," +
+                         flights("2026-07-24", 6, 22100, 100), 13));
+  dhvGeneralTick();
+  shown = locked();
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[0].id == 21000);
+  assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "nicht nach Punkten sortiert"));
+  dhvUnlock();
 
   // Without PSRAM or settings storage the service reports itself unavailable:
   // no settings, so a backup cannot export "no clubs" by mistake.

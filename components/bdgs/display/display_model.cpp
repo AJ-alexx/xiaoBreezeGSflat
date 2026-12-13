@@ -59,7 +59,8 @@ void AdvertisingSplash::trigger(uint32_t now) {
   if (onPanel_) presentedAt_ = now;
 }
 
-bool AdvertisingSplash::update(uint32_t now, uint32_t intervalMs) {
+bool AdvertisingSplash::update(uint32_t now, uint32_t intervalMs, bool noticeVisible) {
+  if (noticeVisible) return false;
   if (active_ && onPanel_ && now-presentedAt_ >= intervalMs) active_ = false;
   return active_;
 }
@@ -67,27 +68,6 @@ bool AdvertisingSplash::update(uint32_t now, uint32_t intervalMs) {
 void AdvertisingSplash::presented(bool advertising, uint32_t now) {
   if (advertising && !onPanel_) presentedAt_ = now;
   onPanel_ = advertising;
-}
-
-bool SitesIntroSplash::update(DisplayPageKind kind, bool overlay, uint32_t now) {
-  if (kind != DisplayPageKind::Sites) {
-    // Paging away ends the intro immediately and arms the next entry.
-    active_ = false;
-    entered_ = false;
-    return false;
-  }
-  if (!entered_) {
-    entered_ = true;
-    active_ = true;
-  }
-  if (overlay) return false;  // notices keep their priority; no replay after
-  if (active_ && onPanel_ && now - presentedAt_ >= SITES_INTRO_MS) active_ = false;
-  return active_;
-}
-
-void SitesIntroSplash::presented(bool intro, uint32_t now) {
-  if (intro && !onPanel_) presentedAt_ = now;
-  onPanel_ = intro;
 }
 
 static bool manualOgnPage(const Snapshot& snapshot) {
@@ -102,19 +82,27 @@ static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   const int ogn = manualOgnPage(snapshot) ? 1 : 0;
   const int dhv = dhvPageCount(snapshot.dhv);
-  const int sites = snapshot.sites.enabled ? sitesPageCount(snapshot.sites) : 0;
-  WidgetPage page = widgetPage(config, 0, 0, ogn, dhv, sites);
+  const int sites = snapshot.sites.enabled
+      ? sitesPageCount(snapshot.sites) + ((config.hiddenPages & HIDE_SITES_ROSE)
+          ? 0 : sitesRosePageCount(snapshot.sites)) : 0;
+  WidgetPage page = widgetPage(config, 0, 0, 0, dhv, sites);
   const int contentPages = page.kind == DisplayPageKind::Empty ? 0 : page.pages;
-  const int pages = contentPages+2;
+  const int pages = contentPages+ogn+3;
   const int index = selected % pages;
   if (index == 0) {
     page = WidgetPage();
     page.kind = DisplayPageKind::Radar;
+  } else if (ogn && index == 1) {
+    page = WidgetPage();
+    page.kind = DisplayPageKind::Ogn;
+  } else if (index == 1+ogn) {
+    page = WidgetPage();
+    page.kind = DisplayPageKind::ReceptionIntro;
   } else if (index == pages-1) {
     page = WidgetPage();
     page.kind = DisplayPageKind::Status;
   } else {
-    page = widgetPage(config, 0, uint32_t(index-1)*interval, ogn, dhv, sites);
+    page = widgetPage(config, 0, uint32_t(index-2-ogn)*interval, 0, dhv, sites);
   }
   page.index = index;
   page.pages = pages;
@@ -126,9 +114,14 @@ static WidgetPage receptionDisplayPage(const Snapshot& snapshot, uint32_t elapse
   WidgetPage page;
   page.pages = radar+snapshot.ognCount;
   // Club flights rotate only while nothing is received; reception stays radar + OGN.
-  if (!page.pages) return widgetPage(snapshot.config.widgets, 0, snapshot.elapsedMs, 0,
+  if (!page.pages) return widgetPage(snapshot.config.widgets, 0,
+                                     snapshot.widgetClock ? snapshot.widgetElapsedMs :
+                                         snapshot.elapsedMs, 0,
                                      dhvPageCount(snapshot.dhv),
-                                     snapshot.sites.enabled ? sitesPageCount(snapshot.sites) : 0);
+                                     snapshot.sites.enabled
+                                         ? sitesPageCount(snapshot.sites) +
+                                           ((snapshot.config.widgets.hiddenPages & HIDE_SITES_ROSE)
+                                             ? 0 : sitesRosePageCount(snapshot.sites)) : 0);
   const uint32_t interval = std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
   page.kind = page.index < radar ? DisplayPageKind::Radar : DisplayPageKind::Ogn;
@@ -139,6 +132,56 @@ WidgetPage displayPage(const Snapshot& snapshot) {
   if (snapshot.manualPage >= 0) return manualDisplayPage(snapshot, snapshot.manualPage);
   return receptionDisplayPage(snapshot, snapshot.receptionClock ?
       snapshot.receptionElapsedMs : snapshot.elapsedMs);
+}
+
+void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
+  const bool automatic = snapshot.config.enabled && snapshot.manualPage < 0 &&
+      !snapshot.targetCount && !snapshot.ognCount;
+  if (!automatic && pending_) {
+    offset_ += now - started_;
+    pending_ = false;
+  }
+  snapshot.widgetClock = true;
+  snapshot.widgetElapsedMs = pending_ ? heldElapsed_ : now - offset_;
+  if (!automatic) {
+    inSites_ = false;
+    sitePage_ = -1;
+    return;
+  }
+  const WidgetPage page = displayPage(snapshot);
+  const bool sites = page.kind == DisplayPageKind::Sites ||
+      page.kind == DisplayPageKind::SitesIntro || page.kind == DisplayPageKind::DhvIntro;
+  if (pending_ && (!sites || page.kind != pageKind_ || page.sites != sitePage_)) {
+    offset_ += now - started_;
+    pending_ = false;
+    snapshot.widgetElapsedMs = now - offset_;
+    inSites_ = false;
+  }
+  if (sites && (!inSites_ || page.kind != pageKind_ || page.sites != sitePage_) && !snapshot.notice.visible) {
+    const uint32_t interval =
+        std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds)) * 1000u;
+    const uint32_t phase = snapshot.widgetElapsedMs % interval;
+    offset_ += phase;
+    heldElapsed_ = snapshot.widgetElapsedMs - phase;
+    snapshot.widgetElapsedMs = heldElapsed_;
+    started_ = now;
+    pending_ = true;
+    inSites_ = true;
+    sitePage_ = page.sites;
+    pageKind_ = page.kind;
+  } else if (!sites) {
+    inSites_ = false;
+    sitePage_ = -1;
+  }
+}
+
+void SitesPageTimer::presented(const Snapshot& snapshot, uint32_t now) {
+  if (!pending_ || snapshot.notice.visible || snapshot.manualPage >= 0 ||
+      snapshot.targetCount || snapshot.ognCount ||
+      displayPage(snapshot).kind != pageKind_ ||
+      displayPage(snapshot).sites != sitePage_) return;
+  offset_ += now - started_;
+  pending_ = false;
 }
 
 int ognMapFavorite(const Snapshot& snapshot) {
@@ -177,7 +220,18 @@ bool clockTime(const Snapshot& snapshot, int& hour, int& minute, char* date, siz
   return strftime(date, capacity, "%d.%m.%Y", &local) != 0;
 }
 
-void PageNavigation::apply(Snapshot& snapshot, PageButtonAction action) {
+bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action) {
+  if (snapshot.notice.revision != dismissedNoticeRevision_)
+    noticeDismissed_ = false;
+  const bool noticeActive = snapshot.notice.visible && !noticeDismissed_;
+  const bool consumed = noticeActive && action != PageButtonAction::None;
+  if (noticeActive) {
+    if (action == PageButtonAction::AllPages) {
+      dismissedNoticeRevision_ = snapshot.notice.revision;
+      noticeDismissed_ = true;
+    }
+    action = PageButtonAction::None;
+  }
   const bool active = snapshot.targetCount || snapshot.ognCount;
   const bool newRadar = snapshot.targetCount && !radarReceived_;
   const bool newOgn = snapshot.ognCount && !ognReceived_;
@@ -200,21 +254,14 @@ void PageNavigation::apply(Snapshot& snapshot, PageButtonAction action) {
   snapshot.ognFavorite = -1;
   if (automatic) {
     manualReception_ = false;
-    noticeDismissed_ = false;
     const auto page = receptionDisplayPage(snapshot, snapshot.receptionElapsedMs);
     shownPage_ = manualPageIndex(snapshot, page);
     if (page.kind == DisplayPageKind::Radar) sequence_ = page.index;
     shownOgn_ = page.kind == DisplayPageKind::Ogn ? snapshot.ognOrder[0] : -1;
   }
-  if (snapshot.notice.revision != dismissedNoticeRevision_)
-    noticeDismissed_ = false;
   const bool next = action == PageButtonAction::Next;
   const bool previous = action == PageButtonAction::Previous;
   if (next || previous || unlock) {
-    if (snapshot.notice.visible) {
-      dismissedNoticeRevision_ = snapshot.notice.revision;
-      noticeDismissed_ = true;
-    }
     if (unlock) allPages_ = true;
     if (unlock || active) manualReception_ = true;
     if (page_ < 0) page_ = arrived && !unlock ? manualPageIndex(snapshot,
@@ -246,9 +293,12 @@ void PageNavigation::apply(Snapshot& snapshot, PageButtonAction action) {
         const auto candidate = manualDisplayPage(snapshot, page_);
         if (!active || allPages_ ||
             (candidate.kind == DisplayPageKind::Radar && snapshot.targetCount) ||
-            (candidate.kind == DisplayPageKind::Ogn && snapshot.ognCount)) break;
+            (candidate.kind == DisplayPageKind::Ogn && snapshot.ognCount) ||
+            candidate.kind == DisplayPageKind::ReceptionIntro) break;
       }
       const auto selected = manualDisplayPage(snapshot, page_);
+      if (selected.kind == DisplayPageKind::ReceptionIntro) manualReception_ = true;
+      else if (!active && !allPages_) manualReception_ = false;
       if (selected.kind == DisplayPageKind::Ogn && snapshot.ognCount)
         ognFavorite_ = snapshot.ognOrder[previous ? snapshot.ognCount-1 : 0];
       else if (selected.kind == DisplayPageKind::Radar)
@@ -284,6 +334,7 @@ void PageNavigation::apply(Snapshot& snapshot, PageButtonAction action) {
     const auto page = receptionDisplayPage(snapshot, snapshot.receptionElapsedMs);
     if (page.kind == DisplayPageKind::Radar) snapshot.sequence = page.index;
   }
+  return consumed;
 }
 
 void PageNavigation::presented(const Snapshot& snapshot) {
@@ -296,6 +347,10 @@ void PageNavigation::presented(const Snapshot& snapshot) {
       snapshot.receptionClock ? snapshot.receptionElapsedMs : snapshot.elapsedMs;
 }
 
+bool receptionImageActive(const Snapshot& snapshot) {
+  return snapshot.targetCount > 0 || snapshot.ognCount > 0;
+}
+
 ReceptionHeader receptionHeader(const Snapshot& snapshot) {
   ReceptionHeader header;
   const auto page = displayPage(snapshot);
@@ -304,8 +359,10 @@ ReceptionHeader receptionHeader(const Snapshot& snapshot) {
   if (!snapshot.notice.visible && page.kind == DisplayPageKind::Ogn) return header;
   size_t used = 0;
   for (int i = 0; i < snapshot.ognCount; ++i) {
-    const auto& favorite = snapshot.config.favorites[snapshot.ognOrder[i]];
-    const char* name = favorite.label[0] ? favorite.label : favorite.match;
+    const int index = snapshot.ognOrder[i];
+    const auto& favorite = snapshot.config.favorites[index];
+    const char* name = favorite.label[0] ? favorite.label :
+        favorite.match[0] ? favorite.match : snapshot.config.ogn[index].callsign;
     const int count = snprintf(header.ognNames+used, sizeof(header.ognNames)-used,
                                "%s%s", used ? ", " : "", name);
     if (count < 0 || size_t(count) >= sizeof(header.ognNames)-used) break;

@@ -7,6 +7,7 @@
 #include <new>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -14,7 +15,7 @@
 
 namespace {
 
-constexpr int NEARBY_PAGE = 40;   // settings list entries per request
+constexpr int NEARBY_PAGE = 20;   // settings list entries per request
 constexpr int SEARCH_LIMIT = 20;  // favorite search results per request
 
 struct SitesState {
@@ -25,23 +26,34 @@ struct SitesState {
   // slice validated. A failing import never touches the stored database.
   flat::UserSitesDb* staging = nullptr;
   uint16_t stagingTotal = 0, stagingReceived = 0;
-  // Cached 3-day view. Rebuilt only when the selection, the station position
-  // or the weather-relevant forecast fingerprint changes - a re-fetch with
-  // identical wind data reuses the cache, there is no fixed rescan schedule
-  // and never a per-frame database scan.
+  // Cached view and bounded per-site forecasts live entirely in PSRAM.
   bool cacheValid = false;
   uint32_t cacheRevision = 0;
   double cacheLat = 0, cacheLon = 0;
   bool cacheStation = false;
   uint32_t cacheFingerprint = 0;
+  uint32_t forecastRevision = 0, cacheForecastRevision = 0;
+  int64_t cacheExpiry = 0, cacheComputedAt = 0;
+  flat::SiteForecast forecasts[flat::SITES_MAX_ACTIVE];
   flat::SitesView view;
 };
 SitesState* state = nullptr;
 SemaphoreHandle_t mutex = nullptr;
 
+struct LegacyUserSiteRecordV1 {
+  uint32_t id;
+  int32_t latE6, lonE6;
+  uint16_t directions;
+  uint8_t kind, flags;
+  char name[flat::SITE_NAME_BYTES];
+};
+static_assert(sizeof(LegacyUserSiteRecordV1) == 16 + flat::SITE_NAME_BYTES,
+              "Preserve the version-1 stored record layout.");
+
 bool validSelection(flat::SitesSelection& config) {
-  if (config.version != 1 || config.radiusKm < flat::SITES_RADIUS_MIN ||
+  if (config.version != 2 || config.radiusKm < flat::SITES_RADIUS_MIN ||
       config.radiusKm > flat::SITES_RADIUS_MAX ||
+      (config.hiddenKinds & ~(flat::SITE_HIDE_SLOPE | flat::SITE_HIDE_TOWING)) ||
       config.checkedCount > flat::SITES_MAX_CHECKED ||
       config.favoriteCount > flat::SITES_MAX_FAVORITES) return false;
   if (config.limitsConfigured &&
@@ -78,11 +90,15 @@ bool validUserRecord(const flat::UserSiteRecord& record) {
   if (record.deleted()) {
     // Tombstone of a deleted site: everything except the ID stays zeroed.
     return record.latE6 == 0 && record.lonE6 == 0 && record.directions == 0 &&
-           record.kind == 0 && record.name[0] == '\0';
+           record.kind == 0 && record.name[0] == '\0' &&
+           record.elevationM == flat::SITE_ELEVATION_UNKNOWN;
   }
   if (record.kind != flat::SITE_TOWING && record.kind != flat::SITE_SLOPE) return false;
   if (record.latE6 < -90000000 || record.latE6 > 90000000 ||
       record.lonE6 < -180000000 || record.lonE6 > 180000000) return false;
+  if (record.elevationM != flat::SITE_ELEVATION_UNKNOWN &&
+      (record.elevationM < flat::SITE_ELEVATION_MIN ||
+       record.elevationM > flat::SITE_ELEVATION_MAX)) return false;
   if (record.name[sizeof(record.name) - 1] != '\0') return false;
   const int length = validUtf8Name(record.name);
   if (length < 0) return false;
@@ -109,9 +125,50 @@ bool loadUserDb(flat::UserSitesDb& db, Preferences& storage) {
   if (!storage.isKey("user1")) return true;  // nothing stored yet
   const size_t length = storage.getBytesLength("user1");
   if (length < flat::SITES_USER_HEADER || length > sizeof(db)) return false;
-  if (storage.getBytes("user1", &db, length) != length) return false;
-  if (db.version != 1 || db.count > flat::SITES_USER_MAX ||
-      length != userDbStoredSize(db) || !db.nextCustomId) return false;
+  if (storage.getBytes("user1", &db, flat::SITES_USER_HEADER) != flat::SITES_USER_HEADER)
+    return false;
+  if (db.version == 1) {
+    const size_t legacyRecordSize = sizeof(LegacyUserSiteRecordV1);
+    if (db.count > flat::SITES_USER_MAX ||
+        length != flat::SITES_USER_HEADER + legacyRecordSize * size_t(db.count) ||
+        !db.nextCustomId) return false;
+    void* legacyMemory = heap_caps_malloc(length, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!legacyMemory) return false;
+    const bool read = storage.getBytes("user1", legacyMemory, length) == length;
+    if (!read) {
+      heap_caps_free(legacyMemory);
+      return false;
+    }
+    const auto* bytes = static_cast<const uint8_t*>(legacyMemory);
+    db.version = 2;
+    const auto* records = reinterpret_cast<const LegacyUserSiteRecordV1*>(
+        bytes + flat::SITES_USER_HEADER);
+    for (int i = 0; i < db.count; ++i) {
+      flat::UserSiteRecord& target = db.records[i];
+      target.id = records[i].id;
+      target.latE6 = records[i].latE6;
+      target.lonE6 = records[i].lonE6;
+      target.directions = records[i].directions;
+      target.kind = records[i].kind;
+      target.flags = records[i].flags;
+      memcpy(target.name, records[i].name, sizeof(target.name));
+      target.elevationM = flat::SITE_ELEVATION_UNKNOWN;
+      if (!target.custom() && !target.deleted()) {
+        const int baseIndex = flat::siteIndexById(target.id);
+        if (baseIndex >= 0) target.elevationM = flat::kSiteDb[baseIndex].elevationM;
+      }
+    }
+    heap_caps_free(legacyMemory);
+    for (int i = 0; i < db.count; ++i)
+      if (!validUserRecord(db.records[i])) return false;
+    const size_t upgradedSize = userDbStoredSize(db);
+    if (storage.putBytes("user1", &db, upgradedSize) != upgradedSize)
+      ESP_LOGW("sites", "Could not persist version-1 site database migration");
+    return true;
+  }
+  if (db.version != 2 || db.count > flat::SITES_USER_MAX ||
+      length != flat::SITES_USER_HEADER + sizeof(flat::UserSiteRecord) * size_t(db.count) ||
+      storage.getBytes("user1", &db, length) != length || !db.nextCustomId) return false;
   for (int i = 0; i < db.count; ++i)
     if (!validUserRecord(db.records[i])) return false;
   return true;
@@ -211,6 +268,10 @@ void describeSite(JsonObject entry, const flat::EffectiveSite& site, float km, b
   // Full stored precision so the editor round-trips coordinates untouched.
   entry["lat"] = site.latE6 / 1000000.0;
   entry["lon"] = site.lonE6 / 1000000.0;
+  if (site.elevationM != flat::SITE_ELEVATION_UNKNOWN)
+    entry["elevation"] = site.elevationM;
+  else
+    entry["elevation"] = nullptr;
   if (withKm) entry["km"] = int(km * 10 + 0.5f) / 10.0;
   entry["checked"] = selectionHas(selection.checked, selection.checkedCount, site.id);
   entry["favorite"] = selectionHas(selection.favorites, selection.favoriteCount, site.id);
@@ -254,9 +315,14 @@ void sitesBegin(bool resetSettings) {
   } else {
     if (storage.isKey("config")) {
       flat::SitesSelection saved;
-      if (storage.getBytesLength("config") == sizeof(saved) &&
-          storage.getBytes("config", &saved, sizeof(saved)) == sizeof(saved) &&
-          validSelection(saved))
+      const size_t length = storage.getBytesLength("config");
+      const size_t legacySize = offsetof(flat::SitesSelection, hiddenKinds);
+      const bool read = (length == sizeof(saved) || length == legacySize) &&
+                        storage.getBytes("config", &saved, length) == length;
+      const bool format = read && ((length == legacySize && saved.version == 1) ||
+                                   (length == sizeof(saved) && saved.version == 2));
+      if (format) saved.version = 2;
+      if (format && validSelection(saved))
         created->selection = saved;
       else ESP_LOGE("sites", "Invalid stored configuration; defaults active (nothing watched)");
     }
@@ -279,24 +345,113 @@ void sitesRead(flat::SitesView& view, double latitude, double longitude,
   // Never stall the snapshot publisher: on contention the page shows later.
   if (xSemaphoreTake(mutex, pdMS_TO_TICKS(50)) != pdTRUE) return;
   const uint32_t fingerprint = flat::sitesForecastFingerprint(forecast);
+  const int64_t now = time(nullptr);
   const bool fresh = state->cacheValid && state->cacheRevision == state->revision &&
       state->cacheLat == latitude && state->cacheLon == longitude &&
       state->cacheStation == stationValid &&
-      state->cacheFingerprint == fingerprint;
+      state->cacheFingerprint == fingerprint &&
+      state->cacheForecastRevision == state->forecastRevision &&
+      now >= state->cacheComputedAt &&
+      (!state->cacheExpiry || now < state->cacheExpiry);
   if (!fresh) {
-    flat::sitesCompute(state->view, state->selection, stationValid, latitude, longitude,
-                       forecast);
+    flat::sitesComputeLocal(state->view, state->selection, stationValid, latitude, longitude,
+                            forecast, state->forecasts, flat::SITES_MAX_ACTIVE, now);
     state->cacheValid = true;
     state->cacheRevision = state->revision;
     state->cacheLat = latitude;
     state->cacheLon = longitude;
     state->cacheStation = stationValid;
     state->cacheFingerprint = fingerprint;
+    state->cacheForecastRevision = state->forecastRevision;
+    state->cacheComputedAt = now;
+    // Old forecasts stay on the page, so a boundary in the past must not
+    // force a recomputation with every snapshot.
+    state->cacheExpiry = now + 60;
+    const int64_t boundary = state->view.forecastFetchedAt + flat::FORECAST_VALID_SECONDS + 1;
+    if (state->view.forecastFetchedAt && boundary > now)
+      state->cacheExpiry = std::min(state->cacheExpiry, boundary);
   }
-  // The "Stand" time stays truthful even when identical re-fetched weather
-  // reuses the cached proposals.
-  state->view.forecastFetchedAt = forecast.fetchedAt;
   view = state->view;
+  xSemaphoreGive(mutex);
+}
+
+bool sitesNextForecast(double latitude, double longitude, bool stationValid,
+                       uint32_t nowMs, SiteForecastRequest& request) {
+  if (!state || !stationValid || xSemaphoreTake(mutex, pdMS_TO_TICKS(50)) != pdTRUE)
+    return false;
+  if (!state->selection.enabled) { xSemaphoreGive(mutex); return false; }
+  flat::ActiveSite active[flat::SITES_MAX_ACTIVE];
+  const int count = flat::sitesActive(state->selection, latitude, longitude, active,
+                                     flat::SITES_MAX_ACTIVE);
+  uint32_t ids[flat::SITES_MAX_ACTIVE];
+  for (int i = 0; i < count; ++i)
+    ids[i] = flat::sitesEffectiveByIndex(active[i].index).id;
+  for (auto& cached : state->forecasts) {
+    if (!cached.id) continue;
+    bool keep = false;
+    for (int i = 0; i < count && !keep; ++i) {
+      if (ids[i] != cached.id) continue;
+      const auto site = flat::sitesEffectiveByIndex(active[i].index);
+      keep = site.latE6 == cached.latE6 && site.lonE6 == cached.lonE6 &&
+          site.elevationM == cached.elevationM;
+    }
+    if (!keep) {
+      cached.~SiteForecast();
+      new (&cached) flat::SiteForecast();
+      ++state->forecastRevision;
+    }
+  }
+  for (int i = 0; i < count; ++i) {
+    const auto site = flat::sitesEffectiveByIndex(active[i].index);
+    flat::SiteForecast* cached = nullptr;
+    flat::SiteForecast* empty = nullptr;
+    for (auto& entry : state->forecasts) {
+      if (entry.id == site.id) cached = &entry;
+      if (!entry.id && !empty) empty = &entry;
+    }
+    if (!cached) {
+      cached = empty;
+      if (!cached) break;
+      cached->id = site.id;
+      cached->latE6 = site.latE6;
+      cached->lonE6 = site.lonE6;
+      cached->elevationM = site.elevationM;
+    }
+    if (cached->attempted && nowMs - cached->attemptedMs < cached->retryMs) continue;
+    cached->attempted = true;
+    cached->attemptedMs = nowMs;
+    cached->retryMs = 300000;
+    request.id = site.id;
+    request.latE6 = site.latE6;
+    request.lonE6 = site.lonE6;
+    request.elevationM = site.elevationM;
+    xSemaphoreGive(mutex);
+    return true;
+  }
+  xSemaphoreGive(mutex);
+  return false;
+}
+
+void sitesFinishForecast(const SiteForecastRequest& request, const flat::Forecast* forecast,
+                         uint32_t retryMs, const flat::SiteForecastTimeline* timeline) {
+  if (!state) return;
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  for (auto& entry : state->forecasts) {
+    if (entry.id != request.id || entry.latE6 != request.latE6 || entry.lonE6 != request.lonE6 ||
+        entry.elevationM != request.elevationM)
+      continue;
+    entry.retryMs = retryMs;
+    entry.failed = !forecast;
+    // Only a successful fetch replaces the stored forecast of this site.
+    if (forecast) {
+      entry.forecast = *forecast;
+      entry.timeline.~SiteForecastTimeline();
+      new (&entry.timeline) flat::SiteForecastTimeline();
+      if (timeline) entry.timeline = *timeline;
+      ++state->forecastRevision;
+    }
+    break;
+  }
   xSemaphoreGive(mutex);
 }
 
@@ -310,27 +465,42 @@ void sitesReadStatus(JsonDocument& response) {
     else if (record.custom()) ++custom;
     else ++edited;
   }
-  char text[220];
+  // Per-site forecast state: what is stored and whose latest fetch failed.
+  int loaded = 0, old = 0, failed = 0;
+  const int64_t now = time(nullptr);
+  for (const auto& entry : state->forecasts) {
+    if (!entry.id) continue;
+    if (entry.failed) ++failed;
+    if (!entry.forecast.available) continue;
+    ++loaded;
+    if (now < entry.forecast.fetchedAt ||
+        now - entry.forecast.fetchedAt > flat::FORECAST_VALID_SECONDS) ++old;
+  }
+  char text[320];
   snprintf(text, sizeof(text),
            "%d Gelaende in der Datenbank, %d geaendert, %d eigene, %d geloescht. "
-           "%u im Umkreis angehakt, %u Favoriten. %s",
+           "%u im Umkreis angehakt, %u Favoriten. %s "
+           "Ortsprognosen (nur im RAM, nach Neustart neu): %d geladen, "
+           "%d nicht aktuell (aelter als 3 h), %d letzter Abruf ohne Ergebnis.",
            flat::kSiteDbCount, edited, custom, deleted,
            unsigned(state->selection.checkedCount),
            unsigned(state->selection.favoriteCount),
            state->selection.limitsConfigured ? "Windgrenzen gesetzt."
-                                             : "Windgrenzen noch nicht gesetzt.");
+                                             : "Windgrenzen noch nicht gesetzt.",
+           loaded, old, failed);
   response["sitesStatus"] = text;
   xSemaphoreGive(mutex);
 }
 
-void sitesReadSettings(JsonDocument& response, double latitude, double longitude,
-                       bool stationValid) {
+void sitesReadSettings(JsonDocument& response) {
   sitesReadStatus(response);
   // Without the service nothing is reported: a backup must not claim "nothing watched".
   if (!state) return;
   xSemaphoreTake(mutex, portMAX_DELAY);
   const flat::SitesSelection& config = state->selection;
   response["sitesEnabled"] = config.enabled;
+  response["sitesShowSlope"] = !(config.hiddenKinds & flat::SITE_HIDE_SLOPE);
+  response["sitesShowTowing"] = !(config.hiddenKinds & flat::SITE_HIDE_TOWING);
   response["sitesRadius"] = config.radiusKm;
   response["sitesLimitsConfigured"] = config.limitsConfigured;
   // Always present so backups stay complete; a restore only applies them
@@ -346,29 +516,38 @@ void sitesReadSettings(JsonDocument& response, double latitude, double longitude
   // requests so the frame stays well below the WebSocket limit.
   response["sitesUserCount"] = state->userDb.count;
   response["sitesUserMax"] = flat::SITES_USER_MAX;
-  // Resolved entries, nearest first, so the settings page can show names and
-  // distances without loading the whole database.
-  const auto emit = [&](const char* key, const uint32_t* ids, int count) {
-    Candidate list[flat::SITES_MAX_CHECKED];
-    int found = 0;
-    for (int i = 0; i < count && i < flat::SITES_MAX_CHECKED; ++i) {
-      const int index = flat::sitesEffectiveIndexById(ids[i]);
-      if (index < 0) continue;
-      const flat::EffectiveSite site = flat::sitesEffectiveByIndex(index);
-      list[found].index = index;
-      list[found].km = stationValid
-          ? flat::siteDistanceKm(latitude, longitude, site.latE6 / 1e6, site.lonE6 / 1e6)
-          : 0;
-      ++found;
-    }
-    std::sort(list, list + found, candidateBefore);
-    JsonArray entries = response[key].to<JsonArray>();
-    for (int i = 0; i < found; ++i)
-      describeSite(entries.add<JsonObject>(), flat::sitesEffectiveByIndex(list[i].index),
-                   list[i].km, stationValid, config);
+  xSemaphoreGive(mutex);
+}
+
+void sitesSelected(JsonVariantConst request, JsonDocument& response,
+                   double latitude, double longitude, bool stationValid) {
+  if (!state) { response["sitesError"] = "Fluggelaende nicht verfuegbar (PSRAM / NVS)."; return; }
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  const flat::SitesSelection& config = state->selection;
+  Candidate list[flat::SITES_MAX_ACTIVE];
+  int found = 0;
+  const auto add = [&](uint32_t id) {
+    const int index = flat::sitesEffectiveIndexById(id);
+    if (index < 0) return;
+    for (int i = 0; i < found; ++i) if (list[i].index == index) return;
+    const flat::EffectiveSite site = flat::sitesEffectiveByIndex(index);
+    list[found].index = index;
+    list[found].km = stationValid
+        ? flat::siteDistanceKm(latitude, longitude, site.latE6 / 1e6, site.lonE6 / 1e6) : 0;
+    ++found;
   };
-  emit("sitesCheckedInfo", config.checked, config.checkedCount);
-  emit("sitesFavoritesInfo", config.favorites, config.favoriteCount);
+  for (int i = 0; i < config.checkedCount; ++i) add(config.checked[i]);
+  for (int i = 0; i < config.favoriteCount; ++i) add(config.favorites[i]);
+  std::sort(list, list + found, candidateBefore);
+  int offset = request["offset"].is<int>() ? request["offset"].as<int>() : 0;
+  offset = std::max(0, std::min(offset, found));
+  response["sitesTotal"] = found;
+  response["sitesOffset"] = offset;
+  response["generation"] = request["generation"].as<uint32_t>();
+  JsonArray entries = response["sitesList"].to<JsonArray>();
+  for (int i = offset; i < found && i < offset + NEARBY_PAGE; ++i)
+    describeSite(entries.add<JsonObject>(), flat::sitesEffectiveByIndex(list[i].index),
+                 list[i].km, stationValid, config);
   xSemaphoreGive(mutex);
 }
 
@@ -382,11 +561,16 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
   const JsonVariantConst enabled = request["sitesEnabled"];
   if (!enabled.is<bool>()) return fail("Fluggelaende: Anzeige an/aus fehlt.");
   next.enabled = enabled.as<bool>();
+  const JsonVariantConst showSlope = request["sitesShowSlope"];
+  const JsonVariantConst showTowing = request["sitesShowTowing"];
+  if ((!showSlope.isUnbound() && !showSlope.is<bool>()) ||
+      (!showTowing.isUnbound() && !showTowing.is<bool>()))
+    return fail("Fluggelaende: Gelaendearten muessen an/aus sein.");
   const JsonVariantConst radius = request["sitesRadius"];
   if (!radius.is<int>() || radius.as<int>() < flat::SITES_RADIUS_MIN ||
       radius.as<int>() > flat::SITES_RADIUS_MAX)
-    return fail("Fluggelaende: Umkreis 5 bis 100 km angeben.");
-  next.radiusKm = uint8_t(radius.as<int>());
+    return fail("Fluggelaende: Umkreis 5 bis 300 km angeben.");
+  next.radiusKm = uint16_t(radius.as<int>());
   if (!readIdList(request["sitesChecked"], "sitesChecked", next.checked, next.checkedCount,
                   flat::SITES_MAX_CHECKED, error, errorSize) ||
       !readIdList(request["sitesFavorites"], "sitesFavorites", next.favorites,
@@ -395,6 +579,10 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
   const JsonVariantConst minWind = request["sitesMinWind"], maxWind = request["sitesMaxWind"],
       maxGust = request["sitesMaxGust"];
   const int provided = int(!minWind.isNull()) + int(!maxWind.isNull()) + int(!maxGust.isNull());
+  const JsonVariantConst limitsConfigured = request["sitesLimitsConfigured"];
+  if (!limitsConfigured.isNull() &&
+      (!limitsConfigured.is<bool>() || limitsConfigured.as<bool>() != (provided == 3)))
+    return fail("Fluggelaende: Windgrenzen und Schalter stimmen nicht ueberein.");
   if (provided == 3) {
     if (!minWind.is<float>() || !maxWind.is<float>() || !maxGust.is<float>() ||
         !flat::validSiteLimits(minWind.as<float>(), maxWind.as<float>(), maxGust.as<float>()))
@@ -408,7 +596,16 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
   }
   if (xSemaphoreTake(mutex, pdMS_TO_TICKS(2000)) != pdTRUE)
     return fail("Fluggelaende beschaeftigt. Bitte erneut speichern.");
-  if (provided == 0 && state->selection.limitsConfigured) {
+  next.hiddenKinds = state->selection.hiddenKinds;
+  if (!showSlope.isUnbound()) {
+    if (showSlope.as<bool>()) next.hiddenKinds &= ~flat::SITE_HIDE_SLOPE;
+    else next.hiddenKinds |= flat::SITE_HIDE_SLOPE;
+  }
+  if (!showTowing.isUnbound()) {
+    if (showTowing.as<bool>()) next.hiddenKinds &= ~flat::SITE_HIDE_TOWING;
+    else next.hiddenKinds |= flat::SITE_HIDE_TOWING;
+  }
+  if (provided == 0 && limitsConfigured.isNull() && state->selection.limitsConfigured) {
     // An older backup without the limit fields keeps the stored limits.
     next.limitsConfigured = true;
     next.minWind = state->selection.minWind;
@@ -429,15 +626,24 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
 
 void sitesNearby(JsonVariantConst request, JsonDocument& response,
                  double latitude, double longitude, bool stationValid) {
+  response["generation"] = request["generation"].as<uint32_t>();
   if (!state) { response["sitesError"] = "Fluggelaende nicht verfuegbar (PSRAM / NVS)."; return; }
   if (!stationValid) {
     response["sitesError"] = "Stationskoordinaten fehlen; bitte zuerst Position setzen.";
     return;
   }
+  const JsonVariantConst requestedRadius = request["radius"];
+  if (!requestedRadius.isNull() &&
+      (!requestedRadius.is<int>() || requestedRadius.as<int>() < flat::SITES_RADIUS_MIN ||
+       requestedRadius.as<int>() > flat::SITES_RADIUS_MAX)) {
+    response["sitesError"] = "Fluggelaende: Umkreis 5 bis 300 km angeben.";
+    return;
+  }
   Candidate* list = scratch(flat::sitesEffectiveCount());
   if (!list) { response["sitesError"] = "Kein PSRAM fuer die Gelaendeliste."; return; }
   xSemaphoreTake(mutex, portMAX_DELAY);
-  const float radius = float(state->selection.radiusKm);
+  const int radius = requestedRadius.isNull() ? state->selection.radiusKm :
+      requestedRadius.as<int>();
   const int total = flat::sitesEffectiveCount();
   int count = 0;
   for (int i = 0; i < total; ++i) {
@@ -454,7 +660,7 @@ void sitesNearby(JsonVariantConst request, JsonDocument& response,
   offset = std::max(0, std::min(offset, count));
   response["sitesTotal"] = count;
   response["sitesOffset"] = offset;
-  response["sitesRadius"] = state->selection.radiusKm;
+  response["sitesRadius"] = radius;
   JsonArray entries = response["sitesList"].to<JsonArray>();
   for (int i = offset; i < count && i < offset + NEARBY_PAGE; ++i)
     describeSite(entries.add<JsonObject>(), flat::sitesEffectiveByIndex(list[i].index),
@@ -539,6 +745,18 @@ int parseSiteFields(JsonVariantConst src, uint32_t id, int baseIndex,
   const double latVal = lat.as<double>(), lonVal = lon.as<double>();
   if (!(latVal >= -90.0 && latVal <= 90.0) || !(lonVal >= -180.0 && lonVal <= 180.0))
     return fail("Fluggelaende: Breite -90..90 und Laenge -180..180 Grad angeben.");
+  int16_t elevationM = flat::SITE_ELEVATION_UNKNOWN;
+  const JsonVariantConst elevation = src["elevation"];
+  if (elevation.isUnbound()) {
+    if (baseIndex >= 0) elevationM = flat::kSiteDb[baseIndex].elevationM;
+  } else if (!elevation.isNull()) {
+    if (!elevation.is<int>())
+      return fail("Fluggelaende: Hoehe muss eine ganze Meterzahl sein.");
+    const int value = elevation.as<int>();
+    if (value < flat::SITE_ELEVATION_MIN || value > flat::SITE_ELEVATION_MAX)
+      return fail("Fluggelaende: Hoehe muss zwischen -500 und 9000 m liegen.");
+    elevationM = int16_t(value);
+  }
   const JsonVariantConst kind = src["kind"], dirs = src["dirs"];
   if (!kind.is<int>() ||
       (kind.as<int>() != flat::SITE_TOWING && kind.as<int>() != flat::SITE_SLOPE))
@@ -549,6 +767,7 @@ int parseSiteFields(JsonVariantConst src, uint32_t id, int baseIndex,
   out.id = id;
   out.latE6 = int32_t(llround(latVal * 1e6));
   out.lonE6 = int32_t(llround(lonVal * 1e6));
+  out.elevationM = elevationM;
   out.directions = uint16_t(dirs.as<int>());
   out.kind = uint8_t(kind.as<int>());
   if (baseIndex >= 0) {
@@ -559,7 +778,8 @@ int parseSiteFields(JsonVariantConst src, uint32_t id, int baseIndex,
     out.flags = 0;
     if (!sameName) flat::siteCopyName(out.name, sizeof(out.name), name);
     if (sameName && out.latE6 == base.latE6 && out.lonE6 == base.lonE6 &&
-        out.directions == base.directions && out.kind == base.kind)
+        out.directions == base.directions && out.kind == base.kind &&
+        out.elevationM == base.elevationM)
       return 0;  // matches the base record exactly; no overlay needed
     return 1;
   }
@@ -787,6 +1007,7 @@ void sitesUserList(JsonVariantConst request, JsonDocument& response) {
   response["sitesUserTotal"] = total;
   response["sitesUserOffset"] = offset;
   response["sitesUserMax"] = flat::SITES_USER_MAX;
+  response["sitesUserRevision"] = state->revision;
   JsonArray entries = response["sitesUserDb"].to<JsonArray>();
   for (int i = offset; i < total && i < offset + PAGE; ++i) {
     const flat::UserSiteRecord& record = state->userDb.records[i];
@@ -807,6 +1028,10 @@ void sitesUserList(JsonVariantConst request, JsonDocument& response) {
     entry["name"] = name;
     entry["lat"] = record.latE6 / 1000000.0;
     entry["lon"] = record.lonE6 / 1000000.0;
+    if (record.elevationM != flat::SITE_ELEVATION_UNKNOWN)
+      entry["elevation"] = record.elevationM;
+    else
+      entry["elevation"] = nullptr;
     entry["dirs"] = record.directions;
     entry["kind"] = record.kind;
     entry["custom"] = record.custom();
@@ -881,7 +1106,9 @@ bool sitesImportUserDb(JsonVariantConst request, char* error, size_t errorSize) 
       return false;  // parseSiteFields already set the message
     }
     ++state->stagingReceived;
-    if (parsed == 0) continue;  // identical to the base record
+    // Unlike the editor, a restore also keeps a record that equals the
+    // current base record (parsed == 0): every backup entry then reads back,
+    // so a lost edit can never pass for one that needed no override.
     if (staging->count >= flat::SITES_USER_MAX)
       return finishError("Sicherung: zu viele Gelaende-Eintraege.");
     staging->records[staging->count++] = record;

@@ -4,6 +4,7 @@
 import re
 from html import escape
 from pathlib import Path
+from urllib.parse import unquote
 
 from markdown_it import MarkdownIt
 from reportlab.lib import colors
@@ -46,7 +47,10 @@ def markup(tokens):
             tag = "b" if token.type.startswith("strong") else "i"
             result.append(f"<{'' if token.type.endswith('_open') else '/'}{tag}>")
         elif token.type == "link_open":
-            result.append(f'<link href="{escape(token.attrGet("href"), quote=True)}">')
+            href = token.attrGet("href")
+            if href.startswith("#"):
+                href = unquote(href)
+            result.append(f'<link href="{escape(href, quote=True)}">')
         elif token.type == "link_close":
             result.append("</link>")
         else:
@@ -78,7 +82,7 @@ def main():
         if token.type == "heading_open":
             content = tokens[index+1]
             level = int(token.tag[1:])
-            anchor = re.sub(r"[^a-z0-9 -]", "", content.content.lower()).replace(" ", "-")
+            anchor = re.sub(r"[^\w -]", "", content.content.lower()).replace(" ", "-")
             style = STYLES["Title" if level == 1 else f"Heading{min(level-1, 3)}"]
             story.append(Paragraph(f'<a name="{anchor}"/>'+markup(content.children), style))
             index += 3
