@@ -71,6 +71,9 @@ static int severity(int code) {
   if (code >= 45) return 4;
   return code;
 }
+const ForecastHour& preferredForecastHour(const ForecastHour& d2, const ForecastHour& eu) {
+  return d2.valid && (d2.hasDirection || !(eu.valid && eu.hasDirection)) ? d2 : eu;
+}
 void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHour& eu,
                      int localHour) {
   ++day.expectedHours;
@@ -80,8 +83,7 @@ void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHou
   const ForecastHour& cloud = cloudCount(d2.clouds) >= cloudCount(eu.clouds) ? d2 : eu;
   for (int i = 0; i < 6; ++i)
     if (localHour == FORECAST_CLOUD_HOURS[i]) day.clouds[i] = cloud.clouds;
-  const ForecastHour& hour =
-      d2.valid && (d2.hasDirection || !(eu.valid && eu.hasDirection)) ? d2 : eu;
+  const ForecastHour& hour = preferredForecastHour(d2, eu);
   if (!hour.valid) return;
   if (!day.d2Hours && !day.euHours) day.low = day.high = hour.temperature;
   day.low = std::min(day.low, hour.temperature);

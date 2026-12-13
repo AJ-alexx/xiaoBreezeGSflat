@@ -1431,12 +1431,12 @@ static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPag
   char line[160];
   titleText(g, 14, 24, "Windprognose & Fluggel\u00e4nde");
   smallText(g, 14, 34, view.forecastOld && view.forecastFallback ?
-      "Wind/Bodenb\u00f6e (10 m) km/h | * nicht aktuell | ** Bodenstation" :
+      "Wind/Bodenb\u00f6e o. Tages-H\u00f6henwind km/h | * alt | ** Station" :
       view.forecastOld ?
-      "Wind/Bodenb\u00f6e (10 m) km/h | * nicht aktuell" :
+      "Wind/Bodenb\u00f6e o. Tages-H\u00f6henwind km/h | * alt" :
       view.forecastFallback ?
-      "Wind/Bodenb\u00f6e (10 m) km/h | ** Bodenstation" :
-      "Wind/Bodenb\u00f6e (10 m) km/h");
+      "Wind/Bodenb\u00f6e o. Tages-H\u00f6henwind km/h | ** Station" :
+      "Wind/Bodenb\u00f6e o. Tages-H\u00f6henwind km/h");
   if (reception.radarCount || reception.ognNames[0]) {
     specialReceptionHeader(g, reception, 460);
   } else {

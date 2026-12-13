@@ -93,6 +93,17 @@ class ForecastTest(unittest.TestCase):
                              .get(level, {}).get(field))
                     data["hourly"][key] = [value] * 72
         self.check_fixture(data, "site_interpolate")
+        daily_max = copy.deepcopy(data)
+        for model in ["d2", "eu"]:
+            for hour, speed in [(8, 30), (15, 40), (18, 30)]:
+                for level in [950, 925]:
+                    daily_max["hourly"][f"wind_speed_{level}hPa_icon_{model}"][hour] = speed
+                    daily_max["hourly"][f"wind_direction_{level}hPa_icon_{model}"][hour] = 0
+            daily_max["hourly"][f"wind_gusts_10m_icon_{model}"][18] = 30
+            for level in [950, 925]:
+                daily_max["hourly"][f"wind_speed_{level}hPa_icon_{model}"][16] = 300
+                daily_max["hourly"][f"wind_direction_{level}hPa_icon_{model}"][16] = None
+        self.check_fixture(daily_max, "site_daily_max")
         below_ground = copy.deepcopy(data)
         for model in ["d2", "eu"]:
             below_ground["hourly"][f"surface_pressure_icon_{model}"] = [930] * 72

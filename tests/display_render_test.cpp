@@ -578,12 +578,12 @@ static void checkSitesRender(const char* examples) {
   assert(sitesCount == 1);  // the single fixed page
   const Pixels full = image(frame);
   assert(full != unselected);
-  assert(shows(full, 14, 34, 1, "Wind/Bodenb\224e (10 m) km/h"));
+  assert(shows(full, 14, 34, 1, "Wind/Bodenb\224e o. Tages-H\224henwind km/h"));
   today.rows[0].stationFallback = true;
   view.forecastFallback = 1;
   const Pixels fallback = image(frame);
   assert(shows(fallback, 14, 34, 1,
-               "Wind/Bodenb\224e (10 m) km/h | ** Bodenstation"));
+               "Wind/Bodenb\224e o. Tages-H\224henwind km/h | ** Station"));
   today.rows[0].stationFallback = false;
   view.forecastFallback = 0;
   // "*" directly after the name means: this site's forecast is not current.
@@ -591,7 +591,7 @@ static void checkSitesRender(const char* examples) {
   view.forecastOld = 1;
   const Pixels old = image(frame);
   assert(shows(old, 14, 34, 1,
-               "Wind/Bodenb\224e (10 m) km/h | * nicht aktuell"));
+               "Wind/Bodenb\224e o. Tages-H\224henwind km/h | * alt"));
   today.rows[1].stationFallback = true;
   view.forecastFallback = 1;
   const Pixels marked = image(frame);
@@ -604,8 +604,8 @@ static void checkSitesRender(const char* examples) {
   view.forecastOld = 1;
   view.forecastMissing = 0;
   view.watched = 3;
-  assert(shows(marked, 14, 34, 1, "Wind/Bodenb\224e (10 m) km/h | * nicht aktuell | "
-               "** Bodenstation"));
+  assert(shows(marked, 14, 34, 1, "Wind/Bodenb\224e o. Tages-H\224henwind km/h | * alt | "
+               "** Station"));
   today.rows[1].stationFallback = false;
   view.forecastFallback = 0;
   today.rows[0].localOld = false;
@@ -771,7 +771,7 @@ static void checkSitesRender(const char* examples) {
     today.rows[i].winds[2] = today.slots[2];
   }
   const Pixels bottomBand = image(frame);
-  assert(shows(bottomBand, 14, 34, 1, "Wind/Bodenb\224e (10 m) km/h"));
+  assert(shows(bottomBand, 14, 34, 1, "Wind/Bodenb\224e o. Tages-H\224henwind km/h"));
   assert(shows(bottomBand, bandX(0)+6, bandY(2)+18+12+25*3-4, 1, "Gel\204nde 4"));
 
   // Overflow: eight matches in one band still keep the SINGLE page. Only the
@@ -791,7 +791,7 @@ static void checkSitesRender(const char* examples) {
   findSitesPages();
   assert(sitesCount == 4);
   const Pixels crowded = image(frame);
-  assert(shows(crowded, 14, 34, 1, "Wind/Bodenb\224e (10 m) km/h"));
+  assert(shows(crowded, 14, 34, 1, "Wind/Bodenb\224e o. Tages-H\224henwind km/h"));
   for (int i = 0; i < 12; ++i) {
     char name[16];
     snprintf(name, sizeof(name), "Gel\204nde %d", i + 1);

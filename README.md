@@ -591,8 +591,11 @@ Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
   koennen Hoehen abgefragt, geprueft und angepasst werden. Eine gespeicherte
   Hoehe wird bei der jeweiligen Ortsprognose mit Koordinaten an Open-Meteo
   uebergeben. Der Wind wird aus Druckniveaus interpoliert oder ersatzweise
-  vom naechsten hoeheren Niveau uebernommen; die Boee bleibt ein Modellwert in
-  10 m ueber dem lokalen Boden. Fehlt die Startplatzhoehe oder ein passendes Niveau, fehlt der
+  vom naechsten hoeheren Niveau uebernommen. Ist die modellierte Bodenboee in
+  10 m Hoehe kleiner als der Hoehenwind der angezeigten Stunde, ersetzt sie
+  der hoechste verfuegbare stuendliche Hoehenwind desselben Tages. Dieser
+  Ersatzwert ist keine Boee; auch die Windgrenzen verwenden ihn. Fehlt die
+  Startplatzhoehe oder ein passendes Niveau, fehlt der
   Hoehenwind. Ohne eigene Prognose ist ein gesondert mit `S` markierter
   Stationsersatz moeglich. Weder Modellwerte noch Stationsersatz sind eine
   Flugfreigabe.

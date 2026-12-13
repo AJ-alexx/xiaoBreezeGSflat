@@ -159,6 +159,8 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
   if (next.utcOffset < -50400 || next.utcOffset > 50400) return fail("Ungueltige Zeitzone");
   next.fetchedAt = now;
   int dayIndex = -1, validHours = 0;
+  float siteDailyWindMax[3] = {};
+  bool siteDailyWindAvailable[3] = {};
   char previous[17] = {};
   for (size_t hour = 0; hour < count; ++hour) {
     const char* stamp = times[hour] | "";
@@ -221,8 +223,24 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
     }
     if (models[0].valid || models[1].valid) ++validHours;
     addForecastHour(next.days[dayIndex], models[0], models[1], localHour);
+    if (siteForecast) {
+      const ForecastHour& wind = preferredForecastHour(models[0], models[1]);
+      if (wind.valid && wind.hasDirection) {
+        siteDailyWindMax[dayIndex] = fmaxf(siteDailyWindMax[dayIndex], wind.wind);
+        siteDailyWindAvailable[dayIndex] = true;
+      }
+    }
   }
   if (dayIndex != 2 || !validHours) return fail("Keine nutzbare Dreitagesvorhersage");
+  if (siteForecast) {
+    for (int day = 0; day < 3; ++day) {
+      if (!siteDailyWindAvailable[day]) continue;
+      for (ForecastWind& wind : next.days[day].winds) {
+        if (wind.valid && wind.gust < wind.speed)
+          wind.gust = siteDailyWindMax[day];
+      }
+    }
+  }
   next.available = true;
   next.error[0] = '\0';
   rollForecast(next, now);

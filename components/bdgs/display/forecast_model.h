@@ -49,6 +49,7 @@ struct Forecast {
   char error[112] = "Warte auf WLAN, Uhrzeit und Stationskoordinaten";
 };
 bool knownWeatherCode(int code);
+const ForecastHour& preferredForecastHour(const ForecastHour& d2, const ForecastHour& eu);
 void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHour& eu,
                      int localHour = -1);
 bool forecastUrl(double latitude, double longitude, char* output, size_t capacity,

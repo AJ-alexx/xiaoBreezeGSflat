@@ -56,7 +56,12 @@ int main(int argc, char** argv) {
       assert(!wind.valid);
     } else {
       assert(wind.valid);
-      if (mode == "site_example") {
+      if (mode == "site_daily_max") {
+        assert(wind.speed == 30 && wind.gust == 40);
+        assert(result.days[0].winds[1].speed < 20 && result.days[0].winds[1].gust == 20);
+        assert(result.days[0].winds[2].speed == 30 && result.days[0].winds[2].gust == 30);
+        assert(result.days[1].winds[0].gust == 20);
+      } else if (mode == "site_example") {
         assert(std::fabs(wind.speed - 21.8f) < 0.01f);
         assert(wind.direction == 237 && std::fabs(wind.gust - 24.1f) < 0.01f);
       } else if (mode == "site_nearest" || mode == "site_eu") {

@@ -868,11 +868,14 @@ endet mit der Spitze am Ring und zeigt nach innen. Der Pfeil folgt dem
 Buchstaben am Ring gibt es bewusst keine.
 
 Bei `15/25` bedeutet **15** den naeherungsweisen Hoehenwind und **25**
-die modellierte Boee in 10 m ueber dem lokalen Modellboden. Der Seitenkopf
-kennzeichnet sie als Bodenboee (10 m). Die Boee ist
-keine Hoehenboee; beide Werte koennen die tatsaechlichen Verhaeltnisse am
-Startplatz deutlich verfehlen. Zwei Sternchen `**` kennzeichnen stattdessen den
-Bericht der Bodenstation, bei dem auch der Wind bodennah ist.
+normalerweise die modellierte Boee in 10 m ueber dem lokalen Modellboden.
+Ist die Bodenboee kleiner als der Hoehenwind dieser Stunde, steht stattdessen
+der hoechste verfuegbare stuendliche Hoehenwind des Tages an zweiter Stelle.
+Dieser Tageswert ist keine Boee oder kurzzeitige Windspitze. Die Windgrenzen
+werden ebenfalls mit diesem Ersatzwert geprueft. Beide Werte koennen die
+tatsaechlichen Verhaeltnisse am Startplatz deutlich verfehlen. Zwei Sternchen
+`**` kennzeichnen stattdessen den Bericht der Bodenstation, bei dem auch der
+Wind bodennah ist und kein Hoehenwind-Ersatz berechnet wird.
 
 ![Beispiel: Dreitagesansicht mit wenigen Treffern und grosser Schrift](images/bedienung-fluggelaende-wenig.png)
 
