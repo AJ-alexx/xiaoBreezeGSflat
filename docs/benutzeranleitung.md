@@ -710,7 +710,7 @@ Der **Wetterbericht** zeigt drei Tage fuer den gespeicherten
 Unter **Settings / Display / Wetterbericht-Ansicht** waehlst du ein
 zusammengefasstes Wettersymbol pro Tag, drei Symbole fuer morgens/mittags/abends
 oder beide Ansichten im Wechsel. Beide Ansichten enthalten Windrichtung,
-Grundwind und Boeen fuer 08:00, 12:00 und 18:00 Ortszeit. Bei **Beide Ansichten**
+Grundwind und Boeen fuer 09:00, 12:00 und 18:00 Ortszeit. Bei **Beide Ansichten**
 kommen zwei Wetterbericht-Seiten in den Seitenwechsel; die drei Zusatzseiten
 bleiben ebenfalls aktiviert. Die eingestellte Wechselzeit
 gilt auch hier. Passende Piloten behalten wie bisher Vorrang mit dem Radar.
@@ -722,7 +722,7 @@ Die Seite enthaelt je Tag:
 - niedrigste und hoechste Temperatur
 - Niederschlagssumme
 - hoechsten Wind und staerkste Boee
-- darunter drei getrennte Abschnitte um 08:00, 12:00 und 18:00 Ortszeit:
+- darunter drei getrennte Abschnitte um 09:00, 12:00 und 18:00 Ortszeit:
   in der Dreisymbolansicht jeweils ein eigenes Wettersymbol und Wettertext;
   Richtung, **aus der** der Wind kommt, in 10 m ueber Grund und
   **Grundwind/Boeen** in km/h (`3/10` bedeutet 3 km/h Wind und 10 km/h Boeen)
@@ -758,7 +758,7 @@ Wolkenverteilung bleiben erhalten; eine eigene Thermikhöhe wird nicht berechnet
 *Beispielwerte zur Darstellung, nicht aktuelle Bewölkung.*
 
 Das Diagramm zeigt **hohe, mittlere und tiefe Bewölkung** im Tagesverlauf
-für 06:00, 09:00, 12:00, 15:00, 18:00 und 21:00 Ortszeit.
+für 09:00, 11:00, 13:00, 15:00, 17:00 und 20:00 Ortszeit.
 **Dunkler = mehr Bedeckung**; 0 % ist weiß, 100 % schwarz.
 Bei schwarzem Hintergrund sind die Farben umgekehrt; die Prozent-Legende gilt
 weiterhin unverändert.
@@ -820,22 +820,28 @@ Nach den Geländeübersichten folgen **Stundenseiten für jedes dort angezeigte
 Gelände und jeden passenden Tag mit eigener Ortsprognose**. Sie sind automatisch
 und mit der Seitentaste erreichbar. Im Kopf stehen Geländename, Koordinaten,
 Startplatzhöhe, lokales Datum und Abrufzeit; die Daten stammen nicht vom
-Stationsstandort. Die Tabelle zeigt alle 24 Stunden mit Wind/Bodenböe in km/h,
-Windrichtung, Temperatur in Grad Celsius, Niederschlag in mm und Modell D2/EU.
-Der linke Graph verbindet nur benachbarte gültige Stunden: Kreise kennzeichnen
-Wind, Pluszeichen die Bodenböen. Hier bleiben die tatsächlichen Bodenböen stehen,
-ohne den Tages-Höhenwind-Ersatz der Geländeübersicht.
+Stationsstandort. Sämtliche Prognosen berücksichtigen **09–20 Uhr Ortszeit**:
+auch Tages-Maxima, Temperaturspanne und Niederschlagssumme beziehen sich nur
+auf diese zwölf Stunden. Die Übersichtstermine sind 09/12/18 Uhr.
 
-Rechts stehen Windprofile für 08/12/18 Uhr an denselben Gelände-Koordinaten:
-500, 1.000, 1.500 und maximal **2.000 m über Meeresspiegel**, nicht über dem
-Startplatz. Kreis/Plus/Kreuz unterscheiden die drei Uhrzeiten; die waagrechte
-Achse zeigt km/h, die senkrechte absolute Höhe. Niveaus unter dem Startplatz
-und Werte ohne gültige umschliessende Druckniveaus bleiben leer. Fehlende
-ICON-D2-Profilwerte können aus ICON-EU stammen; dann steht D2/EU am Diagramm.
-Bei Gelände über 2.000 m ist deshalb kein Profil in diesem Höhenbereich
-verfügbar. Fehlende Daten sind Lücken bzw. `--`, niemals Windstille.
+Im oberen Diagramm stehen zwölf stündliche Werte von 09 bis 20 Uhr. Der
+tatsächliche 10-m-Bodenwind ist dünn durchgezogen, die Bodenböen bilden ein
+sehr helles, dünn umrandetes Band bis zum Grundwind. Die Höhenwindkurven
+liegen darüber: **500 m gepunktet, 1.000 m gestrichelt, 2.000 m Strichpunkt**.
+Alle drei Höhen gelten über Meeresspiegel, nicht über dem Startplatz.
+Der Böenbereich wird mit 1/16 schwarzen Rasterpunkten dargestellt, damit
+kreuzende Linien sichtbar bleiben. Kein Tages-Höhenwind-Ersatz im Böenband.
+
+Darunter zeigen Pfeile die Strömungsrichtung je Stunde und Höhe. Die
+Höhenzeilen sind von Boden (unten) bis 2.000 m (oben) geordnet; die
+Zeilenabstände sind für Lesbarkeit gleichmässig, keine massstäbliche
+Höhenachse. Niveaus unter dem Startplatz und Werte ohne gültige umschliessende
+Druckniveaus bleiben leer. Fehlende ICON-D2-Werte können aus ICON-EU stammen.
+Bei Gelände über 2.000 m gibt es kein Höhenprofil in diesem Bereich.
+Fehlende Daten sind Lücken bzw. `-`, niemals Windstille.
 Ein Stationsprognose-Ersatz erzeugt keine geländebezogene Stundenseite.
 Höhenwind bleibt eine Modellnäherung und keine Flugfreigabe.
+
 
 **Die zuletzt erfolgreich geladene Ortsprognose eines Gelaendes bleibt
 erhalten und wird weiter angezeigt und ausgewertet**, bis eine neuere

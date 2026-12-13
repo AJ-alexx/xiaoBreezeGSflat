@@ -473,7 +473,7 @@ Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
 
 - **Genau eine Seite "Windprognose & Fluggelände".** Die vom Nutzer
   freigegebene Dreitagesdarstellung (drei Tagesspalten HEUTE/MORGEN/
-  UEBERMORGEN mit Wochentag und Datum, je drei Zeitbaender FRUEH 08:00,
+  UEBERMORGEN mit Wochentag und Datum, je drei Zeitbaender FRUEH 09:00,
   MITTAG 12:00, ABEND 18:00) ist jetzt die einzige Darstellung - die
   Tages- und Teilseiten von flat.28 entfallen ersatzlos, manuell wie
   automatisch. Die Seite hat einen eigenen weissen Kopf (Titel, Station,
@@ -534,7 +534,7 @@ Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
   Sicherung.
 - **Seite "Windprognose & Fluggelände" im Wetterbericht-Stil.** Drei
   Tagesspalten (heute/morgen/uebermorgen) mit je drei Zeitbaendern
-  (FRUEH 8, MITTAG 12, ABEND 18 Uhr), pro Band Windrichtung und
+  (FRUEH 9, MITTAG 12, ABEND 18 Uhr), pro Band Windrichtung und
   `Mittel/Boee` km/h der exakten Stunde. Treffer stehen mit fettem Namen und
   echter Entfernung (naechstes zuerst, sortiert nach ungerundeter Distanz)
   samt Kompassring des zugelassenen Startsektors (Norden fest oben, keine
@@ -602,7 +602,7 @@ Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
 - **Neue E-Paper-Seite "Windprognose & Fluggelände".** Direkt nach der
   Wolkenverteilung (vor OGN/DHV/Uhr) zeigt eine Seite alle drei Prognosetage
   untereinander: pro Tag die gemeldete Windrichtung, -staerke und Boee der
-  Stunden 8/12/18 Uhr und darunter die passenden beobachteten Gelaende mit
+  Stunden 9/12/18 Uhr und darunter die passenden beobachteten Gelaende mit
   Entfernung (aufsteigend, naechstes zuerst), Art (Hangstart/Schlepp), Name,
   Startrichtungen und passenden Stunden. Grundlage ist ausschliesslich die
   **vorhandene Stationsprognose** (DWD/Open-Meteo) - es gibt keine neuen
@@ -1301,7 +1301,7 @@ zusaetzliche Invertierung beim Teilrefresh ist entfernt. Das kurze Blinken
 waehrend des Vollrefresh bleibt normal und ist kein Ansichtswechsel.
 **Wetterbericht-Ansicht** waehlt ein Symbol pro Tag mit Winddaten, drei Symbole
 fuer morgens/mittags/abends oder beide Ansichten im Wechsel. Beide zeigen
-Windrichtung, Grundwind und Boeen um 08:00, 12:00 und 18:00 Ortszeit.
+Windrichtung, Grundwind und Boeen um 09:00, 12:00 und 18:00 Ortszeit.
 Der Wechsel nutzt die konfigurierte Seitenwechselzeit; Radar hat weiter Vorrang.
 
 FANET, FLARM und ADS-L sind einzeln oder beliebig kombiniert waehlbar.
@@ -1420,28 +1420,37 @@ Standort sind die gespeicherten GPS-Koordinaten der Bodenstation, nicht der
 Browserstandort. Die Station benoetigt Internet und eine gueltige NTP-Uhrzeit.
 HTTPS prueft das Serverzertifikat ueber das ESP-IDF-Zertifikatsbuendel.
 
-Geländebezogene Abrufe behalten zusätzlich die einzelnen Stundenwerte und
-Windprofile für 08/12/18 Uhr in PSRAM. Die Profilhöhen 500/1.000/1.500/2.000 m
+Geländebezogene Abrufe behalten zusätzlich zwölf Stundenwerte von 09–20 Uhr
+und die jeweiligen Höhenwinde in PSRAM. Die Profilhöhen 500/1.000/2.000 m
 beziehen sich auf den Meeresspiegel, nicht auf die Startplatzhöhe. Unterhalb
 des Geländes oder ohne umschliessende gültige Modellniveaus bleibt das Profil
 leer; fehlende ICON-D2-Profilwerte dürfen aus ICON-EU kommen.
 Nach den Geländeübersichten rotieren die Stundenseiten der angezeigten
-Gelände/Tage mit eigener Ortsprognose. Sie zeigen 24 Stunden Wind/Bodenböe,
-Richtung, Temperatur, Niederschlag und Modell sowie das absolute Höhenprofil.
-Im Stundenplot werden die echten Bodenböen angezeigt, nicht der
-Tages-Höhenwind-Ersatz der Übersicht. Stationsersatzdaten erzeugen keine
-geländebezogene Stundenseite; fehlende Stunden unterbrechen die Kurven.
+Gelände/Tage mit eigener Ortsprognose. Oben: Grundwind dünn durchgezogen,
+Böen als sehr helles (1/16) umrandetes Rasterband, Höhenwind bei 500 m
+gepunktet, 1.000 m gestrichelt und 2.000 m Strichpunkt. Darunter:
+Strömungspfeile je Stunde, nach Höhe von Boden bis 2.000 m geordnet
+(gleichmässige Zeilenabstände für Lesbarkeit, keine massstäbliche Höhenachse).
+Das Band nutzt tatsächlichen 10-m-Wind/Bodenböen, nicht den
+Tages-Höhenwind-Ersatz. Stationsersatzdaten erzeugen keine geländebezogene
+Stundenseite; fehlende Stunden unterbrechen die Kurven.
 Der begrenzte Gelände-PSRAM-Zustand inklusive 144 Ortsprognosen und aller
-Stundenseiten belegt im Hosttest 1.058.040 Bytes (vorher unter 200 KiB);
+Stundenseiten belegt im Hosttest 925.560 Bytes (vorher unter 200 KiB);
 die drei Display-Snapshots werden ebenfalls grösser und bleiben in PSRAM.
 Die Speichermessung am realen Board wird dadurch nicht ersetzt.
+
+Alle Tageskennwerte der Stations- und Geländeprognosen werden ausschliesslich
+aus 09–20 Uhr Ortszeit berechnet: zwölf erwartete Stunden, einschliesslich
+beider Randstunden. Nächtliche Extremwerte gehen nicht in Tages-Maxima,
+Temperaturspanne oder Niederschlagssumme ein. Die Übersichtstermine sind
+09/12/18 Uhr; die Wolkenseite nutzt 09/11/13/15/17/20 Uhr.
 
 **ICON-D2 reicht nur bis 48 Stunden.** Pro Stunde wird ein vollstaendiger
 ICON-D2-Datensatz bevorzugt, fehlende Stunden kommen aus **ICON-EU**.
 Jeder Tag zeigt eindeutig `ICON-D2`, `ICON-EU` oder `ICON-D2 + ICON-EU`.
 Die drei lokalen Kalendertage zeigen Minimum/Maximum der Temperatur,
 Niederschlagssumme und Wind-/Boeen-Maxima. Darunter stehen pro Tag drei
-getrennte Abschnitte fuer morgens (08:00), mittags (12:00) und abends (18:00)
+getrennte Abschnitte fuer morgens (09:00), mittags (12:00) und abends (18:00)
 in Ortszeit, jeweils mit **eigenem Wettersymbol und Wettertext**
 (zum Beispiel Nebel / Sonnig / Bedeckt). Dazu kommen Herkunftsrichtung als
 Himmelsrichtung und Gradzahl, ein Pfeil in Stroemungsrichtung und **Grundwind/Boeen** in km/h
@@ -1462,7 +1471,7 @@ Die bisherigen Thermik- und Sichtseiten entfallen. Es werden keine eigene
 Thermikhöhe und keine Modellsichtweite mehr berechnet oder abgerufen.
 
 Das Wolkendiagramm zeigt die Modellbedeckung in tiefen, mittleren und hohen
-Schichten für 06/09/12/15/18/21 Uhr Ortszeit. Mehr Rasterpunkte in Schriftfarbe
+Schichten für 09/11/13/15/17/20 Uhr Ortszeit. Mehr Rasterpunkte in Schriftfarbe
 bedeuten mehr Bedeckung, **nicht optische Dichte oder physische Schichtdicke**. Die drei
 Schichten sind keine punktgenauen Höhenbereiche. Als grobe Orientierung nach
 der [Open-Meteo-Definition](https://open-meteo.com/en/docs) stehen **tief: bis ca.

@@ -466,8 +466,8 @@ void testLocalForecasts() {
     local[i].timeline.available = true;
     // The forecast cache may have rolled its dates since the timeline was fetched.
     strcpy(local[i].timeline.days[2].date, local[i].forecast.days[0].date);
-    local[i].timeline.days[2].hours[8].valid = true;
-    local[i].timeline.days[2].hours[8].temperature = 12+i;
+    local[i].timeline.days[2].hours[0].wind.valid = true;
+    local[i].timeline.days[2].hours[0].wind.speed = 12+i;
   }
   SitesView view;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
@@ -481,8 +481,8 @@ void testLocalForecasts() {
   assert(sitesHourlyPagePosition(view, 1, hourlyDay, hourlyRow) && hourlyDay == 0 && hourlyRow == 0);
   assert(sitesHourlyPagePosition(view, 2, hourlyDay, hourlyRow) && hourlyDay == 0 && hourlyRow == 1);
   assert(!sitesHourlyPagePosition(view, 3, hourlyDay, hourlyRow));
-  assert(view.days[0].hourly[0].forecast.hours[8].temperature == 12);
-  assert(view.days[0].hourly[1].forecast.hours[8].temperature == 13);
+  assert(view.days[0].hourly[0].forecast.hours[0].wind.speed == 12);
+  assert(view.days[0].hourly[1].forecast.hours[0].wind.speed == 13);
   assert(view.days[0].hourly[0].latE6 == local[0].latE6);
   local[0].forecast.available = false;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);

@@ -645,7 +645,7 @@ static void checkSitesRender(const char* examples) {
   assert(showsInverted(full, 536+125-57, 80, "Dienstag \372 14. Juli"));
   // Faux-bold band names, plain hour and the compact wind right-aligned.
   assert(showsBold(full, bandX(0)+6, bandY(0)+5, "FR\232H"));
-  assert(shows(full, bandX(0)+64, bandY(0)+5, 1, "08:00"));
+  assert(shows(full, bandX(0)+64, bandY(0)+5, 1, "09:00"));
   assert(showsBold(full, bandX(0)+6, bandY(1)+5, "MITTAG"));
   assert(shows(full, bandX(0)+64, bandY(1)+5, 1, "12:00"));
   assert(showsBold(full, bandX(0)+6, bandY(2)+5, "ABEND"));
@@ -907,6 +907,7 @@ static void checkRoseRender(const char* examples) {
 
 static void checkSiteHourlyRender(const char* examples) {
   flat::Snapshot frame;
+  strcpy(frame.station, "BEISPIEL");
   frame.config.widgets.forecast = false;
   frame.config.widgets.hiddenPages = flat::HIDE_CLOUDS | flat::HIDE_SITES_INTRO |
       flat::HIDE_SITES_ROSE;
@@ -920,24 +921,23 @@ static void checkSiteHourlyRender(const char* examples) {
   strcpy(detail.forecast.date, "2026-12-13");
   detail.latE6 = 47123456;
   detail.lonE6 = 11654321;
-  detail.elevationM = 700;
+  detail.elevationM = 400;
   detail.fetchedAt = 1797163200;
-  for (int i = 0; i < 24; ++i) {
+  for (int i = 0; i < flat::SITE_FORECAST_HOURS; ++i) {
     auto& hour = detail.forecast.hours[i];
-    hour.valid = hour.wind.valid = true;
-    hour.temperature = float(i)/2;
-    hour.precipitation = i == 12 ? 2 : 0;
-    hour.wind.speed = 10+i;
-    hour.wind.gust = 20+i;
-    hour.wind.direction = 270;
-    hour.source = i < 12 ? flat::ForecastSource::IconD2 : flat::ForecastSource::IconEU;
-  }
-  for (int slot = 0; slot < 3; ++slot)
-    for (int level = 1; level < flat::FORECAST_PROFILE_LEVELS; ++level) {
-      auto& wind = detail.forecast.profile[slot][level];
+    hour.wind.valid = true;
+    hour.wind.speed = 12+5*sinf(i*0.4f);
+    hour.wind.gust = hour.wind.speed+10+4*cosf(i*0.5f);
+    hour.wind.direction = 240+i*5;
+    hour.source = i < 6 ? flat::ForecastSource::IconD2 : flat::ForecastSource::IconEU;
+    for (int level = 0; level < flat::FORECAST_PROFILE_LEVELS; ++level) {
+      auto& wind = hour.profile[level];
       wind.valid = true;
-      wind.speed = 10+level*5+slot*4;
+      wind.speed = 20+level*10+6*sinf(i*0.5f+level);
+      wind.direction = 250+i*5+level*15;
+      hour.profileSource[level] = flat::ForecastSource::IconD2;
     }
+  }
   frame.manualPage = 0;
   const int pages = flat::displayPage(frame).pages;
   bool found = false;
@@ -951,29 +951,41 @@ static void checkSiteHourlyRender(const char* examples) {
   }
   assert(found);
   const Pixels original = image(frame);
-  assert(shows(original, 14, 34, 1, "Stundenwetter am Fluggel\204nde"));
-  assert(shows(original, 14, 308, 1, "00"));
-  assert(shows(original, 410, 451, 1, "23"));
-  assert(shows(original, 56, 308, 1, "10/20"));
-  assert(shows(original, 452, 451, 1, "33/43"));
-  assert(shows(original, 350, 308, 1, "D2") && shows(original, 746, 308, 1, "EU"));
+  assert(shows(original, 14, 34, 1, "Windprognose 09-20 Uhr"));
+  assert(shows(original, 78, 248, 2, "09"));
+  assert(shows(original, 752, 248, 2, "20"));
+  assert(shows(original, 60, 276, 2, "Boden/B\224en"));
+  assert(shows(original, 254, 276, 2, "500 m"));
+  assert(shows(original, 18, 437, 2, "Boden"));
   if (examples) {
     std::ofstream output(std::string(examples)+"/fluggelaende-stunden.pbm", std::ios::binary);
     output << "P4\n800 480\n";
     for (uint8_t pixel : original) output.put(char(~pixel));
   }
-  detail.forecast.hours[11].wind.speed += 5;
+  detail.forecast.hours[5].wind.speed += 5;
   const Pixels changed = image(frame);
-  assert(!sameArea(original, changed, 50, 120, 438, 141));
-  assert(sameArea(original, changed, 540, 96, 245, 182));
-  detail.forecast.hours[11].wind.valid = false;
-  assert(shows(image(frame), 56, 451, 1, "--/--"));
-  for (auto& slot : detail.forecast.profile)
-    for (auto& level : slot) level.valid = false;
+  assert(!sameArea(original, changed, 90, 94, 675, 145));
+  assert(sameArea(original, changed, 90, 322, 675, 138));
+  detail.forecast.hours[5].wind.direction = 90;
+  assert(!sameArea(changed, image(frame), 386, 430, 23, 27));
+  detail.forecast.hours[5].wind.valid = false;
+  for (auto& hour : detail.forecast.hours)
+    for (auto& level : hour.profile) level.valid = false;
   const Pixels missing = image(frame);
-  assert(shows(missing, 580, 177, 1, "Keine Profilwerte"));
-  assert(sameArea(changed, missing, 410, 308, 370, 154));
+  assert(shows(missing, 393, 441, 1, "-"));
   checkBackground(frame);
+  for (auto& hour : detail.forecast.hours) {
+    hour.wind.valid = true;
+    hour.wind.speed = 10;
+    hour.wind.gust = 60;
+  }
+  const Pixels band = image(frame);
+  assert(ink(band, 100, 172, 20, 8) == 10);  // exactly 1/16 grey, no dark fill
+  for (auto& hour : detail.forecast.hours) {
+    hour.profile[0].valid = true;
+    hour.profile[0].speed = 25;
+  }
+  assert(ink(image(frame), 100, 178, 20, 1) > ink(band, 100, 178, 20, 1));
   frame.notice.visible = true;
   strcpy(frame.notice.text, "Testnachricht");
   assert(image(frame) != missing);

@@ -16,7 +16,7 @@ constexpr int SITES_MAX_ACTIVE = SITES_MAX_CHECKED + SITES_MAX_FAVORITES;
 // Every watched match travels in the view (PSRAM only), so the per-day pages
 // can show all of them; nothing is silently dropped.
 constexpr int SITES_DAY_ROWS = SITES_MAX_ACTIVE;
-constexpr int SITES_SLOTS = 3;           // forecast wind hours 8/12/18
+constexpr int SITES_SLOTS = 3;           // forecast wind hours 9/12/18
 constexpr uint16_t SITES_RADIUS_DEFAULT = 30, SITES_RADIUS_MIN = 5, SITES_RADIUS_MAX = 300;
 constexpr float SITES_WIND_LIMIT_MAX = 300;  // km/h, sanity bound for settings
 

@@ -509,8 +509,8 @@ void checkForecastRetention() {
   flat::SiteForecastTimeline timelineA;
   timelineA.available = true;
   strcpy(timelineA.days[0].date, oldA.days[0].date);
-  timelineA.days[0].hours[7].valid = true;
-  timelineA.days[0].hours[7].temperature = 17;
+  timelineA.days[0].hours[7].wind.valid = true;
+  timelineA.days[0].hours[7].wind.speed = 17;
   sitesFinishForecast(first, &oldA, flat::FORECAST_REFRESH_MS, &timelineA);
   assert(sitesNextForecast(LAT, LON, true, 1000, second) && second.id == siteB.id);
   sitesFinishForecast(second, nullptr, 300000);
@@ -521,7 +521,7 @@ void checkForecastRetention() {
   assert(row(siteA)->winds[0].speed == 15);
   for (int i = 0; i < view.days[0].rowCount; ++i)
     if (!strcmp(view.days[0].rows[i].name, siteA.name))
-      assert(view.days[0].hourly[i].forecast.hours[7].temperature == 17);
+      assert(view.days[0].hourly[i].forecast.hours[7].wind.speed == 17);
   // B never had a forecast of its own: station substitute.
   assert(view.forecastOld == 1 && view.forecastFallback == 1);
   assert(status("1 geladen, 1 nicht aktuell") && status("1 letzter Abruf ohne Ergebnis"));
@@ -549,7 +549,7 @@ void checkForecastRetention() {
   assert(row(siteB) && !row(siteB)->localOld && row(siteB)->winds[0].speed == 18);
   for (int i = 0; i < view.days[0].rowCount; ++i)
     if (!strcmp(view.days[0].rows[i].name, siteA.name))
-      assert(view.days[0].hourly[i].forecast.hours[7].temperature == 17);
+      assert(view.days[0].hourly[i].forecast.hours[7].wind.speed == 17);
   assert(view.forecastOld == 1 && view.forecastFallback == 0);
   assert(status("2 geladen, 1 nicht aktuell") && status("1 letzter Abruf ohne Ergebnis"));
 

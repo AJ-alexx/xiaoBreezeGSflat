@@ -159,7 +159,7 @@ void runForecast(void*) {
       if (ok) ESP_LOGI("forecast", "Updated ICON weather/clouds at %.6f, %.6f", lat, lon);
       else ESP_LOGE("forecast", "%s", error);
     }
-    if (siteTimeline && !rateLimited && enabled && ready && online &&
+    if (!rateLimited && enabled && ready && online &&
         now - lastSiteAttempt >= sitePollInterval) {
       lastSiteAttempt = now;
       char error[112] = {};

@@ -183,7 +183,12 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
       memcpy(next.days[dayIndex].date, stamp, 10);
     }
     ForecastHour models[2];
+    ForecastWind ground[2];
     for (int model = 0; model < 2; ++model) {
+      ground[model].valid = number(values[model][3], hour, 0, 500, ground[model].speed) &&
+          number(values[model][4], hour, 0, 600, ground[model].gust) &&
+          number(values[model][5], hour, 0, 360, ground[model].direction);
+      if (ground[model].direction == 360) ground[model].direction = 0;
       float numbers[5];
       bool valid = true;
       for (int field = 0; field < 5; ++field) {
@@ -227,42 +232,38 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
       }
       models[model].clouds.source = model ? ForecastSource::IconEU : ForecastSource::IconD2;
     }
-    if (models[0].valid || models[1].valid) ++validHours;
-    addForecastHour(next.days[dayIndex], models[0], models[1], localHour);
+    const bool daytime = localHour >= SITE_FORECAST_FIRST_HOUR &&
+        localHour < SITE_FORECAST_FIRST_HOUR+SITE_FORECAST_HOURS;
+    if (daytime && (models[0].valid || models[1].valid)) ++validHours;
+    if (daytime) addForecastHour(next.days[dayIndex], models[0], models[1], localHour);
     if (siteForecast) {
       const ForecastHour& wind = preferredForecastHour(models[0], models[1]);
       if (timeline) {
         SiteForecastDay& day = timeline->days[dayIndex];
         memcpy(day.date, next.days[dayIndex].date, sizeof(day.date));
-        SiteForecastHour& saved = day.hours[localHour];
-        if (wind.valid) {
-          saved.temperature = wind.temperature;
-          saved.precipitation = wind.precipitation;
-          saved.code = wind.code;
-          saved.valid = true;
-          saved.source = &wind == &models[0] ? ForecastSource::IconD2 : ForecastSource::IconEU;
-          saved.wind.speed = wind.wind;
-          saved.wind.gust = wind.gust;
-          saved.wind.direction = wind.direction;
-          saved.wind.valid = wind.hasDirection;
-        }
-        for (int slot = 0; slot < 3; ++slot) {
-          if (localHour != FORECAST_PERIOD_HOURS[slot]) continue;
+        if (localHour >= SITE_FORECAST_FIRST_HOUR &&
+            localHour < SITE_FORECAST_FIRST_HOUR+SITE_FORECAST_HOURS) {
+          SiteForecastHour& saved = day.hours[localHour-SITE_FORECAST_FIRST_HOUR];
+          const int groundModel = ground[0].valid ? 0 : 1;
+          if (ground[groundModel].valid) {
+            saved.wind = ground[groundModel];
+            saved.source = groundModel ? ForecastSource::IconEU : ForecastSource::IconD2;
+          }
           for (int level = 0; level < FORECAST_PROFILE_LEVELS; ++level) {
             const int height = FORECAST_PROFILE_HEIGHTS[level];
             if (elevationM == INT16_MIN || height < elevationM) continue;
             for (int model = 0; model < 2; ++model) {
-              ForecastWind& profile = day.profile[slot][level];
+              ForecastWind& profile = saved.profile[level];
               if (!siteWind(windLevels[model], surfacePressure[model], hour, height,
                             profile.speed, profile.direction, true)) continue;
               profile.valid = true;
-              day.profileSource[slot][level] = model ? ForecastSource::IconEU : ForecastSource::IconD2;
+              saved.profileSource[level] = model ? ForecastSource::IconEU : ForecastSource::IconD2;
               break;
             }
           }
         }
       }
-      if (wind.valid && wind.hasDirection) {
+      if (daytime && wind.valid && wind.hasDirection) {
         siteDailyWindMax[dayIndex] = fmaxf(siteDailyWindMax[dayIndex], wind.wind);
         siteDailyWindAvailable[dayIndex] = true;
       }

@@ -9,7 +9,7 @@ constexpr size_t FORECAST_URL_CAPACITY = 2048;
 // launch-site forecast are fetched again after the same time.
 constexpr int64_t FORECAST_VALID_SECONDS = 10800;
 constexpr uint32_t FORECAST_REFRESH_MS = 10800000;
-constexpr int FORECAST_CLOUD_HOURS[] = {6, 9, 12, 15, 18, 21};
+constexpr int FORECAST_CLOUD_HOURS[] = {9, 11, 13, 15, 17, 20};
 constexpr int FORECAST_WIND_LEVELS[] = {
     1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250};
 constexpr size_t FORECAST_WIND_LEVEL_COUNT =
@@ -24,20 +24,18 @@ struct ForecastWind {
   float speed = 0, gust = 0, direction = 0;
   bool valid = false;
 };
-constexpr int FORECAST_PROFILE_HEIGHTS[] = {500, 1000, 1500, 2000};
-constexpr int FORECAST_PROFILE_LEVELS = 4;
+constexpr int FORECAST_PROFILE_HEIGHTS[] = {500, 1000, 2000};
+constexpr int FORECAST_PROFILE_LEVELS = 3;
+constexpr int SITE_FORECAST_FIRST_HOUR = 9, SITE_FORECAST_HOURS = 12;
 struct SiteForecastHour {
-  float temperature = 0, precipitation = 0;
   ForecastWind wind;
-  int code = -1;
-  bool valid = false;
+  ForecastWind profile[FORECAST_PROFILE_LEVELS];
   ForecastSource source = ForecastSource::None;
+  ForecastSource profileSource[FORECAST_PROFILE_LEVELS] = {};
 };
 struct SiteForecastDay {
   char date[11] = {};
-  SiteForecastHour hours[24];
-  ForecastWind profile[3][FORECAST_PROFILE_LEVELS];
-  ForecastSource profileSource[3][FORECAST_PROFILE_LEVELS] = {};
+  SiteForecastHour hours[SITE_FORECAST_HOURS];
 };
 // Kept separately from Forecast so station forecasts and task stacks stay small.
 struct SiteForecastTimeline {
@@ -51,7 +49,7 @@ struct ForecastHour {
   bool valid = false, hasDirection = false;
   ForecastCloud clouds;
 };
-constexpr int FORECAST_PERIOD_HOURS[] = {8, 12, 18};
+constexpr int FORECAST_PERIOD_HOURS[] = {9, 12, 18};
 struct ForecastDay {
   char date[11] = {};
   float low = 0, high = 0, rain = 0, wind = 0, gust = 0;
