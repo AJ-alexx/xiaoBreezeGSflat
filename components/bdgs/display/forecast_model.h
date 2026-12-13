@@ -24,6 +24,26 @@ struct ForecastWind {
   float speed = 0, gust = 0, direction = 0;
   bool valid = false;
 };
+constexpr int FORECAST_PROFILE_HEIGHTS[] = {500, 1000, 1500, 2000};
+constexpr int FORECAST_PROFILE_LEVELS = 4;
+struct SiteForecastHour {
+  float temperature = 0, precipitation = 0;
+  ForecastWind wind;
+  int code = -1;
+  bool valid = false;
+  ForecastSource source = ForecastSource::None;
+};
+struct SiteForecastDay {
+  char date[11] = {};
+  SiteForecastHour hours[24];
+  ForecastWind profile[3][FORECAST_PROFILE_LEVELS];
+  ForecastSource profileSource[3][FORECAST_PROFILE_LEVELS] = {};
+};
+// Kept separately from Forecast so station forecasts and task stacks stay small.
+struct SiteForecastTimeline {
+  SiteForecastDay days[3];
+  bool available = false;
+};
 struct ForecastHour {
   float temperature = 0, precipitation = 0, wind = 0, gust = 0;
   float direction = 0;

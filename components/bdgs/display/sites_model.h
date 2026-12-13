@@ -36,6 +36,10 @@ struct SiteRecord {
   uint8_t kind;          // SITE_TOWING or SITE_SLOPE
   const char* name;      // UTF-8, lives in flash for the program's lifetime
   int16_t elevationM = SITE_ELEVATION_UNKNOWN;  // metres above sea level; unknown until sourced
+  SiteRecord(uint32_t id, int32_t lat, int32_t lon, uint16_t directions, uint8_t kind,
+             const char* name, int16_t elevation = SITE_ELEVATION_UNKNOWN)
+      : id(id), latE6(lat), lonE6(lon), directions(directions), kind(kind), name(name),
+        elevationM(elevation) {}
 };
 extern const SiteRecord kSiteDb[];
 extern const int kSiteDbCount;
@@ -172,6 +176,7 @@ struct SiteForecast {
   int32_t latE6 = 0, lonE6 = 0;
   int16_t elevationM = SITE_ELEVATION_UNKNOWN;
   Forecast forecast;
+  SiteForecastTimeline timeline;
   uint32_t attemptedMs = 0, retryMs = 0;
   bool attempted = false;
   bool failed = false;  // the latest finished fetch did not deliver a forecast

@@ -3,5 +3,6 @@
 namespace flat {
 bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
                    char* error, size_t errorSize,
-                   int elevationM = INT16_MIN, bool siteForecast = false);
+                   int elevationM = INT16_MIN, bool siteForecast = false,
+                   SiteForecastTimeline* timeline = nullptr);
 }

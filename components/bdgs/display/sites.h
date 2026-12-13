@@ -18,7 +18,7 @@ void sitesRead(flat::SitesView& view, double latitude, double longitude,
 bool sitesNextForecast(double latitude, double longitude, bool stationValid,
                        uint32_t nowMs, SiteForecastRequest& request);
 void sitesFinishForecast(const SiteForecastRequest& request, const flat::Forecast* forecast,
-                         uint32_t retryMs);
+                         uint32_t retryMs, const flat::SiteForecastTimeline* timeline = nullptr);
 void sitesReadSettings(JsonDocument& response);
 void sitesReadStatus(JsonDocument& response);
 bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize);

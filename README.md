@@ -1420,6 +1420,12 @@ Standort sind die gespeicherten GPS-Koordinaten der Bodenstation, nicht der
 Browserstandort. Die Station benoetigt Internet und eine gueltige NTP-Uhrzeit.
 HTTPS prueft das Serverzertifikat ueber das ESP-IDF-Zertifikatsbuendel.
 
+Geländebezogene Abrufe behalten zusätzlich die einzelnen Stundenwerte und
+Windprofile für 08/12/18 Uhr in PSRAM. Die Profilhöhen 500/1.000/1.500/2.000 m
+beziehen sich auf den Meeresspiegel, nicht auf die Startplatzhöhe. Unterhalb
+des Geländes oder ohne umschliessende gültige Modellniveaus bleibt das Profil
+leer; fehlende ICON-D2-Profilwerte dürfen aus ICON-EU kommen.
+
 **ICON-D2 reicht nur bis 48 Stunden.** Pro Stunde wird ein vollstaendiger
 ICON-D2-Datensatz bevorzugt, fehlende Stunden kommen aus **ICON-EU**.
 Jeder Tag zeigt eindeutig `ICON-D2`, `ICON-EU` oder `ICON-D2 + ICON-EU`.

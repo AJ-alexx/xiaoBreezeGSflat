@@ -145,6 +145,40 @@ class ForecastTest(unittest.TestCase):
         ], check=True)
         subprocess.run([str(executable)], check=True)
 
+    def test_site_hours_and_absolute_height_profile_with_missing_and_eu_data(self):
+        data = copy.deepcopy(self.fixture)
+        heights = {1000: 0, 975: 250, 950: 500, 925: 1000, 900: 1500,
+                   850: 2000, 800: 2500, 700: 3000, 600: 4000, 500: 5000,
+                   400: 6000, 300: 7000, 250: 8000}
+        for model in ["d2", "eu"]:
+            key = f"surface_pressure_icon_{model}"
+            data["hourly_units"][key] = "hPa"
+            data["hourly"][key] = [1000] * 72
+            for level, height in heights.items():
+                for field, unit, value in [("wind_speed", "km/h", height / 50),
+                                           ("wind_direction", "°", 0),
+                                           ("geopotential_height", "m", height)]:
+                    key = f"{field}_{level}hPa_icon_{model}"
+                    data["hourly_units"][key] = unit
+                    data["hourly"][key] = [value] * 72
+            data["hourly"][f"temperature_2m_icon_{model}"][12] = None
+        data["hourly"]["temperature_2m_icon_d2"][36] = None
+        self.check_fixture(data, "site_profile")
+        self.check_fixture(data, "site_profile_high")
+        for mode, models in [("site_profile_eu", ["d2"]),
+                             ("site_profile_missing", ["d2", "eu"])]:
+            changed = copy.deepcopy(data)
+            for model in models:
+                for level, height in heights.items():
+                    if height >= 2000:
+                        changed["hourly"][f"geopotential_height_{level}hPa_icon_{model}"] = [None] * 72
+            self.check_fixture(changed, mode)
+
+    def test_rejects_duplicate_hours_instead_of_overwriting_a_timeline_slot(self):
+        data = copy.deepcopy(self.fixture)
+        data["hourly"]["time"][12] = data["hourly"]["time"][11]
+        self.check_fixture(data, "invalid")
+
     def test_parser_never_falls_back_to_internal_heap(self):
         (self.directory / "esp_heap_caps.h").write_text("""
 #pragma once

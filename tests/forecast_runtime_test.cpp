@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <new>
 
 using esp_err_t = int;
 constexpr int ESP_OK = 0, ESP_FAIL = -1, ESP_ERR_NO_MEM = -2;
@@ -60,7 +61,8 @@ struct SiteForecastRequest {
   int16_t elevationM = INT16_MIN;
 };
 static bool sitesNextForecast(double, double, bool, uint32_t, SiteForecastRequest&) { return false; }
-static void sitesFinishForecast(const SiteForecastRequest&, const flat::Forecast*, uint32_t) {}
+static void sitesFinishForecast(const SiteForecastRequest&, const flat::Forecast*, uint32_t,
+                                const flat::SiteForecastTimeline* = nullptr) {}
 #define ESP_LOGE(...) ((void)0)
 #define ESP_LOGI(...) ((void)0)
 #define ESP_LOGW(...) ((void)0)
@@ -105,7 +107,7 @@ static void esp_http_client_cleanup(Client*) { ++cleaned; }
 static const char* esp_err_to_name(int) { return "error"; }
 namespace flat {
 bool parseForecast(char*, size_t, int64_t, Forecast& result, char*, size_t,
-                   int elevationM, bool siteForecast) {
+                   int elevationM, bool siteForecast, SiteForecastTimeline*) {
   assert(siteForecast == expectSiteElevation);
   if (siteForecast) assert(elevationM == 1340);
   ++parsed;

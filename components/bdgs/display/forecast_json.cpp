@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <new>
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
 #include <stdlib.h>
@@ -33,7 +34,7 @@ struct WindLevel {
 };
 
 static bool siteWind(const WindLevel* levels, JsonArrayConst surfacePressure, size_t hour,
-                     int elevationM, float& speed, float& direction) {
+                     int elevationM, float& speed, float& direction, bool bracket = false) {
   if (elevationM == INT16_MIN) return false;
   float surface;
   if (!number(surfacePressure, hour, 300, 1100, surface)) return false;
@@ -55,7 +56,7 @@ static bool siteWind(const WindLevel* levels, JsonArrayConst surfacePressure, si
       hasAbove = true;
     }
   }
-  if (!hasAbove) return false;
+  if (!hasAbove || (bracket && !hasBelow)) return false;
   if (!hasBelow || above.height == below.height) {
     speed = above.speed;
     direction = above.direction == 360 ? 0 : above.direction;
@@ -88,7 +89,12 @@ class ForecastAllocator final : public ArduinoJson::Allocator {
 #endif
 
 bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
-                   char* error, size_t errorSize, int elevationM, bool siteForecast) {
+                   char* error, size_t errorSize, int elevationM, bool siteForecast,
+                   SiteForecastTimeline* timeline) {
+  if (timeline) {
+    timeline->~SiteForecastTimeline();
+    new (timeline) SiteForecastTimeline();
+  }
 #ifdef ESP_PLATFORM
   ForecastAllocator allocator;
   JsonDocument doc(&allocator);
@@ -166,7 +172,7 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
     const char* stamp = times[hour] | "";
     if (strlen(stamp) != 16 || stamp[4] != '-' || stamp[7] != '-' ||
         stamp[10] != 'T' || stamp[13] != ':' ||
-        (hour && strcmp(stamp, previous) < 0)) return fail("Ungueltige Zeitachse");
+        (hour && strcmp(stamp, previous) <= 0)) return fail("Ungueltige Zeitachse");
     if (stamp[11] < '0' || stamp[11] > '2' || stamp[12] < '0' || stamp[12] > '9' ||
         strcmp(stamp + 13, ":00")) return fail("Ungueltige Stundenangabe");
     const int localHour = (stamp[11] - '0') * 10 + stamp[12] - '0';
@@ -225,6 +231,37 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
     addForecastHour(next.days[dayIndex], models[0], models[1], localHour);
     if (siteForecast) {
       const ForecastHour& wind = preferredForecastHour(models[0], models[1]);
+      if (timeline) {
+        SiteForecastDay& day = timeline->days[dayIndex];
+        memcpy(day.date, next.days[dayIndex].date, sizeof(day.date));
+        SiteForecastHour& saved = day.hours[localHour];
+        if (wind.valid) {
+          saved.temperature = wind.temperature;
+          saved.precipitation = wind.precipitation;
+          saved.code = wind.code;
+          saved.valid = true;
+          saved.source = &wind == &models[0] ? ForecastSource::IconD2 : ForecastSource::IconEU;
+          saved.wind.speed = wind.wind;
+          saved.wind.gust = wind.gust;
+          saved.wind.direction = wind.direction;
+          saved.wind.valid = wind.hasDirection;
+        }
+        for (int slot = 0; slot < 3; ++slot) {
+          if (localHour != FORECAST_PERIOD_HOURS[slot]) continue;
+          for (int level = 0; level < FORECAST_PROFILE_LEVELS; ++level) {
+            const int height = FORECAST_PROFILE_HEIGHTS[level];
+            if (elevationM == INT16_MIN || height < elevationM) continue;
+            for (int model = 0; model < 2; ++model) {
+              ForecastWind& profile = day.profile[slot][level];
+              if (!siteWind(windLevels[model], surfacePressure[model], hour, height,
+                            profile.speed, profile.direction, true)) continue;
+              profile.valid = true;
+              day.profileSource[slot][level] = model ? ForecastSource::IconEU : ForecastSource::IconD2;
+              break;
+            }
+          }
+        }
+      }
       if (wind.valid && wind.hasDirection) {
         siteDailyWindMax[dayIndex] = fmaxf(siteDailyWindMax[dayIndex], wind.wind);
         siteDailyWindAvailable[dayIndex] = true;
@@ -245,6 +282,7 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
   next.error[0] = '\0';
   rollForecast(next, now);
   result = next;
+  if (timeline && siteForecast) timeline->available = true;
   return true;
 }
 }

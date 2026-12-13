@@ -395,7 +395,11 @@ bool sitesNextForecast(double latitude, double longitude, bool stationValid,
       keep = site.latE6 == cached.latE6 && site.lonE6 == cached.lonE6 &&
           site.elevationM == cached.elevationM;
     }
-    if (!keep) { cached = flat::SiteForecast(); ++state->forecastRevision; }
+    if (!keep) {
+      cached.~SiteForecast();
+      new (&cached) flat::SiteForecast();
+      ++state->forecastRevision;
+    }
   }
   for (int i = 0; i < count; ++i) {
     const auto site = flat::sitesEffectiveByIndex(active[i].index);
@@ -429,7 +433,7 @@ bool sitesNextForecast(double latitude, double longitude, bool stationValid,
 }
 
 void sitesFinishForecast(const SiteForecastRequest& request, const flat::Forecast* forecast,
-                         uint32_t retryMs) {
+                         uint32_t retryMs, const flat::SiteForecastTimeline* timeline) {
   if (!state) return;
   xSemaphoreTake(mutex, portMAX_DELAY);
   for (auto& entry : state->forecasts) {
@@ -439,7 +443,13 @@ void sitesFinishForecast(const SiteForecastRequest& request, const flat::Forecas
     entry.retryMs = retryMs;
     entry.failed = !forecast;
     // Only a successful fetch replaces the stored forecast of this site.
-    if (forecast) { entry.forecast = *forecast; ++state->forecastRevision; }
+    if (forecast) {
+      entry.forecast = *forecast;
+      entry.timeline.~SiteForecastTimeline();
+      new (&entry.timeline) flat::SiteForecastTimeline();
+      if (timeline) entry.timeline = *timeline;
+      ++state->forecastRevision;
+    }
     break;
   }
   xSemaphoreGive(mutex);

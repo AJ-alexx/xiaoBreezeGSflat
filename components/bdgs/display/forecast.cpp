@@ -15,6 +15,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include <math.h>
+#include <new>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +24,7 @@
 namespace {
 SemaphoreHandle_t mutex;
 flat::Forecast cache;
+flat::SiteForecastTimeline* siteTimeline;
 double cacheLat = 1000, cacheLon = 1000;
 constexpr size_t MAX_BODY = flat::FORECAST_BODY_LIMIT;
 
@@ -37,7 +39,7 @@ bool deferForecast(char* error, size_t size) {
 
 bool download(double lat, double lon, flat::Forecast& result, char* error, size_t errorSize,
               bool& deferred, bool& throttled, int elevationM = INT16_MIN,
-              bool siteForecast = false) {
+              bool siteForecast = false, flat::SiteForecastTimeline* timeline = nullptr) {
   if (deferForecast(error, errorSize)) { deferred = true; return false; }
   char url[flat::FORECAST_URL_CAPACITY];
   if (!flat::forecastUrl(lat, lon, url, sizeof(url), elevationM, siteForecast)) {
@@ -86,7 +88,7 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
           esp_http_client_is_complete_data_received(client)) {
         body[used] = '\0';
         ok = flat::parseForecast(body, used, time(nullptr), result, error, errorSize,
-                                 elevationM, siteForecast);
+                                 elevationM, siteForecast, timeline);
       } else if (!deferred) {
         snprintf(error, errorSize, "Wetterantwort unvollstaendig oder zu gross");
       }
@@ -157,7 +159,8 @@ void runForecast(void*) {
       if (ok) ESP_LOGI("forecast", "Updated ICON weather/clouds at %.6f, %.6f", lat, lon);
       else ESP_LOGE("forecast", "%s", error);
     }
-    if (!rateLimited && enabled && ready && online && now - lastSiteAttempt >= sitePollInterval) {
+    if (siteTimeline && !rateLimited && enabled && ready && online &&
+        now - lastSiteAttempt >= sitePollInterval) {
       lastSiteAttempt = now;
       char error[112] = {};
       if (!deferForecast(error, sizeof(error))) {
@@ -168,12 +171,14 @@ void runForecast(void*) {
           bool ok = false, deferred = false, throttled = false;
           const bool ran = bd_net_run([&]() {
             ok = download(request.latE6 / 1e6, request.lonE6 / 1e6, next,
-                          error, sizeof(error), deferred, throttled, request.elevationM, true);
+                          error, sizeof(error), deferred, throttled, request.elevationM, true,
+                          siteTimeline);
           });
           if (!ran) snprintf(error, sizeof(error), "Gelaendewetter: Netzwerk beschaeftigt");
           if (throttled) { rateLimited = true; rateLimitAt = millis(); }
           sitesFinishForecast(request, ok ? &next : nullptr,
-                              ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 15000 : 300000);
+                              ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 15000 : 300000,
+                              ok ? siteTimeline : nullptr);
           if (!ok) ESP_LOGW("forecast", "Gelaende %lu: %s",
                             static_cast<unsigned long>(request.id), error);
         } else sitePollInterval = 30000;
@@ -186,10 +191,19 @@ void runForecast(void*) {
 }
 
 void forecastBegin() {
+  void* timelineMemory = heap_caps_malloc(sizeof(flat::SiteForecastTimeline),
+                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (timelineMemory) siteTimeline = new (timelineMemory) flat::SiteForecastTimeline();
+  else ESP_LOGE("forecast", "Insufficient PSRAM for site hourly forecasts");
   mutex = xSemaphoreCreateMutex();
   if (!mutex || xTaskCreate(runForecast, "forecast", 8192, nullptr, 1, nullptr) != pdPASS) {
     ESP_LOGE("forecast", "Insufficient RAM for forecast task");
     if (mutex) { vSemaphoreDelete(mutex); mutex = nullptr; }
+    if (siteTimeline) {
+      siteTimeline->~SiteForecastTimeline();
+      free(siteTimeline);
+      siteTimeline = nullptr;
+    }
   }
 }
 
