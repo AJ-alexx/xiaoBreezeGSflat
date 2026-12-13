@@ -571,6 +571,11 @@ und alle frischen OGN-Piloten zyklisch im eingestellten Seitenintervall; ohne
 empfangene Piloten wieder die konfigurierten Widget-, Wetter- und Uhrseiten.
 Nach einem Neustart startet ebenfalls die Automatik.
 
+Beim manuellen Blaettern folgt auf die Radar- und OGN-Seiten ein Empfangsbild.
+Ohne Ziele zeigt es nur die Antenne; bei Radar- oder OGN-Empfang erscheinen
+Empfangsboegen und ein Gleitschirmpilot. Die Bildvariante aktualisiert sich
+auch dann, wenn sich der Empfang waehrend der Bildanzeige aendert.
+
 Nach der Seitenfreigabe und dem Dreifachklick erscheint zunaechst fuer ein
 Seitenintervall das Werbebild, sofern der Haken **Werbung anzeigen** in den
 Displayeinstellungen gesetzt ist; die Zeit laeuft ab dem fertig

@@ -101,12 +101,18 @@ static void checkReceptionNavigation() {
   assert(displayPage(frame).kind == DisplayPageKind::Ogn);
   navigation.apply(frame, PageButtonAction::Automatic);
   navigation.apply(frame, PageButtonAction::Previous); // A queued click after triple-click.
+  assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+  navigation.apply(frame, PageButtonAction::Previous);
   assert(displayPage(frame).kind == DisplayPageKind::Ogn && ognMapFavorite(frame) == 2);
   frame.targetCount = 0;
   navigation.apply(frame);
   assert(ognMapFavorite(frame) == 2);
   navigation.apply(frame, PageButtonAction::Next);
+  assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+  navigation.apply(frame, PageButtonAction::Next);
   assert(ognMapFavorite(frame) == 0);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
   navigation.apply(frame, PageButtonAction::Previous);
   assert(ognMapFavorite(frame) == 2);
   frame.now += OGN_TTL_SECONDS;
@@ -202,7 +208,8 @@ static void checkDhvPages() {
   for (int step = 0; step < 8; ++step) {
     navigation.apply(frame, PageButtonAction::Next);
     const auto kind = displayPage(frame).kind;
-    assert(kind == DisplayPageKind::Radar || kind == DisplayPageKind::Ogn);
+    assert(kind == DisplayPageKind::Radar || kind == DisplayPageKind::Ogn ||
+           kind == DisplayPageKind::ReceptionIntro);
     navigation.presented(frame);
   }
   // After releasing all pages each club page is reachable exactly once per round,
@@ -210,7 +217,7 @@ static void checkDhvPages() {
   navigation.apply(frame, PageButtonAction::AllPages);
   navigation.presented(frame);
   const int pages = displayPage(frame).pages;
-  assert(pages == 8);  // radar, widget, OGN, intro, three club pages, status
+  assert(pages == 9);  // reception image plus the existing eight pages
   for (const auto action : {PageButtonAction::Next, PageButtonAction::Previous}) {
     int clubPages[3] = {}, others = 0;
     for (int step = 0; step < pages; ++step) {
@@ -256,7 +263,7 @@ static void checkOrderedPages() {
   frame.dhv.pages[0] = 1;
   frame.dhv.pages[DHV_GENERAL] = 1;
   const DisplayPageKind manual[] = {
-      DisplayPageKind::Radar, DisplayPageKind::Ogn,
+      DisplayPageKind::Radar, DisplayPageKind::Ogn, DisplayPageKind::ReceptionIntro,
       DisplayPageKind::Widgets, DisplayPageKind::Widgets,
       DisplayPageKind::Forecast, DisplayPageKind::Forecast, DisplayPageKind::Clouds,
       DisplayPageKind::SitesIntro, DisplayPageKind::Sites, DisplayPageKind::Sites,
@@ -266,12 +273,12 @@ static void checkOrderedPages() {
     frame.manualPage = i;
     const auto page = displayPage(frame);
     assert(page.kind == manual[i] && page.pages == int(sizeof(manual)/sizeof(manual[0])));
-    if (i == 2 || i == 3) assert(page.slots[0] == i-2);
-    if (i == 11 || i == 12) assert(page.dhv == i-11);
+    if (i == 3 || i == 4) assert(page.slots[0] == i-3);
+    if (i == 12 || i == 13) assert(page.dhv == i-12);
   }
   frame.manualPage = -1;
-  for (int i = 2; i < 14; ++i) {
-    frame.elapsedMs = uint32_t(i-2)*30000;
+  for (int i = 3; i < 15; ++i) {
+    frame.elapsedMs = uint32_t(i-3)*30000;
     assert(displayPage(frame).kind == manual[i]);
   }
 }
@@ -505,13 +512,43 @@ int main() {
   checkSitesPageTimer();
   {
     Snapshot frame;
+    configureOgn(frame);
+    frame.config.widgets.forecast = false;
+    frame.config.widgets.hiddenPages |= HIDE_CLOUDS;
+    PageNavigation navigation;
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Next);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    assert(!receptionImageActive(frame));
+    frame.targetCount = 1;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    assert(receptionImageActive(frame));
+    frame.targetCount = 0;
+    frame.ognCount = 1;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    assert(receptionImageActive(frame));
+    frame.targetCount = 1;
+    assert(receptionImageActive(frame));
+    frame.targetCount = 0;
+    frame.ognCount = 0;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    assert(!receptionImageActive(frame));
+  }
+  {
+    Snapshot frame;
     frame.config.widgets.forecast = false;
     frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     frame.config.widgets.clock = true;
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
     frame.manualPage = 1;
-    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     frame.manualPage = 2;
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    frame.manualPage = 3;
     assert(displayPage(frame).kind == DisplayPageKind::Status);
     frame.manualPage = -1;
     frame.targetCount = 1;
@@ -726,8 +763,10 @@ int main() {
     assert(displayPage(frame).kind == DisplayPageKind::Radar && frame.targetCount == 0);
     navigation.presented(frame);
     navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Widgets);
-    assert(displayPage(frame).slots[0] == 0 && displayPage(frame).pages == 5);
+    assert(displayPage(frame).slots[0] == 0 && displayPage(frame).pages == 6);
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Forecast);
     frame.elapsedMs = 900000;
@@ -745,8 +784,10 @@ int main() {
     frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     frame.config.widgets.slots[0].station = 0;
     navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
-    assert(displayPage(frame).pages == 2);
+    assert(displayPage(frame).pages == 3);
     navigation.apply(frame, PageButtonAction::Automatic);
     assert(displayPage(frame).kind == DisplayPageKind::Empty);
   }
@@ -802,6 +843,8 @@ int main() {
     navigation.apply(frame);
     assert(!frame.notice.visible);
     navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Status);
   }
   {
@@ -818,7 +861,7 @@ int main() {
           frame.elapsedMs = tick*30000;
           assert(displayPage(frame).kind != DisplayPageKind::Status);
         }
-        frame.manualPage = contentPages+1;
+        frame.manualPage = contentPages+2;
         assert(displayPage(frame).kind == DisplayPageKind::Status);
         const uint64_t key = displayPageKey(frame, Layout());
         frame.manualPage = 0;
@@ -854,6 +897,8 @@ int main() {
     navigation.presented(frame);
     // With only radio reception, neither widgets nor an empty OGN page is reachable.
     navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Radar && frame.manualPage == 0);
     receiveOgn(frame);
     navigation.apply(frame);
@@ -868,6 +913,8 @@ int main() {
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Ogn);
     navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Widgets);
     navigation.presented(frame);
     frame.targetCount = 0;
@@ -878,6 +925,8 @@ int main() {
     receiveOgn(frame);
     navigation.apply(frame);
     assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     navigation.apply(frame, PageButtonAction::Previous);
     assert(displayPage(frame).kind == DisplayPageKind::Ogn);
     navigation.apply(frame, PageButtonAction::Previous);
@@ -920,6 +969,8 @@ int main() {
     navigation.apply(frame);
     navigation.presented(frame);
     navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    navigation.apply(frame, PageButtonAction::Previous);
     assert(displayPage(frame).kind == DisplayPageKind::Ogn);
     navigation.presented(frame);
     receiveOgn(frame);
@@ -927,10 +978,12 @@ int main() {
     assert(frame.manualPage < 0 && displayPage(frame).kind == DisplayPageKind::Ogn);
     navigation.presented(frame);
     navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     navigation.apply(frame, PageButtonAction::Previous);
     assert(displayPage(frame).kind == DisplayPageKind::Ogn);
     navigation.apply(frame, PageButtonAction::AllPages);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
     navigation.presented(frame);
@@ -993,7 +1046,7 @@ int main() {
     frame.config.widgets.slots[0].station = 47800;
     frame.config.widgets.clock = true;
     frame.targetCount = 3;
-    frame.manualPage = 2;
+    frame.manualPage = 3;
     auto header = receptionHeader(frame);
     assert(header.radarCount == 3 && !strcmp(header.ognNames, "Alex"));
     frame.manualPage = 0;
@@ -1003,7 +1056,7 @@ int main() {
     assert(displayPage(frame).kind == DisplayPageKind::Ogn);
     header = receptionHeader(frame);
     assert(header.radarCount == 3 && !header.ognNames[0]);
-    frame.manualPage = 5;
+    frame.manualPage = 6;
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
     header = receptionHeader(frame);
     assert(header.radarCount == 3 && !strcmp(header.ognNames, "Alex"));
@@ -1012,7 +1065,7 @@ int main() {
     header = receptionHeader(frame);
     assert(header.radarCount == 3 && !strcmp(header.ognNames, "Alex"));
     frame.notice.visible = false;
-    frame.manualPage = 2;
+    frame.manualPage = 3;
     frame.config.favorites[0].label[0] = '\0';
     header = receptionHeader(frame);
     assert(!strcmp(header.ognNames, "FLARM:ABC123"));

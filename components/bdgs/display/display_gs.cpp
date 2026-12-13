@@ -236,6 +236,11 @@ static_assert(sizeof(kLaunchSitesNoMatchImage) == 48000,
 #include "dhv_xc_intro_image.inc"
 static_assert(sizeof(kDhvXcIntroImage) == 48000,
               "DHV-XC intro must cover the full 800x480 framebuffer.");
+#include "reception_quiet_image.inc"
+#include "reception_active_image.inc"
+static_assert(sizeof(kReceptionQuietImage) == 48000 &&
+              sizeof(kReceptionActiveImage) == 48000,
+              "Reception images must cover the full 800x480 framebuffer.");
 
 static uint32_t advertisingIntervalMs(const flat::Snapshot& frame) {
   return std::max(10u, unsigned(frame.config.widgets.intervalSeconds)) * 1000u;
@@ -265,7 +270,7 @@ static void runPanel(void*) {
   flat::AdvertisingSplash advertising;
   flat::SitesPageTimer sitesTimer;
   flat::DisplayPageKind imageOnPanel = flat::DisplayPageKind::Empty;
-  bool noMatchOnPanel = false;
+  bool imageVariantOnPanel = false;
   flat::ReceptionHeader lastHeader;
   uint64_t lastSignature = 0;
   uint32_t noticeRevision = 0;
@@ -374,10 +379,12 @@ static void runPanel(void*) {
     }
     const auto pageKind = flat::displayPage(frame).kind;
     if (!frame.notice.visible && (pageKind == flat::DisplayPageKind::SitesIntro ||
-                                  pageKind == flat::DisplayPageKind::DhvIntro)) {
-      const bool noMatch = pageKind == flat::DisplayPageKind::SitesIntro &&
-          flat::sitesTodayAssessedNoMatch(frame.sites);
-      if (imageOnPanel == pageKind && noMatchOnPanel == noMatch) {
+                                  pageKind == flat::DisplayPageKind::DhvIntro ||
+                                  pageKind == flat::DisplayPageKind::ReceptionIntro)) {
+      const bool variant = pageKind == flat::DisplayPageKind::SitesIntro ?
+          flat::sitesTodayAssessedNoMatch(frame.sites) :
+          pageKind == flat::DisplayPageKind::ReceptionIntro && flat::receptionImageActive(frame);
+      if (imageOnPanel == pageKind && imageVariantOnPanel == variant) {
         sitesTimer.presented(frame, millis());
         navigation.presented(frame);
         continue;
@@ -389,7 +396,9 @@ static void runPanel(void*) {
       bool shown = initialized;
       if (shown) {
         const uint8_t* image = pageKind == flat::DisplayPageKind::DhvIntro ?
-            kDhvXcIntroImage : (noMatch ? kLaunchSitesNoMatchImage : kLaunchSitesIntroImage);
+            kDhvXcIntroImage : pageKind == flat::DisplayPageKind::ReceptionIntro ?
+            (variant ? kReceptionActiveImage : kReceptionQuietImage) :
+            (variant ? kLaunchSitesNoMatchImage : kLaunchSitesIntroImage);
         memcpy(pixels, image, 48000);
         shown = flat_epaper_present(pixels, true);
       }
@@ -401,7 +410,7 @@ static void runPanel(void*) {
         continue;
       }
       imageOnPanel = pageKind;
-      noMatchOnPanel = noMatch;
+      imageVariantOnPanel = variant;
       sitesTimer.presented(frame, millis());
       navigation.presented(frame);
       advertising.presented(false, millis());

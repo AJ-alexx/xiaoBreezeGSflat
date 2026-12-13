@@ -226,6 +226,7 @@ struct ReceptionHeader {
 };
 
 ReceptionHeader receptionHeader(const Snapshot& snapshot);
+bool receptionImageActive(const Snapshot& snapshot);
 
 struct Point {
   int x, y;

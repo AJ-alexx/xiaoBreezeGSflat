@@ -87,7 +87,7 @@ static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
           ? 0 : sitesRosePageCount(snapshot.sites)) : 0;
   WidgetPage page = widgetPage(config, 0, 0, 0, dhv, sites);
   const int contentPages = page.kind == DisplayPageKind::Empty ? 0 : page.pages;
-  const int pages = contentPages+ogn+2;
+  const int pages = contentPages+ogn+3;
   const int index = selected % pages;
   if (index == 0) {
     page = WidgetPage();
@@ -95,11 +95,14 @@ static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
   } else if (ogn && index == 1) {
     page = WidgetPage();
     page.kind = DisplayPageKind::Ogn;
+  } else if (index == 1+ogn) {
+    page = WidgetPage();
+    page.kind = DisplayPageKind::ReceptionIntro;
   } else if (index == pages-1) {
     page = WidgetPage();
     page.kind = DisplayPageKind::Status;
   } else {
-    page = widgetPage(config, 0, uint32_t(index-1-ogn)*interval, 0, dhv, sites);
+    page = widgetPage(config, 0, uint32_t(index-2-ogn)*interval, 0, dhv, sites);
   }
   page.index = index;
   page.pages = pages;
@@ -290,9 +293,12 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action) {
         const auto candidate = manualDisplayPage(snapshot, page_);
         if (!active || allPages_ ||
             (candidate.kind == DisplayPageKind::Radar && snapshot.targetCount) ||
-            (candidate.kind == DisplayPageKind::Ogn && snapshot.ognCount)) break;
+            (candidate.kind == DisplayPageKind::Ogn && snapshot.ognCount) ||
+            candidate.kind == DisplayPageKind::ReceptionIntro) break;
       }
       const auto selected = manualDisplayPage(snapshot, page_);
+      if (selected.kind == DisplayPageKind::ReceptionIntro) manualReception_ = true;
+      else if (!active && !allPages_) manualReception_ = false;
       if (selected.kind == DisplayPageKind::Ogn && snapshot.ognCount)
         ognFavorite_ = snapshot.ognOrder[previous ? snapshot.ognCount-1 : 0];
       else if (selected.kind == DisplayPageKind::Radar)
@@ -339,6 +345,10 @@ void PageNavigation::presented(const Snapshot& snapshot) {
   sequence_ = snapshot.sequence;
   elapsedMs_ = snapshot.manualPage >= 0 ? snapshot.manualElapsedMs :
       snapshot.receptionClock ? snapshot.receptionElapsedMs : snapshot.elapsedMs;
+}
+
+bool receptionImageActive(const Snapshot& snapshot) {
+  return snapshot.targetCount > 0 || snapshot.ognCount > 0;
 }
 
 ReceptionHeader receptionHeader(const Snapshot& snapshot) {

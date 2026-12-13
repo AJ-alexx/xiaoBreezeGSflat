@@ -948,7 +948,7 @@ int main(int argc, char** argv) {
     flat::Snapshot snapshot;
     snapshot.config.widgets.forecast = false;
     snapshot.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
-    snapshot.manualPage = 1;
+    snapshot.manualPage = 2;
     assert(flat::displayPage(snapshot).kind == flat::DisplayPageKind::Status);
     strcpy(snapshot.station, "Teststation");
     strcpy(snapshot.status.wifiSsid, "Test-WLAN");
