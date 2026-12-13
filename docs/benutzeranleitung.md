@@ -833,7 +833,10 @@ Der Böenbereich wird mit 1/16 schwarzen Rasterpunkten dargestellt, damit
 kreuzende Linien sichtbar bleiben. Kein Tages-Höhenwind-Ersatz im Böenband.
 
 Darunter zeigen Pfeile die Strömungsrichtung je Stunde und Höhe. Die
-Höhenzeilen sind von Boden (unten) bis 2.000 m (oben) geordnet; die
+Bezeichnung **Boden meint den Boden des jeweiligen Geländes**, also dessen
+gespeicherte Startplatzhöhe, nicht den Meeresspiegel oder die Bodenstation.
+Der Bodenwind ist die 10-m-Prognose über diesem Gelände-Boden.
+Die Höhenzeilen sind von Gelände-Boden (unten) bis 2.000 m (oben) geordnet; die
 Zeilenabstände sind für Lesbarkeit gleichmässig, keine massstäbliche
 Höhenachse. Niveaus unter dem Startplatz und Werte ohne gültige umschliessende
 Druckniveaus bleiben leer. Fehlende ICON-D2-Werte können aus ICON-EU stammen.
@@ -841,6 +844,13 @@ Bei Gelände über 2.000 m gibt es kein Höhenprofil in diesem Bereich.
 Fehlende Daten sind Lücken bzw. `-`, niemals Windstille.
 Ein Stationsprognose-Ersatz erzeugt keine geländebezogene Stundenseite.
 Höhenwind bleibt eine Modellnäherung und keine Flugfreigabe.
+
+**Fable-Grafikentwurf:** Die folgende Vorschau nutzt synthetische Beispieldaten
+und die tatsächlichen Display-Schriften. Sie ist als Entwurf gesichert,
+noch nicht als fertiges Firmwarelayout freigegeben. Das Böenband reicht nur
+von der gemeldeten Böenstärke bis zum jeweiligen Grundwind.
+
+![Fable-Entwurf für die Windprognose 09–20 Uhr](prognose-entwurf/fluggelaende-prognose-mockup.png)
 
 
 **Die zuletzt erfolgreich geladene Ortsprognose eines Gelaendes bleibt
