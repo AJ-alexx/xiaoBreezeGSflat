@@ -409,11 +409,13 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
     if (!site.directions) ++view.unknownDirection;
     sitesAddRose(view, site, active[i]);
     const Forecast* weather = nullptr;
+    const SiteForecastTimeline* timeline = nullptr;
     for (int j = 0; j < forecastCount; ++j) {
       if (forecasts[j].id == site.id && forecasts[j].latE6 == site.latE6 &&
           forecasts[j].lonE6 == site.lonE6 &&
           forecasts[j].elevationM == site.elevationM) {
         weather = &forecasts[j].forecast;
+        timeline = &forecasts[j].timeline;
         break;
       }
     }
@@ -471,7 +473,8 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
       if (!eligible) continue;
       ++target.matched;
       if (target.rowCount >= SITES_DAY_ROWS) continue;
-      SiteRow& row = target.rows[target.rowCount++];
+      const int rowIndex = target.rowCount++;
+      SiteRow& row = target.rows[rowIndex];
       siteCopyName(row.name, sizeof(row.name), site.name);
       row.km = active[i].km;
       row.directions = site.directions;
@@ -481,6 +484,19 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
       row.stationFallback = stationFallback;
       row.localOld = localOld;
       for (int slot = 0; slot < SITES_SLOTS; ++slot) row.winds[slot] = slots[slot];
+      if (!stationFallback && timeline && timeline->available) {
+        for (const SiteForecastDay& candidate : timeline->days) {
+          if (strcmp(candidate.date, target.date)) continue;
+          SitesDay::Hourly& detail = target.hourly[rowIndex];
+          detail.forecast = candidate;
+          detail.latE6 = site.latE6;
+          detail.lonE6 = site.lonE6;
+          detail.elevationM = site.elevationM;
+          detail.utcOffset = weather->utcOffset;
+          detail.fetchedAt = weather->fetchedAt;
+          break;
+        }
+      }
     }
     if (incomplete && !stationFallback) ++view.forecastMissing;
   }
@@ -532,7 +548,7 @@ int sitesMaxBandRows(const SitesView& view) {
   return most;
 }
 
-int sitesPageCount(const SitesView& view) {
+int sitesOverviewPageCount(const SitesView& view) {
   if (sitesMaxBandRows(view) <= SITES_BAND_ROWS_MAX) return 1;
   int pages = 0;
   for (const SitesDay& day : view.days) {
@@ -544,10 +560,32 @@ int sitesPageCount(const SitesView& view) {
   return pages;
 }
 
+bool sitesHourlyPagePosition(const SitesView& view, int page, int& day, int& row) {
+  day = row = -1;
+  page -= sitesOverviewPageCount(view);
+  if (page < 0) return false;
+  for (int d = 0; d < 3; ++d) {
+    const SitesDay& data = view.days[d];
+    for (int r = 0; r < std::min<int>(data.rowCount, SITES_DAY_ROWS); ++r) {
+      if (!data.hourly[r].forecast.date[0] || data.rows[r].stationFallback) continue;
+      if (!page--) { day = d; row = r; return true; }
+    }
+  }
+  return false;
+}
+
+int sitesPageCount(const SitesView& view) {
+  int pages = sitesOverviewPageCount(view);
+  for (const SitesDay& day : view.days)
+    for (int row = 0; row < std::min<int>(day.rowCount, SITES_DAY_ROWS); ++row)
+      if (day.hourly[row].forecast.date[0] && !day.rows[row].stationFallback) ++pages;
+  return pages;
+}
+
 void sitesPagePosition(const SitesView& view, int page, int& day, int& part) {
   day = -1;
   part = 0;
-  if (sitesPageCount(view) == 1) return;
+  if (sitesOverviewPageCount(view) == 1) return;
   for (day = 0; day < 3; ++day) {
     int most = 0;
     for (int slot = 0; slot < SITES_SLOTS; ++slot)

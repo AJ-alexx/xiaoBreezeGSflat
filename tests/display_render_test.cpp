@@ -60,6 +60,18 @@ static bool sameArea(const Pixels& a, const Pixels& b, int x, int y, int width, 
 
 static void checkBackground(flat::Snapshot snapshot);
 
+static bool shows(const Pixels& pixels, int x, int y, int scale, const char* cp437) {
+  Pixels expected;
+  PanelCanvas panel(expected.data());
+  panel.fillScreen(0xFFFF);
+  panel.cp437(true);
+  panel.setTextColor(0x0000);
+  panel.setTextSize(scale);
+  panel.setCursor(x, y);
+  panel.print(cp437);
+  return sameArea(pixels, expected, x, y, int(strlen(cp437))*6*scale, 8*scale);
+}
+
 static void checkReceptionHeaders() {
   flat::Snapshot frame;
   frame.config.widgets.slots[0].station = 47800;
@@ -280,17 +292,6 @@ static void checkDhvPages(const char* examples) {
   };
   // Text as the panel font draws it; umlauts are given as their CP437 codes, so
   // that "ae" in place of the real letter does not pass.
-  const auto shows = [](const Pixels& pixels, int x, int y, int scale, const char* cp437) {
-    Pixels expected;
-    PanelCanvas panel(expected.data());
-    panel.fillScreen(0xFFFF);
-    panel.cp437(true);
-    panel.setTextColor(0x0000);
-    panel.setTextSize(scale);
-    panel.setCursor(x, y);
-    panel.print(cp437);
-    return sameArea(pixels, expected, x, y, int(strlen(cp437))*6*scale, 8*scale);
-  };
   // Twelve flights of one day: six on each of the two pages, each with all its columns.
   Pixels pages[2];
   for (int page = 0; page < 2; ++page) {
@@ -904,7 +905,82 @@ static void checkRoseRender(const char* examples) {
   }
 }
 
+static void checkSiteHourlyRender(const char* examples) {
+  flat::Snapshot frame;
+  frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages = flat::HIDE_CLOUDS | flat::HIDE_SITES_INTRO |
+      flat::HIDE_SITES_ROSE;
+  frame.sites.enabled = frame.sites.stationValid = true;
+  frame.sites.watched = 1;
+  auto& day = frame.sites.days[0];
+  day.rowCount = day.matched = 1;
+  strcpy(day.rows[0].name, "Testgel\u00e4nde");
+  day.rows[0].slots = 1;
+  auto& detail = day.hourly[0];
+  strcpy(detail.forecast.date, "2026-12-13");
+  detail.latE6 = 47123456;
+  detail.lonE6 = 11654321;
+  detail.elevationM = 700;
+  detail.fetchedAt = 1797163200;
+  for (int i = 0; i < 24; ++i) {
+    auto& hour = detail.forecast.hours[i];
+    hour.valid = hour.wind.valid = true;
+    hour.temperature = float(i)/2;
+    hour.precipitation = i == 12 ? 2 : 0;
+    hour.wind.speed = 10+i;
+    hour.wind.gust = 20+i;
+    hour.wind.direction = 270;
+    hour.source = i < 12 ? flat::ForecastSource::IconD2 : flat::ForecastSource::IconEU;
+  }
+  for (int slot = 0; slot < 3; ++slot)
+    for (int level = 1; level < flat::FORECAST_PROFILE_LEVELS; ++level) {
+      auto& wind = detail.forecast.profile[slot][level];
+      wind.valid = true;
+      wind.speed = 10+level*5+slot*4;
+    }
+  frame.manualPage = 0;
+  const int pages = flat::displayPage(frame).pages;
+  bool found = false;
+  for (int page = 0; page < pages; ++page) {
+    frame.manualPage = page;
+    const auto selected = flat::displayPage(frame);
+    if (selected.kind == flat::DisplayPageKind::Sites && selected.sites == 1) {
+      found = true;
+      break;
+    }
+  }
+  assert(found);
+  const Pixels original = image(frame);
+  assert(shows(original, 14, 34, 1, "Stundenwetter am Fluggel\204nde"));
+  assert(shows(original, 14, 308, 1, "00"));
+  assert(shows(original, 410, 451, 1, "23"));
+  assert(shows(original, 56, 308, 1, "10/20"));
+  assert(shows(original, 452, 451, 1, "33/43"));
+  assert(shows(original, 350, 308, 1, "D2") && shows(original, 746, 308, 1, "EU"));
+  if (examples) {
+    std::ofstream output(std::string(examples)+"/fluggelaende-stunden.pbm", std::ios::binary);
+    output << "P4\n800 480\n";
+    for (uint8_t pixel : original) output.put(char(~pixel));
+  }
+  detail.forecast.hours[11].wind.speed += 5;
+  const Pixels changed = image(frame);
+  assert(!sameArea(original, changed, 50, 120, 438, 141));
+  assert(sameArea(original, changed, 540, 96, 245, 182));
+  detail.forecast.hours[11].wind.valid = false;
+  assert(shows(image(frame), 56, 451, 1, "--/--"));
+  for (auto& slot : detail.forecast.profile)
+    for (auto& level : slot) level.valid = false;
+  const Pixels missing = image(frame);
+  assert(shows(missing, 580, 177, 1, "Keine Profilwerte"));
+  assert(sameArea(changed, missing, 410, 308, 370, 154));
+  checkBackground(frame);
+  frame.notice.visible = true;
+  strcpy(frame.notice.text, "Testnachricht");
+  assert(image(frame) != missing);
+}
+
 int main(int argc, char** argv) {
+  checkSiteHourlyRender(argc > 1 ? argv[1] : nullptr);
   checkRefreshSignature();
   checkDhvPages(argc > 1 ? argv[1] : nullptr);
   checkSitesRender(argc > 1 ? argv[1] : nullptr);

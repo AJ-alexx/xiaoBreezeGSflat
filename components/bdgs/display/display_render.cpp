@@ -1425,9 +1425,151 @@ static void sitesColumns(Adafruit_GFX& g, const SitesView& view, int page) {
   }
 }
 
+static void forecastMark(Adafruit_GFX& g, int x, int y, int kind) {
+  if (kind == 0) g.drawCircle(x, y, 2, BLACK);
+  else if (kind == 1) {
+    g.drawLine(x-3, y, x+3, y, BLACK);
+    g.drawLine(x, y-3, x, y+3, BLACK);
+  } else {
+    g.drawLine(x-3, y-3, x+3, y+3, BLACK);
+    g.drawLine(x-3, y+3, x+3, y-3, BLACK);
+  }
+}
+
+static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
+                            const WidgetPage& page, int dayIndex, int rowIndex,
+                            const ReceptionHeader& reception) {
+  const SitesDay& day = snapshot.sites.days[dayIndex];
+  const SiteRow& row = day.rows[rowIndex];
+  const SitesDay::Hourly& detail = day.hourly[rowIndex];
+  const SiteForecastDay& data = detail.forecast;
+  char line[160], date[64], elevation[24] = "Hoehe unbekannt";
+  fitTitle(g, 14, 24, row.name, 435);
+  smallText(g, 14, 34, "Stundenwetter am Fluggel\u00e4nde");
+  if (reception.radarCount || reception.ognNames[0]) specialReceptionHeader(g, reception, 460);
+  else {
+    snprintf(line, sizeof(line), "%s | Seite %d/%d", snapshot.station, page.index+1, page.pages);
+    smallText(g, 786-int(strlen(line))*6, 10, line);
+  }
+  g.fillRect(0, 44, 800, 2, BLACK);
+  sitesDayDate(data.date, date, sizeof(date));
+  if (detail.elevationM != SITE_ELEVATION_UNKNOWN)
+    snprintf(elevation, sizeof(elevation), "%d m \u00fc. M.", detail.elevationM);
+  snprintf(line, sizeof(line), "%s | %s | %.5f, %.5f", date, elevation,
+           double(detail.latE6)/1e6, double(detail.lonE6)/1e6);
+  smallText(g, 14, 55, line);
+  const time_t stamp = static_cast<time_t>(detail.fetchedAt+detail.utcOffset);
+  struct tm local;
+  char stand[24] = "unbekannt";
+  if (gmtime_r(&stamp, &local)) strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
+  snprintf(line, sizeof(line), "Stand %s Ortszeit%s | ICON-D2, ersatzweise ICON-EU",
+           stand, row.localOld ? " | * nicht aktuell" : "");
+  smallText(g, 14, 73, line);
+  smallText(g, 14, 96, "Stundenwind o / Bodenb\u00f6e + (km/h)");
+  smallText(g, 540, 96, "H\u00f6henwind bis 2.000 m \u00fc. M.");
+  float maximum = 20, profileMax = 20;
+  for (const SiteForecastHour& hour : data.hours) {
+    if (!hour.wind.valid) continue;
+    maximum = std::max(maximum, std::max(hour.wind.speed, hour.wind.gust));
+  }
+  for (const auto& slot : data.profile)
+    for (const ForecastWind& wind : slot)
+      if (wind.valid) profileMax = std::max(profileMax, wind.speed);
+  maximum = ceilf(maximum/20)*20;
+  profileMax = ceilf(profileMax/20)*20;
+  const int bottom = 260;
+  for (int tick = 0; tick <= 4; ++tick) {
+    const int y = bottom-tick*35;
+    g.drawFastHLine(50, y, 438, BLACK);
+    snprintf(line, sizeof(line), "%.0f", double(maximum)*tick/4);
+    smallText(g, 46-int(strlen(line))*6, y-4, line);
+    const int height = tick*500;
+    snprintf(line, sizeof(line), "%d", height);
+    smallText(g, 570-int(strlen(line))*6, y-4, line);
+    g.drawFastHLine(575, y, 195, BLACK);
+  }
+  for (int hour = 0; hour < 24; ++hour) {
+    if (hour%3 && hour != 23) continue;
+    snprintf(line, sizeof(line), "%02d", hour);
+    smallText(g, 44+hour*19, 269, line);
+  }
+  int windHours = 0;
+  for (int series = 0; series < 2; ++series) {
+    bool previous = false;
+    Point last;
+    for (int hour = 0; hour < 24; ++hour) {
+      const ForecastWind& wind = data.hours[hour].wind;
+      if (!wind.valid) { previous = false; continue; }
+      if (!series) ++windHours;
+      const float value = series ? wind.gust : wind.speed;
+      const Point point(50+hour*19, bottom-int(lroundf(140*value/maximum)));
+      if (previous) g.drawLine(last.x, last.y, point.x, point.y, BLACK);
+      forecastMark(g, point.x, point.y, series);
+      last = point;
+      previous = true;
+    }
+  }
+  if (!windHours) smallText(g, 85, 177, "Keine Stundenwinddaten");
+  int profilePoints = 0;
+  bool profileEu = false;
+  for (int slot = 0; slot < 3; ++slot) {
+    bool previous = false;
+    Point last;
+    for (int level = 0; level < FORECAST_PROFILE_LEVELS; ++level) {
+      const ForecastWind& wind = data.profile[slot][level];
+      if (!wind.valid) { previous = false; continue; }
+      ++profilePoints;
+      profileEu |= data.profileSource[slot][level] == ForecastSource::IconEU;
+      const Point point(575+int(lroundf(195*wind.speed/profileMax)),
+                        bottom-FORECAST_PROFILE_HEIGHTS[level]*140/2000);
+      if (previous) g.drawLine(last.x, last.y, point.x, point.y, BLACK);
+      forecastMark(g, point.x, point.y, slot);
+      last = point;
+      previous = true;
+    }
+  }
+  snprintf(line, sizeof(line), "0          %.0f km/h", double(profileMax));
+  smallText(g, 575, 269, line);
+  if (!profilePoints) smallText(g, 580, 177, "Keine Profilwerte");
+  smallText(g, 540, 110, profileEu ? "o 08 / + 12 / x 18 Uhr | D2/EU" :
+                                                  "o 08 / + 12 / x 18 Uhr | D2");
+  for (int half = 0; half < 2; ++half) {
+    const int x = 14+half*396;
+    smallText(g, x, 290, "Uhr   Wind/B\u00f6e     aus       \u00b0C       mm     Modell");
+    for (int i = 0; i < 12; ++i) {
+      const int hourIndex = half*12+i, y = 308+i*13;
+      const SiteForecastHour& hour = data.hours[hourIndex];
+      snprintf(line, sizeof(line), "%02d", hourIndex);
+      smallText(g, x, y, line);
+      if (hour.wind.valid) snprintf(line, sizeof(line), "%.0f/%.0f", double(hour.wind.speed),
+                                   double(hour.wind.gust));
+      else snprintf(line, sizeof(line), "--/--");
+      smallText(g, x+42, y, line);
+      if (hour.wind.valid) snprintf(line, sizeof(line), "%s %.0f",
+                                   forecastWindDirection(hour.wind.direction), double(hour.wind.direction));
+      else snprintf(line, sizeof(line), "--");
+      smallText(g, x+132, y, line);
+      if (hour.valid) snprintf(line, sizeof(line), "%.1f", double(hour.temperature));
+      else snprintf(line, sizeof(line), "--");
+      smallText(g, x+204, y, line);
+      if (hour.valid) snprintf(line, sizeof(line), "%.1f", double(hour.precipitation));
+      else snprintf(line, sizeof(line), "--");
+      smallText(g, x+270, y, line);
+      smallText(g, x+336, y, hour.source == ForecastSource::IconD2 ? "D2" :
+                            hour.source == ForecastSource::IconEU ? "EU" : "--");
+    }
+  }
+  smallText(g, 14, 470, "Ortszeit am Gel\u00e4nde | L\u00fccken = keine Daten | H\u00f6henwind nur N\u00e4herung, keine Flugfreigabe");
+}
+
 static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage& page,
                       const ReceptionHeader& reception) {
   const SitesView& view = snapshot.sites;
+  int hourlyDay, hourlyRow;
+  if (sitesHourlyPagePosition(view, page.sites, hourlyDay, hourlyRow)) {
+    sitesHourlyPage(g, snapshot, page, hourlyDay, hourlyRow, reception);
+    return;
+  }
   char line[160];
   titleText(g, 14, 24, "Windprognose & Fluggel\u00e4nde");
   smallText(g, 14, 34, view.forecastOld && view.forecastFallback ?

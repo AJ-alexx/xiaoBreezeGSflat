@@ -188,6 +188,12 @@ struct SitesDay {
   uint16_t matched = 0;   // all matching watched sites of this day
   uint8_t rowCount = 0;   // nearest-first rows kept for the panel
   SiteRow rows[SITES_DAY_ROWS];
+  struct Hourly {
+    SiteForecastDay forecast;
+    int32_t latE6 = 0, lonE6 = 0, utcOffset = 0;
+    int16_t elevationM = SITE_ELEVATION_UNKNOWN;
+    int64_t fetchedAt = 0;
+  } hourly[SITES_DAY_ROWS];
 };
 
 // Travels in the display snapshot; plain data plus flash name pointers.
@@ -264,7 +270,9 @@ constexpr int SITES_DAY_BAND_ROWS = 12;
 
 int sitesSlotRows(const SitesDay& day, int slot);  // rows matching this time band
 int sitesMaxBandRows(const SitesView& view);       // fullest of the nine bands
+int sitesOverviewPageCount(const SitesView& view);
 int sitesPageCount(const SitesView& view);
+bool sitesHourlyPagePosition(const SitesView& view, int page, int& day, int& row);
 void sitesPagePosition(const SitesView& view, int page, int& day, int& part);
 
 // The sitting image means no site is currently displayed for today; it is

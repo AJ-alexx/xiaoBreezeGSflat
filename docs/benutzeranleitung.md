@@ -816,6 +816,27 @@ dauern. Schlaegt der Abruf eines Gelaendes fehl, wird nur dieses Gelaende
 fruehestens nach fuenf Minuten erneut versucht (nach einer Zurueckstellung
 nach 15 Sekunden); die anderen Gelaende sind davon nicht betroffen.
 
+Nach den Geländeübersichten folgen **Stundenseiten für jedes dort angezeigte
+Gelände und jeden passenden Tag mit eigener Ortsprognose**. Sie sind automatisch
+und mit der Seitentaste erreichbar. Im Kopf stehen Geländename, Koordinaten,
+Startplatzhöhe, lokales Datum und Abrufzeit; die Daten stammen nicht vom
+Stationsstandort. Die Tabelle zeigt alle 24 Stunden mit Wind/Bodenböe in km/h,
+Windrichtung, Temperatur in Grad Celsius, Niederschlag in mm und Modell D2/EU.
+Der linke Graph verbindet nur benachbarte gültige Stunden: Kreise kennzeichnen
+Wind, Pluszeichen die Bodenböen. Hier bleiben die tatsächlichen Bodenböen stehen,
+ohne den Tages-Höhenwind-Ersatz der Geländeübersicht.
+
+Rechts stehen Windprofile für 08/12/18 Uhr an denselben Gelände-Koordinaten:
+500, 1.000, 1.500 und maximal **2.000 m über Meeresspiegel**, nicht über dem
+Startplatz. Kreis/Plus/Kreuz unterscheiden die drei Uhrzeiten; die waagrechte
+Achse zeigt km/h, die senkrechte absolute Höhe. Niveaus unter dem Startplatz
+und Werte ohne gültige umschliessende Druckniveaus bleiben leer. Fehlende
+ICON-D2-Profilwerte können aus ICON-EU stammen; dann steht D2/EU am Diagramm.
+Bei Gelände über 2.000 m ist deshalb kein Profil in diesem Höhenbereich
+verfügbar. Fehlende Daten sind Lücken bzw. `--`, niemals Windstille.
+Ein Stationsprognose-Ersatz erzeugt keine geländebezogene Stundenseite.
+Höhenwind bleibt eine Modellnäherung und keine Flugfreigabe.
+
 **Die zuletzt erfolgreich geladene Ortsprognose eines Gelaendes bleibt
 erhalten und wird weiter angezeigt und ausgewertet**, bis eine neuere
 Ortsprognose dieses Gelaendes erfolgreich geladen ist. Ein fehlgeschlagener,

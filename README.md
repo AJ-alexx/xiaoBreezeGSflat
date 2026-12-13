@@ -1425,6 +1425,16 @@ Windprofile für 08/12/18 Uhr in PSRAM. Die Profilhöhen 500/1.000/1.500/2.000 m
 beziehen sich auf den Meeresspiegel, nicht auf die Startplatzhöhe. Unterhalb
 des Geländes oder ohne umschliessende gültige Modellniveaus bleibt das Profil
 leer; fehlende ICON-D2-Profilwerte dürfen aus ICON-EU kommen.
+Nach den Geländeübersichten rotieren die Stundenseiten der angezeigten
+Gelände/Tage mit eigener Ortsprognose. Sie zeigen 24 Stunden Wind/Bodenböe,
+Richtung, Temperatur, Niederschlag und Modell sowie das absolute Höhenprofil.
+Im Stundenplot werden die echten Bodenböen angezeigt, nicht der
+Tages-Höhenwind-Ersatz der Übersicht. Stationsersatzdaten erzeugen keine
+geländebezogene Stundenseite; fehlende Stunden unterbrechen die Kurven.
+Der begrenzte Gelände-PSRAM-Zustand inklusive 144 Ortsprognosen und aller
+Stundenseiten belegt im Hosttest 1.058.040 Bytes (vorher unter 200 KiB);
+die drei Display-Snapshots werden ebenfalls grösser und bleiben in PSRAM.
+Die Speichermessung am realen Board wird dadurch nicht ersetzt.
 
 **ICON-D2 reicht nur bis 48 Stunden.** Pro Stunde wird ein vollstaendiger
 ICON-D2-Datensatz bevorzugt, fehlende Stunden kommen aus **ICON-EU**.

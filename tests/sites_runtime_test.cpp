@@ -506,7 +506,12 @@ void checkForecastRetention() {
   SiteForecastRequest first, second, none;
   assert(sitesNextForecast(LAT, LON, true, 1000, first) && first.id == siteA.id);
   const flat::Forecast oldA = weather(siteA, 15, now - flat::FORECAST_VALID_SECONDS - 1);
-  sitesFinishForecast(first, &oldA, flat::FORECAST_REFRESH_MS);
+  flat::SiteForecastTimeline timelineA;
+  timelineA.available = true;
+  strcpy(timelineA.days[0].date, oldA.days[0].date);
+  timelineA.days[0].hours[7].valid = true;
+  timelineA.days[0].hours[7].temperature = 17;
+  sitesFinishForecast(first, &oldA, flat::FORECAST_REFRESH_MS, &timelineA);
   assert(sitesNextForecast(LAT, LON, true, 1000, second) && second.id == siteB.id);
   sitesFinishForecast(second, nullptr, 300000);
   assert(!sitesNextForecast(LAT, LON, true, 1000, none));
@@ -514,6 +519,9 @@ void checkForecastRetention() {
   // A keeps its own old values with the mark instead of the station's.
   assert(row(siteA) && row(siteA)->localOld && !row(siteA)->stationFallback);
   assert(row(siteA)->winds[0].speed == 15);
+  for (int i = 0; i < view.days[0].rowCount; ++i)
+    if (!strcmp(view.days[0].rows[i].name, siteA.name))
+      assert(view.days[0].hourly[i].forecast.hours[7].temperature == 17);
   // B never had a forecast of its own: station substitute.
   assert(view.forecastOld == 1 && view.forecastFallback == 1);
   assert(status("1 geladen, 1 nicht aktuell") && status("1 letzter Abruf ohne Ergebnis"));
@@ -539,6 +547,9 @@ void checkForecastRetention() {
   assert(row(siteA) && row(siteA)->localOld && !row(siteA)->stationFallback);
   assert(row(siteA)->winds[0].speed == 15);
   assert(row(siteB) && !row(siteB)->localOld && row(siteB)->winds[0].speed == 18);
+  for (int i = 0; i < view.days[0].rowCount; ++i)
+    if (!strcmp(view.days[0].rows[i].name, siteA.name))
+      assert(view.days[0].hourly[i].forecast.hours[7].temperature == 17);
   assert(view.forecastOld == 1 && view.forecastFallback == 0);
   assert(status("2 geladen, 1 nicht aktuell") && status("1 letzter Abruf ohne Ergebnis"));
 
@@ -1108,8 +1119,10 @@ int main() {
   checkDeleteAndImport();
   checkFullBackupRoundtrip();
   // Bounded PSRAM state (selection + user overlay + the cached full view with
-  // every match travelling in it) and all request scratch returned.
-  assert(psramLive < 200*1024);
+  // every match and its hourly data travelling in it), including 144 local
+  // timelines. All request scratch must be returned.
+  assert(psramLive < 1280*1024);
+  printf("sites PSRAM state: %zu bytes\n", psramLive);
   printf("sites runtime tests passed\n");
   return 0;
 }

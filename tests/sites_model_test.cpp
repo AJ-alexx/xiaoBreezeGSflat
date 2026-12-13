@@ -462,17 +462,35 @@ void testLocalForecasts() {
   local[1].lonE6 = kSiteDb[4].lonE6;
   local[1].forecast = baseForecast();
   local[1].forecast.days[0].winds[0] = wind(180, 18, 30);
+  for (int i = 0; i < 2; ++i) {
+    local[i].timeline.available = true;
+    // The forecast cache may have rolled its dates since the timeline was fetched.
+    strcpy(local[i].timeline.days[2].date, local[i].forecast.days[0].date);
+    local[i].timeline.days[2].hours[8].valid = true;
+    local[i].timeline.days[2].hours[8].temperature = 12+i;
+  }
   SitesView view;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
   assert(view.days[0].matched == 2);
   assert(view.days[0].rows[0].winds[0].speed == 15);
   assert(view.days[0].rows[1].winds[0].direction == 180);
   assert(view.forecastFallback == 0 && !view.days[0].rows[0].stationFallback);
+  assert(sitesOverviewPageCount(view) == 1 && sitesPageCount(view) == 3);
+  int hourlyDay, hourlyRow;
+  assert(!sitesHourlyPagePosition(view, 0, hourlyDay, hourlyRow));
+  assert(sitesHourlyPagePosition(view, 1, hourlyDay, hourlyRow) && hourlyDay == 0 && hourlyRow == 0);
+  assert(sitesHourlyPagePosition(view, 2, hourlyDay, hourlyRow) && hourlyDay == 0 && hourlyRow == 1);
+  assert(!sitesHourlyPagePosition(view, 3, hourlyDay, hourlyRow));
+  assert(view.days[0].hourly[0].forecast.hours[8].temperature == 12);
+  assert(view.days[0].hourly[1].forecast.hours[8].temperature == 13);
+  assert(view.days[0].hourly[0].latE6 == local[0].latE6);
   local[0].forecast.available = false;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
   assert(view.days[0].matched == 2 && view.forecastMissing == 2 && view.forecastFallback == 1);
   assert(view.days[0].rows[0].stationFallback && view.days[0].rows[0].winds[0].speed == 20);
   assert(!view.days[0].rows[1].stationFallback && view.days[0].rows[1].winds[0].speed == 18);
+  assert(sitesPageCount(view) == 2);  // station substitute is never a site hourly forecast
+  assert(!view.days[0].hourly[0].forecast.date[0]);
   station.stale = true;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
   assert(view.days[0].matched == 1 && view.forecastFallback == 0);
