@@ -115,6 +115,7 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
   JsonArrayConst values[2][6];
   JsonArrayConst extraValues[2][3];
   JsonArrayConst surfacePressure[2];
+  JsonArrayConst isDay[2];
   WindLevel windLevels[2][FORECAST_WIND_LEVEL_COUNT];
   const auto optional = [&](const char* key, const char* expected, JsonArrayConst& array) {
     JsonVariantConst raw = doc["hourly"][key];
@@ -145,6 +146,11 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
       if (!optional(key, "hPa", surfacePressure[model]) ||
           surfacePressure[model].size() != count)
         return fail("Gelaendewetter: Luftdruck fehlt oder ist ungueltig");
+      // Day/night only selects the symbol variant, so a missing or
+      // mismatching series leaves the hours as "not reported as night".
+      snprintf(key, sizeof(key), "is_day_icon_%s", model ? "eu" : "d2");
+      JsonArrayConst daylight = doc["hourly"][key].as<JsonArrayConst>();
+      if (daylight.size() == count) isDay[model] = daylight;
       for (size_t level = 0; level < FORECAST_WIND_LEVEL_COUNT; ++level) {
         WindLevel& wind = windLevels[model][level];
         const char* names[] = {"wind_speed", "wind_direction", "geopotential_height"};
@@ -248,6 +254,17 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
           if (ground[groundModel].valid) {
             saved.wind = ground[groundModel];
             saved.source = groundModel ? ForecastSource::IconEU : ForecastSource::IconD2;
+          }
+          for (int model = 0; model < 2 && saved.weatherCode < 0; ++model) {
+            float code;
+            if (number(values[model][2], hour, 0, 99, code) && code == int(code) &&
+                knownWeatherCode(int(code))) saved.weatherCode = int8_t(code);
+          }
+          for (int model = 0; model < 2; ++model) {
+            float daylight;
+            if (!number(isDay[model], hour, 0, 1, daylight)) continue;
+            saved.night = daylight == 0;
+            break;
           }
           for (int level = 0; level < FORECAST_PROFILE_LEVELS; ++level) {
             const int height = FORECAST_PROFILE_HEIGHTS[level];

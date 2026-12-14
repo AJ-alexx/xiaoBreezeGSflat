@@ -835,6 +835,16 @@ nicht über dem Startplatz; jede verfügbare Schicht hat auch Richtungspfeile.
 Der Böenbereich wird mit 1/16 schwarzen Rasterpunkten dargestellt, damit
 kreuzende Linien sichtbar bleiben. Kein Tages-Höhenwind-Ersatz im Böenband.
 
+Zwischen Legende und Kurven steht **über jeder Stundenspalte ein
+Wettersymbol**. Es zeigt das für genau dieses Gelände und diese Stunde
+gemeldete Wetter (WMO-Wettercode der Ortsprognose des Geländes, ICON-D2,
+ersatzweise ICON-EU) mit denselben Symbolen wie der 3-Tage-Wetterbericht:
+Sonne, Sonne mit Wolke, Wolke, Nebel, Regen, Schnee, Gewitter. Meldet der
+Wetterdienst die Stunde als Nacht, steht bei klarem oder leicht bewölktem
+Himmel ein Mond statt der Sonne. Fehlt der Wettercode einer Stunde,
+erscheint `?`; es wird kein Symbol geschätzt und nichts vom Stationsstandort
+übernommen. Fehlt nur die Tag/Nacht-Angabe, bleibt es beim Tagsymbol.
+
 Darunter zeigen Pfeile die Strömungsrichtung je Stunde und Höhe. Die
 Bezeichnung **Boden meint den Boden des jeweiligen Geländes**, also dessen
 gespeicherte Startplatzhöhe, nicht den Meeresspiegel oder die Bodenstation.

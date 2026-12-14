@@ -27,7 +27,7 @@ bool forecastUrl(double latitude, double longitude, char* output, size_t capacit
   if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
   length += added;
   if (siteForecast) {
-    added = snprintf(output + length, capacity - size_t(length), ",surface_pressure");
+    added = snprintf(output + length, capacity - size_t(length), ",is_day,surface_pressure");
     if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
     length += added;
     for (int level : FORECAST_WIND_LEVELS) {

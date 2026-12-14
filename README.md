@@ -1430,7 +1430,10 @@ Gelände mit eigener Ortsprognose **nur für den heutigen Tag**; morgen und
 übermorgen bleiben auf die Übersicht beschränkt. Oben: Grundwind dünn durchgezogen,
 Böen als sehr helles (1/16) umrandetes Rasterband, Höhenwind bei 500 m
 gepunktet, 1.000 m kurz gestrichelt, 1.500 m lang gestrichelt und 2.000 m
-Strichpunkt. Darunter:
+Strichpunkt. Über jeder Stundenspalte steht das Wettersymbol des für dieses
+Gelände und diese Stunde gemeldeten WMO-Wettercodes (Symbole des
+3-Tage-Wetterberichts, nachts laut `is_day` Mond statt Sonne, `?` bei
+fehlendem Code). Darunter:
 Strömungspfeile je Stunde auf einer festen 0–2.000-m-Höhenachse, mit
 schraffierter Fläche von 0 bis zur Startplatzhöhe und Bodenwind an der
 Gelände-Oberkante. Sehr nahe Pfeilreihen werden innerhalb der Stundenspalte

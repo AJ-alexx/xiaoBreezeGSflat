@@ -16,6 +16,12 @@ int main(int argc, char** argv) {
     std::printf("{\"url\":\"%s\",\"max_body\":%zu}\n", url, flat::FORECAST_BODY_LIMIT);
     return 0;
   }
+  if (argc == 2 && !strcmp(argv[1], "--site-request")) {
+    char url[flat::FORECAST_URL_CAPACITY];
+    assert(flat::forecastUrl(48.14, 11.58, url, sizeof(url), 520, true));
+    std::printf("{\"url\":\"%s\",\"max_body\":%zu}\n", url, flat::FORECAST_BODY_LIMIT);
+    return 0;
+  }
   if (argc == 2 && !strcmp(argv[1], "--url")) {
     char url[flat::FORECAST_URL_CAPACITY], shortUrl[32], elevated[flat::FORECAST_URL_CAPACITY];
     assert(flat::forecastUrl(-33.123456, 151.234567, url, sizeof(url)));
@@ -23,7 +29,8 @@ int main(int argc, char** argv) {
     assert(flat::forecastUrl(47.5, 11, elevated, sizeof(elevated), 1340));
     assert(strstr(elevated, "longitude=11.000000&elevation=1340&hourly="));
     assert(flat::forecastUrl(47.5, 11, elevated, sizeof(elevated), 1340, true));
-    assert(strstr(elevated, "surface_pressure,wind_speed_1000hPa"));
+    assert(strstr(elevated, ",is_day,surface_pressure,wind_speed_1000hPa"));
+    assert(!strstr(url, "is_day"));  // only site pages show hourly weather symbols
     assert(strstr(elevated, "wind_direction_950hPa,geopotential_height_950hPa"));
     assert(strstr(elevated, "wind_speed_250hPa"));
     assert(!flat::forecastUrl(47.5, 11, elevated, sizeof(elevated), 9001));
@@ -40,9 +47,10 @@ int main(int argc, char** argv) {
   flat::SiteForecastTimeline timeline;
   char error[128] = {};
   const std::string mode = argv[2];
-  const int64_t now = mode == "live" ? time(nullptr) : 1700000000;
+  const int64_t now = mode == "live" || mode == "site_live" ? time(nullptr) : 1700000000;
   const bool site = mode.compare(0, 5, "site_") == 0;
   const int elevation = mode == "site_unknown" ? INT16_MIN : mode == "site_example" ? 521 :
+      mode == "site_live" ? 520 :
       mode == "site_profile_high" ? 2500 : mode == "site_profile_ground500" ? 500 :
       mode == "site_profile_ground550" ? 550 : 700;
   const bool ok = flat::parseForecast(&json[0], json.size(), now, result, error, sizeof(error),
@@ -62,6 +70,22 @@ int main(int argc, char** argv) {
     assert(day.winds[0].direction == 135);
     return 0;
   }
+  if (mode == "site_live") {
+    assert(timeline.available);
+    for (const auto& day : timeline.days) {
+      int codes = 0, nights = 0;
+      std::printf("%s site weather codes 09-20 h:", day.date);
+      for (const auto& hour : day.hours) {
+        std::printf(" %d%s", hour.weatherCode, hour.night ? "n" : "");
+        codes += hour.weatherCode >= 0;
+        nights += hour.night;
+      }
+      std::printf("\n");
+      assert(codes > 0);
+      assert(nights < flat::SITE_FORECAST_HOURS && !day.hours[3].night);  // noon is daylight
+    }
+    return 0;
+  }
   if (site) {
     if (mode.compare(0, 12, "site_profile") == 0) {
       assert(timeline.available && !strcmp(timeline.days[0].date, result.days[0].date));
@@ -71,6 +95,15 @@ int main(int argc, char** argv) {
       assert(timeline.days[0].hours[0].source == flat::ForecastSource::IconD2);
       assert(timeline.days[1].hours[3].source == flat::ForecastSource::IconEU);
       const auto& day = timeline.days[0];
+      // Weather symbol data per hour: D2 first, EU only where D2 has no valid code.
+      assert(day.hours[0].weatherCode == 61 && !day.hours[0].night);
+      assert(day.hours[1].weatherCode == 3);    // 10 h: D2 missing, ICON-EU code
+      assert(day.hours[2].weatherCode == -1);   // 11 h: unknown code and no EU value
+      assert(day.hours[3].weatherCode == 2);    // 12 h: code kept although the wind is missing
+      assert(!day.hours[7].night && day.hours[8].night && day.hours[11].night);
+      assert(timeline.days[1].hours[0].weatherCode == 2 && !timeline.days[1].hours[0].night);
+      assert(timeline.days[1].hours[8].night);  // 17 h: D2 flag missing, ICON-EU reports night
+      assert(timeline.days[2].hours[0].weatherCode == 2);  // beyond D2: ICON-EU
       assert(!day.hours[0].profile[0].valid);  // 500 m is below the launch site
       if (mode == "site_profile_high") {
         for (const auto& hour : day.hours)
@@ -88,6 +121,11 @@ int main(int argc, char** argv) {
       return 0;
     }
     const auto& wind = result.days[0].winds[0];
+    for (const auto& day : timeline.days)
+      for (const auto& hour : day.hours) {
+        assert(hour.weatherCode == 2);
+        assert(!hour.night);  // no day/night series delivered: never guessed
+      }
     if (mode == "site_missing" || mode == "site_unknown") {
       assert(!wind.valid);
     } else {

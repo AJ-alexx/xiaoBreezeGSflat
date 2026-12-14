@@ -468,6 +468,8 @@ void testLocalForecasts() {
     strcpy(local[i].timeline.days[2].date, local[i].forecast.days[0].date);
     local[i].timeline.days[2].hours[0].wind.valid = true;
     local[i].timeline.days[2].hours[0].wind.speed = 12+i;
+    local[i].timeline.days[2].hours[0].weatherCode = i ? 0 : 61;
+    local[i].timeline.days[2].hours[0].night = i;
   }
   SitesView view;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
@@ -487,6 +489,12 @@ void testLocalForecasts() {
   assert(!sitesHourlyPagePosition(view, 3, hourlyDay, hourlyRow));
   assert(view.days[0].hourly[0].forecast.hours[0].wind.speed == 12);
   assert(view.days[0].hourly[1].forecast.hours[0].wind.speed == 13);
+  // Each site's page carries that site's own weather code and day/night hour.
+  assert(view.days[0].hourly[0].forecast.hours[0].weatherCode == 61);
+  assert(!view.days[0].hourly[0].forecast.hours[0].night);
+  assert(view.days[0].hourly[1].forecast.hours[0].weatherCode == 0);
+  assert(view.days[0].hourly[1].forecast.hours[0].night);
+  assert(view.days[0].hourly[0].forecast.hours[1].weatherCode == -1);
   assert(view.days[0].hourly[0].latE6 == local[0].latE6);
   local[0].forecast.available = false;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);

@@ -32,6 +32,10 @@ struct SiteForecastHour {
   ForecastWind profile[FORECAST_PROFILE_LEVELS];
   ForecastSource source = ForecastSource::None;
   ForecastSource profileSource[FORECAST_PROFILE_LEVELS] = {};
+  // WMO code reported for this site and hour; -1 = not delivered. `night` is
+  // set only when the weather service reports the hour as not daylight.
+  int8_t weatherCode = -1;
+  bool night = false;
 };
 struct SiteForecastDay {
   char date[11] = {};

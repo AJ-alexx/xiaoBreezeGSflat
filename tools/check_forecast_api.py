@@ -38,3 +38,19 @@ with tempfile.TemporaryDirectory() as directory:
     path = directory / "response.json"
     path.write_bytes(body)
     subprocess.run([str(binary), str(path), "live"], check=True)
+    # Launch-site request: the hourly weather symbols need the weather code
+    # and the day/night flag of the same public sample coordinates.
+    request = json.loads(subprocess.check_output([str(binary), "--site-request"]))
+    with urllib.request.urlopen(request["url"], timeout=30) as response:
+        body = response.read(request["max_body"]+1)
+    assert len(body) <= request["max_body"], "Site forecast exceeds the firmware's body limit"
+    hours = json.loads(body)["hourly"]
+    for field in ("weather_code", "is_day"):
+        keys = [field + "_" + model for model in ("icon_d2", "icon_eu")]
+        assert all(key in hours for key in keys), f"Requested field absent: {field}"
+        assert any(value is not None for key in keys for value in hours[key]), (
+            f"No model supplies the requested field: {field}")
+    assert all(value in (0, 1, None) for model in ("icon_d2", "icon_eu")
+               for value in hours["is_day_" + model]), "Unexpected day/night value"
+    path.write_bytes(body)
+    subprocess.run([str(binary), str(path), "site_live"], check=True)

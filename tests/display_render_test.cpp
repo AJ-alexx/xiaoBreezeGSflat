@@ -938,8 +938,12 @@ static void checkSiteHourlyRender(const char* examples) {
   detail.lonE6 = 11654321;
   detail.elevationM = 400;
   detail.fetchedAt = 1797163200;
+  // Example WMO codes 09-20 h; the sun has set from 17 h in mid-December.
+  const int8_t codes[flat::SITE_FORECAST_HOURS] = {0, 1, 2, 2, 3, 3, 61, 80, 3, 2, 1, 0};
   for (int i = 0; i < flat::SITE_FORECAST_HOURS; ++i) {
     auto& hour = detail.forecast.hours[i];
+    hour.weatherCode = codes[i];
+    hour.night = i >= 8;
     hour.wind.valid = true;
     hour.wind.speed = 12+5*sinf(i*0.4f);
     hour.wind.gust = hour.wind.speed+10+4*cosf(i*0.5f);
@@ -973,6 +977,34 @@ static void checkSiteHourlyRender(const char* examples) {
   assert(ink(original, 543, 57, 99, 22) > 100);
   assert(shows(original, 78, 449, 1, "0"));
   assert(shows(original, 54, 438, 1, "400 m"));
+  {
+    // One weather symbol per hour column, between the legend and the curves.
+    const auto cell = [](int hour) { return 92+hour*58; };
+    for (int hour = 0; hour < flat::SITE_FORECAST_HOURS; ++hour)
+      assert(ink(original, cell(hour), 80, 58, 44) > 40);
+    auto& sample = detail.forecast.hours[5];
+    sample.weatherCode = 95;
+    const Pixels thunder = image(frame);
+    assert(!sameArea(original, thunder, cell(5), 80, 58, 44));
+    assert(sameArea(original, thunder, 0, 0, cell(5), 480));
+    assert(sameArea(original, thunder, cell(6), 0, 800-cell(6), 480));
+    assert(sameArea(original, thunder, 0, 127, 800, 353));  // wind curves and arrows kept
+    sample.weatherCode = -1;  // not delivered: the report's "?" instead of a guessed symbol
+    const Pixels unknown = image(frame);
+    assert(shows(unknown, cell(5)+24, 94, 2, "?"));
+    assert(ink(unknown, cell(5), 80, 58, 44) == ink(unknown, cell(5)+24, 94, 12, 16));
+    sample.weatherCode = 3;
+    sample.night = true;  // overcast looks the same by day and night
+    assert(image(frame) == original);
+    sample.night = false;
+    auto& morning = detail.forecast.hours[0];
+    morning.night = true;  // clear sky: moon instead of sun
+    const Pixels moon = image(frame);
+    assert(!sameArea(original, moon, cell(0), 80, 58, 44));
+    assert(sameArea(original, moon, cell(1), 0, 800-cell(1), 480));
+    morning.night = false;
+    assert(image(frame) == original);
+  }
   if (examples) {
     const auto save = [examples](const char* name, const Pixels& pixels) {
       std::ofstream output(std::string(examples)+"/"+name, std::ios::binary);
@@ -988,16 +1020,16 @@ static void checkSiteHourlyRender(const char* examples) {
   const float originalDirection = at1500.direction;
   at1500.direction = 0;
   const Pixels turned1500 = image(frame);
-  assert(sameArea(original, turned1500, 92, 91, 697, 151));
+  assert(sameArea(original, turned1500, 92, 127, 697, 115));
   assert(!sameArea(original, turned1500, 401, 328, 21, 21));
   at1500.direction = originalDirection;
   const float originalSpeed = at1500.speed;
   at1500.speed += 3;
-  assert(!sameArea(original, image(frame), 92, 91, 697, 151));
+  assert(!sameArea(original, image(frame), 92, 127, 697, 115));
   at1500.speed = originalSpeed;
   detail.forecast.hours[5].wind.speed += 5;
   const Pixels changed = image(frame);
-  assert(!sameArea(original, changed, 92, 91, 697, 151));
+  assert(!sameArea(original, changed, 92, 127, 697, 115));
   assert(sameArea(original, changed, 92, 280, 697, 180));
   detail.forecast.hours[5].wind.direction = 90;
   assert(!sameArea(changed, image(frame), 389, 413, 21, 21));
@@ -1018,7 +1050,7 @@ static void checkSiteHourlyRender(const char* examples) {
     hour.profile[0].valid = true;
     hour.profile[0].speed = 25;
   }
-  assert(ink(image(frame), 130, 178, 20, 1) > ink(band, 130, 178, 20, 1));
+  assert(ink(image(frame), 130, 193, 20, 1) > ink(band, 130, 193, 20, 1));
   detail.elevationM = 500;
   const Pixels at500 = image(frame);
   assert(shows(at500, 54, 430, 1, "500 m"));

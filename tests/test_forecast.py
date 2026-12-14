@@ -183,7 +183,16 @@ class ForecastTest(unittest.TestCase):
                     data["hourly_units"][key] = unit
                     data["hourly"][key] = [value] * 72
             data["hourly"][f"wind_speed_10m_icon_{model}"][12] = None
+            data["hourly_units"][f"is_day_icon_{model}"] = ""
+            data["hourly"][f"is_day_icon_{model}"] = [
+                1 if 8 <= hour % 24 <= 16 else 0 for hour in range(72)]
         data["hourly"]["wind_speed_10m_icon_d2"][36] = None
+        data["hourly"]["weather_code_icon_d2"][9] = 61
+        data["hourly"]["weather_code_icon_d2"][10] = None
+        data["hourly"]["weather_code_icon_eu"][10] = 3
+        data["hourly"]["weather_code_icon_d2"][11] = 4  # not a WMO code of the service
+        data["hourly"]["weather_code_icon_eu"][11] = None
+        data["hourly"]["is_day_icon_d2"][41] = None
         self.check_fixture(data, "site_profile")
         self.check_fixture(data, "site_profile_high")
         self.check_fixture(data, "site_profile_ground500")

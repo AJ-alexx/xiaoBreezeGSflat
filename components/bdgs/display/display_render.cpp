@@ -422,7 +422,8 @@ static void weatherDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
   smallText(g, 680, 450, pageLabel);
 }
 
-static void forecastIcon(Adafruit_GFX& g, int x, int y, int code, int divisor = 1) {
+static void forecastIcon(Adafruit_GFX& g, int x, int y, int code, int divisor = 1,
+                         bool night = false) {
   const auto p = [divisor](int value) { return static_cast<int>(lround(double(value)/divisor)); };
   const auto line = [&](int x1, int y1, int x2, int y2) {
     g.drawLine(x+p(x1), y+p(y1), x+p(x2), y+p(y2), BLACK);
@@ -441,7 +442,12 @@ static void forecastIcon(Adafruit_GFX& g, int x, int y, int code, int divisor = 
     else smallText(g, x-5, y-6, "?", 2);
     return;
   }
-  if (code <= 2) {
+  if (code <= 2 && night) {
+    // Crescent moon in place of the sun; the cloud symbols stay unchanged.
+    fillCircle(-18, -15, 26, BLACK);
+    fillCircle(-6, -24, 23, WHITE);
+    if (code == 0) return;
+  } else if (code <= 2) {
     circle(-18, -15, 23);
     circle(-18, -15, 22);
     for (int i = 0; i < 8; ++i) {
@@ -1508,15 +1514,23 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
       eu |= hour.profileSource[level] == ForecastSource::IconEU;
     }
   }
-  const float tickStep = std::max(10.0f, ceilf(maximum/60)*10);
+  const float tickStep = std::max(10.0f, ceilf(maximum/50)*10);
   maximum = ceilf(maximum/tickStep)*tickStep;
-  constexpr int left = 92, right = 788, top = 91, bottom = 241;
+  constexpr int left = 92, right = 788, top = 127, bottom = 241, iconY = 100;
   const auto xAt = [](int hour) { return left+29+hour*58; };
   const auto yAt = [maximum](float speed) {
     return bottom-int(lroundf((bottom-top)*speed/maximum));
   };
   g.drawRoundRect(6, 49, 788, 226, 6, BLACK);
-  smallText(g, 84-4*6, 88, "km/h");
+  smallText(g, 84-4*6, top-3, "km/h");
+  // The weather reported for this site and hour, with the symbols of the
+  // 3-day weather report; hours without a delivered code show its "?".
+  for (int hour = 0; hour < SITE_FORECAST_HOURS; ++hour) {
+    const SiteForecastHour& sample = data.hours[hour];
+    // A lone sun or moon sits left of the symbol origin; centre it on the hour.
+    forecastIcon(g, xAt(hour)+(sample.weatherCode == 0 ? 6 : 0), iconY, sample.weatherCode, 3,
+                 sample.night);
+  }
   // 1/16 black pixels is a light grey on the monochrome panel. Curves are
   // drawn afterwards so even crossing height winds remain clearly visible.
   for (int hour = 1; hour < SITE_FORECAST_HOURS; ++hour) {
