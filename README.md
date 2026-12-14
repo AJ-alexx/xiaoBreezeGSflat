@@ -1160,10 +1160,12 @@ fixiert die Auswahl, ohne die anderen Seiten freizugeben. Aktualisierte
 Positionspakete oder eine geaenderte Favoritenreihenfolge loesen diese
 Fixierung nicht; entfaellt der Pilot, folgt eine noch verfuegbare Empfangsseite.
 
-**Ab drei Sekunden halten** gibt alle Seiten frei und fixiert
-zunaechst die aktuelle Ansicht. Danach sind auch Widgets, Wetter, die
-optionale Uhr und die Stationsuebersicht erreichbar. Loslassen loest keinen
-zusaetzlichen Schritt aus. Die bewusste manuelle Auswahl waehrend Empfang
+**Drei bis unter zehn Sekunden halten und loslassen** gibt alle Seiten
+frei und fixiert zunaechst die aktuelle Ansicht. Danach sind auch Widgets,
+Wetter und die optionale Uhr erreichbar. Der Befehl wirkt beim Loslassen
+(`PageButtonAction::AllPages`); **ab zehn Sekunden** erscheint stattdessen,
+noch waehrend des Haltens, die Stationsuebersicht
+(`PageButtonAction::Status`), und das Loslassen loest nichts weiter aus. Die bewusste manuelle Auswahl waehrend Empfang
 bzw. die Freigabe bleibt vor weiterem Pilotenempfang geschuetzt, bis die
 Automatik wieder eingeschaltet wird.
 
@@ -1173,12 +1175,14 @@ Gruppenbild mit Name und Zustand in einem Balken am unteren Rand
 (`renderGroupLabel`). Zeigt das Display ein Gruppenbild, öffnet oder
 schließt der Druck ab drei Sekunden diese Gruppe, statt alle Seiten
 freizugeben; es erscheint kein Werbebild. Seiten geschlossener Gruppen
-entfallen manuell und in der Automatik, das Gruppenbild bleibt manuell
-erreichbar. Bei geschlossener Gruppe Empfang erscheinen Radar und
-OGN-Favoriten auch bei Empfang nicht von selbst. Die Bilder der Gruppen
-Empfang, Wetterstationen (`weather_stations_intro_image.inc`) und
-Wetterbericht (`weather_intro_image.inc`) erscheinen nur beim manuellen
-Blättern. Der Zustand liegt als ein Byte im NVS (`flat_display`/`groups`)
+entfallen manuell und in der Automatik, ihr Gruppenbild bleibt in beiden
+Fällen. Alle fünf Gruppenbilder (neu: Wetterstationen
+`weather_stations_intro_image.inc`, Wetterbericht
+`weather_intro_image.inc`) erscheinen in der Automatik einmal je Umlauf vor
+den Seiten ihrer Gruppe; beim manuellen Blättern kommt das Bild einer
+geöffneten Gruppe nach deren letzter Seite noch einmal. Eine geschlossene
+Gruppe Empfang öffnet sich bei Empfang nicht von selbst; nur ihr Bild
+wechselt zwischen Antenne allein und Antenne mit Pilot. Der Zustand liegt als ein Byte im NVS (`flat_display`/`groups`)
 und übersteht Neustarts; er ist nicht Teil der Weboberfläche oder der
 Einstellungssicherung. Eine sichtbare ntfy-Nachricht behält Vorrang.
 Einzelheiten: `docs/benutzeranleitung.md`, Abschnitt „Gruppen öffnen und
@@ -1200,7 +1204,8 @@ waehrend eines Refreshs werden fuer die naechste Ansicht gesammelt.
 Ein Folgedruck, der spaetestens nach 525 ms beginnt, bleibt Teil desselben
 Mehrfachklicks, auch wenn seine Entprellung erst danach endet. Ein gehaltener
 zweiter oder dritter Druck loest keinen vorzeitigen Einfach-/Doppelklick aus;
-ab 3000 ms gilt genau einmal der Langdruckbefehl.
+ein Druck von 3000 bis unter 10000 ms gilt beim Loslassen genau einmal als
+Drei-Sekunden-Befehl, ab 10000 ms genau einmal als Zehn-Sekunden-Befehl.
 
 Nach der Seitenfreigabe (ab drei Sekunden halten) und dem Dreifachklick
 zur Automatik zeigt das Display zunaechst fuer ein Seitenintervall das
@@ -1218,8 +1223,9 @@ werden reproduzierbar mit Pillow erzeugt:
 `python tools/generate_advertising_image.py --source docs/images/werbung.png`
 (`pip install Pillow`).
 
-Die **Stationsuebersicht** ist die letzte Seite im manuellen Umlauf,
-direkt vor dem Radar, und erscheint **nie im automatischen Seitenwechsel**.
+Die **Stationsuebersicht** gehoert zu keinem Umlauf: sie erscheint nur
+nach einem Tastendruck von mindestens zehn Sekunden, **nie im automatischen
+Seitenwechsel** und nicht durch Blaettern. Weiterblaettern verlaesst sie.
 Sie zeigt WLAN-Name, Verbindung, RSSI und IP, Stations-AP, Firmware,
 Standort, Versorgung und Schlafplan sowie die eingeschalteten Funkprotokolle,
 deren letzte Paket-Signalwerte, Flugziele und empfangene Wetterstationen.

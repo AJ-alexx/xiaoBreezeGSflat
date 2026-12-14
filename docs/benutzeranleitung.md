@@ -543,12 +543,14 @@ Wartezeit. Einfach- und Doppelklick warten kurz auf moegliche weitere
 Klicks. Ein Display-Refresh dauert zusaetzlich mehrere Sekunden.
 
 Nach Freigabe aller Seiten ist die Reihenfolge: Radar, OGN-Favoriten,
-Empfangsbild, Wetterstationen, Wetterbericht, Wolken, Fluggelände, DHV-XC,
-Uhr und Stationsuebersicht. Vor den Wetterstationen, dem Wetterbericht, den
-Fluggeländen und DHV-XC steht jeweils das Gruppenbild der Gruppe (siehe
+Empfangsbild, Wetterstationen, Wetterbericht, Wolken, Fluggelände, DHV-XC
+und Uhr. Vor den Wetterstationen, dem Wetterbericht, den Fluggeländen und
+DHV-XC steht jeweils das Gruppenbild der Gruppe, und **nach der letzten
+Seite einer geöffneten Gruppe kommt ihr Gruppenbild noch einmal** (siehe
 [Gruppen öffnen und schließen](#gruppen-öffnen-und-schließen)). Nicht
 konfigurierte oder deaktivierte Seiten entfallen; mehrere Seiten eines
-Bereichs stehen direkt hintereinander.
+Bereichs stehen direkt hintereinander. Die Stationsuebersicht gehört nicht
+zum Umlauf; sie erscheint nur nach zehn Sekunden Tastendruck.
 
 Beginnt passender Radar- oder OGN-Favoritenempfang, erscheint automatisch
 die entsprechende Empfangsseite, auch wenn vorher etwa ein Widget fixiert war.
@@ -561,24 +563,35 @@ Empfangsseite angezeigt; ohne Empfang beginnt wieder der normale Umlauf.
 Die OGN-Favoritenseite zeigt links die vereinfachte geografische Karte und
 rechts die Liste; die kleine OGN-Anzeige im Radar bleibt eine Liste.
 
-**Ab drei Sekunden halten:** den Zugang zu allen Seiten freigeben,
-nicht die Automatik einschalten. Ausnahme: Zeigt das Display gerade ein
-Gruppenbild, öffnet oder schließt der lange Druck stattdessen diese Gruppe. Zunaechst bleibt die aktuelle Ansicht
-fixiert; danach kannst du auch Widgets, Wetter, Uhr und Stationsuebersicht
-auswaehlen. Beim Loslassen wird nicht zusaetzlich geblaettert.
-Nach bewusstem Blaettern im Empfangsbereich bzw. der Freigabe bleibt deine
-manuelle Auswahl vor weiterem Pilotenempfang geschuetzt.
+**Drei bis unter zehn Sekunden halten, dann loslassen:** den Zugang zu
+allen Seiten freigeben, nicht die Automatik einschalten. Ausnahme: Zeigt das
+Display gerade ein Gruppenbild, öffnet oder schließt der lange Druck
+stattdessen diese Gruppe. Der Befehl wirkt **beim Loslassen**, nicht mehr
+schon nach drei Sekunden, damit er sich nicht mit dem Zehn-Sekunden-Druck
+überschneidet. Zunaechst bleibt die aktuelle Ansicht fixiert; danach kannst
+du auch Widgets, Wetter und Uhr auswaehlen. Es wird nicht zusaetzlich
+geblaettert. Nach bewusstem Blaettern im Empfangsbereich bzw. der Freigabe
+bleibt deine manuelle Auswahl vor weiterem Pilotenempfang geschuetzt.
+
+**Ab zehn Sekunden halten:** die Stationsuebersicht mit Einstellungen und
+Empfangswerten anzeigen. Sie erscheint nach zehn Sekunden, noch während du
+drückst; das Loslassen löst nichts weiter aus, auch keinen
+Drei-Sekunden-Befehl. Einzelheiten unter
+[Stationsuebersicht nur per Zehn-Sekunden-Druck](#stationsuebersicht-nur-per-zehn-sekunden-druck).
 
 **Dreimal schnell:** wieder Automatik einschalten. Dadurch endet der Schutz
 der manuellen Auswahl. Bei Empfang wechseln alle Radar-Listenunterseiten
 und alle frischen OGN-Piloten zyklisch im eingestellten Seitenintervall; ohne
-empfangene Piloten wieder die konfigurierten Widget-, Wetter- und Uhrseiten.
+empfangene Piloten wieder die Gruppenbilder und die konfigurierten Widget-,
+Wetter-, Gelände-, DHV-XC- und Uhrseiten.
 Nach einem Neustart startet ebenfalls die Automatik.
 
-Beim manuellen Blaettern folgt auf die Radar- und OGN-Seiten ein Empfangsbild.
+Beim manuellen Blaettern folgt auf die Radar- und OGN-Seiten das Empfangsbild;
+in der Automatik steht es ohne Empfang am Anfang des Umlaufs.
 Ohne Ziele zeigt es nur die Antenne; bei Radar- oder OGN-Empfang erscheinen
 Empfangsboegen und ein Gleitschirmpilot. Die Bildvariante aktualisiert sich
-auch dann, wenn sich der Empfang waehrend der Bildanzeige aendert.
+auch dann, wenn sich der Empfang waehrend der Bildanzeige aendert, und ist
+unabhängig davon, ob die Gruppe Empfang geöffnet oder geschlossen ist.
 
 ### Gruppen öffnen und schließen
 
@@ -588,50 +601,65 @@ langer Tastendruck bewirkt.
 
 | Gruppe (Beschriftung) | Seiten der Gruppe | Gruppenbild |
 |---|---|---|
-| **Empfang** | Radar mit Listenunterseiten, OGN-Favoriten | Antenne; bei Radar- oder OGN-Empfang mit Empfangsbögen und Pilot. Steht **nach** den Empfangsseiten. |
-| **Wetterstationen** | alle Wetterstations-Widgets | Wetterstation; steht vor den Widgets, nur beim manuellen Blättern. |
-| **Wetterbericht** | Wetterbericht und Wolkenverteilung | Wetter über den Bergen; steht vor dem Wetterbericht, nur beim manuellen Blättern. |
-| **Fluggelände** | Übersicht, Stundenseiten und Windrose | Hangstart-Bild bzw. Bild „kein Start“; steht vor den Geländeseiten. |
-| **DHV-XC** | alle Vereinsseiten | DHV-XC-Bild; steht vor den Vereinsseiten. |
+| **Empfang** | Radar mit Listenunterseiten, OGN-Favoriten | Antenne; bei Radar- oder OGN-Empfang mit Empfangsbögen und Pilot. Manuell **nach** den Empfangsseiten, in der Automatik am Anfang des Umlaufs. |
+| **Wetterstationen** | alle Wetterstations-Widgets | Wetterstation |
+| **Wetterbericht** | Wetterbericht und Wolkenverteilung | Wetter über den Bergen |
+| **Fluggelände** | Übersicht, Stundenseiten und Windrose | Hangstart-Bild bzw. Bild „kein Start“ |
+| **DHV-XC** | alle Vereinsseiten | DHV-XC-Bild |
 
 Uhr und Stationsuebersicht gehören zu keiner Gruppe.
 
 ![Gruppenbild der geöffneten Gruppe Wetterstationen](images/gruppenbild-wetterstationen.png)
 
-**Gruppe schließen oder öffnen:** zum Gruppenbild blättern, warten bis es
-angezeigt wird, dann den Taster **mindestens drei Sekunden** halten. Die
-Anzeige bleibt auf dem Gruppenbild und zeigt den neuen Zustand. Eine
-geschlossene Gruppe hat einen schwarzen Beschriftungsbalken mit
-**Gruppe geschlossen**, eine geöffnete einen weißen mit **Gruppe geöffnet**.
+**Wo die Gruppenbilder stehen**
+
+- **Automatik:** Jedes Gruppenbild erscheint einmal je Umlauf, direkt vor
+  den Seiten seiner Gruppe. Das gilt für alle fünf Gruppen, auch für
+  geschlossene; von einer geschlossenen Gruppe erscheint nur das Bild.
+- **Manuelles Blättern:** Das Gruppenbild steht vor der ersten Seite der
+  Gruppe und **noch einmal nach ihrer letzten Seite**. So kannst du eine
+  Gruppe durchsehen und sie gleich danach schließen. Bei der Gruppe Empfang
+  steht das Bild nur nach den Empfangsseiten. Eine geschlossene Gruppe hat
+  nur ein Bild.
+- Solange bei geöffneter Gruppe Empfang Piloten empfangen werden, wechselt
+  die Automatik wie bisher nur zwischen Radar und OGN-Favoriten; das
+  Empfangsbild erscheint dann nicht.
+
+**Gruppe schließen oder öffnen:** zum Gruppenbild blättern (oder in der
+Automatik warten, bis es angezeigt wird), dann den Taster **länger als drei
+und kürzer als zehn Sekunden** halten und loslassen. Die Anzeige bleibt auf
+dem Gruppenbild stehen und zeigt den neuen Zustand. Eine geschlossene Gruppe
+hat einen schwarzen Beschriftungsbalken mit **Gruppe geschlossen**, eine
+geöffnete einen weißen mit **Gruppe geöffnet**.
 
 ![Gruppenbild der geschlossenen Gruppe Wetterbericht](images/gruppenbild-wetterbericht-geschlossen.png)
 
 - Die Seiten einer **geschlossenen Gruppe entfallen** beim manuellen
-  Blättern und in der Automatik. Ihr Gruppenbild bleibt beim manuellen
-  Blättern stehen und kommt bei jedem Umlauf wieder, damit du die Gruppe
-  erneut öffnen kannst. In der Automatik erscheint das Bild einer
-  geschlossenen Gruppe nicht.
-- **Geschlossene Gruppe Empfang:** Radar und OGN-Favoriten erscheinen dann
-  auch bei Empfang **nicht** mehr von selbst, und der Empfang unterbricht
-  die übrigen Seiten nicht. Das Empfangsbild und die Empfangshinweise in der
-  Kopfzeile zeigen den Empfang weiterhin an. Im Auslieferungszustand sind
-  alle Gruppen geöffnet.
-- Sind alle Gruppen geöffnet, läuft die Automatik wie bisher. Die Bilder der
-  Gruppen Empfang, Wetterstationen und Wetterbericht erscheinen nur beim
-  manuellen Blättern.
+  Blättern und in der Automatik. Ihr Gruppenbild bleibt in beiden Fällen
+  stehen und kommt bei jedem Umlauf wieder, damit du die Gruppe erneut
+  öffnen kannst.
+- **Geschlossene Gruppe Empfang:** Die Gruppe öffnet sich bei Empfang
+  **nicht** von selbst. Radar und OGN-Favoriten erscheinen nicht, und der
+  Empfang unterbricht die übrigen Seiten nicht. Nur das Gruppenbild
+  wechselt: ohne Empfang die Antenne allein, bei Radar- oder OGN-Empfang die
+  Antenne mit Empfangsbögen und Gleitschirmpilot. Die Empfangshinweise in
+  der Kopfzeile bleiben. Im Auslieferungszustand sind alle Gruppen geöffnet.
 - Der Zustand bleibt nach einem Neustart erhalten. Er wird nur am Taster
   geändert; er steht nicht in der Weboberfläche und nicht in der
   Einstellungssicherung. Das Zurücksetzen aller Einstellungen öffnet alle
   Gruppen.
 - Eine Gruppe ohne Seiten (zum Beispiel keine Wetterstation eingetragen)
   hat kein Gruppenbild. Ist das Bild vor den Fluggeländen oder vor DHV-XC in
-  den Displayeinstellungen abgeschaltet, kann diese Gruppe am Gerät nicht
-  geschlossen werden und gilt als geöffnet.
-- Auf allen anderen Seiten gibt der lange Druck wie bisher alle Seiten
+  den Displayeinstellungen abgeschaltet, erscheint es nirgends; diese Gruppe
+  kann dann am Gerät nicht geschlossen werden und gilt als geöffnet.
+- Auf allen anderen Seiten gibt derselbe Druck wie bisher alle Seiten
   frei. Eine sichtbare ntfy-Nachricht hat Vorrang: der lange Druck
   bestätigt dann nur die Nachricht und ändert keine Gruppe. Während das
   Werbebild angezeigt wird, ändert der lange Druck ebenfalls keine Gruppe.
 - Nach dem Öffnen oder Schließen erscheint kein Werbebild.
+- Jedes Gruppenbild wird als vollständiger Bildaufbau gezeichnet. Mit den
+  Gruppenbildern in der Automatik gibt es deshalb mehr Vollrefreshs als
+  zuvor; ein längeres Seitenintervall verringert sie.
 
 Nach der Seitenfreigabe und dem Dreifachklick erscheint zunaechst fuer ein
 Seitenintervall das Werbebild, sofern der Haken **Werbung anzeigen** in den
@@ -664,13 +692,26 @@ Auf dem **Radar** entfallen beide zusaetzlichen Hinweise. Auf der
 bei gleichzeitigem Funkempfang sichtbar. Nach Ablauf der bestehenden
 Dreiminuten-Frist verschwinden nicht mehr empfangene Piloten und Hinweise.
 
-### Stationsuebersicht nur per Taster
+### Stationsuebersicht nur per Zehn-Sekunden-Druck
 
-Die **Stationsuebersicht** erreichst du ausschliesslich durch manuelles
-Weiterblaettern. Sie steht am Ende des Umlaufs; der naechste kurze Druck
-zeigt wieder das Radar. Auch ohne konfigurierte Wetter-, Widget- oder
-OGN-Seiten ist sie erreichbar. Bei laufendem Empfang vorher den Zugang
-mit mindestens drei Sekunden Tastendruck freigeben. In der Automatik erscheint sie niemals.
+Die **Stationsuebersicht** mit Einstellungen und Empfangswerten erreichst du
+ausschliesslich, indem du den Taster **mindestens zehn Sekunden** haeltst.
+Sie gehoert weder zum manuellen Umlauf noch zur Automatik und erscheint nie
+von selbst.
+
+- Sie bleibt stehen, bis du weiterblaetterst. Ein kurzer Druck oder ein
+  Doppelklick verlaesst sie und zeigt die naechste bzw. vorherige Seite
+  nach der Ansicht, die vor der Uebersicht zu sehen war; der Dreifachklick
+  schaltet auf die Automatik.
+- Danach kommst du **nicht** durch Blaettern zu ihr zurueck, sondern nur
+  durch einen weiteren Zehn-Sekunden-Druck.
+- Sie ist auch bei laufendem Empfang und ohne konfigurierte Wetter-,
+  Widget- oder OGN-Seiten erreichbar. Beginnt Empfang, waehrend sie
+  angezeigt wird, uebernimmt bei geoeffneter Gruppe Empfang wie gewohnt die
+  Empfangsseite.
+- Eine sichtbare ntfy-Nachricht hat Vorrang: der lange Druck bestaetigt
+  dann nur die Nachricht und zeigt die Uebersicht nicht.
+- Es erscheint kein Werbebild.
 
 Die Seite zeigt WLAN-Name, Verbindungszustand, Signalstaerke und IP-Adresse
 sowie Name, Zustand und IP des Stations-AP. Dazu kommen Firmware und
@@ -705,8 +746,9 @@ Die Seite zeigt ausschliesslich eine grosse analoge Uhr, digitale Uhrzeit
 im Format `HH:MM` und Datum im Format `TT.MM.JJJJ`. Ohne Empfang bleibt
 sie unbeschriftet; bei Empfang erscheinen die Quellenhinweise oben rechts.
 Sie erscheint bei eingeschaltetem Haken im automatischen
-Seitenwechsel und ist auch mit dem Seitentaster erreichbar. Die manuelle
-Stationsuebersicht bleibt weiterhin ausschliesslich manuell erreichbar.
+Seitenwechsel und ist auch mit dem Seitentaster erreichbar. Die
+Stationsuebersicht erscheint weiterhin nie von selbst, sondern nur nach
+zehn Sekunden Tastendruck.
 In der Automatik haben Radar und OGN-Favoriten bei Empfang Vorrang;
 ntfy-Nachrichten behalten ihren Vorrang, lassen sich aber manuell verlassen.
 

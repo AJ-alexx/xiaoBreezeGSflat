@@ -98,8 +98,9 @@ in older `save_display` requests or backups preserve the existing choices.
 The settings do not disable the forecast or DHV-XC content pages.
 
 Page groups (reception, weather stations, weather report, launch sites,
-DHV-XC) are opened and closed only with a long button press on their image
-page. The closed groups are stored as one byte under the NVS key `groups` in
+DHV-XC) are opened and closed only with a button press of 3 s up to 10 s on
+their image page; the image pages are part of the automatic rotation. A
+press of 10 s shows the station overview, which is part of no rotation. The closed groups are stored as one byte under the NVS key `groups` in
 the `flat_display` namespace; they are not part of `save_display`, the status
 responses or the settings backup. A group whose image is switched off with
 `displaySitesIntro` or `displayDhvIntro` counts as open.
