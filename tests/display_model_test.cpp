@@ -505,6 +505,99 @@ static void checkGroups() {
   assert(frame.closedGroups == GROUP_DHV);
 }
 
+// The reception image shows the antenna alone without reception and the
+// antenna with the pilot for radar or OGN reception. It follows the reception
+// live; the group's open or closed state never changes by itself.
+static void checkReceptionImage() {
+  const auto setReception = [](Snapshot& frame, bool radar, bool ogn) {
+    frame.targetCount = radar ? 1 : 0;
+    strcpy(frame.targets[0].id, "ABCDEF");
+    if (ogn) receiveOgn(frame);
+    else {
+      frame.ogn[0].available = false;
+      collectOgnFavorites(frame);
+    }
+    assert((frame.ognCount != 0) == ogn);
+  };
+  // Radar only, both, OGN only, none, OGN again, radar takes over, none.
+  const bool sequence[][2] = {{false, false}, {true, false}, {true, true}, {false, true},
+                              {false, false}, {false, true}, {true, false}, {false, false}};
+  for (const bool closed : {false, true}) {
+    Snapshot frame;
+    frame.now = 1800000000;
+    configureOgn(frame);
+    frame.config.widgets.slots[0].station = 47800;
+    PageNavigation navigation;
+    navigation.apply(frame);
+    navigation.presented(frame);
+    for (int i = 0; i < 20 && displayPage(frame).kind != DisplayPageKind::ReceptionIntro; ++i) {
+      navigation.apply(frame, PageButtonAction::Next);
+      navigation.presented(frame);
+    }
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    if (closed) {
+      navigation.apply(frame, PageButtonAction::AllPages);
+      navigation.presented(frame);
+    }
+    const uint8_t state = closed ? GROUP_RECEPTION : 0;
+    assert(navigation.closedGroups() == state);
+    // Fixed on the image: only its variant follows the reception.
+    for (const auto& step : sequence) {
+      setReception(frame, step[0], step[1]);
+      frame.elapsedMs += 30000;
+      navigation.apply(frame);
+      assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+      assert(receptionImageActive(frame) == (step[0] || step[1]));
+      assert(navigation.closedGroups() == state && frame.closedGroups == state);
+      navigation.presented(frame);
+    }
+    // Opening or closing during reception keeps the variant.
+    setReception(frame, true, false);
+    navigation.apply(frame);
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::AllPages);
+    assert(navigation.closedGroups() == (state ^ GROUP_RECEPTION));
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && receptionImageActive(frame));
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::AllPages);
+    assert(navigation.closedGroups() == state && receptionImageActive(frame));
+    navigation.presented(frame);
+    setReception(frame, false, false);
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && !receptionImageActive(frame));
+  }
+  // A closed group is never opened by reception, in the automatic rotation
+  // or after a restart, for either source, both, or a new reception.
+  for (const bool restart : {false, true}) {
+    Snapshot frame;
+    frame.now = 1800000000;
+    configureOgn(frame);
+    frame.config.widgets.slots[0].station = 47800;
+    PageNavigation navigation;
+    navigation.setClosedGroups(GROUP_RECEPTION);
+    if (!restart) {
+      navigation.apply(frame);
+      navigation.presented(frame);
+    }
+    for (int round = 0; round < 2; ++round) {
+      for (const auto& step : sequence) {
+        setReception(frame, step[0], step[1]);
+        frame.elapsedMs += 30000;
+        frame.widgetElapsedMs = frame.elapsedMs;
+        frame.widgetClock = true;
+        navigation.apply(frame);
+        const auto kind = displayPage(frame).kind;
+        assert(kind == DisplayPageKind::Widgets || kind == DisplayPageKind::Forecast ||
+               kind == DisplayPageKind::Clouds);
+        assert(frame.manualPage < 0 && !frame.receptionClock);
+        assert(navigation.closedGroups() == GROUP_RECEPTION);
+        assert(receptionImageActive(frame) == (step[0] || step[1]));
+        navigation.presented(frame);
+      }
+    }
+  }
+}
+
 static void checkSitesPages() {
   // The launch-sites page follows the weather pages (forecast, then clouds).
   Snapshot frame;
@@ -729,6 +822,7 @@ int main() {
   checkDhvPages();
   checkOrderedPages();
   checkGroups();
+  checkReceptionImage();
   checkSitesPages();
   checkIndependentPages();
   checkPicturePageSwitches();
