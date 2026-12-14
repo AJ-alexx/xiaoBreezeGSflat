@@ -1167,6 +1167,23 @@ zusaetzlichen Schritt aus. Die bewusste manuelle Auswahl waehrend Empfang
 bzw. die Freigabe bleibt vor weiterem Pilotenempfang geschuetzt, bis die
 Automatik wieder eingeschaltet wird.
 
+**Gruppen:** Die Seiten sind zu den Gruppen Empfang, Wetterstationen,
+Wetterbericht, Fluggelände und DHV-XC gebündelt. Jede Gruppe hat ein
+Gruppenbild mit Name und Zustand in einem Balken am unteren Rand
+(`renderGroupLabel`). Zeigt das Display ein Gruppenbild, öffnet oder
+schließt der Druck ab drei Sekunden diese Gruppe, statt alle Seiten
+freizugeben; es erscheint kein Werbebild. Seiten geschlossener Gruppen
+entfallen manuell und in der Automatik, das Gruppenbild bleibt manuell
+erreichbar. Bei geschlossener Gruppe Empfang erscheinen Radar und
+OGN-Favoriten auch bei Empfang nicht von selbst. Die Bilder der Gruppen
+Empfang, Wetterstationen (`weather_stations_intro_image.inc`) und
+Wetterbericht (`weather_intro_image.inc`) erscheinen nur beim manuellen
+Blättern. Der Zustand liegt als ein Byte im NVS (`flat_display`/`groups`)
+und übersteht Neustarts; er ist nicht Teil der Weboberfläche oder der
+Einstellungssicherung. Eine sichtbare ntfy-Nachricht behält Vorrang.
+Einzelheiten: `docs/benutzeranleitung.md`, Abschnitt „Gruppen öffnen und
+schließen“.
+
 **Dreimal schnell** aktiviert die Automatik. Bei Empfang wechselt sie nur
 durch alle Radar-Listenunterseiten und OGN-Piloten im eingestellten
 Seitenintervall, sonst zwischen den konfigurierten
