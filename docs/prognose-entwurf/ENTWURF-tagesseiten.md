@@ -72,14 +72,17 @@ dafür ist kein neuer Abruf nötig.
 
 ## Seitentitel
 
-**Vom Nutzer entschieden:** Der Seitentitel lautet „Vorausschau Fluggelände
-Teil 1/1“. Die Teilzählung richtet sich nach der tatsächlichen Seitenzahl,
-zum Beispiel „Teil 1/2“ und „Teil 2/2“. Die Heute-Ansicht und die
-Morgen-/Übermorgen-Ansicht müssen zeitlich eindeutig unterscheidbar bleiben.
+**Vom Nutzer entschieden:**
 
-Die Entwurfsbilder zeigen noch die alten Titel „Fluggelände heute“ und
-„Fluggelände 2 Tage“. Wie die Teilzählung über beide Ansichten läuft, ist
-offen (siehe offene Entscheidung 1); bis dahin wird kein Titel umgesetzt.
+- Die Seite MORGEN/ÜBERMORGEN heißt „Vorausschau Fluggelände Teil 1/1“. Die
+  Teilzählung gilt nur für diese Ansicht und richtet sich nach ihrer
+  tatsächlichen Seitenzahl, bei Überlauf „Teil 1/2“, „Teil 2/2“ usw.
+- Die Heute-Seite heißt „Heute Fluggelände“. Braucht sie Folgeseiten,
+  bekommt sie eine eigene Teilzählung („Heute Fluggelände Teil 1/2“); sie
+  zählt nicht mit der Vorausschau zusammen.
+
+Die Entwurfsbilder zeigen diese Titel. „Vorausschau Fluggelände Teil 1/2“
+passt nur in der kleineren Titelschrift neben die Angaben rechts oben.
 
 ## Aufbau der Felder und Überlauf
 
@@ -386,21 +389,18 @@ Druck wie bisher nur alle Seiten frei.
 ## Offene Entscheidungen
 
 Entschieden und oben eingearbeitet sind: Wettersymbole nur je Gelände,
-höchstens 6 Gelände je Seite, der Seitentitel „Vorausschau Fluggelände
-Teil x/y“, der lange Druck auf Empfangsseiten,
+höchstens 6 Gelände je Seite, die Seitentitel „Heute Fluggelände“ und
+„Vorausschau Fluggelände Teil x/y“, der lange Druck auf Empfangsseiten,
 Gruppenbild bei fehlenden Prognosedaten, Bedingung und Sortierung der
 Diagrammseiten samt Migration des Hakens, Gleichstand, Werbeseite im Umlauf, Name „Wetterbericht
 Zuhause“ nur in den Einstellungen.
 
 Noch offen:
 
-1. **Teilzählung im Seitentitel:** Zählt „Teil x/y“ die Heute-Seiten und
-   die Morgen-/Übermorgen-Seiten gemeinsam durch (Beispiel: zwei
-   Heute-Seiten und eine 2-Tage-Seite ergeben Teil 1/3, 2/3, 3/3), oder
-   zählt jede Ansicht für sich (Heute Teil 1/2, 2/2; Morgen/Übermorgen
-   Teil 1/1)? Und wo steht die Zeitangabe: im Titel selbst („Vorausschau
-   Fluggelände heute“) oder daneben („So 12.07.“ bzw. die Tagesbalken
-   „MORGEN“/„ÜBERMORGEN“)?
+1. **Titelschrift der Vorausschau:** Der Titel „Vorausschau Fluggelände
+   Teil 1/2“ steht in der kleineren Titelschrift, weil rechts oben
+   Grenzwerte und Stand stehen. Soll er groß bleiben und dafür rechts
+   etwas entfallen?
 2. **Seite ohne Daten:** Entfällt eine Heute- oder 2-Tage-Seite, die nur
    wegen fehlender Prognosedaten leer ist, ebenfalls? Das Gruppenbild zeigt
    dann „Keine Prognosedaten“.

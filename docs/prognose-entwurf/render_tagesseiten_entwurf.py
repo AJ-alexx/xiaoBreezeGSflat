@@ -398,15 +398,18 @@ TABLE_B = 425                                          # bottom of the table fra
 
 
 def header(heading, sub, page_label, line3):
-    end = title(12, 34, heading, 18)
-    if sub:
+    limits = f"Grenzwerte: Wind {MIN_WIND}-{MAX_WIND}, Böe bis {MAX_GUST} km/h"
+    room = 788 - 6 * max(len(limits), len(line3)) - 14        # left of the right-hand block
+    size = 18 if 12 + title_width(heading, 18) <= room else 12
+    end = title(12, 34, heading, size)
+    if sub and end + 12 + title_width(sub) <= room:
         title(end + 12, 34, sub, 12)
     badge = "ENTWURF - BEISPIELDATEN"
     bw = 6 * len(badge) + 8
     d.rectangle((W - 10 - bw, 3, W - 10, 14), fill=BLACK)
     small(W - 10 - bw + 4, 5, badge, color=WHITE)
     small(W - 10 - bw - 6, 5, page_label, align="r")
-    small(788, 18, f"Grenzwerte: Wind {MIN_WIND}-{MAX_WIND}, Böe bis {MAX_GUST} km/h", align="r")
+    small(788, 18, limits, align="r")
     small(788, 30, line3, align="r")
     d.rectangle((0, 42, W - 1, 43), fill=BLACK)
 
@@ -511,9 +514,9 @@ def page_today(sites, stem, page_label, max_rows=6):
     new_page()
     rows = flyable_rows(sites, today_cells)
     shown, rest = rows[:max_rows], len(rows) - min(len(rows), max_rows)
-    header("Fluggelände heute", "So 12.07.", page_label,
-           f"Stand 12.07. 06:00 | {len(shown)} von {len(rows)} fliegbar" +
-           (f" | {rest} auf Folgeseite" if rest else ""))
+    parts = max(1, -(-len(rows) // max_rows))
+    header("Heute Fluggelände" + (f" Teil 1/{parts}" if parts > 1 else ""), "", page_label,
+           f"So 12.07. | Stand 06:00 | {len(shown)} von {len(rows)} fliegbar")
     name_r, x0, cw = 150, 154, 58
     d.rounded_rectangle((6, 48, 793, TABLE_B), radius=8, outline=BLACK, width=1)
     small(12, 58, "Uhr, Ortszeit")
@@ -530,9 +533,9 @@ def page_two_days(sites, stem, page_label, max_rows=6):
     new_page()
     rows = flyable_rows(sites, two_day_cells)
     shown, rest = rows[:max_rows], len(rows) - min(len(rows), max_rows)
-    header("Fluggelände 2 Tage", "", page_label,
-           f"Stand 12.07. 06:00 | {len(shown)} von {len(rows)} möglich" +
-           (f" | {rest} auf Folgeseite" if rest else ""))
+    parts = max(1, -(-len(rows) // max_rows))
+    header(f"Vorausschau Fluggelände Teil 1/{parts}", "", page_label,
+           f"Stand 12.07. 06:00 | {len(shown)} von {len(rows)} möglich")
     name_r, x0, cw = 174, 178, 76
     d.rounded_rectangle((6, 48, 793, TABLE_B), radius=8, outline=BLACK, width=1)
     for day, label in enumerate(("MORGEN · Mo 13.07.", "ÜBERMORGEN Di 14.07.")):
