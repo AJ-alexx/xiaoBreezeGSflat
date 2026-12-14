@@ -266,7 +266,7 @@ Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
 Das eingecheckte USB-Image unter `firmware/usb/` meldet sich als
-`0.7.5-flat.42-testneobeta2` (Quellstand `25ec574`). Der
+`0.7.5-flat.42-testneobeta2` (Quellstand `7a483fe`). Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 
@@ -1007,16 +1007,17 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 Das fertig gebaute [USB-Testimage](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es wurde aus dem
-Arbeitszweig `copilot/hourly-weather-icons` gebaut (Quellstand `25ec574`) und
+Arbeitszweig `copilot/hourly-weather-icons` gebaut (Quellstand `7a483fe`) und
 meldet sich mit der Versionskennung `0.7.5-flat.42-testneobeta2`.
-Gegenueber flat.41 kommen hinzu: Wettersymbole je Stunde auf den
-Stundenseiten der Fluggelaende, die fuenf Seitengruppen (Empfang,
-Wetterstationen, Wetterbericht, Fluggelaende, DHV-XC) mit beschrifteten
-Gruppenbildern, das Oeffnen und Schliessen einer Gruppe per Tastendruck von
-drei bis unter zehn Sekunden, die Gruppenbilder im automatischen Umlauf und
-die Stationsuebersicht nur noch per Zehn-Sekunden-Druck.
-Es enthaelt weiterhin die Hoehenwind-Naeherung mit Bodenboeen und die Kennzeichnung
-`**` fuer den Stationsersatz. Es enthaelt auch die
+Gegenueber flat.41 kommen hinzu (siehe Abschnitt flat.42 oben): die sechs
+Seitengruppen mit beschrifteten Gruppenbildern und Gruppenschaltern, die
+Seiten **Heute Fluggelände** und **Vorausschau Fluggelände** mit
+Wettersymbolen je Gelaende und Stunde, der Diagramm-Haken je Gelaende, die
+Gruppe **Kompass Fluggebiete** mit Windrose und Gelaendeliste, das Oeffnen
+und Schliessen einer Gruppe per Tastendruck von drei bis unter zehn Sekunden
+und die Stationsuebersicht nur noch per Zehn-Sekunden-Druck. Das Werbebild
+ist entfernt. Nach diesem Komplettflash sind alle Gruppen eingeschaltet.
+Es enthaelt weiterhin die Hoehenwind-Naeherung mit Bodenboeen. Es enthaelt auch die
 **einseitige Hangstart-Windrose** mit Startbereichen an den Gelaendenamen,
 zusaetzlichen Favoriten ausserhalb des Umkreises am aeussersten Ring und
 deren echter Entfernung am Namen. Neu in flat.39: Die zuletzt geladene
@@ -1067,9 +1068,12 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Das Image wurde
-mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Lauf 49353735001,
-Quellstand `25ec574`); es ist 8.388.608 Bytes gross und hat SHA256
-`a84c23459a951e03b5459083809cf040dd7abcb47a442476417523aaed16f330`.
+mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Lauf 49396275293,
+Quellstand `7a483fe8d25d3cef075cab0a9c68469c6a398de0`); es ist 8.388.608
+Bytes gross und hat SHA256
+`95917deedaec600e72f83e246b8c8d03f74c51db2e212cbb80b9988f61a00a8b`.
+Die Anwendung darin belegt 2.475.216 Bytes der 2.621.440 Bytes grossen
+App-Partition (146.224 Bytes frei).
 Firmware-Build und Host-Testlauf (Job `logic`) dieses Laufs waren
 erfolgreich. **Auf echter Hardware ist dieser Stand nicht geprueft:**
 Tasterzeiten, Gruppenbilder und Bildwechsel auf dem E-Paper,
