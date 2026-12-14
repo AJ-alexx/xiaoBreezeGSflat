@@ -471,6 +471,24 @@ void dhvRead(flat::DhvView& view) {
   }
   view.pages[flat::DHV_GENERAL] = 1;
   view.clubs[flat::DHV_GENERAL] = flat::DhvClubView();
+  // Flights of the configured clubs dated today, for the group image.
+  const time_t now = time(nullptr);
+  struct tm local;
+  char today[11] = {};
+  const bool clock = now > 1700000000 && localtime_r(&now, &local) &&
+      strftime(today, sizeof(today), "%Y-%m-%d", &local) == 10;
+  bool configured = false, flights = false, confirmed = true;
+  for (int i = 0; i < flat::DHV_CLUBS; ++i) {
+    if (!state->config.clubs[i].id[0]) continue;
+    configured = true;
+    const auto& slot = state->slots[i];
+    if (slot.loaded && clock && flat::dhvHasFlightOn(slot.list, today)) flights = true;
+    else if (!slot.loaded || slot.error[0] || slot.fetched > now ||
+             now - slot.fetched > flat::DHV_TODAY_VALID_SECONDS) confirmed = false;
+  }
+  view.today = !clock || !configured ? flat::DhvToday::Unknown :
+      flights ? flat::DhvToday::Flights :
+      confirmed ? flat::DhvToday::None : flat::DhvToday::Unknown;
   xSemaphoreGive(mutex);
 }
 

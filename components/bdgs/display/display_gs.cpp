@@ -236,6 +236,11 @@ static_assert(sizeof(kLaunchSitesNoMatchImage) == 48000,
 #include "dhv_xc_intro_image.inc"
 static_assert(sizeof(kDhvXcIntroImage) == 48000,
               "DHV-XC intro must cover the full 800x480 framebuffer.");
+// The same kind of landscape without pilots: shown only when the configured
+// clubs provably have no flight dated today.
+#include "dhv_xc_empty_image.inc"
+static_assert(sizeof(kDhvXcEmptyImage) == 48000,
+              "DHV-XC empty-day image must cover the full 800x480 framebuffer.");
 #include "reception_quiet_image.inc"
 #include "reception_active_image.inc"
 static_assert(sizeof(kReceptionQuietImage) == 48000 &&
@@ -401,6 +406,8 @@ static void runPanel(void*) {
     if (!frame.notice.visible && pageGroup) {
       const bool variant = pageKind == flat::DisplayPageKind::SitesIntro ?
           flat::sitesTodayAssessedNoMatch(frame.sites) :
+          pageKind == flat::DisplayPageKind::DhvIntro ?
+          frame.dhv.today == flat::DhvToday::None :
           pageKind == flat::DisplayPageKind::ReceptionIntro && flat::receptionImageActive(frame);
       const bool groupClosed = frame.closedGroups & pageGroup;
       const int imageVariant = (variant ? 1 : 0) | (groupClosed ? 2 : 0);
@@ -416,7 +423,8 @@ static void runPanel(void*) {
       bool shown = initialized;
       if (shown) {
         const uint8_t* image = pageKind == flat::DisplayPageKind::DhvIntro ?
-            kDhvXcIntroImage : pageKind == flat::DisplayPageKind::ReceptionIntro ?
+            (variant ? kDhvXcEmptyImage : kDhvXcIntroImage) :
+            pageKind == flat::DisplayPageKind::ReceptionIntro ?
             (variant ? kReceptionActiveImage : kReceptionQuietImage) :
             pageKind == flat::DisplayPageKind::StationsIntro ? kWeatherStationsIntroImage :
             pageKind == flat::DisplayPageKind::WeatherIntro ? kWeatherIntroImage :

@@ -110,4 +110,11 @@ void dhvDuration(uint32_t seconds, char* output, size_t capacity) {
            static_cast<unsigned long>(seconds/60%60));
 }
 
+bool dhvHasFlightOn(const DhvClub& club, const char* date) {
+  if (!date || !date[0]) return false;
+  for (int i = 0; i < club.count && i < DHV_FETCH_LIMIT; ++i)
+    if (!strcmp(club.flights[i].date, date)) return true;
+  return false;
+}
+
 }  // namespace flat

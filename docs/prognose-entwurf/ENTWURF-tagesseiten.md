@@ -386,6 +386,23 @@ Weiterblättern vom Gruppenbild zu den übrigen Gruppen führt. Auf einer
 Radar- oder OGN-Seite, zu der man selbst geblättert hat, gibt der lange
 Druck wie bisher nur alle Seiten frei.
 
+## Gruppenbild DHV-XC ohne heutige Flüge (umgesetzt)
+
+Vom Nutzer festgelegt und in der Firmware umgesetzt: Haben die gewählten
+Vereine heute keine Einträge, zeigt das DHV-XC-Gruppenbild eine Landschaft
+ohne fliegende Piloten (neues Bild `dhv_xc_empty_image.inc`, Quelle
+`tools/assets/dhv-xc-empty.png`). Bei nachgewiesenen heutigen Einträgen
+bleibt die bisherige Flugszene. Der Zustand offen/geschlossen steht
+unverändert im Balken.
+
+- „Keine Einträge“ gilt nur als nachgewiesen, wenn die Liste jedes
+  eingetragenen Vereins erfolgreich und vor höchstens einer Stunde geladen
+  wurde und keinen Flug mit heutigem Datum enthält.
+- Fehlgeschlagener, veralteter oder laufender Abruf, fehlende Uhrzeit und
+  „kein Verein eingetragen“ sind **unbekannt**. Dafür ist noch keine eigene
+  Darstellung festgelegt; es bleibt beim bisherigen Bild (offene
+  Entscheidung 13).
+
 ## Offene Entscheidungen
 
 Entschieden und oben eingearbeitet sind: Wettersymbole nur je Gelände,
@@ -437,3 +454,8 @@ Noch offen:
     Empfangsgruppenbild (Antenne mit Pilot), dann folgen Radar und OGN.
     Bleibt das Gruppenbild Teil dieses Umlaufs? Bis zur Antwort bleibt es
     beim bestätigten Verhalten.
+13. **DHV-XC ohne verlässliche Daten:** Was zeigt das Gruppenbild, wenn
+    nicht feststeht, ob es heute Flüge gibt (Abruf fehlgeschlagen oder
+    veraltet, oder kein Verein eingetragen und nur die allgemeine Liste)?
+    Bisher bleibt die Flugszene. Alternative: Landschaft mit dem Hinweis
+    „Keine aktuellen DHV-XC-Daten“.

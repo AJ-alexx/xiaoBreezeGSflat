@@ -596,6 +596,28 @@ int main() {
   assert(requested.back().find("&clubid=901") != std::string::npos);
   assert(setting("dhvStatus1").find("Verein laut DHV-XC: Verein 901") == 0);
 
+  // Group image: flights of the configured club dated today.
+  setenv("TZ", "UTC0", 1);
+  tzset();
+  const time_t fetchedAt = clockTime;
+  dhvRead(view);
+  // Fetched just now, newest flight 22.07.2026, today is another day: a proven empty day.
+  assert(view.today == flat::DhvToday::None);
+  clockTime = fetchedAt+flat::DHV_TODAY_VALID_SECONDS;
+  dhvRead(view);
+  assert(view.today == flat::DhvToday::None);
+  clockTime = fetchedAt+flat::DHV_TODAY_VALID_SECONDS+1;  // too old to prove anything
+  dhvRead(view);
+  assert(view.today == flat::DhvToday::Unknown);
+  clockTime = 1000;  // no valid clock: no "today"
+  dhvRead(view);
+  assert(view.today == flat::DhvToday::Unknown);
+  std::tm flightDay = {};
+  flightDay.tm_year = 126; flightDay.tm_mon = 6; flightDay.tm_mday = 22; flightDay.tm_hour = 12;
+  clockTime = timegm(&flightDay);  // the day of the loaded flight
+  dhvRead(view);
+  assert(view.today == flat::DhvToday::Flights);
+  clockTime = fetchedAt;
   // Removing a club frees its list; contention keeps the previous page counts.
   dhvRead(view);
   assert(view.pages[0] == 1);
@@ -607,6 +629,7 @@ int main() {
   assert(save("{\"dhvClub1\":\"\",\"dhvLabel1\":\"\",\"dhvClub2\":\"\",\"dhvLabel2\":\"\"}"));
   dhvRead(view);
   assert(flat::dhvPageCount(view) == 1 && view.pages[flat::DHV_GENERAL] == 1 && allocations.size() == 1);
+  assert(view.today == flat::DhvToday::Unknown);  // no club configured: nothing to prove
 
   // Damaged or foreign NVS content configures nothing; a reset clears it.
   assert(save(both));

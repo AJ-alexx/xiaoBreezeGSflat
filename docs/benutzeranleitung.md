@@ -619,7 +619,7 @@ langer Tastendruck bewirkt.
 | **Wetterstationen** | alle Wetterstations-Widgets | Wetterstation |
 | **Wetterbericht** | Wetterbericht und Wolkenverteilung | Wetter über den Bergen |
 | **Fluggelände** | Übersicht, Stundenseiten und Windrose | Hangstart-Bild bzw. Bild „kein Start“ |
-| **DHV-XC** | alle Vereinsseiten | DHV-XC-Bild |
+| **DHV-XC** | alle Vereinsseiten | Flugszene mit Gleitschirmen; Landschaft ohne Piloten, wenn die eingetragenen Vereine heute nachweislich keinen Flug haben |
 
 Uhr und Stationsuebersicht gehören zu keiner Gruppe.
 
@@ -685,6 +685,13 @@ geöffnete einen weißen mit **Gruppe offen**.
   bestätigt dann nur die Nachricht und ändert keine Gruppe. Während das
   Werbebild angezeigt wird, ändert der lange Druck ebenfalls keine Gruppe.
 - Nach dem Öffnen oder Schließen erscheint kein Werbebild.
+- **Gruppenbild DHV-XC:** Die Landschaft ohne Piloten erscheint nur, wenn
+  die Fluglisten aller eingetragenen Vereine erfolgreich und vor höchstens
+  einer Stunde geladen wurden und keinen Flug mit heutigem Datum enthalten.
+  Hat ein Verein einen Flug von heute, bleibt es bei der Flugszene. Ist ein
+  Abruf fehlgeschlagen, veraltet oder noch unterwegs, oder ist kein Verein
+  eingetragen, bleibt es ebenfalls beim bisherigen Bild; ein fehlgeschlagener
+  Abruf gilt nicht als leerer Tag.
 - Jedes Gruppenbild wird als vollständiger Bildaufbau gezeichnet. Mit den
   Gruppenbildern in der Automatik gibt es deshalb mehr Vollrefreshs als
   zuvor; ein längeres Seitenintervall verringert sie.

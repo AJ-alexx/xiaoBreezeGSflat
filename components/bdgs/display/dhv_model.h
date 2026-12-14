@@ -72,8 +72,17 @@ struct DhvClubView {
   const char* error = "";
 };
 
+// Whether the configured clubs have flights dated today, for the group
+// image. None only when every configured club's list was fetched
+// successfully and recently and holds no flight of today; a failed, old or
+// pending fetch is Unknown, never an empty day.
+enum class DhvToday : uint8_t { Unknown, None, Flights };
+constexpr int64_t DHV_TODAY_VALID_SECONDS = 3600;  // two refresh intervals
+bool dhvHasFlightOn(const DhvClub& club, const char* date);
+
 // Travels in the display snapshot: page counts only.
 struct DhvView {
+  DhvToday today = DhvToday::Unknown;
   uint8_t pages[DHV_LISTS] = {};
   DhvClubView clubs[DHV_LISTS];
 };
