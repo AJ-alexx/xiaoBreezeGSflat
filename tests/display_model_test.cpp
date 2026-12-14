@@ -292,6 +292,11 @@ static void checkOrderedPages() {
       DisplayPageKind::DhvIntro,
       DisplayPageKind::Clock};
   const int manualPages = int(sizeof(manual)/sizeof(manual[0]));
+  // The radar and OGN pages exist only while their source receives.
+  frame.now = 1800000000;
+  frame.targetCount = 1;
+  strcpy(frame.targets[0].id, "ABCDEF");
+  receiveOgn(frame);
   for (int i = 0; i < manualPages; ++i) {
     frame.manualPage = i;
     const auto page = displayPage(frame);
@@ -299,6 +304,26 @@ static void checkOrderedPages() {
     if (i == 4 || i == 5) assert(page.slots[0] == i-4);
     if (i == 13 || i == 14) assert(page.sites == i-13);
     if (i == 17 || i == 18) assert(page.dhv == i-17);
+  }
+  // Without a source's reception its empty page is left out: radar only,
+  // OGN only, then neither, where the reception group is its image alone.
+  frame.ogn[0].available = false;
+  collectOgnFavorites(frame);
+  for (int i = 0; i < manualPages-1; ++i) {
+    frame.manualPage = i;
+    assert(displayPage(frame).kind == manual[i < 1 ? i : i+1] && displayPage(frame).pages == manualPages-1);
+  }
+  frame.targetCount = 0;
+  receiveOgn(frame);
+  for (int i = 0; i < manualPages-1; ++i) {
+    frame.manualPage = i;
+    assert(displayPage(frame).kind == manual[i+1] && displayPage(frame).pages == manualPages-1);
+  }
+  frame.ogn[0].available = false;
+  collectOgnFavorites(frame);
+  for (int i = 0; i < manualPages-2; ++i) {
+    frame.manualPage = i;
+    assert(displayPage(frame).kind == manual[i+2] && displayPage(frame).pages == manualPages-2);
   }
   // The automatic rotation without reception shows every group image once,
   // before the group's pages, and neither radar nor OGN.
@@ -322,7 +347,7 @@ static void checkOrderedPages() {
   frame.elapsedMs = 0;
   assert(displayPage(frame).pages == automaticPages-2);
   frame.manualPage = 0;
-  assert(displayPage(frame).pages == manualPages-4);
+  assert(displayPage(frame).pages == manualPages-2-4);
 }
 
 static int countPages(Snapshot& frame, DisplayPageKind kind, bool manual) {
@@ -368,7 +393,8 @@ static void checkGroups() {
   const int manualPages = (frame.manualPage = 0, displayPage(frame).pages);
   frame.manualPage = -1;
   const int automaticPages = displayPage(frame).pages;
-  assert(manualPages == 18 && automaticPages == 12);
+  // No reception: the reception group is its image alone, in both orders.
+  assert(manualPages == 16 && automaticPages == 12);
   for (const Group& group : groups) {
     frame.closedGroups = 0;
     // Open: image before and after the pages manually, once automatically.
@@ -383,17 +409,34 @@ static void checkGroups() {
       if (other.bit == group.bit) continue;
       assert(countPages(frame, other.image, true) == (other.bit == GROUP_RECEPTION ? 1 : 2));
       assert(countPages(frame, other.image, false) == 1);
-      assert(countPages(frame, other.content, true) >= 1);
+      assert(countPages(frame, other.content, true) == (other.bit == GROUP_RECEPTION ? 0 : 1) ||
+             other.bit == GROUP_SITES);
     }
     assert(countPages(frame, DisplayPageKind::Clock, true) == 1);
     assert(countPages(frame, DisplayPageKind::Clock, false) == 1);
     assert(countPages(frame, DisplayPageKind::Status, true) == 0);
     assert(countPages(frame, DisplayPageKind::Status, false) == 0);
     frame.manualPage = 0;
-    assert(displayPage(frame).pages < manualPages);
+    if (group.bit != GROUP_RECEPTION) assert(displayPage(frame).pages < manualPages);
     frame.manualPage = -1;
     if (group.bit != GROUP_RECEPTION) assert(displayPage(frame).pages < automaticPages);
   }
+  // With reception the open reception group has its pages, the closed none.
+  frame.now = 1800000000;
+  frame.targetCount = 1;
+  strcpy(frame.targets[0].id, "ABCDEF");
+  receiveOgn(frame);
+  frame.closedGroups = 0;
+  assert(countPages(frame, DisplayPageKind::Radar, true) == 1);
+  assert(countPages(frame, DisplayPageKind::Ogn, true) == 1);
+  assert(countPages(frame, DisplayPageKind::ReceptionIntro, true) == 1);
+  frame.closedGroups = GROUP_RECEPTION;
+  assert(countPages(frame, DisplayPageKind::Radar, true) == 0);
+  assert(countPages(frame, DisplayPageKind::Ogn, true) == 0);
+  assert(countPages(frame, DisplayPageKind::ReceptionIntro, true) == 1);
+  frame.targetCount = 0;
+  frame.ogn[0].available = false;
+  collectOgnFavorites(frame);
   frame.closedGroups = GROUP_WEATHER;
   assert(countPages(frame, DisplayPageKind::Clouds, true) == 0);
   assert(countPages(frame, DisplayPageKind::Clouds, false) == 0);
@@ -923,11 +966,18 @@ static void checkReceptionRotation() {
         manual.manualPage = i;
         if (displayPage(manual).kind == DisplayPageKind::ReceptionIntro) { at = i; ++count; }
       }
-      assert(count == 1 && at == 2);  // radar, OGN favourites, image
+      // Only the receiving sources have a page; the image follows them.
+      assert(count == 1 && at == pilots);
       manual.manualPage = 0;
-      assert(displayPage(manual).kind == DisplayPageKind::Radar);
-      manual.manualPage = 1;
-      assert(displayPage(manual).kind == DisplayPageKind::Ogn);
+      assert(displayPage(manual).kind == (source.radar ? DisplayPageKind::Radar : DisplayPageKind::Ogn));
+      manual.manualPage = pilots-1;
+      assert(displayPage(manual).kind == (source.ogn ? DisplayPageKind::Ogn : DisplayPageKind::Radar));
+      for (int i = 0; i < pages; ++i) {
+        manual.manualPage = i;
+        const auto kind = displayPage(manual).kind;
+        assert(source.radar || kind != DisplayPageKind::Radar);
+        assert(source.ogn || kind != DisplayPageKind::Ogn);
+      }
     }
     // Paging from the reception rotation stays in the group: pilots, then
     // the image at the end, then round again.
@@ -1057,6 +1107,179 @@ static void checkReceptionRotation() {
   frame.elapsedMs += 30000;
   navigation.apply(frame);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
+}
+
+// Manual paging leaves out the radar page without radio targets and the OGN
+// page without a fresh favourite, forwards and backwards.
+static void checkManualReceptionPages() {
+  const auto receive = [](Snapshot& frame, bool radar, bool ogn) {
+    frame.targetCount = radar ? 1 : 0;
+    strcpy(frame.targets[0].id, "ABCDEF");
+    if (ogn) receiveOgn(frame);
+    else {
+      frame.ogn[0].available = false;
+      collectOgnFavorites(frame);
+    }
+    assert((frame.ognCount != 0) == ogn);
+  };
+  const auto round = [](Snapshot& frame, PageNavigation& navigation, PageButtonAction action,
+                        DisplayPageKind* kinds) {
+    const int pages = displayPage(frame).pages;
+    for (int i = 0; i < pages; ++i) {
+      navigation.apply(frame, action);
+      kinds[i] = displayPage(frame).kind;
+      assert(frame.manualPage >= 0 && displayPage(frame).pages == pages);
+      navigation.presented(frame);
+    }
+    return pages;
+  };
+  for (const bool closed : {false, true}) {
+    for (int sources = 0; sources < 4; ++sources) {
+      const bool radar = sources & 1, ogn = sources & 2;
+      Snapshot frame;
+      frame.now = 1800000000;
+      configureOgn(frame);
+      frame.config.widgets.forecast = false;
+      frame.config.widgets.hiddenPages = HIDE_CLOUDS;
+      frame.config.widgets.clock = true;
+      PageNavigation navigation;
+      navigation.setClosedGroups(closed ? GROUP_RECEPTION : 0);
+      receive(frame, radar, ogn);
+      frame.elapsedMs = 30000;  // the clock, unless reception shows a pilot page
+      navigation.apply(frame);
+      assert(!displayGroup(displayPage(frame).kind));
+      navigation.presented(frame);
+      navigation.apply(frame, PageButtonAction::AllPages);  // every page reachable
+      navigation.presented(frame);
+      // Expected order: receiving sources, group image, clock.
+      DisplayPageKind expected[4];
+      int count = 0;
+      if (radar && !closed) expected[count++] = DisplayPageKind::Radar;
+      if (ogn && !closed) expected[count++] = DisplayPageKind::Ogn;
+      expected[count++] = DisplayPageKind::ReceptionIntro;
+      expected[count++] = DisplayPageKind::Clock;
+      assert(displayPage(frame).pages == count);
+      DisplayPageKind forwards[4], backwards[4];
+      // Start both rounds from the clock, the last page.
+      while (displayPage(frame).kind != DisplayPageKind::Clock) {
+        navigation.apply(frame, PageButtonAction::Next);
+        navigation.presented(frame);
+      }
+      assert(round(frame, navigation, PageButtonAction::Next, forwards) == count);
+      for (int i = 0; i < count; ++i) assert(forwards[i] == expected[i]);
+      assert(round(frame, navigation, PageButtonAction::Previous, backwards) == count);
+      for (int i = 0; i < count; ++i) assert(backwards[i] == expected[(2*count-2-i)%count]);
+      assert(receptionImageActive(frame) == (radar || ogn));
+      assert(navigation.closedGroups() == (closed ? GROUP_RECEPTION : 0));
+    }
+  }
+
+  Snapshot frame;
+  frame.now = 1800000000;
+  configureOgn(frame);
+  frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages = HIDE_CLOUDS;
+  frame.config.widgets.clock = true;
+  PageNavigation navigation;
+  const auto show = [&](DisplayPageKind kind) {
+    for (int i = 0; i < 12 && displayPage(frame).kind != kind; ++i) {
+      navigation.apply(frame, PageButtonAction::Next);
+      navigation.presented(frame);
+    }
+    assert(displayPage(frame).kind == kind && frame.manualPage >= 0);
+  };
+  receive(frame, true, true);
+  navigation.apply(frame);
+  navigation.presented(frame);
+  // Fixed on a reception page: when its source ends, the other source's
+  // page takes over; the fixed page of a source that continues stays.
+  show(DisplayPageKind::Ogn);
+  receive(frame, false, true);  // radar ends
+  navigation.apply(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Ogn && frame.manualPage == 0);
+  receive(frame, true, true);  // and returns
+  navigation.apply(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Ogn && frame.manualPage == 1);
+  receive(frame, true, false);  // OGN ends
+  navigation.apply(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar && frame.manualPage == 0);
+  navigation.presented(frame);
+  // All reception ends: the reception-only selection returns to the
+  // automatic rotation, as before.
+  receive(frame, false, false);
+  navigation.apply(frame);
+  assert(frame.manualPage < 0 && displayPage(frame).kind != DisplayPageKind::Radar);
+  navigation.presented(frame);
+  // With all pages released the group image takes the vanished page's place.
+  receive(frame, true, false);
+  navigation.apply(frame);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::AllPages);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar && frame.manualPage == 0);
+  navigation.presented(frame);
+  receive(frame, false, false);
+  navigation.apply(frame);
+  assert(frame.manualPage == 0 && displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+  assert(!receptionImageActive(frame) && !navigation.closedGroups());
+  navigation.presented(frame);
+  // A fixed page outside the group, and the fixed image, never move when
+  // reception pages appear or disappear.
+  for (const auto fixed : {DisplayPageKind::Clock, DisplayPageKind::ReceptionIntro}) {
+    receive(frame, false, false);
+    navigation.apply(frame);
+    show(fixed);
+    const bool steps[][2] = {{true, false}, {true, true}, {false, true}, {false, false},
+                             {false, true}, {true, true}, {true, false}, {false, false}};
+    for (const auto& step : steps) {
+      receive(frame, step[0], step[1]);
+      navigation.apply(frame);
+      assert(displayPage(frame).kind == fixed && frame.manualPage >= 0);
+      assert(displayPage(frame).pages == 2+int(step[0])+int(step[1]));
+      navigation.presented(frame);
+    }
+  }
+  // ntfy keeps priority while paging: clicks are swallowed, the long press
+  // confirms, and paging then continues without empty pages.
+  receive(frame, false, false);
+  navigation.apply(frame);
+  show(DisplayPageKind::Clock);
+  frame.notice.visible = true;
+  frame.notice.revision = 5;
+  assert(navigation.apply(frame, PageButtonAction::Next));
+  assert(frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Clock);
+  assert(navigation.apply(frame, PageButtonAction::AllPages));
+  assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Clock);
+  frame.notice.visible = false;
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(displayPage(frame).kind == DisplayPageKind::Clock);
+
+  // Nothing configured at all: the reception group is the only page.
+  Snapshot bare;
+  bare.config.widgets.forecast = false;
+  bare.config.widgets.hiddenPages = HIDE_CLOUDS;
+  PageNavigation alone;
+  alone.apply(bare);
+  alone.presented(bare);
+  for (const auto action : {PageButtonAction::Next, PageButtonAction::Previous,
+                            PageButtonAction::Next}) {
+    alone.apply(bare, action);
+    assert(displayPage(bare).kind == DisplayPageKind::ReceptionIntro && displayPage(bare).pages == 1);
+    alone.presented(bare);
+  }
+  // Closing and opening that lone group works, and reception then adds radar.
+  assert(alone.apply(bare, PageButtonAction::AllPages) && alone.closedGroups() == GROUP_RECEPTION);
+  alone.presented(bare);
+  bare.targetCount = 1;
+  strcpy(bare.targets[0].id, "ABCDEF");
+  alone.apply(bare);
+  assert(displayPage(bare).kind == DisplayPageKind::ReceptionIntro && displayPage(bare).pages == 1);
+  assert(alone.apply(bare, PageButtonAction::AllPages) && !alone.closedGroups());
+  assert(displayPage(bare).kind == DisplayPageKind::ReceptionIntro && displayPage(bare).pages == 2);
+  alone.presented(bare);
+  alone.apply(bare, PageButtonAction::Previous);
+  assert(displayPage(bare).kind == DisplayPageKind::Radar);
 }
 
 static void checkSitesPages() {
@@ -1221,9 +1444,11 @@ static void checkSitesPageTimer() {
   timer.update(frame, 75000);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
   frame.targetCount = 0;
-  frame.manualPage = 0;
+  frame.manualPage = 2;
   timer.update(frame, 76000);
-  assert(displayPage(frame).kind == DisplayPageKind::Radar);
+  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  timer.update(frame, 176000);
+  assert(displayPage(frame).kind == DisplayPageKind::Sites);
   // The station overview is no part of the rotation and stops the hold too.
   frame.manualPage = -1;
   frame.statusPage = true;
@@ -1345,6 +1570,7 @@ int main() {
   checkStatusPage();
   checkReceptionImage();
   checkReceptionRotation();
+  checkManualReceptionPages();
   checkSitesPages();
   checkIndependentPages();
   checkPicturePageSwitches();
@@ -1356,8 +1582,9 @@ int main() {
     frame.config.widgets.hiddenPages |= HIDE_CLOUDS;
     PageNavigation navigation;
     navigation.presented(frame);
-    // Once round (radar, OGN) fixes the reception image.
+    // Without reception the image is the only page; paging fixes it.
     for (int i = 0; i < 3; ++i) navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).pages == 1);
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && frame.manualPage >= 0);
     assert(!receptionImageActive(frame));
     frame.targetCount = 1;
@@ -1386,12 +1613,16 @@ int main() {
     frame.elapsedMs = 30000;
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
     frame.elapsedMs = 0;
-    frame.manualPage = 1;
+    frame.manualPage = 0;  // no reception: no empty radar page
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
-    frame.manualPage = 2;
+    frame.manualPage = 1;
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
-    frame.manualPage = 3;  // wraps: the station overview is no manual page
+    frame.manualPage = 2;  // wraps: the station overview is no manual page
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && displayPage(frame).pages == 2);
+    frame.targetCount = 1;  // with radar reception its page leads
+    frame.manualPage = 0;
     assert(displayPage(frame).kind == DisplayPageKind::Radar && displayPage(frame).pages == 3);
+    frame.targetCount = 0;
     frame.manualPage = -1;
     frame.targetCount = 1;  // reception round: group image, then the radar
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && displayPage(frame).pages == 2);
@@ -1643,16 +1874,15 @@ int main() {
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::WeatherIntro);  // again after the last page
     navigation.presented(frame);
+    // No reception: the empty radar page is skipped, the image follows.
     navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::Radar && frame.targetCount == 0);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && frame.targetCount == 0);
     navigation.presented(frame);
-    navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::StationsIntro);
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Widgets);
-    assert(displayPage(frame).slots[0] == 0 && displayPage(frame).pages == 9);
+    assert(displayPage(frame).slots[0] == 0 && displayPage(frame).pages == 8);
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::StationsIntro);  // after the last widget
     navigation.apply(frame, PageButtonAction::Next);
@@ -1675,14 +1905,13 @@ int main() {
     frame.config.widgets.forecast = false;
     frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     frame.config.widgets.slots[0].station = 0;
-    // Only the reception group is left: radar and its image, manually.
-    navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::Radar);
-    navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
-    assert(displayPage(frame).pages == 2);
-    navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    // Only the reception group is left, without reception: its image alone.
+    for (const auto action : {PageButtonAction::Next, PageButtonAction::Next,
+                              PageButtonAction::Previous}) {
+      navigation.apply(frame, action);
+      assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+      assert(displayPage(frame).pages == 1 && frame.manualPage >= 0);
+    }
     // The automatic rotation then shows the reception image alone.
     navigation.apply(frame, PageButtonAction::Automatic);
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && displayPage(frame).pages == 1);
@@ -1761,8 +1990,8 @@ int main() {
     assert(!frame.notice.visible);
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && frame.manualPage >= 0);
-    navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    navigation.apply(frame, PageButtonAction::Next);  // no empty radar page to go to
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && displayPage(frame).pages == 1);
   }
   {
     for (bool forecast : {false, true}) {
@@ -1788,7 +2017,8 @@ int main() {
         const uint64_t key = displayPageKey(frame, Layout());
         frame.statusPage = false;
         frame.manualPage = 0;
-        assert(displayPage(frame).kind == DisplayPageKind::Radar);
+        const auto firstPage = targets ? DisplayPageKind::Radar : DisplayPageKind::Ogn;
+        assert(displayPage(frame).kind == firstPage);
         assert(key != displayPageKey(frame, Layout()));
         PageNavigation navigation;
         navigation.apply(frame, PageButtonAction::AllPages);
@@ -1796,7 +2026,7 @@ int main() {
         assert(frame.manualPage == manualPages-1 && displayPage(frame).kind != DisplayPageKind::Status);
         navigation.presented(frame);
         navigation.apply(frame, PageButtonAction::Next);
-        assert(displayPage(frame).kind == DisplayPageKind::Radar);
+        assert(displayPage(frame).kind == firstPage);
         navigation.apply(frame, PageButtonAction::Status);
         assert(displayPage(frame).kind == DisplayPageKind::Status);
         navigation.apply(frame, PageButtonAction::Automatic);
@@ -1903,8 +2133,9 @@ int main() {
     navigation.presented(frame);
     navigation.apply(frame, PageButtonAction::Previous);
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    // Backwards as well: no empty OGN or radar page before the image.
     navigation.apply(frame, PageButtonAction::Previous);
-    assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock && displayPage(frame).pages == 2);
     navigation.presented(frame);
     receiveOgn(frame);
     navigation.apply(frame);

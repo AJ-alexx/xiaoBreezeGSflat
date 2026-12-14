@@ -98,11 +98,24 @@ static void checkReceptionHeaders() {
   frame.now = 1800000000;
   frame.ogn[0].available = true;
   frame.ogn[0].timestamp = frame.now;
-  for (int page : {2, 3, 4, 5, 6}) {
-    frame.manualPage = page;
+  // The radar and OGN pages lead the manual order only while their source
+  // receives, so the same page is looked up again after each change.
+  const auto select = [&frame](flat::DisplayPageKind kind) {
+    frame.manualPage = 0;
+    const int pages = flat::displayPage(frame).pages;
+    for (int i = 0; i < pages; ++i) {
+      frame.manualPage = i;
+      if (flat::displayPage(frame).kind == kind) return;
+    }
+    assert(false);
+  };
+  for (const auto kind : {flat::DisplayPageKind::Widgets, flat::DisplayPageKind::Forecast,
+                          flat::DisplayPageKind::Clouds, flat::DisplayPageKind::Clock}) {
     frame.ognCount = frame.targetCount = 0;
+    select(kind);
     const Pixels empty = image(frame);
     frame.ognCount = 1;
+    select(kind);
     const Pixels ogn = image(frame);
     assert(!sameArea(empty, ogn, 0, 0, 800, 54));
     strcpy(frame.config.favorites[0].label, "Ben");
@@ -110,6 +123,7 @@ static void checkReceptionHeaders() {
     assert(!sameArea(ogn, renamed, 0, 0, 800, 54));
     strcpy(frame.config.favorites[0].label, "Alex");
     frame.targetCount = 2;
+    select(kind);
     const Pixels both = image(frame);
     assert(!sameArea(ogn, both, 0, 0, 800, 54));
     frame.targetCount = 3;
@@ -1512,12 +1526,15 @@ int main(int argc, char** argv) {
   {
     flat::Snapshot manual = snapshot;
     manual.manualPage = 0;
+    // Without reception there is no radar page; the first page is the group image.
+    assert(flat::displayPage(manual).kind == flat::DisplayPageKind::ReceptionIntro);
     const Pixels emptyRadar = image(manual);
     assert(emptyRadar != image(snapshot));
     manual.targetCount = 1;
     strcpy(manual.targets[0].id, "ABC123");
     manual.targets[0].lat = manual.lat;
     manual.targets[0].lon = manual.lon;
+    assert(flat::displayPage(manual).kind == flat::DisplayPageKind::Radar);
     const Pixels occupiedRadar = image(manual);
     assert(occupiedRadar != emptyRadar);
     flat::Snapshot automatic = manual;
@@ -1529,6 +1546,8 @@ int main(int argc, char** argv) {
     const Pixels forecastWithReception = image(manual);
     assert(forecastWithReception != occupiedRadar);
     manual.targetCount = 0;
+    manual.manualPage = 2;  // the radar page has gone: reception image, weather image, forecast
+    assert(flat::displayPage(manual).kind == flat::DisplayPageKind::Forecast);
     assert(sameArea(image(manual), forecastWithReception, 0, 54, 800, 410));
     manual.elapsedMs = 120000;
     assert(sameArea(image(manual), forecastWithReception, 0, 54, 800, 410));

@@ -194,7 +194,9 @@ class PageNavigation {
   uint8_t closed_ = 0;
   bool status_ = false;  // station overview shown until the next paging
   DisplayPageKind shownKind_ = DisplayPageKind::Empty;
-  int page_ = -1, shownPage_ = 0;
+  int page_ = -1;
+  WidgetPage shown_;  // last page on the panel; paging on continues from it
+  bool manualRadar_ = false, manualOgn_ = false;  // reception pages at the last apply
   int8_t ognFavorite_ = -1, shownOgn_ = -1;
   uint32_t sequence_ = 0, elapsedMs_ = 0;
   uint32_t dismissedNoticeRevision_ = 0;
