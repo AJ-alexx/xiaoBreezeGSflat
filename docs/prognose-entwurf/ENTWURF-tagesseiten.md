@@ -198,6 +198,9 @@ So verstanden:
   ihre Inhaltsseiten, weder in der Automatik noch beim manuellen Blättern.
 - Im selben Abschnitt stehen einzelne Schalter für die Werbeseite
   (Breezedude / AJ976), die Uhr und das Wetter der Bodenstation.
+- **Werbeseite (vom Nutzer entschieden):** Ist Werbung eingeschaltet,
+  erscheint die Werbeseite (Breezedude / AJ976) als eigene Seite
+  regelmäßig im Seitenumlauf.
 - Ist alles ausgeschaltet, zeigt das Display trotzdem die Werbeseite, auch
   wenn Werbung ausgeschaltet ist.
 - Davon getrennt bleibt das Öffnen und Schließen am Taster: Eine
@@ -247,7 +250,8 @@ oder ausschaltet, liegt an verschiedenen Stellen:
   Zusammenführen der verstreuten Schalter.
 - Seitenlogik: ausgeschaltete Gruppe ohne Bild und ohne Seiten; Rückfall
   auf die Werbeseite, wenn nichts mehr übrig ist.
-- Die Werbeseite als eigene Seite, falls sie im Umlauf erscheinen soll.
+- Die Werbeseite als eigene Seite des Umlaufs. Bisher ist sie nur ein
+  kurzes Zwischenbild nach Seitenfreigabe und Dreifachklick.
 
 ## Bodenstations-Wetterbericht
 
@@ -342,10 +346,12 @@ Umbenennung der Beschriftungen in „Bodenstations-Wetterbericht“.
     Wetterbericht (mit Gruppenbild), oder ein eigener Schalter daneben? Und
     stehen die Auswahl der Ausführung und der Wolken-Haken künftig dort
     oder bleiben sie an ihrer heutigen Stelle?
-11. **Werbeseite:** Soll sie als eigene Seite im Umlauf laufen, wenn sie
-    eingeschaltet ist? Oder bleibt sie wie bisher nur kurz nach
-    Seitenfreigabe und Dreifachklick sichtbar und zusätzlich der Rückfall,
-    wenn alles aus ist?
+11. **Werbeseite im Umlauf, Einzelheiten:** Entschieden ist, dass sie bei
+    eingeschalteter Werbung regelmäßig im Umlauf erscheint. Nicht
+    festgelegt sind: ihre Stelle im Umlauf, ob sie auch beim manuellen
+    Blättern erreichbar ist, ob sie auch während des Empfangsumlaufs
+    erscheint, und ob das bisherige kurze Einblenden nach Seitenfreigabe
+    und Dreifachklick zusätzlich bleibt oder entfällt.
 12. **Gruppe Empfang ausgeschaltet:** Erscheinen Radar und OGN dann auch
     bei Empfang nicht mehr, und bleiben nur die Empfangshinweise in der
     Kopfzeile der anderen Seiten?
