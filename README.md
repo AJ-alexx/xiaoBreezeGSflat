@@ -12,7 +12,8 @@ FANET-/FLARM-/ADS-L-Bodenstation fuer **Seeed XIAO ESP32S3 mit Wio-SX1262-Kit**
 und **Waveshare 7.5inch e-Paper HAT V2**, schwarz/weiss, 800 x 480 Pixel
 (RPI-EINK75, EAN 5904422338558).
 
-Die native ESP-IDF-Firmware **0.7.5-flat.41-testneobeta2** setzt auf
+Die native ESP-IDF-Firmware **0.7.5-flat.42-testneobeta2** (Arbeitszweig
+`copilot/hourly-weather-icons`) setzt auf
 **testneobeta** `1b60387` (flat.19-testneobeta) auf, zuvor
 **neobeta** `ef0e7af` (flat.18-neobeta).
 Diese basiert direkt auf dem
@@ -175,8 +176,8 @@ stabilen IDs. Lange unveraenderte Basisnamen werden beim Import akzeptiert;
 eine veraenderte Datenbank waehrend des Exports bricht die Sicherung ab.
 Nach dem Import werden alle Gelaende einschliesslich Loeschmarken zurueckgelesen.
 Die neue Seite und die Speicherreserven sind noch nicht am Board bestaetigt.
-Das USB-Image enthaelt flat.41 einschliesslich aller bisherigen Aenderungen
-auf testneobeta2.
+Das aktuell eingecheckte USB-Image ist unter [USB flashen](#usb-flashen)
+beschrieben.
 
 ## flat.35: DHV-XC allgemein
 
@@ -222,7 +223,8 @@ mit **Fluggelände speichern**. Bei Ladefehlern kann erneut geladen werden.
 Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
-Das eingecheckte USB-Image unter `firmware/usb/` enthält flat.41. Der
+Das eingecheckte USB-Image unter `firmware/usb/` meldet sich als
+`0.7.5-flat.42-testneobeta2` (Quellstand `56e7864`). Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 
@@ -961,9 +963,17 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 ## USB flashen
 
-Das fertig gebaute [USB-Testimage flat.41-testneobeta2](firmware/usb/xiao-flat-all-in-one.bin)
-liegt direkt im Repository unter `firmware/usb/` (Quellstand `3ad3240`).
-Es enthaelt die Hoehenwind-Naeherung mit Bodenboeen und die Kennzeichnung
+Das fertig gebaute [USB-Testimage](firmware/usb/xiao-flat-all-in-one.bin)
+liegt direkt im Repository unter `firmware/usb/`. Es wurde aus dem
+Arbeitszweig `copilot/hourly-weather-icons` gebaut (Quellstand `56e7864`) und
+meldet sich mit der Versionskennung `0.7.5-flat.42-testneobeta2`.
+Gegenueber flat.41 kommen hinzu: Wettersymbole je Stunde auf den
+Stundenseiten der Fluggelaende, die fuenf Seitengruppen (Empfang,
+Wetterstationen, Wetterbericht, Fluggelaende, DHV-XC) mit beschrifteten
+Gruppenbildern, das Oeffnen und Schliessen einer Gruppe per Tastendruck von
+drei bis unter zehn Sekunden, die Gruppenbilder im automatischen Umlauf und
+die Stationsuebersicht nur noch per Zehn-Sekunden-Druck.
+Es enthaelt weiterhin die Hoehenwind-Naeherung mit Bodenboeen und die Kennzeichnung
 `**` fuer den Stationsersatz. Es enthaelt auch die
 **einseitige Hangstart-Windrose** mit Startbereichen an den Gelaendenamen,
 zusaetzlichen Favoriten ausserhalb des Umkreises am aeussersten Ring und
@@ -1007,19 +1017,21 @@ Die Wolkenschichtenseite zeigt nur tief/mittel/hoch ohne Hoehenangaben.
 Schriftgroessen, Ringkapazitaeten, Modemparameter und Empfangszeitfenster
 bleiben unveraendert. Kartenabrufe benutzen bestehende Tasks; es gibt keine neue
 Task und keinen zusaetzlichen Task-Stack. `main`, `neobeta`, `newbeta` und
-`testneobeta` bleiben unveraendert; dieses Image und der neue Code liegen nur auf `testneobeta2`.
+`testneobeta` und `testneobeta2` bleiben unveraendert; dieses Image und der
+neue Code liegen nur auf dem Arbeitszweig `copilot/hourly-weather-icons` und
+sind nicht nach `testneobeta2` uebernommen.
 `backup/ausgangsversion-2026-12-08` behaelt die Ausgangsversion flat.12.
 Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Das Image wurde
-mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Quellstand
-`3ad3240`); es ist 8.388.608 Bytes gross und hat SHA256
-`d103d6c3872603b1cbfe06bb3dee4132d467a893fff9b2240bb37b90f8e839d2`.
-Der Firmware-Build war erfolgreich, die gezielten Display- und Gelaendetests
-bestanden. Der separate CI-Testlauf schlug bei zwei C++11-Hosttests fehl.
-Live-Wetterabruf, Hardware, Heap-Sicherheit und Dauerbetrieb sind fuer diesen
-Stand nicht verifiziert.
+mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Lauf 49350148546,
+Quellstand `56e7864`); es ist 8.388.608 Bytes gross und hat SHA256
+`ae29a33e57d1010da6f788a0d1babde29a2e3e63e347a50b936cae626a413405`.
+Firmware-Build und Host-Testlauf (Job `logic`) dieses Laufs waren
+erfolgreich. **Auf echter Hardware ist dieser Stand nicht geprueft:**
+Tasterzeiten, Gruppenbilder und Bildwechsel auf dem E-Paper,
+Live-Wetterabruf, Heap-Sicherheit und Dauerbetrieb sind nicht verifiziert.
 
 Beim vorherigen Image flat.29 wurden **65 Host-Tests** einschliesslich der erweiterten Fluggelaende-Tests
 (deterministische CSV-Konvertierung gegen die eingecheckte Datenbank samt
