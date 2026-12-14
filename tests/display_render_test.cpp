@@ -202,6 +202,8 @@ static void checkPageBackground() {
   assert(state.fullRefreshDue(178999));
   flat::Snapshot radar;
   radar.targetCount = 1;
+  radar.elapsedMs = 30000;  // the radar page follows the group image
+  assert(flat::displayPage(radar).kind == flat::DisplayPageKind::Radar);
   flat::Layout layout;
   const auto first = flat::displayPageKey(radar, layout);
   radar.sequence = 1;
@@ -1243,6 +1245,7 @@ int main(int argc, char** argv) {
     ogn.config.widgets.forecast = false;
     ogn.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     ogn.now = 1728043230;
+    ogn.elapsedMs = 30000;  // with reception: the OGN page after the group image
     const Pixels empty = image(ogn);
     ogn.config.ogn[0].enabled = true;
     strcpy(ogn.config.ogn[0].callsign, "FLRABC123");
@@ -1469,6 +1472,7 @@ int main(int argc, char** argv) {
     assert(occupiedRadar != emptyRadar);
     flat::Snapshot automatic = manual;
     automatic.manualPage = -1;
+    automatic.elapsedMs = 30000;  // reception round: group image, then the radar
     assert(image(automatic) == occupiedRadar);
     manual.manualPage = 3;  // radar, reception image, weather image, forecast
     assert(flat::displayPage(manual).kind == flat::DisplayPageKind::Forecast);

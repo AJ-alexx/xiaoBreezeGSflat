@@ -294,7 +294,7 @@ int main() {
   s.ogn[1].lon = 9;
   s.ognOrder[1] = 1;
   s.ognCount = 2;
-  s.elapsedMs = 30000;
+  s.elapsedMs = 60000;  // reception round: group image, first and second OGN pilot
   assert(flat::ognMapFavorite(s) == 1);
   s.ogn[1].available = false;
   assert(flat::ognMapFavorite(s) == -1);
@@ -351,7 +351,7 @@ int main() {
   // image and no further download.
   s = favorite();
   s.targetCount = 1;
-  s.elapsedMs = 0;
+  s.elapsedMs = 30000;  // the radar page follows the group image
   assert(flat::displayPage(s).kind == flat::DisplayPageKind::Radar);
   mapsRequest(s);
   assert(state->requested.valid);

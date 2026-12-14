@@ -128,17 +128,24 @@ static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
   return page;
 }
 
+// Position of the first radar or OGN page in the automatic reception round.
+constexpr int RECEPTION_FIRST = 1;
+
 static WidgetPage receptionDisplayPage(const Snapshot& snapshot, uint32_t elapsedMs) {
   const bool open = receptionOpen(snapshot);
   const int radar = open && snapshot.targetCount ? radarPageCount(snapshot) : 0;
   WidgetPage page;
-  page.pages = radar+(open ? snapshot.ognCount : 0);
+  const int pilots = radar+(open ? snapshot.ognCount : 0);
   // Club flights rotate only while nothing is received; reception stays radar + OGN.
-  if (!page.pages) return rotationPage(snapshot, snapshot.widgetClock ?
+  if (!pilots) return rotationPage(snapshot, snapshot.widgetClock ?
       snapshot.widgetElapsedMs : snapshot.elapsedMs, false);
+  // The group image opens each round, once, before radar and OGN; a starting
+  // reception enters the round behind it (RECEPTION_FIRST).
+  page.pages = RECEPTION_FIRST+pilots;
   const uint32_t interval = std::max(10u, unsigned(snapshot.config.widgets.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
-  page.kind = page.index < radar ? DisplayPageKind::Radar : DisplayPageKind::Ogn;
+  page.kind = page.index < RECEPTION_FIRST ? DisplayPageKind::ReceptionIntro :
+      page.index-RECEPTION_FIRST < radar ? DisplayPageKind::Radar : DisplayPageKind::Ogn;
   return page;
 }
 
@@ -213,7 +220,8 @@ int ognMapFavorite(const Snapshot& snapshot) {
   const auto page = receptionDisplayPage(snapshot, snapshot.receptionClock ?
       snapshot.receptionElapsedMs : snapshot.elapsedMs);
   const int radar = snapshot.targetCount ? radarPageCount(snapshot) : 0;
-  const int row = snapshot.manualPage >= 0 ? 0 : std::max(0, page.index-radar);
+  const int row = snapshot.manualPage >= 0 ? 0 :
+      std::max(0, page.index-RECEPTION_FIRST-radar);
   const int index = snapshot.ognOrder[row];
   return index >= 0 && index < FAVORITES && snapshot.config.ogn[index].enabled &&
       ognFresh(snapshot.ogn[index], snapshot.now) ? index : -1;
@@ -290,8 +298,9 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action, bool ima
     page_ = -1;
     allPages_ = false;
     receptionStartedMs_ = snapshot.elapsedMs;
-    receptionFirst_ = !automatic && newOgn && !newRadar && targetCount ?
-        radarPageCount(snapshot) : 0;
+    // Show the pilots at once; the group image follows with the next round.
+    receptionFirst_ = RECEPTION_FIRST + (!automatic && newOgn && !newRadar && targetCount ?
+        radarPageCount(snapshot) : 0);
     ognFavorite_ = -1;
   }
   radarReceived_ = targetCount != 0;
@@ -304,7 +313,7 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action, bool ima
     manualReception_ = false;
     const auto page = receptionDisplayPage(snapshot, snapshot.receptionElapsedMs);
     shownPage_ = manualPageIndex(snapshot, page);
-    if (page.kind == DisplayPageKind::Radar) sequence_ = page.index;
+    if (page.kind == DisplayPageKind::Radar) sequence_ = page.index-RECEPTION_FIRST;
     shownOgn_ = page.kind == DisplayPageKind::Ogn ? snapshot.ognOrder[0] : -1;
   }
   const bool next = action == PageButtonAction::Next;
@@ -358,7 +367,7 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action, bool ima
     if ((page.kind == DisplayPageKind::Ogn && !ognCount) ||
         (page.kind == DisplayPageKind::Radar && !targetCount)) {
       if (active) {
-        const auto available = receptionDisplayPage(snapshot, 0);
+        const auto available = receptionDisplayPage(snapshot, RECEPTION_FIRST*interval);
         page_ = manualPageIndex(snapshot, available);
         ognFavorite_ = ognCount ? snapshot.ognOrder[0] : -1;
         sequence_ = 0;
@@ -381,7 +390,7 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action, bool ima
     snapshot.ognFavorite = ognFavorite_;
   } else if (active) {
     const auto page = receptionDisplayPage(snapshot, snapshot.receptionElapsedMs);
-    if (page.kind == DisplayPageKind::Radar) snapshot.sequence = page.index;
+    if (page.kind == DisplayPageKind::Radar) snapshot.sequence = page.index-RECEPTION_FIRST;
   }
   return consumed;
 }

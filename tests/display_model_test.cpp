@@ -49,23 +49,31 @@ static void checkReceptionNavigation() {
   collectOgnFavorites(frame);
   PageNavigation navigation;
   std::set<int> visited;
-  for (int step = 0; step < 12; ++step) {
+  // Starting reception shows the pilots at once: three radar pages, three
+  // OGN pilots. Each further round opens with the group image, once.
+  int images = 0;
+  for (int step = 0; step < 21; ++step) {
     frame.elapsedMs = step*30000;
     frame.sequence = 999; // Fresh snapshots must not restart or skip reception subpages.
     navigation.apply(frame);
     const auto page = displayPage(frame);
-    if (step%6 < 3) {
+    const int position = step%7;
+    if (position < 3) {
       assert(page.kind == DisplayPageKind::Radar);
       const auto layout = makeLayout(frame, frame.sequence);
-      assert(layout.pages == radarPageCount(frame) && layout.page == step%6);
+      assert(layout.pages == radarPageCount(frame) && layout.page == position);
       visited.insert(layout.page);
-    } else {
-      assert(page.kind == DisplayPageKind::Ogn && ognMapFavorite(frame) == step%6-3);
+    } else if (position < 6) {
+      assert(page.kind == DisplayPageKind::Ogn && ognMapFavorite(frame) == position-3);
       visited.insert(3+ognMapFavorite(frame));
+    } else {
+      assert(page.kind == DisplayPageKind::ReceptionIntro && receptionImageActive(frame));
+      assert(frame.manualPage < 0 && page.pages == 7);
+      ++images;
     }
     navigation.presented(frame);
   }
-  assert(visited.size() == 6);
+  assert(visited.size() == 6 && images == 3);
   frame.elapsedMs = 90000;
   navigation.apply(frame);
   navigation.presented(frame);
@@ -131,7 +139,7 @@ static void checkReceptionNavigation() {
     PageNavigation insetNavigation;
     std::set<unsigned> auxiliary;
     for (int cycle = 0; cycle < 4; ++cycle) {
-      inset.elapsedMs = cycle*120000;
+      inset.elapsedMs = cycle*150000;  // a full round: image, radar, three OGN pilots
       insetNavigation.apply(inset);
       assert(displayPage(inset).kind == DisplayPageKind::Radar);
       auxiliary.insert(radarAuxPage(inset));
@@ -194,7 +202,7 @@ static void checkDhvPages() {
   frame.elapsedMs = 30000;
   assert(displayPage(frame).kind == DisplayPageKind::DhvIntro && displayPage(frame).pages == 5);
 
-  // Reception keeps its own rotation: radar and OGN only, never club flights.
+  // Reception keeps its own rotation: its image, radar and OGN, never club flights.
   frame.config.widgets.slots[0].station = 47800;
   configureOgn(frame);
   receiveOgn(frame);
@@ -205,7 +213,9 @@ static void checkDhvPages() {
     frame.elapsedMs = step*30000;
     navigation.apply(frame);
     const auto kind = displayPage(frame).kind;
-    assert(kind == DisplayPageKind::Radar || kind == DisplayPageKind::Ogn);
+    assert(kind == DisplayPageKind::Radar || kind == DisplayPageKind::Ogn ||
+           kind == DisplayPageKind::ReceptionIntro);
+    assert((kind == DisplayPageKind::ReceptionIntro) == (step%3 == 2));
     navigation.presented(frame);
   }
   for (int step = 0; step < 8; ++step) {
@@ -841,6 +851,165 @@ static void checkReceptionImage() {
   }
 }
 
+// Automatic rotation during reception with an open reception group: the
+// group image appears once per round, at the start of the group, never at
+// its end as well. Manual paging keeps the image after radar and OGN.
+static void checkReceptionRotation() {
+  struct Source { bool radar, ogn; };
+  const Source sources[] = {{true, false}, {false, true}, {true, true}};
+  const auto receive = [](Snapshot& frame, const Source& source) {
+    frame.targetCount = source.radar ? 1 : 0;
+    strcpy(frame.targets[0].id, "ABCDEF");
+    if (source.ogn) receiveOgn(frame);
+    else {
+      frame.ogn[0].available = false;
+      collectOgnFavorites(frame);
+    }
+  };
+  const auto pilot = [](DisplayPageKind kind) {
+    return kind == DisplayPageKind::Radar || kind == DisplayPageKind::Ogn;
+  };
+  for (const Source& source : sources) {
+    const int pilots = int(source.radar)+int(source.ogn);
+    Snapshot frame;
+    frame.now = 1800000000;
+    configureOgn(frame);
+    frame.config.widgets.slots[0].station = 47800;
+    PageNavigation navigation;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && !receptionImageActive(frame));
+    navigation.presented(frame);
+    // Open group: the starting reception shows a pilot page at once.
+    receive(frame, source);
+    navigation.apply(frame);
+    assert(frame.manualPage < 0 && frame.receptionClock);
+    assert(displayPage(frame).kind == (source.radar ? DisplayPageKind::Radar : DisplayPageKind::Ogn));
+    assert(displayPage(frame).pages == 1+pilots);
+    navigation.presented(frame);
+    // Every round: all pilot pages, then the next round's image, once.
+    DisplayPageKind previous = displayPage(frame).kind;
+    int images = 0, radarPages = 0, ognPages = 0;
+    const int rounds = 4;
+    for (int step = 1; step < rounds*(1+pilots); ++step) {
+      frame.elapsedMs += 30000;
+      navigation.apply(frame);
+      const auto kind = displayPage(frame).kind;
+      assert(pilot(kind) || kind == DisplayPageKind::ReceptionIntro);
+      assert(frame.manualPage < 0 && !navigation.closedGroups());
+      if (kind == DisplayPageKind::ReceptionIntro) {
+        ++images;
+        assert(receptionImageActive(frame));  // antenna with pilot
+        assert(previous != DisplayPageKind::ReceptionIntro);  // never twice in a row
+        assert(step % (1+pilots) == pilots);  // only where a round begins
+      } else if (kind == DisplayPageKind::Radar) {
+        ++radarPages;
+      } else {
+        ++ognPages;
+      }
+      previous = kind;
+      navigation.presented(frame);
+    }
+    assert(images == rounds);
+    assert(radarPages+ognPages == rounds*pilots-1);  // the first page came before the loop
+    assert(source.radar || !radarPages);
+    assert(source.ogn || !ognPages);
+    // Manual paging: the image stands after radar and OGN, once.
+    {
+      Snapshot manual = frame;
+      manual.manualPage = 0;
+      const int pages = displayPage(manual).pages;
+      int at = -1, count = 0;
+      for (int i = 0; i < pages; ++i) {
+        manual.manualPage = i;
+        if (displayPage(manual).kind == DisplayPageKind::ReceptionIntro) { at = i; ++count; }
+      }
+      assert(count == 1 && at == 2);  // radar, OGN favourites, image
+      manual.manualPage = 0;
+      assert(displayPage(manual).kind == DisplayPageKind::Radar);
+      manual.manualPage = 1;
+      assert(displayPage(manual).kind == DisplayPageKind::Ogn);
+    }
+    // Paging from the reception rotation stays in the group: pilots, then
+    // the image at the end, then round again.
+    {
+      Snapshot paged = frame;
+      PageNavigation pager = navigation;
+      int pagedImages = 0;
+      DisplayPageKind last = DisplayPageKind::ReceptionIntro;
+      for (int i = 0; i < 2*(1+pilots); ++i) {
+        pager.apply(paged, PageButtonAction::Next);
+        const auto kind = displayPage(paged).kind;
+        assert(pilot(kind) || kind == DisplayPageKind::ReceptionIntro);
+        assert(paged.manualPage >= 0);
+        if (kind == DisplayPageKind::ReceptionIntro) {
+          ++pagedImages;
+          assert(pilot(last));
+        }
+        last = kind;
+        pager.presented(paged);
+      }
+      assert(pagedImages == 2);
+    }
+    // ntfy keeps priority on the image: the long press confirms it only.
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && frame.manualPage < 0);
+    frame.notice.visible = true;
+    frame.notice.revision = 3;
+    assert(navigation.apply(frame, PageButtonAction::AllPages));
+    assert(!frame.notice.visible && !navigation.closedGroups() && frame.manualPage < 0);
+    navigation.presented(frame);
+    frame.notice.visible = false;
+    // The long press on the image in the rotation closes the group; it then
+    // stays closed during this reception and shows only its image.
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    assert(navigation.apply(frame, PageButtonAction::AllPages));
+    assert(navigation.closedGroups() == GROUP_RECEPTION);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && receptionImageActive(frame));
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Automatic);
+    navigation.presented(frame);
+    int closedImages = 0;
+    for (int step = 0; step < 12; ++step) {  // image, station image, widget, weather image, 2 pages
+      frame.elapsedMs = step*30000;
+      frame.widgetElapsedMs = frame.elapsedMs;
+      frame.widgetClock = true;
+      navigation.apply(frame);
+      const auto kind = displayPage(frame).kind;
+      assert(!pilot(kind) && navigation.closedGroups() == GROUP_RECEPTION);
+      if (kind == DisplayPageKind::ReceptionIntro) {
+        ++closedImages;
+        assert(receptionImageActive(frame));
+      }
+      navigation.presented(frame);
+    }
+    assert(closedImages == 2);
+    // Reception over: the same image shows the antenna alone.
+    receive(frame, Source{false, false});
+    frame.elapsedMs = frame.widgetElapsedMs = 0;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && !receptionImageActive(frame));
+    assert(navigation.closedGroups() == GROUP_RECEPTION);
+  }
+  // OGN joining a running radar round is shown at once, behind the radar.
+  Snapshot frame;
+  frame.now = 1800000000;
+  configureOgn(frame);
+  PageNavigation navigation;
+  frame.targetCount = 1;
+  strcpy(frame.targets[0].id, "ABCDEF");
+  navigation.apply(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar);
+  navigation.presented(frame);
+  receiveOgn(frame);
+  navigation.apply(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Ogn && frame.manualPage < 0);
+  frame.elapsedMs += 30000;
+  navigation.apply(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+  frame.elapsedMs += 30000;
+  navigation.apply(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar);
+}
+
 static void checkSitesPages() {
   // The launch-sites page follows the weather pages (forecast, then clouds).
   Snapshot frame;
@@ -998,6 +1167,8 @@ static void checkSitesPageTimer() {
   timer.update(frame, 74000);
   assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
   frame.targetCount = 1;
+  frame.receptionClock = true;  // as PageNavigation sets it for a starting reception
+  frame.receptionElapsedMs = 10000;
   timer.update(frame, 75000);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
   frame.targetCount = 0;
@@ -1124,6 +1295,7 @@ int main() {
   checkGroups();
   checkStatusPage();
   checkReceptionImage();
+  checkReceptionRotation();
   checkSitesPages();
   checkIndependentPages();
   checkPicturePageSwitches();
@@ -1172,8 +1344,11 @@ int main() {
     frame.manualPage = 3;  // wraps: the station overview is no manual page
     assert(displayPage(frame).kind == DisplayPageKind::Radar && displayPage(frame).pages == 3);
     frame.manualPage = -1;
-    frame.targetCount = 1;
+    frame.targetCount = 1;  // reception round: group image, then the radar
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && displayPage(frame).pages == 2);
+    frame.elapsedMs = 30000;
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    frame.elapsedMs = 0;
     frame.targetCount = 0;
     frame.config.widgets.slots[0].station = 47800;
     frame.config.widgets.forecast = true;
@@ -1648,6 +1823,10 @@ int main() {
     frame.elapsedMs += 30000;
     navigation.apply(frame);
     assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    frame.elapsedMs += 30000;  // the next round opens with the group image
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && frame.manualPage < 0);
+    assert(receptionImageActive(frame));
     frame.elapsedMs += 30000;
     navigation.apply(frame);
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
@@ -1703,10 +1882,16 @@ int main() {
     frame.now += OGN_TTL_SECONDS;
     collectOgnFavorites(frame);
     navigation.apply(frame);
+    // The shorter round continues with its image, then the remaining radar.
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && receptionImageActive(frame));
+    frame.elapsedMs += 30000;
+    navigation.apply(frame);
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    frame.elapsedMs -= 30000;
     frame.targetCount = 0;
     navigation.apply(frame);
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    assert(!receptionImageActive(frame));
     frame.elapsedMs += 30000;
     navigation.apply(frame);
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
