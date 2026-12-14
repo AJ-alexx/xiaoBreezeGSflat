@@ -8,9 +8,9 @@ abgerufen.
 | Bild | Inhalt |
 |---|---|
 | `fluggelaende-heute-entwurf.png` | Heute 09–19 Uhr, 5 Gelände, große Darstellung |
-| `fluggelaende-heute-entwurf-viele.png` | Heute, 10 von 17 Geländen, kleinste Darstellung mit Folgeseite |
+| `fluggelaende-heute-entwurf-viele.png` | Heute, 6 von 17 Geländen mit Folgeseiten |
 | `fluggelaende-2tage-entwurf.png` | Morgen/übermorgen 09/12/15/18 Uhr, 5 Gelände |
-| `fluggelaende-2tage-entwurf-viele.png` | 2 Tage, 10 von 17 Geländen mit Folgeseite |
+| `fluggelaende-2tage-entwurf-viele.png` | 2 Tage, 6 von 17 Geländen mit Folgeseiten |
 | `fluggelaende-symbole-entwurf.png` | Erläuterung des Startrichtungs-Symbols, kein Displayinhalt |
 
 Jedes Bild gibt es zusätzlich doppelt vergrößert als `…@2x.png`.
@@ -52,32 +52,37 @@ Das Symbol ist das der bestehenden Geländeübersicht (`siteCompass` in
 In der Geländedatenbank haben von 982 Geländen 436 genau eine Richtung, 228
 zwei getrennte Einzelrichtungen und 21 sind Rundumstarter.
 
-## Wettersymbole: woher sie kommen
+## Wettersymbole: nur vom jeweiligen Gelände
 
-Eine gemeinsame Symbolzeile kann nicht für jedes Gelände stimmen. Der
-Entwurf löst das so und beschriftet es auf der Seite:
+**Vom Nutzer entschieden:** „nur icons von sonne woken, regen usw. von dem
+jeweiligen Fluggelände.“
 
-- Die Symbolzeile oben ist das **Wetter am Stationsstandort**, ausdrücklich
-  „nicht je Gelände“.
-- Meldet die **eigene Ortsprognose eines Geländes** für eine fliegbare
-  Stunde Regen oder Gewitter, steht im Feld dieses Geländes ein kleines
-  Regen- bzw. Blitzzeichen.
+- Jedes Feld zeigt das Wettersymbol aus der eigenen Ortsprognose dieses
+  Geländes für diese Stunde. Es gibt keine gemeinsame Symbolzeile und kein
+  Stationswetter auf diesen Seiten.
+- Das Symbol steht in jedem Feld, auch wenn die Stunde außerhalb der
+  Grenzwerte liegt (darunter dann `-`).
+- Fehlt der Wettercode, steht `?` an der Stelle des Symbols. Fehlt der
+  Wind, steht `?` an der Stelle des Werts. Es wird nichts geschätzt.
+- Die Symbole sind die des 3-Tage-Wetterberichts in der Größe der
+  bestehenden Höhenwind-Diagrammseite.
 
-## Anpassung an die Geländezahl und Überlauf
+Die Ortsprognose jedes Geländes liefert den stündlichen Wettercode bereits;
+dafür ist kein neuer Abruf nötig.
 
-- Die Zeilenhöhe ergibt sich aus der Zahl der Gelände. Bis etwa 6 Gelände
-  steht das Symbol über dem Wert, mit zweiter Zeile unter dem Namen
-  (Startrichtungen, Dauer, Entfernung). Darüber stehen Symbol und Wert
-  nebeneinander und das Symbol wird kleiner.
-- Höchstens 10 Gelände je Seite. Weitere kommen auf Folgeseiten; die
-  Kopfzeile nennt „10 von 17 fliegbar | 7 auf Folgeseite“. Es wird nichts
+## Aufbau der Felder und Überlauf
+
+- Jedes Feld: links das Wettersymbol, rechts der Startrichtungs-Kreis mit
+  Windpfeil, darunter Wind/Böe. Das braucht 54 px Zeilenhöhe.
+- Dadurch passen **höchstens 6 Gelände auf eine Seite** (im ersten Entwurf
+  ohne Symbol je Feld waren es 10). Weitere kommen auf Folgeseiten; die
+  Kopfzeile nennt „6 von 17 fliegbar | 11 auf Folgeseite“. Es wird nichts
   stillschweigend weggelassen.
-- Zu lange Namen werden wie in der Firmware mit `..` gekürzt. In der
-  kleinsten Darstellung entfällt die Daueranzeige (`8h`) bei Namen, neben
-  denen sie keinen Platz hat.
-- Grenze der Lesbarkeit: In der kleinsten Darstellung ist der Kreis 16 px
-  breit; ein einzelner Sektor ist dann etwa 3 px breit. S, SSW und SW sind
-  noch unterscheidbar, aber knapp.
+- Die Namensspalte ist schmaler geworden (150 px auf der Heute-Seite),
+  damit elf Stundenspalten mit Symbol Platz haben. Längere Namen werden wie
+  in der Firmware mit `..` gekürzt.
+- Unter dem Namen stehen die Startrichtungen und die Zahl passender
+  Stunden; die Entfernung nur, wenn sie noch in die Zeile passt.
 
 ## Festgehaltene Anforderungen für die spätere Umsetzung
 
@@ -87,24 +92,29 @@ Vom Nutzer genannt, noch nicht umgesetzt:
    keinen Eintrag, wird sie weder in der Automatik noch beim manuellen
    Blättern aufgerufen. Das gilt auch für Folgeseiten: es gibt sie nur,
    wenn sie mindestens ein Gelände enthalten.
-2. **Fehlende Daten sind etwas anderes als „passt nicht“.** „Kein Eintrag“
-   darf nur heißen, dass geprüft wurde und nichts passt. Fehlen
+2. **Fehlende Daten sind etwas anderes als „passt nicht“.** Fehlen
    Prognosedaten, darf die Firmware nicht so tun, als sei geprüft worden.
-   Wie das angezeigt wird, wenn die Seite dann ganz entfällt, ist offen
-   (siehe Entscheidung 3).
-3. **Gruppenbild „Fluggelände & Prognose“.** Sitzender und startender
+   **Entschieden für das Gruppenbild:** Sind keine Prognosedaten verfügbar,
+   zeigt das Gruppenbild „Fluggelände & Prognose“ den sitzenden Piloten mit
+   dem Hinweis „Keine Prognosedaten“ und behält seinen tatsächlichen
+   Zustand offen/geschlossen. Fehlende Daten werden weder als nachgewiesene
+   Flugbedingungen noch als nachgewiesen fehlende Fliegbarkeit ausgegeben.
+3. **Sortierung bei Gleichstand (entschieden):** Bei gleicher Zahl
+   passender Stunden steht das nähere Gelände zuerst, auf der Heute-Seite
+   und bei den Diagrammseiten.
+4. **Gruppenbild „Fluggelände & Prognose“.** Sitzender und startender
    Pilot sind ausschließlich die zwei Bildvarianten dieser einen Gruppe:
    - startender Pilot, wenn heute mindestens ein Gelände anhand vorhandener
      gültiger Wetter- und Grenzwertdaten als passend ausgewertet ist;
    - sitzender Pilot, wenn kein Gelände passt.
    Fehlende Daten dürfen nie als Flugmöglichkeit erscheinen. Das Bild darf
    nicht wie eine Flugfreigabe wirken.
-4. **Offen/geschlossen auf jedem Gruppenbild.** Alle Gruppenbilder zeigen
+5. **Offen/geschlossen auf jedem Gruppenbild.** Alle Gruppenbilder zeigen
    ihren eigenen Zustand „Gruppe offen“ bzw. „Gruppe geschlossen“, auch
    beide Varianten von „Fluggelände & Prognose“. Offen: die nichtleeren
    Inhaltsseiten der Gruppe sind erreichbar. Geschlossen: sie bleiben
    verborgen.
-5. **Andere Gruppen behalten ihre Bildlogik.** Insbesondere das Empfangsbild
+6. **Andere Gruppen behalten ihre Bildlogik.** Insbesondere das Empfangsbild
    bleibt vom Empfang abhängig (Antenne allein bzw. Antenne mit
    Gleitschirmflieger). Kein anderes Gruppenbild wird durch die
    Pilotenbilder ersetzt.
@@ -129,9 +139,18 @@ Vom Nutzer festgelegt, noch nicht umgesetzt:
 1. Gruppenbild (startender bzw. sitzender Pilot, offen/geschlossen)
 2. Heute-Seite, bei Überlauf mit Folgeseiten
 3. Morgen-/Übermorgen-Seite, bei Überlauf mit Folgeseiten
-4. Höhenwind-Diagrammseiten einzelner Gelände, nur für Gelände, bei denen
-   das in den Einstellungen angehakt ist. Reihenfolge: zuerst das Gelände
-   mit der längsten heute als passend ausgewerteten Dauer (Stunden).
+4. Höhenwind-Diagrammseiten einzelner Gelände. **Entschieden:** Eine
+   Diagrammseite erscheint nur, wenn das Gelände in den Einstellungen dafür
+   angehakt ist **und** heute mindestens zwei Stunden nach gültigen Werten
+   und den Grenzwerten als passend bewertet sind. Eine einzelne passende
+   Stunde reicht nicht; fehlende Daten zählen nicht als passend.
+   Reihenfolge: absteigend nach der Zahl passender Stunden, bei Gleichstand
+   das nähere Gelände zuerst. **Migration (entschieden):** Auf bereits
+   eingerichteten Geräten ist der neue Haken nach dem Update zunächst aus;
+   das bisherige automatische Erscheinen wird nicht übernommen. Die
+   bestehenden Einstellungen der Wetterüberwachung bleiben unverändert. Der
+   Haken wird je Gelände dauerhaft gespeichert und in die
+   Einstellungssicherung aufgenommen.
 5. Windrose mit den Fluggeländen
 
 Die Regel „leere Seiten nie zeigen, auch manuell nicht“ gilt für alle diese
@@ -306,74 +325,59 @@ Weboberfläche: Haken „Wetterbericht anzeigen“ und Auswahlfeld
 „Wetterbericht-Ansicht“ samt der zugehörigen Stellen der Anleitung. Am
 Display ändert sich dafür nichts.
 
-## Was die Firmware für die Seiten noch nicht hat
+## Was die Firmware für die Seiten schon hat und was fehlt
 
-- Die Stationsprognose speichert je Tag nur drei Wettercodes (09/12/18 Uhr).
-  Stündliche Stationssymbole und der Zeitpunkt 15 Uhr brauchen eine
-  Erweiterung.
-- Die Geländeprüfung rechnet bisher mit drei Zeitpunkten je Tag (09/12/18).
-  Stündliche Prüfung für heute und 09/12/15/18 für die Folgetage sind neu.
-- Die Ortsprognose jedes Geländes liefert stündlichen Wind, Böe und
-  Wettercode bereits für 09–20 Uhr an allen drei Tagen.
+Vorhanden seit `f8ba70b`:
+
+- Jede Ortsprognose hält für jede Stunde 09–20 Uhr Wind in Startplatzhöhe,
+  Bodenböe und Wettercode, an allen drei Tagen.
+- `siteHourCheck()` prüft eine Stunde gegen die Windgrenzen und die 16
+  Startsektoren; fehlende Daten sind nie fliegbar.
+
+Fehlt noch:
+
+- Die Heute-Seite und die 2-Tage-Seite selbst (Zeichnen, Seitenzählung,
+  Folgeseiten, Unterdrücken leerer Seiten) und der Wegfall der bisherigen
+  3-Tage-Übersicht.
+- Die Auswertung für das Gruppenbild samt Hinweis „Keine Prognosedaten“.
 
 ## Offene Entscheidungen
 
-1. Wettersymbole wie gezeichnet (Station oben, Regen/Gewitter je Gelände im
-   Feld)?
-2. Symbolgröße: höchstens 10 Gelände je Seite wie gezeichnet, oder weniger
-   Gelände je Seite und dafür größere Symbole?
-3. **Fehlende Daten.** Festgelegt ist nur: Datenmangel ist keine
-   Flugmöglichkeit. Nicht festgelegt ist, was dann zu sehen ist. Zu
-   entscheiden:
-   - Gruppenbild: sitzender Pilot wie bei „passt nicht“, oder eine
-     erkennbare Kennzeichnung „keine Daten“ (Texthinweis im Balken oder
-     eigene Darstellung)?
-   - Seiten: Entfällt eine Seite, die nur wegen fehlender Daten leer ist,
-     ebenfalls, oder bleibt dafür ein Hinweis stehen?
-   Bis zur Entscheidung wird hierzu keine Regel eingebaut.
-4. Soll die Beschriftung des Gruppenbilds von „Fluggelände“ in „Fluggelände
+Entschieden und oben eingearbeitet sind: Wettersymbole nur je Gelände,
+Gruppenbild bei fehlenden Prognosedaten, Bedingung und Sortierung der
+Diagrammseiten samt Migration des Hakens, Gleichstand, Werbeseite im Umlauf, Name „Wetterbericht
+Zuhause“ nur in den Einstellungen.
+
+Noch offen:
+
+1. **Geländezahl je Seite:** höchstens 6 wie gezeichnet, oder eine dichtere
+   Darstellung mit kleineren Symbolen?
+2. **Seite ohne Daten:** Entfällt eine Heute- oder 2-Tage-Seite, die nur
+   wegen fehlender Prognosedaten leer ist, ebenfalls? Das Gruppenbild zeigt
+   dann „Keine Prognosedaten“.
+3. Soll die Beschriftung des Gruppenbilds von „Fluggelände“ in „Fluggelände
    & Prognose“ geändert werden? Der längere Name passt in der großen Schrift
    nur gekürzt oder kleiner in den Balken.
-5. **Diagrammseiten bei Gleichstand:** Welche Reihenfolge gilt bei gleicher
-   Fliegbarkeitsdauer? Im Entwurf der Heute-Seite steht dann das nähere
-   Gelände zuerst; für die Diagrammseiten ist das nicht festgelegt.
-6. **Angehaktes Gelände, das heute nicht passt:** Erscheint seine
-   Diagrammseite trotzdem (dann hinter den passenden), oder nur bei
-   mindestens einer passenden Stunde?
-7. **Angehaktes Gelände ohne eigene Ortsprognose:** Bisher gibt es dann
-   keine Diagrammseite. Soll das so bleiben, oder soll ein Hinweis
-   erscheinen? Fehlende Daten werden nicht als „passt“ oder „passt nicht“
-   gewertet.
-8. **Bestehende Geräte:** Bisher erscheinen Diagrammseiten ohne Haken. Soll
-   der Haken nach dem Update bei allen überwachten Geländen zunächst
-   gesetzt sein (Verhalten wie bisher) oder aus?
-9. **Windrose:** Bleibt der bestehende Schalter zum Abschalten erhalten?
-10. **Wetterbericht Zuhause und Gruppenschalter:** Geklärt ist, was
-    gemeint ist (siehe Abschnitt „Wetterbericht Zuhause“). Offen ist
-    die Zuordnung: Ist der Schalter „Wetter der Bodenstation“ im Abschnitt
-    „Gruppenbilder“ derselbe wie der Ein/Aus-Schalter der Gruppe
-    Wetterbericht (mit Gruppenbild), oder ein eigener Schalter daneben? Und
-    stehen die Auswahl der Ausführung und der Wolken-Haken künftig dort
-    oder bleiben sie an ihrer heutigen Stelle?
-11. **Werbeseite im Umlauf, Einzelheiten:** Entschieden ist, dass sie bei
-    eingeschalteter Werbung regelmäßig im Umlauf erscheint. Nicht
-    festgelegt sind: ihre Stelle im Umlauf, ob sie auch beim manuellen
-    Blättern erreichbar ist, ob sie auch während des Empfangsumlaufs
-    erscheint, und ob das bisherige kurze Einblenden nach Seitenfreigabe
-    und Dreifachklick zusätzlich bleibt oder entfällt.
-12. **Gruppe Empfang ausgeschaltet:** Erscheinen Radar und OGN dann auch
-    bei Empfang nicht mehr, und bleiben nur die Empfangshinweise in der
-    Kopfzeile der anderen Seiten?
-13. **Doppelte Schalter:** Ersetzen die neuen Gruppenschalter die
-    bestehenden („Fluggelände-Seite anzeigen“, „Wetterbericht anzeigen“,
-    „Wolkenschichten anzeigen“, „Uhrseite anzeigen“), oder bleiben diese
-    daneben bestehen? Bei Wetterstationen und DHV-XC käme der
-    Gruppenschalter zu den eingetragenen IDs hinzu.
-14. **Bildschalter vor Fluggelände und DHV-XC:** Entfallen sie, weil jede
+4. **Windrose:** Bleibt der bestehende Schalter zum Abschalten erhalten?
+5. **Wetterbericht Zuhause und Gruppenschalter:** Ist der Schalter im
+   Abschnitt „Gruppenbilder“ derselbe wie der Ein/Aus-Schalter der Gruppe
+   Wetterbericht (mit Gruppenbild), oder ein eigener Schalter daneben? Und
+   stehen die Auswahl der Ansicht und der Wolken-Haken künftig dort oder
+   bleiben sie an ihrer heutigen Stelle?
+6. **Werbeseite im Umlauf, Einzelheiten:** ihre Stelle im Umlauf, ob sie
+   auch beim manuellen Blättern erreichbar ist, ob sie auch während des
+   Empfangsumlaufs erscheint, und ob das bisherige kurze Einblenden nach
+   Seitenfreigabe und Dreifachklick zusätzlich bleibt oder entfällt.
+7. **Gruppe Empfang ausgeschaltet:** Erscheinen Radar und OGN dann auch
+   bei Empfang nicht mehr?
+8. **Doppelte Schalter:** Ersetzen die neuen Gruppenschalter die
+   bestehenden („Fluggelände-Seite anzeigen“, „Wetterbericht Zuhause
+   anzeigen“, „Wolkenschichten anzeigen“, „Uhrseite anzeigen“), oder
+   bleiben diese daneben bestehen?
+9. **Bildschalter vor Fluggelände und DHV-XC:** Entfallen sie, weil jede
     eingeschaltete Gruppe ihr Gruppenbild zeigt?
-15. **„Alle Seiten deaktiviert“:** Zählt dazu auch, wenn Gruppen zwar
+10. **„Alle Seiten deaktiviert“:** Zählt dazu auch, wenn Gruppen zwar
     eingeschaltet, aber leer sind (keine Station eingetragen, keine Daten)?
-    Und zählt die immer per Taster erreichbare Stationsübersicht nicht mit?
-16. **Bestehende Geräte:** Sollen nach dem Update alle Gruppen
+11. **Bestehende Geräte:** Sollen nach dem Update alle Gruppen
     eingeschaltet sein, die heute Seiten zeigen, damit sich ohne Zutun
     nichts ändert?

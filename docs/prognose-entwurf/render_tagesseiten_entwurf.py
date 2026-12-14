@@ -328,7 +328,7 @@ def cell(site, base_dir, base_speed, wx_code, missing=False):
     """Limit check of one site and hour: mean wind, gust and launch sectors."""
     name, directions, km, factor, offset, old = site
     if missing:
-        return {"state": "missing"}
+        return {"state": "missing", "wx": wx_code}
     direction = (base_dir + offset) % 360
     speed = round(base_speed * factor)
     gust = round(base_speed * factor * 1.4 + 4)
@@ -336,12 +336,23 @@ def cell(site, base_dir, base_speed, wx_code, missing=False):
     return {"state": "ok" if ok else "out", "from": direction, "speed": speed, "gust": gust, "wx": wx_code}
 
 
+def site_weather(site, step):
+    """Invented WMO code of this site and hour; each site has its own course."""
+    seed = sum(site[0].encode("latin-1")) + 3 * step
+    far = site[2] > 10
+    if far and step in (6, 7):
+        return 80 if seed % 3 else 95                        # afternoon showers, a thunderstorm
+    return (0, 1, 2, 2, 3, 1, 2, 3, 45)[seed % 9] if step < 2 else (1, 2, 2, 3, 2, 1, 3)[seed % 7]
+
+
 def today_cells(site):
     cells = []
     for hour in range(9, 20):
         base_dir = 178 + 7 * (hour - 9)                       # S in the morning, WSW in the evening
         base_speed = 10 + 11 * math.sin(math.pi * (hour - 8) / 12)
-        wx = 80 if hour in (15, 16) and site[2] > 8 else 95 if hour == 17 and site[2] > 20 else 2
+        wx = site_weather(site, hour - 9)
+        if site[0] == "Sonnenhang" and hour == 13:
+            wx = -1                                           # weather code not delivered
         cells.append(cell(site, base_dir, base_speed, wx, missing=site[0] == "Kammweg" and hour == 16))
     return cells
 
@@ -356,7 +367,9 @@ def two_day_cells(site):
     cells = []
     for day, times in enumerate(TWO_DAYS):
         for i, (base_dir, base_speed, code) in enumerate(times):
-            wx = 61 if day == 1 and i in (1, 2) and site[2] > 6 else 2
+            wx = 61 if day == 1 and i in (1, 2) and site[2] > 6 else site_weather(site, 2 + i + 3 * day)
+            if site[0] == "Sonnenhang" and day == 0 and i == 2:
+                wx = -1                                       # weather code not delivered
             cells.append(cell(site, base_dir, base_speed, wx,
                               missing=site[0] == "Kammweg" and day == 1 and i == 3))
     return cells
@@ -375,11 +388,11 @@ def flyable_rows(sites, cells_of):
 
 # ------------------------------------------------------------ shared drawing
 LEGEND = [
-    "Kreis, Nord oben: schwarz = Startrichtungen laut Geländedaten (je Sektor 22,5°), fetter Ring = Rundumstart",
+    "Wettersymbol = Ortsprognose des jeweiligen Geländes | Kreis, Nord oben: schwarz = Startrichtungen, "
+    "Ring = Rundumstart",
     "Pfeil außen = Wind: steht dort, woher er kommt, Spitze zeigt wohin er weht | "
     "23/30 = Wind in Startplatzhöhe / Bodenböe, km/h",
-    "- außerhalb der Grenzwerte | ? keine Daten |     Regen,    Gewitter laut Ortsprognose des Geländes | "
-    "* ältere Prognose",
+    "- außerhalb der Grenzwerte | ? keine Daten (Wetter bzw. Wind) | * ältere Prognose",
 ]
 TABLE_B = 425                                          # bottom of the table frame
 
@@ -402,8 +415,6 @@ def footer():
     for i, text in enumerate(LEGEND):
         assert len(text) <= 130, (len(text), text)             # 6 px per character, 780 px
         small(10, TABLE_B + 5 + 11 * i, text)
-    rain_mark(10 + 6 * LEGEND[2].index("    Regen") + 4, TABLE_B + 29)
-    thunder_mark(10 + 6 * LEGEND[2].index("   Gewitter") + 2, TABLE_B + 26)
     d.line((0, 463, W - 1, 463), fill=BLACK, width=1)
     small(10, 469, "BEISPIELDATEN | Modellprognose ICON-D2/EU (Open-Meteo) mit Grenzwertprüfung | "
           "keine Flugfreigabe, keine Flugwetterberatung")
@@ -430,41 +441,34 @@ def value(cx, baseline, c, gust_scale):
     small(end, baseline - 7, gust)
 
 
+CELL_H = 54                                            # row height one cell needs
+
+
 def draw_cell(x0, y0, cw, row_h, site, c):
-    cx, cy = x0 + cw // 2, y0 + row_h // 2
-    if c["state"] == "missing":
-        small(cx, cy - 8, "?", 2, align="c")
-        return
-    if c["state"] == "out":
-        d.line((cx - 4, cy, cx + 4, cy), fill=BLACK, width=1)
-        return
     wide = cw >= 70
-    if row_h >= 46:                                            # symbol above, value below
-        r = next(r for r in range(13, 5, -1) if 2 * compass_extent(r) <= row_h - 27)
-        box = 2 * compass_extent(r)
-        top = y0 + (row_h - box - 23) // 2
-        site_compass(cx, top + box // 2, r, site[1], c["from"])
-        value(cx, top + box + 22, c, 2 if wide else 1)
-        mark = (x0 + cw - 13, y0 + 4)
-    else:                                                      # symbol left, value right
-        r = next(r for r in (8, 7, 6) if row_h >= 2 * compass_extent(r) + 2 or r == 6)
-        site_compass(x0 + 2 + compass_extent(r), cy, r, site[1], c["from"])
-        if wide:                                               # one line: 18/30
-            end = small(x0 + 5 + 2 * compass_extent(r), cy - 8, str(c["speed"]), 2)
-            small(end, cy, f"/{c['gust']}")
-            mark = (x0 + cw - 13, y0 + 3)
-        else:                                                  # two lines: 18 over /30
-            small(x0 + cw - 2, cy - 13, str(c["speed"]), 2, align="r")
-            small(x0 + cw - 2, cy + 5, f"/{c['gust']}", align="r")
-            mark = (x0 + 3, y0 + 2)
-    if c["wx"] >= 95:
-        thunder_mark(mark[0] + 2, mark[1] - 2)
-    elif c["wx"] >= 51:
-        rain_mark(*mark)
+    div, r = 3, 7 if wide else 6                               # symbols as on the diagram page
+    top = y0 + (row_h - CELL_H) // 2
+    line = top + 15                                            # centre line of symbol and compass
+    base = top + CELL_H - 3                                    # baseline of the value
+    cx = x0 + cw // 2
+    icon_x = x0 + (21 if wide else 17)
+    code = c["wx"]
+    if code < 0:
+        small(icon_x - 5, line - 7, "?", 2)
+    else:
+        weather_icon(icon_x + ((18 // div) if code == 0 else 0), line, code, div)
+    if c["state"] == "missing":
+        small(cx, base - 13, "?", 2, align="c")
+    elif c["state"] == "out":
+        d.line((cx - 4, base - 6, cx + 4, base - 6), fill=BLACK, width=1)
+    else:
+        site_compass(x0 + cw - 2 - compass_extent(r), line, r, site[1], c["from"])
+        d.rectangle((x0 + 3, base - 15, x0 + cw - 3, base + 1), fill=WHITE)   # clear of a thunderbolt
+        value(cx, base, c, 2 if wide else 1)
 
 
 def draw_rows(rows, top, bottom, name_r, x0, cw, columns, unit_text, day_split=None):
-    row_h = min(72, (bottom - top) // len(rows))
+    row_h = min(64, (bottom - top) // len(rows))
     for i, (site, cells, count) in enumerate(rows):
         y0 = top + i * row_h
         cy = y0 + row_h // 2
@@ -489,7 +493,7 @@ def draw_rows(rows, top, bottom, name_r, x0, cw, columns, unit_text, day_split=N
     for col in range(columns + 1):
         x = x0 + col * cw
         if day_split and col == day_split:
-            d.line((x, top - 62, x, end), fill=BLACK, width=2)
+            d.line((x, top - 44, x, end), fill=BLACK, width=2)
         else:
             dotted_v(x, top, end, 3)
     return end
@@ -503,54 +507,43 @@ def save(stem):
 
 
 # ------------------------------------------------------------ page 1: today
-def page_today(sites, stem, page_label, max_rows=10):
+def page_today(sites, stem, page_label, max_rows=6):
     new_page()
     rows = flyable_rows(sites, today_cells)
     shown, rest = rows[:max_rows], len(rows) - min(len(rows), max_rows)
     header("Fluggelände heute", "So 12.07.", page_label,
            f"Stand 12.07. 06:00 | {len(shown)} von {len(rows)} fliegbar" +
            (f" | {rest} auf Folgeseite" if rest else ""))
-    name_r, x0, cw = 192, 196, 54
+    name_r, x0, cw = 150, 154, 58
     d.rounded_rectangle((6, 48, 793, TABLE_B), radius=8, outline=BLACK, width=1)
-    small(12, 56, "Wetter am")
-    small(12, 66, "Stationsstandort")
-    small(12, 76, "(nicht je Gelände)")
-    small(12, 96, "Uhr, Ortszeit")
-    station_codes = [1, 1, 2, 2, 2, 3, 3, 80, 80, 3, 2]
-    for col, code in enumerate(station_codes):
-        cx = x0 + col * cw + cw // 2
-        weather_icon(cx + (6 if code == 0 else 0), 68, code)
-        title(cx, 107, f"{9 + col:02d}", 12, align="c")
-    d.line((7, 112, 792, 112), fill=BLACK, width=1)
-    draw_rows(shown, 114, TABLE_B - 2, name_r, x0, cw, 11, "h")
+    small(12, 58, "Uhr, Ortszeit")
+    for col in range(11):
+        title(x0 + col * cw + cw // 2, 68, f"{9 + col:02d}", 12, align="c")
+    d.line((7, 73, 792, 73), fill=BLACK, width=1)
+    draw_rows(shown, 75, TABLE_B - 2, name_r, x0, cw, 11, "h")
     footer()
     save(stem)
 
 
 # ------------------------------------------------------------ page 2: two days
-def page_two_days(sites, stem, page_label, max_rows=10):
+def page_two_days(sites, stem, page_label, max_rows=6):
     new_page()
     rows = flyable_rows(sites, two_day_cells)
     shown, rest = rows[:max_rows], len(rows) - min(len(rows), max_rows)
     header("Fluggelände 2 Tage", "", page_label,
            f"Stand 12.07. 06:00 | {len(shown)} von {len(rows)} möglich" +
            (f" | {rest} auf Folgeseite" if rest else ""))
-    name_r, x0, cw = 190, 194, 74
+    name_r, x0, cw = 174, 178, 76
     d.rounded_rectangle((6, 48, 793, TABLE_B), radius=8, outline=BLACK, width=1)
     for day, label in enumerate(("MORGEN · Mo 13.07.", "ÜBERMORGEN Di 14.07.")):
         left = x0 + day * 4 * cw
         d.rectangle((left + 2, 50, left + 4 * cw - 2, 70), fill=BLACK)
         title(left + 2 * cw, 67, label, 12, WHITE, align="c")
-        for i, (_, _, code) in enumerate(TWO_DAYS[day]):
-            cx = left + i * cw + cw // 2
-            weather_icon(cx + (6 if code == 0 else 0), 90, code)
-            title(cx, 129, f"{9 + 3 * i:02d}", 12, align="c")
-    small(12, 78, "Wetter am")
-    small(12, 88, "Stationsstandort")
-    small(12, 98, "(nicht je Gelände)")
-    small(12, 119, "Uhr, Ortszeit")
-    d.line((7, 133, 792, 133), fill=BLACK, width=1)
-    draw_rows(shown, 135, TABLE_B - 2, name_r, x0, cw, 8, "x", day_split=4)
+        for i in range(4):
+            title(left + i * cw + cw // 2, 90, f"{9 + 3 * i:02d}", 12, align="c")
+    small(12, 80, "Uhr, Ortszeit")
+    d.line((7, 95, 792, 95), fill=BLACK, width=1)
+    draw_rows(shown, 97, TABLE_B - 2, name_r, x0, cw, 8, "x", day_split=4)
     footer()
     save(stem)
 
