@@ -265,6 +265,7 @@ static int ink(const Pixels& pixels, int x, int y, int width, int height) {
 #include "weather_intro_image.inc"
 #include "launch_sites_intro_image.inc"
 #include "dhv_xc_intro_image.inc"
+#include "compass_intro_image.inc"
 
 // Every group image carries its group's name and state along the bottom.
 static void checkGroupLabels(const char* examples) {
@@ -274,6 +275,7 @@ static void checkGroupLabels(const char* examples) {
       {flat::GROUP_STATIONS, "Wetterstationen", kWeatherStationsIntroImage, "wetterstationen"},
       {flat::GROUP_WEATHER, "Wetterbericht", kWeatherIntroImage, "wetterbericht"},
       {flat::GROUP_SITES, "Fluggel\xe4nde", kLaunchSitesIntroImage, "fluggelaende"},
+      {flat::GROUP_COMPASS, "Kompass Fluggebiete", kCompassIntroImage, "kompass"},
       {flat::GROUP_DHV, "DHV-XC", kDhvXcIntroImage, "dhv-xc"}};
   const int top = flat::GROUP_LABEL_TOP, height = 480-top;
   Pixels firstOpen, firstClosed;
@@ -1013,8 +1015,7 @@ static void checkRoseRender(const char* examples) {
   for (int i = 0; i < pages; ++i) {
     frame.manualPage = i;
     const auto page = flat::displayPage(frame);
-    if (page.kind == flat::DisplayPageKind::Sites &&
-        page.sites == flat::sitesPageCount(frame.sites)) { rose = i; break; }
+    if (page.kind == flat::DisplayPageKind::Rose) { rose = i; break; }
   }
   assert(rose >= 0);
   const Pixels first = image(frame);
@@ -1033,8 +1034,8 @@ static void checkRoseRender(const char* examples) {
   assert(!sameArea(outside, farther, 4, 82, 228, 358));  // actual distance in the label
   frame.sites.rose[0].favorite = false;
   frame.sites.rose[0].km = 24;
-  frame.manualPage = rose + 1;
-  assert(flat::displayPage(frame).kind != flat::DisplayPageKind::Sites);
+  frame.manualPage = rose + 1;  // the compass group image follows its only page
+  assert(flat::displayPage(frame).kind == flat::DisplayPageKind::CompassIntro);
   frame.manualPage = rose;
   frame.sites.roseCount = flat::SITES_MAX_ACTIVE;
   for (int i = 3; i < flat::SITES_MAX_ACTIVE; ++i) {

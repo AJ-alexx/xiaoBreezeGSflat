@@ -1192,7 +1192,10 @@ Gruppenbild mit Name und Zustand in einem Balken am unteren Rand
 schließt der Druck ab drei Sekunden diese Gruppe, statt alle Seiten
 freizugeben; es erscheint kein Werbebild. Seiten geschlossener Gruppen
 entfallen manuell und in der Automatik, ihr Gruppenbild bleibt in beiden
-Fällen. Alle fünf Gruppenbilder (neu: Wetterstationen
+Fällen. Die Hangstart-Windrose steht in der eigenen sechsten Gruppe
+„Kompass Fluggebiete“ (`GROUP_COMPASS`, `compass_intro_image.inc`, Quelle
+`tools/assets/compass-sites.png`) direkt nach der Gruppe Fluggelände und
+nicht mehr in dieser. Alle Gruppenbilder (neu: Wetterstationen
 `weather_stations_intro_image.inc`, Wetterbericht
 `weather_intro_image.inc`) erscheinen in der Automatik einmal je Umlauf vor
 den Seiten ihrer Gruppe; beim manuellen Blättern kommt das Bild einer

@@ -1836,7 +1836,7 @@ void renderGroupLabel(Adafruit_GFX& g, uint8_t group, bool closed) {
   g.fillRect(0, GROUP_LABEL_TOP, 800, 480-GROUP_LABEL_TOP, paper);
   g.fillRect(0, GROUP_LABEL_TOP, 800, 3, BLACK);
   g.fillRect(0, GROUP_LABEL_TOP-2, 800, 2, WHITE);
-  fitTitle(g, 18, 466, displayGroupName(group), 470, ink, &FlatSansBold24pt);
+  fitTitle(g, 18, 466, displayGroupName(group), 500, ink, &FlatSansBold24pt);
   const auto right = [&](int baseline, const char* text) {
     char encoded[64];
     panelText(encoded, sizeof(encoded), text, PanelEncoding::Latin1);
@@ -1858,8 +1858,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   const bool radarPage = page.kind == DisplayPageKind::Radar;
   const bool forecast = page.kind == DisplayPageKind::Forecast;
   const bool extra = page.kind == DisplayPageKind::Clouds;
-  const bool rose = page.kind == DisplayPageKind::Sites &&
-      page.sites >= sitesPageCount(snapshot.sites);
+  const bool rose = page.kind == DisplayPageKind::Rose;
   const auto reception = receptionHeader(snapshot);
   g.setTextWrap(false);
   g.fillScreen(WHITE);
@@ -1873,7 +1872,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
     specialReceptionHeader(g, reception, 460);
     return;
   }
-  if (page.kind == DisplayPageKind::Sites && !rose) {
+  if (page.kind == DisplayPageKind::Sites) {
     // Mock-approved white page with its own header; no framework banner and
     // no explanatory footer - the page itself holds everything it needs.
     sitesPage(g, snapshot, page, reception);
@@ -1884,7 +1883,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
       page.kind == DisplayPageKind::Clouds ? "Wolkenverteilung" :
       page.kind == DisplayPageKind::Ogn ? "OGN Favoriten" :
       page.kind == DisplayPageKind::Dhv ? "DHV-XC" :
-      page.kind == DisplayPageKind::Sites ? (rose ? "Hangstart | Windrose" : "Windprognose & Fluggel\u00e4nde") :
+      rose ? "Hangstart | Windrose" :
       page.kind == DisplayPageKind::Status ? "Stationsuebersicht" :
       snapshot.config.title[0] ? snapshot.config.title : snapshot.station;
   char heading[65];
@@ -1911,7 +1910,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   snprintf(line, sizeof(line), "Stand %s  |  %s", snapshot.updated,
            page.kind == DisplayPageKind::Status ? "MANUELL" :
            page.kind == DisplayPageKind::Dhv ? "DHV-XC" :
-           page.kind == DisplayPageKind::Sites ? (rose ? "Startrichtungen" : "Prognose") :
+           rose ? "Startrichtungen" :
            forecast || extra ? "Ortszeit" : "NORD OBEN");
   if (reception.radarCount) {
     snprintf(line, sizeof(line), "%d Piloten", reception.radarCount);
@@ -1936,7 +1935,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
     ognList(g, snapshot, false);
   } else if (page.kind == DisplayPageKind::Dhv) {
     dhvPage(g, snapshot, page);
-  } else if (page.kind == DisplayPageKind::Sites) {
+  } else if (rose) {
     sitesRosePage(g, snapshot.sites);
   } else if (page.kind == DisplayPageKind::Status) {
     statusDashboard(g, snapshot);
@@ -1954,9 +1953,9 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
       "DWD / Open-Meteo (CC BY 4.0) | Modelldaten, keine Flugwetterberatung" :
       page.kind == DisplayPageKind::Dhv ?
       "Quelle: DHV-XC (api.dhv.de) | * XC-Schnitt = XC-km / Flugdauer, berechnet; keine Fluggeschwindigkeit | Zeiten wie geliefert" :
+      rose ? "Boegen: Wind kommt von dort | Abstand: Entfernung | Fav = Favorit | keine Flugfreigabe" :
       page.kind == DisplayPageKind::Sites ?
-      (rose ? "Boegen: Wind kommt von dort | Abstand: Entfernung | Fav = Favorit | keine Flugfreigabe" :
-      "Stationsprognose (DWD/Open-Meteo) | regionaler Richtungs-/Staerkevergleich | keine Flugfreigabe") :
+      "Stationsprognose (DWD/Open-Meteo) | regionaler Richtungs-/Staerkevergleich | keine Flugfreigabe" :
       "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");
 }
 

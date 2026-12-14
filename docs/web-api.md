@@ -98,6 +98,7 @@ in older `save_display` requests or backups preserve the existing choices.
 The settings do not disable the forecast or DHV-XC content pages.
 
 Page groups (reception, weather stations, weather report, launch sites,
+compass with the launch-site wind rose,
 DHV-XC) are opened and closed only with a button press of 3 s up to 10 s on
 their image page; the image pages are part of the automatic rotation. A
 press of 10 s shows the station overview, which is part of no rotation. The closed groups are stored as one byte under the NVS key `groups` in

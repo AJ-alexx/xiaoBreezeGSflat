@@ -87,11 +87,12 @@ static bool receptionShown(const Snapshot& snapshot) {
 // The rotation without reception pages; manual paging adds the group images.
 static WidgetPage rotationPage(const Snapshot& snapshot, uint32_t elapsedMs, bool manual) {
   const auto& config = snapshot.config.widgets;
-  const int sites = snapshot.sites.enabled
-      ? sitesPageCount(snapshot.sites) + ((config.hiddenPages & HIDE_SITES_ROSE)
-          ? 0 : sitesRosePageCount(snapshot.sites)) : 0;
+  const int sites = snapshot.sites.enabled ? sitesPageCount(snapshot.sites) : 0;
+  // The wind rose is the page of its own group "Kompass Fluggebiete".
+  const int rose = snapshot.sites.enabled && !(config.hiddenPages & HIDE_SITES_ROSE)
+      ? sitesRosePageCount(snapshot.sites) : 0;
   return widgetPage(config, 0, elapsedMs, 0, dhvPageCount(snapshot.dhv), sites,
-                    snapshot.closedGroups, manual);
+                    snapshot.closedGroups, manual, rose);
 }
 
 static bool manualRadarPage(const Snapshot& snapshot) {
@@ -178,7 +179,8 @@ void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
     return;
   }
   const WidgetPage page = displayPage(snapshot);
-  const bool sites = page.kind == DisplayPageKind::Sites || displayGroup(page.kind);
+  const bool sites = page.kind == DisplayPageKind::Sites ||
+      page.kind == DisplayPageKind::Rose || displayGroup(page.kind);
   if (pending_ && (!sites || page.kind != pageKind_ || page.sites != sitePage_)) {
     offset_ += now - started_;
     pending_ = false;

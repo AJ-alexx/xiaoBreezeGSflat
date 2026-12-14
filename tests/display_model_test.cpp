@@ -286,8 +286,8 @@ static void checkOrderedPages() {
       DisplayPageKind::WeatherIntro,
       DisplayPageKind::Forecast, DisplayPageKind::Forecast, DisplayPageKind::Clouds,
       DisplayPageKind::WeatherIntro,
-      DisplayPageKind::SitesIntro, DisplayPageKind::Sites, DisplayPageKind::Sites,
-      DisplayPageKind::SitesIntro,
+      DisplayPageKind::SitesIntro, DisplayPageKind::Sites, DisplayPageKind::SitesIntro,
+      DisplayPageKind::CompassIntro, DisplayPageKind::Rose, DisplayPageKind::CompassIntro,
       DisplayPageKind::DhvIntro, DisplayPageKind::Dhv, DisplayPageKind::Dhv,
       DisplayPageKind::DhvIntro,
       DisplayPageKind::Clock};
@@ -302,8 +302,8 @@ static void checkOrderedPages() {
     const auto page = displayPage(frame);
     assert(page.kind == manual[i] && page.pages == manualPages);
     if (i == 4 || i == 5) assert(page.slots[0] == i-4);
-    if (i == 13 || i == 14) assert(page.sites == i-13);
-    if (i == 17 || i == 18) assert(page.dhv == i-17);
+    if (i == 13) assert(page.sites == 0);
+    if (i == 19 || i == 20) assert(page.dhv == i-19);
   }
   // Without a source's reception its empty page is left out: radar only,
   // OGN only, then neither, where the reception group is its image alone.
@@ -332,7 +332,8 @@ static void checkOrderedPages() {
       DisplayPageKind::StationsIntro, DisplayPageKind::Widgets, DisplayPageKind::Widgets,
       DisplayPageKind::WeatherIntro,
       DisplayPageKind::Forecast, DisplayPageKind::Forecast, DisplayPageKind::Clouds,
-      DisplayPageKind::SitesIntro, DisplayPageKind::Sites, DisplayPageKind::Sites,
+      DisplayPageKind::SitesIntro, DisplayPageKind::Sites,
+      DisplayPageKind::CompassIntro, DisplayPageKind::Rose,
       DisplayPageKind::DhvIntro, DisplayPageKind::Dhv, DisplayPageKind::Dhv,
       DisplayPageKind::Clock};
   const int automaticPages = int(sizeof(automatic)/sizeof(automatic[0]));
@@ -380,6 +381,7 @@ static void checkGroups() {
       {GROUP_STATIONS, DisplayPageKind::StationsIntro, DisplayPageKind::Widgets, "Wetterstationen"},
       {GROUP_WEATHER, DisplayPageKind::WeatherIntro, DisplayPageKind::Forecast, "Wetterbericht"},
       {GROUP_SITES, DisplayPageKind::SitesIntro, DisplayPageKind::Sites, "Fluggel\u00e4nde"},
+      {GROUP_COMPASS, DisplayPageKind::CompassIntro, DisplayPageKind::Rose, "Kompass Fluggebiete"},
       {GROUP_DHV, DisplayPageKind::DhvIntro, DisplayPageKind::Dhv, "DHV-XC"}};
   for (const Group& group : groups) {
     assert(displayGroup(group.image) == group.bit && !displayGroup(group.content));
@@ -394,7 +396,7 @@ static void checkGroups() {
   frame.manualPage = -1;
   const int automaticPages = displayPage(frame).pages;
   // No reception: the reception group is its image alone, in both orders.
-  assert(manualPages == 16 && automaticPages == 12);
+  assert(manualPages == 18 && automaticPages == 13);
   for (const Group& group : groups) {
     frame.closedGroups = 0;
     // Open: image before and after the pages manually, once automatically.
@@ -442,11 +444,11 @@ static void checkGroups() {
   assert(countPages(frame, DisplayPageKind::Clouds, false) == 0);
   frame.closedGroups = GROUP_RECEPTION;
   assert(countPages(frame, DisplayPageKind::Ogn, true) == 0);
-  // Everything closed: the five images and the clock remain in both orders.
+  // Everything closed: the six images and the clock remain in both orders.
   frame.closedGroups = GROUP_ALL;
   for (const bool manual : {true, false}) {
     frame.manualPage = manual ? 0 : -1;
-    assert(displayPage(frame).pages == 6 && displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    assert(displayPage(frame).pages == 7 && displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     for (const Group& group : groups) assert(countPages(frame, group.image, manual) == 1);
   }
   frame.manualPage = -1;
@@ -1417,20 +1419,23 @@ static void checkSitesPages() {
                                    DisplayPageKind::StationsIntro, DisplayPageKind::Widgets,
                                    DisplayPageKind::WeatherIntro, DisplayPageKind::Forecast,
                                    DisplayPageKind::Clouds, DisplayPageKind::SitesIntro,
-                                   DisplayPageKind::Sites, DisplayPageKind::Sites,
+                                   DisplayPageKind::Sites,
+                                   // The wind rose has its own group after the launch sites.
+                                   DisplayPageKind::CompassIntro, DisplayPageKind::Rose,
                                    DisplayPageKind::DhvIntro, DisplayPageKind::Dhv, DisplayPageKind::Clock};
-  for (int step = 0; step < 24; ++step) {
+  for (int step = 0; step < 26; ++step) {
     frame.elapsedMs = step*30000;
     const auto page = displayPage(frame);
-    assert(page.pages == 12 && page.kind == order[step%12]);
-    if (step % 12 == 8) assert(page.sites == sitesPageCount(frame.sites));
+    assert(page.pages == 13 && page.kind == order[step%13]);
   }
-  // Disabled feature: no sites page anywhere in the rotation.
+  // Disabled feature: no sites page and no wind rose anywhere in the rotation.
   frame.sites.enabled = false;
   for (int step = 0; step < 9; ++step) {
     frame.elapsedMs = step*30000;
-    assert(displayPage(frame).pages == 9 && displayPage(frame).kind != DisplayPageKind::Sites &&
-           displayPage(frame).kind != DisplayPageKind::SitesIntro);
+    const auto kind = displayPage(frame).kind;
+    assert(displayPage(frame).pages == 9 && kind != DisplayPageKind::Sites &&
+           kind != DisplayPageKind::SitesIntro && kind != DisplayPageKind::Rose &&
+           kind != DisplayPageKind::CompassIntro);
   }
   // Without the forecast there are no weather pages and no weather image;
   // sites moves up like every optional page, directly after the widgets.
@@ -1462,10 +1467,10 @@ static void checkIndependentPages() {
           auto page = displayPage(frame);
           if (page.kind == DisplayPageKind::Forecast) ++forecasts;
           if (page.kind == DisplayPageKind::Clouds) ++cloudPages;
-          if (page.kind == DisplayPageKind::Sites) {
-            if (page.sites < sitesPageCount(frame.sites)) ++sitePages;
-            else ++roses;
-          }
+          if (page.kind == DisplayPageKind::Sites) ++sitePages;
+          if (page.kind == DisplayPageKind::Rose) ++roses;
+          // The compass group exists exactly while its wind rose is switched on.
+          if (page.kind == DisplayPageKind::CompassIntro) assert(rose);
         }
         assert(forecasts == forecast && cloudPages == clouds && roses == rose);
         assert(sitePages == sitesPageCount(frame.sites));
@@ -1473,14 +1478,14 @@ static void checkIndependentPages() {
         int autoForecast = 0, autoCloud = 0, autoRose = 0;
         frame.elapsedMs = 0;
         const int automaticPages = displayPage(frame).pages;
-        // Reception, weather (if it has pages) and launch-site images.
-        assert(automaticPages == 2 + (forecast || clouds) + forecast + clouds + rose + sitePages);
+        // Reception, weather (if it has pages), launch-site and compass images.
+        assert(automaticPages == 2 + (forecast || clouds) + forecast + clouds + 2*rose + sitePages);
         for (int i = 0; i < automaticPages; ++i) {
           frame.elapsedMs = i * 10000;
           const auto page = displayPage(frame);
           autoForecast += page.kind == DisplayPageKind::Forecast;
           autoCloud += page.kind == DisplayPageKind::Clouds;
-          autoRose += page.kind == DisplayPageKind::Sites && page.sites >= sitePages;
+          autoRose += page.kind == DisplayPageKind::Rose;
         }
         assert(autoForecast == forecast && autoCloud == clouds && autoRose == rose);
       }
@@ -1529,8 +1534,9 @@ static void checkSitesPageTimer() {
   frame.config.widgets.clock = true;
   frame.config.widgets.intervalSeconds = 10;
   frame.sites.enabled = true;
-  // Rotation: reception image, sites image, two sites pages, clock. Every
-  // image and sites page gets a full interval after the panel has shown it.
+  // Rotation: reception image, sites image, sites page, compass image, wind
+  // rose, clock. Every image, sites page and the wind rose get a full
+  // interval after the panel has shown them.
   SitesPageTimer timer;
   timer.update(frame, 3500);
   assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
@@ -1553,32 +1559,40 @@ static void checkSitesPageTimer() {
   timer.update(frame, 52999);
   assert(displayPage(frame).kind == DisplayPageKind::Sites);
   timer.update(frame, 53000);
-  assert(displayPage(frame).kind == DisplayPageKind::Sites &&
-         displayPage(frame).sites == sitesPageCount(frame.sites));
-  timer.presented(frame, 54000);
-  timer.update(frame, 64000);
+  assert(displayPage(frame).kind == DisplayPageKind::CompassIntro);
+  timer.update(frame, 70000);  // held until shown
+  assert(displayPage(frame).kind == DisplayPageKind::CompassIntro);
+  timer.presented(frame, 71000);
+  timer.update(frame, 80999);
+  assert(displayPage(frame).kind == DisplayPageKind::CompassIntro);
+  timer.update(frame, 81000);
+  assert(displayPage(frame).kind == DisplayPageKind::Rose);
+  timer.update(frame, 95000);  // the wind rose is held like a sites page
+  assert(displayPage(frame).kind == DisplayPageKind::Rose);
+  timer.presented(frame, 96000);
+  timer.update(frame, 106000);
   assert(displayPage(frame).kind == DisplayPageKind::Clock);
 
   // An incoming reception or a manual page always interrupts the hold.
-  timer.update(frame, 74000);
+  timer.update(frame, 116000);
   assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
   frame.targetCount = 1;
   frame.receptionClock = true;  // as PageNavigation sets it for a starting reception
   frame.receptionElapsedMs = 10000;
-  timer.update(frame, 75000);
+  timer.update(frame, 117000);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
   frame.targetCount = 0;
   frame.manualPage = 2;
-  timer.update(frame, 76000);
+  timer.update(frame, 118000);
   assert(displayPage(frame).kind == DisplayPageKind::Sites);
-  timer.update(frame, 176000);
+  timer.update(frame, 218000);
   assert(displayPage(frame).kind == DisplayPageKind::Sites);
   // The station overview is no part of the rotation and stops the hold too.
   frame.manualPage = -1;
   frame.statusPage = true;
-  timer.update(frame, 77000);
+  timer.update(frame, 219000);
   assert(displayPage(frame).kind == DisplayPageKind::Status);
-  timer.update(frame, 200000);
+  timer.update(frame, 400000);
   assert(displayPage(frame).kind == DisplayPageKind::Status);
 
   Snapshot dhv;

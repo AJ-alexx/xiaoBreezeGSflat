@@ -58,6 +58,7 @@ uint8_t displayGroup(DisplayPageKind kind) {
       kind == DisplayPageKind::StationsIntro ? GROUP_STATIONS :
       kind == DisplayPageKind::WeatherIntro ? GROUP_WEATHER :
       kind == DisplayPageKind::SitesIntro ? GROUP_SITES :
+      kind == DisplayPageKind::CompassIntro ? GROUP_COMPASS :
       kind == DisplayPageKind::DhvIntro ? GROUP_DHV : 0;
 }
 
@@ -66,11 +67,13 @@ const char* displayGroupName(uint8_t group) {
       group == GROUP_STATIONS ? "Wetterstationen" :
       group == GROUP_WEATHER ? "Wetterbericht" :
       group == GROUP_SITES ? "Fluggel\u00e4nde" :
+      group == GROUP_COMPASS ? "Kompass Fluggebiete" :
       group == GROUP_DHV ? "DHV-XC" : "";
 }
 
 WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs, int ognCount,
-                      int dhvPages, int sitesPages, uint8_t closedGroups, bool manual) {
+                      int dhvPages, int sitesPages, uint8_t closedGroups, bool manual,
+                      int rosePages) {
   WidgetPage page;
   if (targetCount) { page.kind = DisplayPageKind::Radar; return page; }
   int eligible[MAX_WIDGETS], count = 0;
@@ -87,10 +90,12 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   const bool weatherImage = forecastPages+cloudPages != 0;
   const bool sitesImage = sitesPages && !(config.hiddenPages & HIDE_SITES_INTRO);
   const bool dhvImage = dhvPages && !(config.hiddenPages & HIDE_DHV_INTRO);
+  const bool compassImage = rosePages != 0;  // the wind rose of the launch sites
   if (closedGroups & GROUP_STATIONS) widgetPages = 0;
   if (closedGroups & GROUP_WEATHER) forecastPages = cloudPages = 0;
   if (sitesImage && (closedGroups & GROUP_SITES)) sitesPages = 0;
   if (dhvImage && (closedGroups & GROUP_DHV)) dhvPages = 0;
+  if (closedGroups & GROUP_COMPASS) rosePages = 0;
   // Manual paging places the reception image itself, after radar and OGN.
   const int receptionIntro = manual ? 0 : 1;
   // Paging manually, the image returns after the last page of an open
@@ -99,6 +104,7 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   const int weatherEnd = manual && weatherImage && forecastPages+cloudPages ? 1 : 0;
   const int sitesEnd = manual && sitesImage && sitesPages ? 1 : 0;
   const int dhvEnd = manual && dhvImage && dhvPages ? 1 : 0;
+  const int compassEnd = manual && compassImage && rosePages ? 1 : 0;
   const int ognPages = ognCount ? 1 : 0;
   // The launch-sites page follows the weather pages (forecast, then cloud
   // layers); with the forecast disabled it simply moves up like every other
@@ -109,7 +115,9 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   const int forecastFirst = weatherFirst + (weatherImage ? 1 : 0);
   const int sitesFirst = forecastFirst + forecastPages + cloudPages + weatherEnd;
   const int sitePagesFirst = sitesFirst + (sitesImage ? 1 : 0);
-  const int ognFirst = sitePagesFirst + sitesPages + sitesEnd;
+  const int compassFirst = sitePagesFirst + sitesPages + sitesEnd;
+  const int rosePagesFirst = compassFirst + (compassImage ? 1 : 0);
+  const int ognFirst = rosePagesFirst + rosePages + compassEnd;
   const int dhvFirst = ognFirst + ognPages;
   const int dhvPagesFirst = dhvFirst + (dhvImage ? 1 : 0);
   const int clockFirst = dhvPagesFirst + dhvPages + dhvEnd;
@@ -138,7 +146,10 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
     } else {
       page.kind = DisplayPageKind::Clouds;
     }
-  } else if (index < ognFirst) {
+  } else if (index >= compassFirst && index < ognFirst) {
+    const int rose = index-rosePagesFirst;
+    page.kind = rose < 0 || rose >= rosePages ? DisplayPageKind::CompassIntro : DisplayPageKind::Rose;
+  } else if (index < compassFirst) {
     const int site = index-sitePagesFirst;
     if (site < 0 || site >= sitesPages) page.kind = DisplayPageKind::SitesIntro;
     else {

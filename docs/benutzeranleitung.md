@@ -609,7 +609,7 @@ unabhängig davon, ob die Gruppe Empfang geöffnet oder geschlossen ist.
 
 ### Gruppen öffnen und schließen
 
-Die Seiten sind zu fünf Gruppen gebündelt. Jede Gruppe hat ein Gruppenbild;
+Die Seiten sind zu sechs Gruppen gebündelt. Jede Gruppe hat ein Gruppenbild;
 unten auf dem Bild stehen groß der Name der Gruppe, ihr Zustand und was ein
 langer Tastendruck bewirkt.
 
@@ -618,7 +618,8 @@ langer Tastendruck bewirkt.
 | **Empfang** | Radar mit Listenunterseiten, OGN-Favoriten | Antenne; bei Radar- oder OGN-Empfang mit Empfangsbögen und Pilot. Manuell **nach** den Empfangsseiten, in der Automatik am Anfang der Gruppe. |
 | **Wetterstationen** | alle Wetterstations-Widgets | Wetterstation |
 | **Wetterbericht** | Wetterbericht und Wolkenverteilung | Wetter über den Bergen |
-| **Fluggelände** | Übersicht, Stundenseiten und Windrose | Hangstart-Bild bzw. Bild „kein Start“ |
+| **Fluggelände** | Übersicht und Stundenseiten | Hangstart-Bild bzw. Bild „kein Start“ |
+| **Kompass Fluggebiete** | Hangstart-Windrose mit den Fluggeländen (steht nur noch hier, nicht mehr in der Gruppe Fluggelände) | Blick des Piloten ins Tal mit zeigender Hand und Kompass. Die Gruppe gibt es nur, solange die Windrose eingeschaltet ist. |
 | **DHV-XC** | alle Vereinsseiten | Flugszene mit Gleitschirmen; Landschaft ohne Piloten, wenn die eingetragenen Vereine heute nachweislich keinen Flug haben |
 
 Uhr und Stationsuebersicht gehören zu keiner Gruppe.
@@ -628,7 +629,7 @@ Uhr und Stationsuebersicht gehören zu keiner Gruppe.
 **Wo die Gruppenbilder stehen**
 
 - **Automatik:** Jedes Gruppenbild erscheint einmal je Umlauf, direkt vor
-  den Seiten seiner Gruppe. Das gilt für alle fünf Gruppen, auch für
+  den Seiten seiner Gruppe. Das gilt für alle sechs Gruppen, auch für
   geschlossene; von einer geschlossenen Gruppe erscheint nur das Bild.
 - **Manuelles Blättern:** Das Gruppenbild steht vor der ersten Seite der
   Gruppe und **noch einmal nach ihrer letzten Seite**. So kannst du eine

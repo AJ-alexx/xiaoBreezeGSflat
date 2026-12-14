@@ -249,8 +249,9 @@ static_assert(sizeof(kReceptionQuietImage) == 48000 &&
 // Group images of the weather stations and the weather report pages.
 #include "weather_stations_intro_image.inc"
 #include "weather_intro_image.inc"
+#include "compass_intro_image.inc"
 static_assert(sizeof(kWeatherStationsIntroImage) == 48000 &&
-              sizeof(kWeatherIntroImage) == 48000,
+              sizeof(kWeatherIntroImage) == 48000 && sizeof(kCompassIntroImage) == 48000,
               "Group images must cover the full 800x480 framebuffer.");
 // Closed page groups (flat::GROUP_* bits), kept in NVS across restarts.
 static uint8_t storedClosedGroups = 0;
@@ -428,6 +429,7 @@ static void runPanel(void*) {
             (variant ? kReceptionActiveImage : kReceptionQuietImage) :
             pageKind == flat::DisplayPageKind::StationsIntro ? kWeatherStationsIntroImage :
             pageKind == flat::DisplayPageKind::WeatherIntro ? kWeatherIntroImage :
+            pageKind == flat::DisplayPageKind::CompassIntro ? kCompassIntroImage :
             (variant ? kLaunchSitesNoMatchImage : kLaunchSitesIntroImage);
         memcpy(pixels, image, 48000);
         flat::renderGroupLabel(panel, pageGroup, groupClosed);
