@@ -53,52 +53,75 @@ bool widgetUrl(const WidgetConfig& config, char* output, size_t capacity) {
   return length > 0 && static_cast<size_t>(length) < capacity;
 }
 
+uint8_t displayGroup(DisplayPageKind kind) {
+  return kind == DisplayPageKind::ReceptionIntro ? GROUP_RECEPTION :
+      kind == DisplayPageKind::StationsIntro ? GROUP_STATIONS :
+      kind == DisplayPageKind::WeatherIntro ? GROUP_WEATHER :
+      kind == DisplayPageKind::SitesIntro ? GROUP_SITES :
+      kind == DisplayPageKind::DhvIntro ? GROUP_DHV : 0;
+}
+
+const char* displayGroupName(uint8_t group) {
+  return group == GROUP_RECEPTION ? "Empfang" :
+      group == GROUP_STATIONS ? "Wetterstationen" :
+      group == GROUP_WEATHER ? "Wetterbericht" :
+      group == GROUP_SITES ? "Fluggel\u00e4nde" :
+      group == GROUP_DHV ? "DHV-XC" : "";
+}
+
 WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs, int ognCount,
-                      int dhvPages, int sitesPages) {
+                      int dhvPages, int sitesPages, uint8_t closedGroups, bool manual) {
   WidgetPage page;
   if (targetCount) { page.kind = DisplayPageKind::Radar; return page; }
   int eligible[MAX_WIDGETS], count = 0;
   for (int i = 0; i < MAX_WIDGETS; ++i)
     if (config.slots[i].station) eligible[count++] = i;
   const int size = config.grid ? WIDGET_PAGE_SIZE : 1;
-  const int widgetPages = (count+size-1)/size;
-  const int forecastPages = !config.forecast ? 0 :
+  int widgetPages = (count+size-1)/size;
+  int forecastPages = !config.forecast ? 0 :
       config.forecastView == ForecastView::Alternating ? 2 : 1;
-  const int weatherPages = forecastPages + ((config.hiddenPages & HIDE_CLOUDS) ? 0 : 1);
+  int cloudPages = (config.hiddenPages & HIDE_CLOUDS) ? 0 : 1;
+  // The images of the station and weather groups appear only while paging
+  // manually; the automatic rotation keeps its previous pages.
+  const int stationsIntro = manual && widgetPages ? 1 : 0;
+  const int weatherIntro = manual && forecastPages+cloudPages ? 1 : 0;
+  // A group can be closed only on its image page, so a switched-off image
+  // leaves its group open.
+  const bool sitesImage = sitesPages && !(config.hiddenPages & HIDE_SITES_INTRO);
+  const bool dhvImage = dhvPages && !(config.hiddenPages & HIDE_DHV_INTRO);
+  const bool sitesClosed = sitesImage && (closedGroups & GROUP_SITES);
+  const bool dhvClosed = dhvImage && (closedGroups & GROUP_DHV);
+  const int sitesIntro = sitesImage && (manual || !sitesClosed) ? 1 : 0;
+  const int dhvIntro = dhvImage && (manual || !dhvClosed) ? 1 : 0;
+  if (closedGroups & GROUP_STATIONS) widgetPages = 0;
+  if (closedGroups & GROUP_WEATHER) forecastPages = cloudPages = 0;
+  if (sitesClosed) sitesPages = 0;
+  if (dhvClosed) dhvPages = 0;
   const int ognPages = ognCount ? 1 : 0;
-  const int sitesIntro = sitesPages && !(config.hiddenPages & HIDE_SITES_INTRO) ? 1 : 0;
-  const int dhvIntro = dhvPages && !(config.hiddenPages & HIDE_DHV_INTRO) ? 1 : 0;
   // The launch-sites page follows the weather pages (forecast, then cloud
   // layers); with the forecast disabled it simply moves up like every other
   // optional page.
-  const int sitesFirst = widgetPages + weatherPages;
+  const int widgetFirst = stationsIntro;
+  const int weatherFirst = widgetFirst + widgetPages;
+  const int forecastFirst = weatherFirst + weatherIntro;
+  const int sitesFirst = forecastFirst + forecastPages + cloudPages;
   const int ognFirst = sitesFirst + sitesIntro + sitesPages;
   const int dhvFirst = ognFirst + ognPages;
-  page.pages = std::max(1, dhvFirst + dhvIntro + dhvPages + (config.clock ? 1 : 0));
+  const int clockFirst = dhvFirst + dhvIntro + dhvPages;
+  page.pages = std::max(1, clockFirst + (config.clock ? 1 : 0));
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
-  if (page.index < widgetPages) {
+  if (page.index < widgetFirst) {
+    page.kind = DisplayPageKind::StationsIntro;
+  } else if (page.index < weatherFirst) {
     page.kind = DisplayPageKind::Widgets;
-    for (int i = page.index*size; i < std::min(count, (page.index+1)*size); ++i)
+    const int index = page.index-widgetFirst;
+    for (int i = index*size; i < std::min(count, (index+1)*size); ++i)
       page.slots[page.count++] = eligible[i];
-  } else if (page.index == dhvFirst+dhvIntro+dhvPages && config.clock) {
-    page.kind = DisplayPageKind::Clock;
-  } else if (page.index >= dhvFirst && dhvPages) {
-    if (dhvIntro && page.index == dhvFirst) page.kind = DisplayPageKind::DhvIntro;
-    else {
-      page.kind = DisplayPageKind::Dhv;
-      page.dhv = page.index-dhvFirst-dhvIntro;
-    }
-  } else if (page.index >= ognFirst && ognCount) {
-    page.kind = DisplayPageKind::Ogn;
-  } else if (page.index >= sitesFirst && sitesPages) {
-    if (sitesIntro && page.index == sitesFirst) page.kind = DisplayPageKind::SitesIntro;
-    else {
-      page.kind = DisplayPageKind::Sites;
-      page.sites = page.index-sitesFirst-sitesIntro;
-    }
-  } else if (weatherPages) {
-    const int index = page.index-widgetPages;
+  } else if (page.index < forecastFirst) {
+    page.kind = DisplayPageKind::WeatherIntro;
+  } else if (page.index < sitesFirst) {
+    const int index = page.index-forecastFirst;
     if (index < forecastPages) {
       page.kind = DisplayPageKind::Forecast;
       page.forecastView = config.forecastView == ForecastView::Alternating ?
@@ -106,6 +129,22 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
     } else {
       page.kind = DisplayPageKind::Clouds;
     }
+  } else if (page.index < ognFirst) {
+    if (sitesIntro && page.index == sitesFirst) page.kind = DisplayPageKind::SitesIntro;
+    else {
+      page.kind = DisplayPageKind::Sites;
+      page.sites = page.index-sitesFirst-sitesIntro;
+    }
+  } else if (page.index < dhvFirst) {
+    page.kind = DisplayPageKind::Ogn;
+  } else if (page.index < clockFirst) {
+    if (dhvIntro && page.index == dhvFirst) page.kind = DisplayPageKind::DhvIntro;
+    else {
+      page.kind = DisplayPageKind::Dhv;
+      page.dhv = page.index-dhvFirst-dhvIntro;
+    }
+  } else if (config.clock) {
+    page.kind = DisplayPageKind::Clock;
   }
   return page;
 }

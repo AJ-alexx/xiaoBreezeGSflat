@@ -153,6 +153,7 @@ struct Snapshot {
   int8_t ognFavorite = -1;
   int manualPage = -1;
   uint32_t manualElapsedMs = 0;
+  uint8_t closedGroups = 0;  // GROUP_* bits; set by PageNavigation
   int64_t now = 0;
   WidgetImage widgets[MAX_WIDGETS];
   MapImage map;
@@ -180,9 +181,16 @@ class PageButton {
 
 class PageNavigation {
  public:
-  bool apply(Snapshot& snapshot, PageButtonAction action = PageButtonAction::None);
+  // A long press toggles the group whose image the panel shows; pass
+  // imageVisible = false while something else covers that page.
+  bool apply(Snapshot& snapshot, PageButtonAction action = PageButtonAction::None,
+             bool imageVisible = true);
   void presented(const Snapshot& snapshot);
+  uint8_t closedGroups() const { return closed_; }
+  void setClosedGroups(uint8_t groups) { closed_ = groups & GROUP_ALL; }
  private:
+  uint8_t closed_ = 0;
+  DisplayPageKind shownKind_ = DisplayPageKind::Empty;
   int page_ = -1, shownPage_ = 0;
   int8_t ognFavorite_ = -1, shownOgn_ = -1;
   uint32_t sequence_ = 0, elapsedMs_ = 0;

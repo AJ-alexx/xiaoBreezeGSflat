@@ -241,6 +241,14 @@ static_assert(sizeof(kDhvXcIntroImage) == 48000,
 static_assert(sizeof(kReceptionQuietImage) == 48000 &&
               sizeof(kReceptionActiveImage) == 48000,
               "Reception images must cover the full 800x480 framebuffer.");
+// Group images of the weather stations and the weather report pages.
+#include "weather_stations_intro_image.inc"
+#include "weather_intro_image.inc"
+static_assert(sizeof(kWeatherStationsIntroImage) == 48000 &&
+              sizeof(kWeatherIntroImage) == 48000,
+              "Group images must cover the full 800x480 framebuffer.");
+// Closed page groups (flat::GROUP_* bits), kept in NVS across restarts.
+static uint8_t storedClosedGroups = 0;
 
 static uint32_t advertisingIntervalMs(const flat::Snapshot& frame) {
   return std::max(10u, unsigned(frame.config.widgets.intervalSeconds)) * 1000u;
@@ -267,10 +275,11 @@ static void runPanel(void*) {
   int64_t clockMinute = -1;
   flat::DisplayBackgroundState background;
   flat::PageNavigation navigation;
+  navigation.setClosedGroups(storedClosedGroups);
   flat::AdvertisingSplash advertising;
   flat::SitesPageTimer sitesTimer;
   flat::DisplayPageKind imageOnPanel = flat::DisplayPageKind::Empty;
-  bool imageVariantOnPanel = false;
+  int imageVariantOnPanel = 0;
   flat::ReceptionHeader lastHeader;
   uint64_t lastSignature = 0;
   uint32_t noticeRevision = 0;
@@ -316,6 +325,7 @@ static void runPanel(void*) {
       continue;
     }
     if (faulted) continue;
+    frame.closedGroups = navigation.closedGroups();
     sitesTimer.update(frame, millis());
     const auto notice = frame.notice;
     const uint32_t sequence = frame.sequence;
@@ -324,7 +334,8 @@ static void runPanel(void*) {
     while (pageButtonQueue && xQueueReceive(pageButtonQueue, &action, 0) == pdTRUE) {
       frame.notice = notice;
       frame.sequence = sequence;
-      const bool consumed = navigation.apply(frame, action);
+      // A group image hidden behind the splash cannot be toggled.
+      const bool consumed = navigation.apply(frame, action, !advertising.onPanel());
       if (!consumed) {
         if (action == flat::PageButtonAction::Automatic ||
             action == flat::PageButtonAction::AllPages) {
@@ -337,6 +348,14 @@ static void runPanel(void*) {
       buttonChanged = true;
     }
     if (!buttonChanged) navigation.apply(frame);
+    if (navigation.closedGroups() != storedClosedGroups) {
+      storedClosedGroups = navigation.closedGroups();
+      Preferences storage;
+      if (!storage.begin("flat_display", false) ||
+          storage.putUChar("groups", storedClosedGroups) != 1)
+        ESP_LOGE("epaper", "Cannot store the closed page groups");
+      storage.end();
+    }
     sitesTimer.update(frame, millis());
     if (!frame.status.showAdvertising) advertising.stop();
     mapsRequest(frame);
@@ -378,13 +397,14 @@ static void runPanel(void*) {
       continue;
     }
     const auto pageKind = flat::displayPage(frame).kind;
-    if (!frame.notice.visible && (pageKind == flat::DisplayPageKind::SitesIntro ||
-                                  pageKind == flat::DisplayPageKind::DhvIntro ||
-                                  pageKind == flat::DisplayPageKind::ReceptionIntro)) {
+    const uint8_t pageGroup = flat::displayGroup(pageKind);
+    if (!frame.notice.visible && pageGroup) {
       const bool variant = pageKind == flat::DisplayPageKind::SitesIntro ?
           flat::sitesTodayAssessedNoMatch(frame.sites) :
           pageKind == flat::DisplayPageKind::ReceptionIntro && flat::receptionImageActive(frame);
-      if (imageOnPanel == pageKind && imageVariantOnPanel == variant) {
+      const bool groupClosed = frame.closedGroups & pageGroup;
+      const int imageVariant = (variant ? 1 : 0) | (groupClosed ? 2 : 0);
+      if (imageOnPanel == pageKind && imageVariantOnPanel == imageVariant) {
         sitesTimer.presented(frame, millis());
         navigation.presented(frame);
         continue;
@@ -398,8 +418,11 @@ static void runPanel(void*) {
         const uint8_t* image = pageKind == flat::DisplayPageKind::DhvIntro ?
             kDhvXcIntroImage : pageKind == flat::DisplayPageKind::ReceptionIntro ?
             (variant ? kReceptionActiveImage : kReceptionQuietImage) :
+            pageKind == flat::DisplayPageKind::StationsIntro ? kWeatherStationsIntroImage :
+            pageKind == flat::DisplayPageKind::WeatherIntro ? kWeatherIntroImage :
             (variant ? kLaunchSitesNoMatchImage : kLaunchSitesIntroImage);
         memcpy(pixels, image, 48000);
+        flat::renderGroupLabel(panel, pageGroup, groupClosed);
         shown = flat_epaper_present(pixels, true);
       }
       esp_pm_lock_release(awake);
@@ -410,7 +433,7 @@ static void runPanel(void*) {
         continue;
       }
       imageOnPanel = pageKind;
-      imageVariantOnPanel = variant;
+      imageVariantOnPanel = imageVariant;
       sitesTimer.presented(frame, millis());
       navigation.presented(frame);
       advertising.presented(false, millis());
@@ -501,6 +524,8 @@ void displayBegin(bool resetSettings) {
     setPanelState(PanelState::Error);
     return;
   }
+  if (!resetSettings && storage.isKey("groups"))
+    storedClosedGroups = storage.getUChar("groups", 0) & flat::GROUP_ALL;
   if (resetSettings) {
     if (!storage.clear()) Serial.println("E-Paper: resetting NVS settings failed.");
   } else if (storage.isKey("config")) {

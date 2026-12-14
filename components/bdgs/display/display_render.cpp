@@ -1829,6 +1829,30 @@ static void sitesRosePage(Adafruit_GFX& g, const SitesView& view) {
   }
 }
 
+void renderGroupLabel(Adafruit_GFX& g, uint8_t group, bool closed) {
+  // A closed group is unmistakable: its bar is inverted.
+  const uint16_t ink = closed ? WHITE : BLACK, paper = closed ? BLACK : WHITE;
+  g.setTextWrap(false);
+  g.fillRect(0, GROUP_LABEL_TOP, 800, 480-GROUP_LABEL_TOP, paper);
+  g.fillRect(0, GROUP_LABEL_TOP, 800, 3, BLACK);
+  g.fillRect(0, GROUP_LABEL_TOP-2, 800, 2, WHITE);
+  fitTitle(g, 18, 466, displayGroupName(group), 470, ink, &FlatSansBold24pt);
+  const auto right = [&](int baseline, const char* text) {
+    char encoded[64];
+    panelText(encoded, sizeof(encoded), text, PanelEncoding::Latin1);
+    g.setFont(&FlatSansBold12pt);
+    g.setTextSize(1);
+    int16_t left, top;
+    uint16_t w, h;
+    g.getTextBounds(encoded, 0, 0, &left, &top, &w, &h);
+    g.setTextColor(ink);
+    g.setCursor(782-int(w)-left, baseline);
+    g.print(encoded);
+  };
+  right(447, closed ? "Gruppe geschlossen" : "Gruppe ge\u00f6ffnet");
+  right(471, closed ? "Lang dr\u00fccken: \u00f6ffnen" : "Lang dr\u00fccken: schlie\u00dfen");
+}
+
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
   const WidgetPage page = displayPage(snapshot);
   const bool radarPage = page.kind == DisplayPageKind::Radar;

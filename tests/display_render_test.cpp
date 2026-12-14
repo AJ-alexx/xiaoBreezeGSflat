@@ -242,6 +242,70 @@ static int ink(const Pixels& pixels, int x, int y, int width, int height) {
   return count;
 }
 
+#include <Fonts/FlatSansBold24pt.h>
+#include "reception_quiet_image.inc"
+#include "weather_stations_intro_image.inc"
+#include "weather_intro_image.inc"
+#include "launch_sites_intro_image.inc"
+#include "dhv_xc_intro_image.inc"
+
+// Every group image carries its group's name and state along the bottom.
+static void checkGroupLabels(const char* examples) {
+  struct Group { uint8_t bit; const char* latin1; const uint8_t* photo; const char* file; };
+  const Group groups[] = {
+      {flat::GROUP_RECEPTION, "Empfang", kReceptionQuietImage, "empfang"},
+      {flat::GROUP_STATIONS, "Wetterstationen", kWeatherStationsIntroImage, "wetterstationen"},
+      {flat::GROUP_WEATHER, "Wetterbericht", kWeatherIntroImage, "wetterbericht"},
+      {flat::GROUP_SITES, "Fluggel\xe4nde", kLaunchSitesIntroImage, "fluggelaende"},
+      {flat::GROUP_DHV, "DHV-XC", kDhvXcIntroImage, "dhv-xc"}};
+  const int top = flat::GROUP_LABEL_TOP, height = 480-top;
+  Pixels firstOpen, firstClosed;
+  for (const Group& group : groups) {
+    Pixels photo;
+    memcpy(photo.data(), group.photo, photo.size());
+    Pixels open = photo, closed = photo;
+    PanelCanvas openPanel(open.data()), closedPanel(closed.data());
+    flat::renderGroupLabel(openPanel, group.bit, false);
+    flat::renderGroupLabel(closedPanel, group.bit, true);
+    // The photo above the bar is untouched.
+    assert(sameArea(open, photo, 0, 0, 800, top-2) && sameArea(closed, photo, 0, 0, 800, top-2));
+    // The name stands exactly as the large title font writes it, on clean paper.
+    Pixels expected;
+    PanelCanvas panel(expected.data());
+    panel.fillScreen(0xFFFF);
+    panel.setFont(&FlatSansBold24pt);
+    panel.setTextColor(0x0000);
+    panel.setCursor(18, 466);
+    panel.print(group.latin1);
+    assert(ink(expected, 0, top+3, 500, height-3) > 1500);  // large enough to read
+    assert(sameArea(open, expected, 0, top+3, 500, height-3));
+    // Closed: the same bar inverted, so the state is visible at a glance.
+    const int area = 800*(height-3);
+    assert(ink(open, 0, top+3, 800, height-3) < area/4);
+    assert(ink(closed, 0, top+3, 800, height-3) > area*3/4);
+    assert(ink(open, 0, top+3, 500, height-3)+ink(closed, 0, top+3, 500, height-3) ==
+           500*(height-3));
+    // State and hint on the right are the same for every group.
+    assert(ink(open, 500, top+3, 300, height-3) > 600);
+    if (group.bit == flat::GROUP_RECEPTION) { firstOpen = open; firstClosed = closed; }
+    assert(sameArea(open, firstOpen, 500, top, 300, height));
+    assert(sameArea(closed, firstClosed, 500, top, 300, height));
+    assert(group.bit == flat::GROUP_RECEPTION || !sameArea(open, firstOpen, 0, top, 500, height));
+    if (examples) {
+      for (const bool shut : {false, true}) {
+        std::ofstream output(std::string(examples)+"/gruppenbild-"+group.file+
+                             (shut ? "-geschlossen.pbm" : ".pbm"), std::ios::binary);
+        output << "P4\n800 480\n";
+        for (uint8_t pixel : shut ? closed : open) output.put(char(~pixel));
+      }
+    }
+  }
+  // "geöffnet" and "geschlossen" differ, also apart from the inversion.
+  Pixels inverted = firstClosed;
+  for (uint8_t& byte : inverted) byte = ~byte;
+  assert(!sameArea(firstOpen, inverted, 500, top+3, 300, height-3));
+}
+
 // Invented fixture flights; nothing here is a DHV-XC value.
 static void fixtureFlights(flat::DhvClub& club, const char* date, int count, int points) {
   for (int i = 0; i < count; ++i) {
@@ -1079,6 +1143,7 @@ static void checkSiteHourlyRender(const char* examples) {
 
 int main(int argc, char** argv) {
   checkSiteHourlyRender(argc > 1 ? argv[1] : nullptr);
+  checkGroupLabels(argc > 1 ? argv[1] : nullptr);
   checkRefreshSignature();
   checkDhvPages(argc > 1 ? argv[1] : nullptr);
   checkSitesRender(argc > 1 ? argv[1] : nullptr);

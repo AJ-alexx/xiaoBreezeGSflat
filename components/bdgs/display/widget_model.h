@@ -47,7 +47,15 @@ struct WidgetImage {
   char error[96] = {};
 };
 
-enum class DisplayPageKind { Radar, Widgets, Forecast, Clouds, Empty, Ogn, Status, Clock, Dhv, Sites, SitesIntro, DhvIntro, ReceptionIntro };
+enum class DisplayPageKind { Radar, Widgets, Forecast, Clouds, Empty, Ogn, Status, Clock, Dhv, Sites, SitesIntro, DhvIntro, ReceptionIntro, StationsIntro, WeatherIntro };
+
+// Page groups. Each has an image page on which a long button press opens or
+// closes it; the pages of a closed group are left out of every rotation.
+constexpr uint8_t GROUP_RECEPTION = 1, GROUP_STATIONS = 2, GROUP_WEATHER = 4,
+    GROUP_SITES = 8, GROUP_DHV = 16, GROUP_ALL = 31;
+// The group whose image page this is; 0 for every other page.
+uint8_t displayGroup(DisplayPageKind kind);
+const char* displayGroupName(uint8_t group);
 struct WidgetPage {
   DisplayPageKind kind = DisplayPageKind::Empty;
   ForecastView forecastView = ForecastView::Periods;
@@ -63,6 +71,7 @@ bool validTimezone(const char* zone);
 bool widgetStationId(const char* text, uint32_t& station);
 bool widgetUrl(const WidgetConfig& config, char* output, size_t capacity);
 WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs,
-                      int ognCount = 0, int dhvPages = 0, int sitesPages = 0);
+                      int ognCount = 0, int dhvPages = 0, int sitesPages = 0,
+                      uint8_t closedGroups = 0, bool manual = false);
 
 }  // namespace flat

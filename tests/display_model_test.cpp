@@ -217,7 +217,7 @@ static void checkDhvPages() {
   navigation.apply(frame, PageButtonAction::AllPages);
   navigation.presented(frame);
   const int pages = displayPage(frame).pages;
-  assert(pages == 9);  // reception image plus the existing eight pages
+  assert(pages == 10);  // reception and station images plus the existing eight pages
   for (const auto action : {PageButtonAction::Next, PageButtonAction::Previous}) {
     int clubPages[3] = {}, others = 0;
     for (int step = 0; step < pages; ++step) {
@@ -264,23 +264,245 @@ static void checkOrderedPages() {
   frame.dhv.pages[DHV_GENERAL] = 1;
   const DisplayPageKind manual[] = {
       DisplayPageKind::Radar, DisplayPageKind::Ogn, DisplayPageKind::ReceptionIntro,
-      DisplayPageKind::Widgets, DisplayPageKind::Widgets,
+      DisplayPageKind::StationsIntro, DisplayPageKind::Widgets, DisplayPageKind::Widgets,
+      DisplayPageKind::WeatherIntro,
       DisplayPageKind::Forecast, DisplayPageKind::Forecast, DisplayPageKind::Clouds,
       DisplayPageKind::SitesIntro, DisplayPageKind::Sites, DisplayPageKind::Sites,
       DisplayPageKind::DhvIntro, DisplayPageKind::Dhv, DisplayPageKind::Dhv,
       DisplayPageKind::Clock, DisplayPageKind::Status};
-  for (int i = 0; i < int(sizeof(manual)/sizeof(manual[0])); ++i) {
+  const int manualPages = int(sizeof(manual)/sizeof(manual[0]));
+  for (int i = 0; i < manualPages; ++i) {
     frame.manualPage = i;
     const auto page = displayPage(frame);
-    assert(page.kind == manual[i] && page.pages == int(sizeof(manual)/sizeof(manual[0])));
-    if (i == 3 || i == 4) assert(page.slots[0] == i-3);
-    if (i == 12 || i == 13) assert(page.dhv == i-12);
+    assert(page.kind == manual[i] && page.pages == manualPages);
+    if (i == 4 || i == 5) assert(page.slots[0] == i-4);
+    if (i == 14 || i == 15) assert(page.dhv == i-14);
   }
+  // The automatic rotation is unchanged: no reception pages and none of the
+  // manual-only station and weather images.
   frame.manualPage = -1;
-  for (int i = 3; i < 15; ++i) {
-    frame.elapsedMs = uint32_t(i-3)*30000;
-    assert(displayPage(frame).kind == manual[i]);
+  int step = 0;
+  for (int i = 3; i < manualPages-1; ++i) {
+    if (manual[i] == DisplayPageKind::StationsIntro ||
+        manual[i] == DisplayPageKind::WeatherIntro) continue;
+    frame.elapsedMs = uint32_t(step++)*30000;
+    assert(displayPage(frame).kind == manual[i] && displayPage(frame).pages == 12);
   }
+  assert(step == 12);
+}
+
+static int countPages(Snapshot& frame, DisplayPageKind kind, bool manual) {
+  const int saved = frame.manualPage;
+  const uint32_t elapsed = frame.elapsedMs;
+  frame.manualPage = manual ? 0 : -1;
+  frame.elapsedMs = 0;
+  const int pages = displayPage(frame).pages;
+  int found = 0;
+  for (int i = 0; i < pages; ++i) {
+    if (manual) frame.manualPage = i;
+    else frame.elapsedMs = uint32_t(i)*30000;
+    found += displayPage(frame).kind == kind;
+  }
+  frame.manualPage = saved;
+  frame.elapsedMs = elapsed;
+  return found;
+}
+
+static void checkGroups() {
+  Snapshot frame;
+  configureOgn(frame);
+  frame.config.widgets.slots[0].station = 47800;
+  frame.config.widgets.clock = true;
+  frame.sites.enabled = true;
+  frame.dhv.pages[0] = 1;
+  struct Group { uint8_t bit; DisplayPageKind image, content; const char* name; };
+  const Group groups[] = {
+      {GROUP_RECEPTION, DisplayPageKind::ReceptionIntro, DisplayPageKind::Radar, "Empfang"},
+      {GROUP_STATIONS, DisplayPageKind::StationsIntro, DisplayPageKind::Widgets, "Wetterstationen"},
+      {GROUP_WEATHER, DisplayPageKind::WeatherIntro, DisplayPageKind::Forecast, "Wetterbericht"},
+      {GROUP_SITES, DisplayPageKind::SitesIntro, DisplayPageKind::Sites, "Fluggel\u00e4nde"},
+      {GROUP_DHV, DisplayPageKind::DhvIntro, DisplayPageKind::Dhv, "DHV-XC"}};
+  for (const Group& group : groups) {
+    assert(displayGroup(group.image) == group.bit && !displayGroup(group.content));
+    assert(!strcmp(displayGroupName(group.bit), group.name));
+  }
+  assert(!displayGroup(DisplayPageKind::Clock) && !displayGroup(DisplayPageKind::Status));
+
+  // Model: a closed group keeps its image for manual paging and loses its
+  // pages everywhere; the other groups, clock and overview are untouched.
+  const int manualPages = (frame.manualPage = 0, displayPage(frame).pages);
+  frame.manualPage = -1;
+  const int automaticPages = displayPage(frame).pages;
+  for (const Group& group : groups) {
+    frame.closedGroups = group.bit;
+    assert(countPages(frame, group.image, true) == 1);
+    assert(countPages(frame, group.content, true) == 0);
+    assert(countPages(frame, group.content, false) == 0);
+    assert(countPages(frame, group.image, false) == 0);
+    for (const Group& other : groups) {
+      if (other.bit == group.bit) continue;
+      assert(countPages(frame, other.image, true) == 1);
+      assert(countPages(frame, other.content, true) >= 1);
+    }
+    assert(countPages(frame, DisplayPageKind::Clock, true) == 1);
+    assert(countPages(frame, DisplayPageKind::Status, true) == 1);
+    assert(countPages(frame, DisplayPageKind::Clock, false) == 1);
+    frame.manualPage = 0;
+    assert(displayPage(frame).pages < manualPages);
+    frame.manualPage = -1;
+    if (group.bit != GROUP_RECEPTION) assert(displayPage(frame).pages < automaticPages);
+  }
+  frame.closedGroups = GROUP_WEATHER;
+  assert(countPages(frame, DisplayPageKind::Clouds, true) == 0);
+  assert(countPages(frame, DisplayPageKind::Clouds, false) == 0);
+  frame.closedGroups = GROUP_RECEPTION;
+  assert(countPages(frame, DisplayPageKind::Ogn, true) == 0);
+  // Everything closed: the five images, clock and overview remain manually;
+  // the automatic rotation keeps the clock.
+  frame.closedGroups = GROUP_ALL;
+  frame.manualPage = 0;
+  assert(displayPage(frame).pages == 7 && displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+  frame.manualPage = -1;
+  assert(displayPage(frame).pages == 1 && displayPage(frame).kind == DisplayPageKind::Clock);
+  // A group without pages has no image, and a switched-off image cannot
+  // leave its group closed and unreachable.
+  frame.closedGroups = 0;
+  frame.config.widgets.slots[0].station = 0;
+  assert(countPages(frame, DisplayPageKind::StationsIntro, true) == 0);
+  frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages = HIDE_CLOUDS;
+  assert(countPages(frame, DisplayPageKind::WeatherIntro, true) == 0);
+  frame.closedGroups = GROUP_SITES | GROUP_DHV;
+  frame.config.widgets.hiddenPages = HIDE_CLOUDS | HIDE_SITES_INTRO | HIDE_DHV_INTRO;
+  assert(countPages(frame, DisplayPageKind::SitesIntro, true) == 0);
+  assert(countPages(frame, DisplayPageKind::Sites, false) >= 1);
+  assert(countPages(frame, DisplayPageKind::Dhv, false) == 1);
+  frame.config.widgets.hiddenPages = 0;
+  frame.config.widgets.forecast = true;
+  frame.config.widgets.slots[0].station = 47800;
+  frame.closedGroups = 0;
+
+  // Button: only a long press on the shown group image toggles the group.
+  PageNavigation navigation;
+  const auto show = [&](DisplayPageKind kind) {
+    for (int i = 0; i < 40 && displayPage(frame).kind != kind; ++i) {
+      navigation.apply(frame, PageButtonAction::Next);
+      navigation.presented(frame);
+    }
+    assert(displayPage(frame).kind == kind);
+  };
+  navigation.apply(frame);
+  navigation.presented(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Widgets && !navigation.closedGroups());
+  // On an ordinary page the long press still releases all pages.
+  assert(!navigation.apply(frame, PageButtonAction::AllPages));
+  navigation.presented(frame);
+  assert(!navigation.closedGroups() && displayPage(frame).kind == DisplayPageKind::Widgets);
+  navigation.apply(frame, PageButtonAction::Automatic);
+  navigation.presented(frame);
+  for (const Group& group : groups) {
+    show(group.image);
+    // Short, double and triple clicks never toggle.
+    assert(!navigation.closedGroups());
+    assert(navigation.apply(frame, PageButtonAction::AllPages));  // consumed: no splash
+    assert(navigation.closedGroups() == group.bit && frame.closedGroups == group.bit);
+    assert(displayPage(frame).kind == group.image);  // stays on the image
+    navigation.presented(frame);
+    // Paging on skips the closed group in both directions.
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind != group.content && displayPage(frame).kind != group.image);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == group.image);
+    navigation.presented(frame);
+    // The image is offered again after a full round.
+    const int pages = displayPage(frame).pages;
+    for (int i = 0; i < pages; ++i) {
+      navigation.apply(frame, PageButtonAction::Next);
+      assert(displayPage(frame).kind != group.content);
+      navigation.presented(frame);
+    }
+    assert(displayPage(frame).kind == group.image);
+    // A fresh snapshot keeps the state; a covered image does not toggle.
+    frame.closedGroups = 0;
+    navigation.apply(frame);
+    assert(frame.closedGroups == group.bit);
+    navigation.apply(frame, PageButtonAction::AllPages, false);
+    assert(navigation.closedGroups() == group.bit);
+    navigation.presented(frame);
+    show(group.image);
+    assert(navigation.apply(frame, PageButtonAction::AllPages));
+    assert(!navigation.closedGroups() && displayPage(frame).kind == group.image);
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Next);
+    navigation.presented(frame);
+    assert(group.bit == GROUP_RECEPTION || displayPage(frame).kind == group.content);
+    navigation.apply(frame, PageButtonAction::Automatic);
+    navigation.presented(frame);
+  }
+  // A press that arrives after the panel moved on does not toggle.
+  show(DisplayPageKind::SitesIntro);
+  navigation.apply(frame, PageButtonAction::Next);  // not presented yet
+  assert(displayPage(frame).kind == DisplayPageKind::Sites);
+  navigation.apply(frame, PageButtonAction::AllPages);
+  assert(!navigation.closedGroups());
+  navigation.apply(frame, PageButtonAction::Automatic);
+  navigation.presented(frame);
+
+  // ntfy keeps priority: the long press confirms the message only.
+  show(DisplayPageKind::DhvIntro);
+  frame.notice.visible = true;
+  frame.notice.revision = 7;
+  assert(navigation.apply(frame, PageButtonAction::AllPages));
+  assert(!navigation.closedGroups() && !frame.notice.visible);
+  assert(displayPage(frame).kind == DisplayPageKind::DhvIntro);
+  navigation.presented(frame);
+  frame.notice.visible = true;
+  navigation.apply(frame);
+  assert(!frame.notice.visible);  // stays confirmed
+  navigation.apply(frame, PageButtonAction::Automatic);
+  navigation.presented(frame);
+
+  // Closed reception group: reception neither interrupts nor is reachable;
+  // opening it again brings radar and OGN back.
+  show(DisplayPageKind::ReceptionIntro);
+  navigation.apply(frame, PageButtonAction::AllPages);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::Automatic);
+  navigation.presented(frame);
+  frame.targetCount = 1;
+  strcpy(frame.targets[0].id, "ABCDEF");
+  receiveOgn(frame);
+  for (int step = 0; step < 12; ++step) {
+    frame.elapsedMs = step*30000;
+    frame.widgetElapsedMs = frame.elapsedMs;
+    frame.widgetClock = true;
+    navigation.apply(frame);
+    const auto kind = displayPage(frame).kind;
+    assert(kind != DisplayPageKind::Radar && kind != DisplayPageKind::Ogn &&
+           kind != DisplayPageKind::ReceptionIntro && kind != DisplayPageKind::Empty);
+    assert(!frame.receptionClock);
+    navigation.presented(frame);
+  }
+  assert(receptionImageActive(frame));  // the image still shows the reception
+  show(DisplayPageKind::ReceptionIntro);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(displayPage(frame).kind == DisplayPageKind::Status);
+  navigation.apply(frame, PageButtonAction::Next);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::AllPages);
+  assert(!navigation.closedGroups() && displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+  navigation.apply(frame, PageButtonAction::Automatic);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar ||
+         displayPage(frame).kind == DisplayPageKind::Ogn);
+  // The stored state is restored after a restart.
+  PageNavigation restarted;
+  restarted.setClosedGroups(GROUP_DHV | 0x80);
+  assert(restarted.closedGroups() == GROUP_DHV);
+  restarted.apply(frame);
+  assert(frame.closedGroups == GROUP_DHV);
 }
 
 static void checkSitesPages() {
@@ -506,6 +728,7 @@ int main() {
   checkReceptionNavigation();
   checkDhvPages();
   checkOrderedPages();
+  checkGroups();
   checkSitesPages();
   checkIndependentPages();
   checkPicturePageSwitches();
@@ -765,13 +988,18 @@ int main() {
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::StationsIntro);
+    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Widgets);
-    assert(displayPage(frame).slots[0] == 0 && displayPage(frame).pages == 6);
+    assert(displayPage(frame).slots[0] == 0 && displayPage(frame).pages == 8);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::WeatherIntro);
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Forecast);
     frame.elapsedMs = 900000;
     navigation.apply(frame);
     assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    navigation.apply(frame, PageButtonAction::Previous);
     navigation.apply(frame, PageButtonAction::Previous);
     assert(displayPage(frame).kind == DisplayPageKind::Widgets);
     frame.elapsedMs = 30000;
@@ -783,6 +1011,8 @@ int main() {
     frame.config.widgets.forecast = false;
     frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     frame.config.widgets.slots[0].station = 0;
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Status);
     navigation.apply(frame, PageButtonAction::Next);
@@ -811,7 +1041,7 @@ int main() {
     navigation.apply(frame);
     assert(!frame.notice.visible);
     navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    assert(displayPage(frame).kind == DisplayPageKind::WeatherIntro);
     frame.notice.visible = true;
     navigation.apply(frame, PageButtonAction::Automatic);
     assert(!frame.notice.visible);
@@ -853,7 +1083,6 @@ int main() {
       frame.config.widgets.forecast = forecast;
       frame.ognCount = 1;
       frame.config.widgets.slots[0].station = 47800;
-      const int contentPages = widgetPage(frame.config.widgets, 0, 0, frame.ognCount).pages;
       for (int targets : {0, 1}) {
         frame.targetCount = targets;
         frame.manualPage = -1;
@@ -861,7 +1090,8 @@ int main() {
           frame.elapsedMs = tick*30000;
           assert(displayPage(frame).kind != DisplayPageKind::Status);
         }
-        frame.manualPage = contentPages+2;
+        frame.manualPage = 0;
+        frame.manualPage = displayPage(frame).pages-1;
         assert(displayPage(frame).kind == DisplayPageKind::Status);
         const uint64_t key = displayPageKey(frame, Layout());
         frame.manualPage = 0;
@@ -888,7 +1118,7 @@ int main() {
     navigation.apply(frame);
     navigation.presented(frame);
     navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::Forecast);
+    assert(displayPage(frame).kind == DisplayPageKind::WeatherIntro);
     navigation.presented(frame);
     frame.targetCount = 1;
     frame.elapsedMs = 10000;
@@ -915,7 +1145,7 @@ int main() {
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+    assert(displayPage(frame).kind == DisplayPageKind::StationsIntro);
     navigation.presented(frame);
     frame.targetCount = 0;
     frame.ogn[0].available = false;
@@ -924,7 +1154,7 @@ int main() {
     frame.targetCount = 2;
     receiveOgn(frame);
     navigation.apply(frame);
-    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+    assert(displayPage(frame).kind == DisplayPageKind::StationsIntro);
     navigation.apply(frame, PageButtonAction::Previous);
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     navigation.apply(frame, PageButtonAction::Previous);
@@ -1046,7 +1276,7 @@ int main() {
     frame.config.widgets.slots[0].station = 47800;
     frame.config.widgets.clock = true;
     frame.targetCount = 3;
-    frame.manualPage = 3;
+    frame.manualPage = 4;
     auto header = receptionHeader(frame);
     assert(header.radarCount == 3 && !strcmp(header.ognNames, "Alex"));
     frame.manualPage = 0;
@@ -1056,7 +1286,7 @@ int main() {
     assert(displayPage(frame).kind == DisplayPageKind::Ogn);
     header = receptionHeader(frame);
     assert(header.radarCount == 3 && !header.ognNames[0]);
-    frame.manualPage = 6;
+    frame.manualPage = 8;
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
     header = receptionHeader(frame);
     assert(header.radarCount == 3 && !strcmp(header.ognNames, "Alex"));
@@ -1065,7 +1295,7 @@ int main() {
     header = receptionHeader(frame);
     assert(header.radarCount == 3 && !strcmp(header.ognNames, "Alex"));
     frame.notice.visible = false;
-    frame.manualPage = 3;
+    frame.manualPage = 4;
     frame.config.favorites[0].label[0] = '\0';
     header = receptionHeader(frame);
     assert(!strcmp(header.ognNames, "FLARM:ABC123"));
