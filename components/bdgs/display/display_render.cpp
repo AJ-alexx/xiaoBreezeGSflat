@@ -1849,7 +1849,7 @@ void renderGroupLabel(Adafruit_GFX& g, uint8_t group, bool closed) {
     g.setCursor(782-int(w)-left, baseline);
     g.print(encoded);
   };
-  right(447, closed ? "Gruppe geschlossen" : "Gruppe ge\u00f6ffnet");
+  right(447, closed ? "Gruppe geschlossen" : "Gruppe offen");
   right(471, closed ? "Lang dr\u00fccken: \u00f6ffnen" : "Lang dr\u00fccken: schlie\u00dfen");
 }
 

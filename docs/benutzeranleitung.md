@@ -638,7 +638,7 @@ Automatik warten, bis es angezeigt wird), dann den Taster **länger als drei
 und kürzer als zehn Sekunden** halten und loslassen. Die Anzeige bleibt auf
 dem Gruppenbild stehen und zeigt den neuen Zustand. Eine geschlossene Gruppe
 hat einen schwarzen Beschriftungsbalken mit **Gruppe geschlossen**, eine
-geöffnete einen weißen mit **Gruppe geöffnet**.
+geöffnete einen weißen mit **Gruppe offen**.
 
 ![Gruppenbild der geschlossenen Gruppe Wetterbericht](images/gruppenbild-wetterbericht-geschlossen.png)
 
@@ -646,7 +646,17 @@ geöffnete einen weißen mit **Gruppe geöffnet**.
   Blättern und in der Automatik. Ihr Gruppenbild bleibt in beiden Fällen
   stehen und kommt bei jedem Umlauf wieder, damit du die Gruppe erneut
   öffnen kannst.
-- **Geschlossene Gruppe Empfang:** Die Gruppe öffnet sich bei Empfang
+- **Offene Gruppe Empfang:** Die Beschriftung bleibt **Gruppe offen**, ob
+  etwas empfangen wird oder nicht. Ohne Radar- und OGN-Empfang läuft in der
+  Automatik nur das Gruppenbild mit der Antenne; die Empfangsseiten
+  entfallen mangels Empfang, die Gruppe bleibt offen. Bei Empfang zeigt das
+  Bild Antenne und Gleitschirmpilot, und es folgen nur die Seiten der
+  Quellen, die gerade etwas empfangen: Radarseiten nur bei Funkzielen,
+  OGN-Seiten nur für Favoriten mit frischer Position. Fällt eine Quelle
+  aus, entfallen ihre Seiten; endet aller Empfang, bleibt wieder nur das
+  Antennenbild.
+- **Geschlossene Gruppe Empfang:** Die Beschriftung bleibt **Gruppe
+  geschlossen**. Die Gruppe öffnet sich bei Empfang
   **nicht** von selbst. Radar und OGN-Favoriten erscheinen nicht, und der
   Empfang unterbricht die übrigen Seiten nicht. Nur das Gruppenbild
   wechselt: ohne Empfang die Antenne allein, bei Radar- oder OGN-Empfang die

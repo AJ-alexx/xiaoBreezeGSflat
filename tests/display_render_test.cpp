@@ -246,6 +246,7 @@ static int ink(const Pixels& pixels, int x, int y, int width, int height) {
 
 #include <Fonts/FlatSansBold24pt.h>
 #include "reception_quiet_image.inc"
+#include "reception_active_image.inc"
 #include "weather_stations_intro_image.inc"
 #include "weather_intro_image.inc"
 #include "launch_sites_intro_image.inc"
@@ -302,7 +303,56 @@ static void checkGroupLabels(const char* examples) {
       }
     }
   }
-  // "geöffnet" and "geschlossen" differ, also apart from the inversion.
+  // Reception image: the picture follows the reception (antenna alone or
+  // antenna with pilot), the caption only the state the user chose.
+  {
+    const int top = flat::GROUP_LABEL_TOP;
+    assert(memcmp(kReceptionQuietImage, kReceptionActiveImage, 48000));
+    Pixels shown[2][2];  // [reception][closed]
+    for (int reception = 0; reception < 2; ++reception) {
+      for (int closed = 0; closed < 2; ++closed) {
+        Pixels& pixels = shown[reception][closed];
+        memcpy(pixels.data(), reception ? kReceptionActiveImage : kReceptionQuietImage, 48000);
+        PanelCanvas panel(pixels.data());
+        flat::renderGroupLabel(panel, flat::GROUP_RECEPTION, closed);
+      }
+    }
+    for (int closed = 0; closed < 2; ++closed) {
+      // Same caption with and without reception; different picture.
+      assert(sameArea(shown[0][closed], shown[1][closed], 0, top-2, 800, 482-top));
+      assert(!sameArea(shown[0][closed], shown[1][closed], 0, 0, 800, top-2));
+    }
+    for (int reception = 0; reception < 2; ++reception) {
+      // Same picture open and closed; different caption.
+      assert(sameArea(shown[reception][0], shown[reception][1], 0, 0, 800, top-2));
+      assert(!sameArea(shown[reception][0], shown[reception][1], 0, top, 800, 480-top));
+    }
+    assert(shown[0][0] == firstOpen && shown[0][1] == firstClosed);
+    // The open caption reads "Gruppe offen".
+    Pixels expected;
+    PanelCanvas panel(expected.data());
+    panel.fillScreen(0xFFFF);
+    panel.setFont(&FlatSansBold12pt);
+    panel.setTextColor(0x0000);
+    int16_t left, y;
+    uint16_t width, height;
+    panel.getTextBounds("Gruppe offen", 0, 0, &left, &y, &width, &height);
+    panel.setCursor(782-int(width)-left, 447);
+    panel.print("Gruppe offen");
+    // Compared above the baseline; the hint line follows closely below.
+    assert(ink(expected, 500, 447+y, 300, -y) > 300);
+    assert(sameArea(shown[1][0], expected, 500, 447+y, 300, -y));
+    if (examples) {
+      std::ofstream output(std::string(examples)+"/gruppenbild-empfang-aktiv.pbm", std::ios::binary);
+      output << "P4\n800 480\n";
+      for (uint8_t pixel : shown[1][0]) output.put(char(~pixel));
+      std::ofstream shut(std::string(examples)+"/gruppenbild-empfang-aktiv-geschlossen.pbm",
+                         std::ios::binary);
+      shut << "P4\n800 480\n";
+      for (uint8_t pixel : shown[1][1]) shut.put(char(~pixel));
+    }
+  }
+  // "offen" and "geschlossen" differ, also apart from the inversion.
   Pixels inverted = firstClosed;
   for (uint8_t& byte : inverted) byte = ~byte;
   assert(!sameArea(firstOpen, inverted, 500, top+3, 300, height-3));

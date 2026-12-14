@@ -989,6 +989,55 @@ static void checkReceptionRotation() {
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && !receptionImageActive(frame));
     assert(navigation.closedGroups() == GROUP_RECEPTION);
   }
+  // Open group through a whole reception: only sources that receive have
+  // pages, a source that drops out loses them, and when all reception ends
+  // only the antenna image remains. The group stays open throughout.
+  {
+    Snapshot open;
+    open.now = 1800000000;
+    configureOgn(open);
+    open.config.widgets.forecast = false;
+    open.config.widgets.hiddenPages = HIDE_CLOUDS;
+    PageNavigation rotation;
+    struct Phase { bool radar, ogn; };
+    const Phase phases[] = {{false, false}, {true, false}, {true, true}, {false, true},
+                            {false, false}, {false, true}, {true, true}, {true, false},
+                            {false, false}};
+    for (const Phase& phase : phases) {
+      receive(open, Source{phase.radar, phase.ogn});
+      assert((open.targetCount != 0) == phase.radar && (open.ognCount != 0) == phase.ogn);
+      int images = 0, radarPages = 0, ognPages = 0;
+      const int pages = 1+int(phase.radar)+int(phase.ogn);
+      for (int step = 0; step < 3*pages; ++step) {
+        open.elapsedMs += 30000;
+        open.widgetElapsedMs = open.elapsedMs;
+        open.widgetClock = true;
+        rotation.apply(open);
+        const auto page = displayPage(open);
+        assert(open.manualPage < 0 && !rotation.closedGroups() && !open.closedGroups);
+        assert(page.pages == pages);
+        assert(receptionImageActive(open) == (phase.radar || phase.ogn));
+        images += page.kind == DisplayPageKind::ReceptionIntro;
+        radarPages += page.kind == DisplayPageKind::Radar;
+        ognPages += page.kind == DisplayPageKind::Ogn;
+        assert(displayGroup(page.kind) == GROUP_RECEPTION || pilot(page.kind));
+        rotation.presented(open);
+      }
+      // Three rounds: the image once each, and each receiving source once.
+      assert(images == 3);
+      assert(radarPages == (phase.radar ? 3 : 0));
+      assert(ognPages == (phase.ogn ? 3 : 0));
+    }
+    // A stale OGN position counts as no reception (existing freshness rule).
+    receive(open, Source{false, true});
+    rotation.apply(open);
+    assert(receptionImageActive(open));
+    open.now += OGN_TTL_SECONDS;
+    collectOgnFavorites(open);
+    rotation.apply(open);
+    assert(!open.ognCount && !receptionImageActive(open));
+    assert(displayPage(open).kind == DisplayPageKind::ReceptionIntro && !rotation.closedGroups());
+  }
   // OGN joining a running radar round is shown at once, behind the radar.
   Snapshot frame;
   frame.now = 1800000000;
