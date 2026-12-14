@@ -85,7 +85,8 @@ int main(int argc, char**) {
   assert(flat::parseOgnPosition(packet.c_str(), now, snapshot.ogn[0]) == flat::OgnParseResult::Position);
   flat::collectOgnFavorites(snapshot);
   assert(snapshot.ognCount == 1 && snapshot.ognOrder[0] == 0);
-  assert(flat::widgetPage(snapshot.config.widgets, 0, 0, snapshot.ognCount).kind == flat::DisplayPageKind::Ogn);
+  // The rotation starts with the reception group image; the OGN page follows.
+  assert(flat::widgetPage(snapshot.config.widgets, 0, 30000, snapshot.ognCount).kind == flat::DisplayPageKind::Ogn);
   snapshot.config.ogn[1] = snapshot.config.ogn[0];
   snapshot.ogn[1] = snapshot.ogn[0];
   flat::collectOgnFavorites(snapshot);
@@ -102,7 +103,10 @@ int main(int argc, char**) {
   snapshot.now = midnight+43380;
   flat::collectOgnFavorites(snapshot);
   assert(snapshot.ognCount == 0);
-  assert(flat::widgetPage(snapshot.config.widgets, 0, 0, snapshot.ognCount).kind == flat::DisplayPageKind::Empty);
+  // No fresh position: no OGN page, the reception group image remains alone.
+  assert(flat::widgetPage(snapshot.config.widgets, 0, 30000, snapshot.ognCount).kind ==
+         flat::DisplayPageKind::ReceptionIntro);
+  assert(flat::widgetPage(snapshot.config.widgets, 0, 0, snapshot.ognCount).pages == 1);
 
   snapshot.ognCount = 6;
   snapshot.targetCount = 1;

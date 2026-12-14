@@ -154,6 +154,7 @@ struct Snapshot {
   int manualPage = -1;
   uint32_t manualElapsedMs = 0;
   uint8_t closedGroups = 0;  // GROUP_* bits; set by PageNavigation
+  bool statusPage = false;   // station overview requested; set by PageNavigation
   int64_t now = 0;
   WidgetImage widgets[MAX_WIDGETS];
   MapImage map;
@@ -167,7 +168,8 @@ struct Snapshot {
   int ognCount = 0;
 };
 
-enum class PageButtonAction { None, Next, Previous, Automatic, AllPages };
+// AllPages: held for 3 s up to 10 s, sent on release. Status: held for 10 s.
+enum class PageButtonAction { None, Next, Previous, Automatic, AllPages, Status };
 
 class PageButton {
  public:
@@ -190,6 +192,7 @@ class PageNavigation {
   void setClosedGroups(uint8_t groups) { closed_ = groups & GROUP_ALL; }
  private:
   uint8_t closed_ = 0;
+  bool status_ = false;  // station overview shown until the next paging
   DisplayPageKind shownKind_ = DisplayPageKind::Empty;
   int page_ = -1, shownPage_ = 0;
   int8_t ognFavorite_ = -1, shownOgn_ = -1;

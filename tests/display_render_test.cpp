@@ -224,7 +224,7 @@ static void writeExamples(flat::Snapshot snapshot, const std::string& directory)
                         "bedienung-wolken"};
   for (int i = 0; i < 3; ++i) {
     snapshot.config.widgets.forecastView = i ? flat::ForecastView::Periods : flat::ForecastView::Daily;
-    snapshot.elapsedMs = i < 2 ? 0 : (i-1)*30000;
+    snapshot.elapsedMs = i < 2 ? 60000 : 90000;
     const Pixels pixels = image(snapshot);
     std::ofstream output(directory+"/"+names[i]+".pbm", std::ios::binary);
     output << "P4\n800 480\n";
@@ -374,7 +374,7 @@ static void checkDhvPages(const char* examples) {
   // Twelve flights of one day: six on each of the two pages, each with all its columns.
   Pixels pages[2];
   for (int page = 0; page < 2; ++page) {
-    frame.elapsedMs = (page+1)*30000;
+    frame.elapsedMs = (page+2)*30000;
     assert(flat::displayPage(frame).kind == flat::DisplayPageKind::Dhv);
     pages[page] = image(frame);
     assert(rows(pages[page]) == 6);
@@ -402,7 +402,7 @@ static void checkDhvPages(const char* examples) {
   assert(pages[0] != pages[1]);
   assert(flat::displayFrameSignature(pages[0].data(), frame) !=
          flat::displayFrameSignature(pages[1].data(), frame));
-  frame.elapsedMs = 30000;
+  frame.elapsedMs = 60000;
   checkBackground(frame);
   // A day with more than twelve flights says that these are its best twelve.
   list.truncated = true;
@@ -412,13 +412,13 @@ static void checkDhvPages(const char* examples) {
   list.truncated = false;
   // Seven flights: the second page holds the seventh alone, and no older flight.
   // A list that shrank after the snapshot was taken shows its last page, not garbage.
-  frame.elapsedMs = 60000;
+  frame.elapsedMs = 90000;
   list.shown = list.latest = 7;
   assert(rows(image(frame)) == 1);
   list.shown = list.latest = 3;
   assert(rows(image(frame)) == 3);
   list.shown = list.latest = 12;
-  frame.elapsedMs = 30000;
+  frame.elapsedMs = 60000;
 
   // Missing values and the longest names stay inside their columns.
   flat::DhvFlight& sparse = list.flights[0];
@@ -456,7 +456,7 @@ static void checkDhvPages(const char* examples) {
   view.data = &older;
   frame.dhv.pages[0] = 1;
   const Pixels topped = image(frame);
-  assert(rows(topped) == 6 && flat::displayPage(frame).pages == 2);
+  assert(rows(topped) == 6 && flat::displayPage(frame).pages == 3);
   const int ranks[] = {1, 1, 2, 3, 1, 2};
   for (int row = 0; row < 6; ++row) {
     assert(numbered(topped, row, ranks[row]));
@@ -494,9 +494,9 @@ static void checkDhvPages(const char* examples) {
     assert(output.good());
   }
   assert(!sameArea(firstOfTwo, topped, 480, 84, 316, 18));
-  frame.elapsedMs = 60000;
+  frame.elapsedMs = 90000;
   assert(flat::displayPage(frame).dhv == 1 && !sameArea(image(frame), firstOfTwo, 480, 84, 316, 18));
-  frame.elapsedMs = 30000;
+  frame.elapsedMs = 60000;
   frame.dhv.pages[1] = 0;
 
   // Stale data keeps its date and shows the failure in an inverted bar.
@@ -1155,6 +1155,8 @@ int main(int argc, char** argv) {
     clock.config.widgets.forecast = false;
     clock.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     clock.config.widgets.clock = true;
+    clock.elapsedMs = 30000;  // the clock follows the reception image
+    assert(flat::displayPage(clock).kind == flat::DisplayPageKind::Clock);
     std::tm utc = {};
     utc.tm_year = 126;
     utc.tm_mon = 11;
@@ -1187,7 +1189,10 @@ int main(int argc, char** argv) {
     flat::Snapshot snapshot;
     snapshot.config.widgets.forecast = false;
     snapshot.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
+    // The station overview is in no rotation; only the 10 s press shows it.
     snapshot.manualPage = 2;
+    assert(flat::displayPage(snapshot).kind != flat::DisplayPageKind::Status);
+    snapshot.statusPage = true;
     assert(flat::displayPage(snapshot).kind == flat::DisplayPageKind::Status);
     strcpy(snapshot.station, "Teststation");
     strcpy(snapshot.status.wifiSsid, "Test-WLAN");
@@ -1228,6 +1233,7 @@ int main(int argc, char** argv) {
     snapshot.status.weatherStations = 1;
     assert(image(snapshot) != connected);
     snapshot.manualPage = -1;
+    snapshot.statusPage = false;
     const Pixels automatic = image(snapshot);
     snapshot.status.weatherStations = 10;
     assert(image(snapshot) == automatic);
@@ -1413,6 +1419,9 @@ int main(int argc, char** argv) {
   strcpy(v1.favorites[0].label, "Alt");
   assert(!strcmp(loadConfig(&v1, sizeof(v1)).favorites[0].label, "Alt"));
   flat::Snapshot snapshot;
+  // Automatic rotation: reception image, weather image, forecast, clouds.
+  snapshot.elapsedMs = 60000;
+  assert(flat::displayPage(snapshot).kind == flat::DisplayPageKind::Forecast);
   snapshot.forecast.available = true;
   snapshot.forecast.error[0] = '\0';
   std::tm clock = {};
@@ -1461,7 +1470,8 @@ int main(int argc, char** argv) {
     flat::Snapshot automatic = manual;
     automatic.manualPage = -1;
     assert(image(automatic) == occupiedRadar);
-    manual.manualPage = 1;
+    manual.manualPage = 3;  // radar, reception image, weather image, forecast
+    assert(flat::displayPage(manual).kind == flat::DisplayPageKind::Forecast);
     const Pixels forecastWithReception = image(manual);
     assert(forecastWithReception != occupiedRadar);
     manual.targetCount = 0;
@@ -1495,7 +1505,8 @@ int main(int argc, char** argv) {
   }
   snapshot.config.widgets.forecastView = flat::ForecastView::Periods;
   {
-    snapshot.elapsedMs = 30000;
+    snapshot.elapsedMs = 90000;
+    assert(flat::displayPage(snapshot).kind == flat::DisplayPageKind::Clouds);
     const Pixels original = image(snapshot);
     for (int row = 0; row < 3; ++row)
       for (int y = 240+row*60; y < 260+row*60; ++y)
@@ -1529,7 +1540,7 @@ int main(int argc, char** argv) {
     assert(flat::cloudForecastDay(snapshot.forecast, snapshot.now) == 1);
     assert(image(snapshot) != beforeNoon);
     assert(flat::displayPageKey(snapshot, flat::Layout()) != morningKey);
-    snapshot.elapsedMs += 60000;
+    snapshot.elapsedMs += 120000;
     assert(flat::cloudForecastDay(snapshot.forecast, snapshot.now) == 1);
     snapshot.forecast.utcOffset = -3600;
     assert(flat::cloudForecastDay(snapshot.forecast, snapshot.now) == 0);
@@ -1538,7 +1549,7 @@ int main(int argc, char** argv) {
     flat::rollForecast(snapshot.forecast, snapshot.now);
     assert(flat::cloudForecastDay(snapshot.forecast, snapshot.now) == 0);
   }
-  snapshot.elapsedMs = 0;
+  snapshot.elapsedMs = 60000;
   snapshot.forecast.available = false;
   checkBackground(snapshot);
   snapshot.notice.visible = true;

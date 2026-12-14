@@ -50,7 +50,7 @@ struct WidgetImage {
 enum class DisplayPageKind { Radar, Widgets, Forecast, Clouds, Empty, Ogn, Status, Clock, Dhv, Sites, SitesIntro, DhvIntro, ReceptionIntro, StationsIntro, WeatherIntro };
 
 // Page groups. Each has an image page on which a long button press opens or
-// closes it; the pages of a closed group are left out of every rotation.
+// closes it; of a closed group only that image remains in every rotation.
 constexpr uint8_t GROUP_RECEPTION = 1, GROUP_STATIONS = 2, GROUP_WEATHER = 4,
     GROUP_SITES = 8, GROUP_DHV = 16, GROUP_ALL = 31;
 // The group whose image page this is; 0 for every other page.

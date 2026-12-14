@@ -163,33 +163,36 @@ static void checkDhvPages() {
   frame.config.widgets.forecast = false;
   frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   frame.config.widgets.slots[0].station = 47800;
-  assert(displayPage(frame).kind == DisplayPageKind::Widgets && displayPage(frame).pages == 1);
+  // The automatic rotation starts with the reception and station images.
+  assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && displayPage(frame).pages == 3);
   frame.dhv.pages[0] = 2;  // two pages for the first club,
   frame.dhv.pages[1] = 1;  // one for the second
   // Without reception every club page takes its turn in the automatic rotation.
   std::set<uint64_t> keys;
-  for (int step = 0; step < 10; ++step) {
+  for (int step = 0; step < 14; ++step) {
     frame.elapsedMs = step*30000;
     const auto page = displayPage(frame);
-    assert(page.pages == 5 && page.index == step%5);
-    if (step%5 == 0) assert(page.kind == DisplayPageKind::Widgets);
-    else if (step%5 == 1) assert(page.kind == DisplayPageKind::DhvIntro);
+    assert(page.pages == 7 && page.index == step%7);
+    if (step%7 == 0) assert(page.kind == DisplayPageKind::ReceptionIntro);
+    else if (step%7 == 1) assert(page.kind == DisplayPageKind::StationsIntro);
+    else if (step%7 == 2) assert(page.kind == DisplayPageKind::Widgets);
+    else if (step%7 == 3) assert(page.kind == DisplayPageKind::DhvIntro);
     else {
       int club = -1, sub = -1;
-      assert(page.kind == DisplayPageKind::Dhv && page.dhv == step%5-2);
+      assert(page.kind == DisplayPageKind::Dhv && page.dhv == step%7-4);
       assert(dhvLocate(frame.dhv, page.dhv, club, sub));
-      assert(club == (step%5 == 4 ? 1 : 0) && sub == (step%5 == 3 ? 1 : 0));
+      assert(club == (step%7 == 6 ? 1 : 0) && sub == (step%7 == 5 ? 1 : 0));
     }
     keys.insert(displayPageKey(frame, Layout()));
   }
-  assert(keys.size() == 5);
+  assert(keys.size() == 7);
   frame.config.widgets.clock = true;
-  frame.elapsedMs = 5*30000;
-  assert(displayPage(frame).kind == DisplayPageKind::Clock && displayPage(frame).pages == 6);
+  frame.elapsedMs = 7*30000;
+  assert(displayPage(frame).kind == DisplayPageKind::Clock && displayPage(frame).pages == 8);
   frame.config.widgets.clock = false;
   frame.config.widgets.slots[0].station = 0;
-  frame.elapsedMs = 0;
-  assert(displayPage(frame).kind == DisplayPageKind::DhvIntro && displayPage(frame).pages == 4);
+  frame.elapsedMs = 30000;
+  assert(displayPage(frame).kind == DisplayPageKind::DhvIntro && displayPage(frame).pages == 5);
 
   // Reception keeps its own rotation: radar and OGN only, never club flights.
   frame.config.widgets.slots[0].station = 47800;
@@ -217,7 +220,9 @@ static void checkDhvPages() {
   navigation.apply(frame, PageButtonAction::AllPages);
   navigation.presented(frame);
   const int pages = displayPage(frame).pages;
-  assert(pages == 10);  // reception and station images plus the existing eight pages
+  // Radar, OGN, reception image; station image, widget, station image again;
+  // DHV image, three club pages, DHV image again. No station overview.
+  assert(pages == 11);
   for (const auto action : {PageButtonAction::Next, PageButtonAction::Previous}) {
     int clubPages[3] = {}, others = 0;
     for (int step = 0; step < pages; ++step) {
@@ -262,33 +267,52 @@ static void checkOrderedPages() {
   frame.sites.enabled = true;
   frame.dhv.pages[0] = 1;
   frame.dhv.pages[DHV_GENERAL] = 1;
+  // Paging manually, every open group shows its image before its first and
+  // again after its last page. The station overview is not part of it.
   const DisplayPageKind manual[] = {
       DisplayPageKind::Radar, DisplayPageKind::Ogn, DisplayPageKind::ReceptionIntro,
       DisplayPageKind::StationsIntro, DisplayPageKind::Widgets, DisplayPageKind::Widgets,
+      DisplayPageKind::StationsIntro,
       DisplayPageKind::WeatherIntro,
       DisplayPageKind::Forecast, DisplayPageKind::Forecast, DisplayPageKind::Clouds,
+      DisplayPageKind::WeatherIntro,
       DisplayPageKind::SitesIntro, DisplayPageKind::Sites, DisplayPageKind::Sites,
+      DisplayPageKind::SitesIntro,
       DisplayPageKind::DhvIntro, DisplayPageKind::Dhv, DisplayPageKind::Dhv,
-      DisplayPageKind::Clock, DisplayPageKind::Status};
+      DisplayPageKind::DhvIntro,
+      DisplayPageKind::Clock};
   const int manualPages = int(sizeof(manual)/sizeof(manual[0]));
   for (int i = 0; i < manualPages; ++i) {
     frame.manualPage = i;
     const auto page = displayPage(frame);
     assert(page.kind == manual[i] && page.pages == manualPages);
     if (i == 4 || i == 5) assert(page.slots[0] == i-4);
-    if (i == 14 || i == 15) assert(page.dhv == i-14);
+    if (i == 13 || i == 14) assert(page.sites == i-13);
+    if (i == 17 || i == 18) assert(page.dhv == i-17);
   }
-  // The automatic rotation is unchanged: no reception pages and none of the
-  // manual-only station and weather images.
+  // The automatic rotation without reception shows every group image once,
+  // before the group's pages, and neither radar nor OGN.
+  const DisplayPageKind automatic[] = {
+      DisplayPageKind::ReceptionIntro,
+      DisplayPageKind::StationsIntro, DisplayPageKind::Widgets, DisplayPageKind::Widgets,
+      DisplayPageKind::WeatherIntro,
+      DisplayPageKind::Forecast, DisplayPageKind::Forecast, DisplayPageKind::Clouds,
+      DisplayPageKind::SitesIntro, DisplayPageKind::Sites, DisplayPageKind::Sites,
+      DisplayPageKind::DhvIntro, DisplayPageKind::Dhv, DisplayPageKind::Dhv,
+      DisplayPageKind::Clock};
+  const int automaticPages = int(sizeof(automatic)/sizeof(automatic[0]));
   frame.manualPage = -1;
-  int step = 0;
-  for (int i = 3; i < manualPages-1; ++i) {
-    if (manual[i] == DisplayPageKind::StationsIntro ||
-        manual[i] == DisplayPageKind::WeatherIntro) continue;
-    frame.elapsedMs = uint32_t(step++)*30000;
-    assert(displayPage(frame).kind == manual[i] && displayPage(frame).pages == 12);
+  for (int i = 0; i < 2*automaticPages; ++i) {
+    frame.elapsedMs = uint32_t(i)*30000;
+    const auto page = displayPage(frame);
+    assert(page.kind == automatic[i%automaticPages] && page.pages == automaticPages);
   }
-  assert(step == 12);
+  // Switched-off images are missing in both orders.
+  frame.config.widgets.hiddenPages = HIDE_SITES_INTRO | HIDE_DHV_INTRO;
+  frame.elapsedMs = 0;
+  assert(displayPage(frame).pages == automaticPages-2);
+  frame.manualPage = 0;
+  assert(displayPage(frame).pages == manualPages-4);
 }
 
 static int countPages(Snapshot& frame, DisplayPageKind kind, bool manual) {
@@ -328,25 +352,33 @@ static void checkGroups() {
   }
   assert(!displayGroup(DisplayPageKind::Clock) && !displayGroup(DisplayPageKind::Status));
 
-  // Model: a closed group keeps its image for manual paging and loses its
-  // pages everywhere; the other groups, clock and overview are untouched.
+  // Model: a closed group keeps exactly its image, manually and in the
+  // automatic rotation, and loses its pages; the other groups and the clock
+  // are untouched. The station overview is in neither order.
   const int manualPages = (frame.manualPage = 0, displayPage(frame).pages);
   frame.manualPage = -1;
   const int automaticPages = displayPage(frame).pages;
+  assert(manualPages == 18 && automaticPages == 12);
   for (const Group& group : groups) {
+    frame.closedGroups = 0;
+    // Open: image before and after the pages manually, once automatically.
+    assert(countPages(frame, group.image, true) == (group.bit == GROUP_RECEPTION ? 1 : 2));
+    assert(countPages(frame, group.image, false) == 1);
     frame.closedGroups = group.bit;
     assert(countPages(frame, group.image, true) == 1);
+    assert(countPages(frame, group.image, false) == 1);
     assert(countPages(frame, group.content, true) == 0);
     assert(countPages(frame, group.content, false) == 0);
-    assert(countPages(frame, group.image, false) == 0);
     for (const Group& other : groups) {
       if (other.bit == group.bit) continue;
-      assert(countPages(frame, other.image, true) == 1);
+      assert(countPages(frame, other.image, true) == (other.bit == GROUP_RECEPTION ? 1 : 2));
+      assert(countPages(frame, other.image, false) == 1);
       assert(countPages(frame, other.content, true) >= 1);
     }
     assert(countPages(frame, DisplayPageKind::Clock, true) == 1);
-    assert(countPages(frame, DisplayPageKind::Status, true) == 1);
     assert(countPages(frame, DisplayPageKind::Clock, false) == 1);
+    assert(countPages(frame, DisplayPageKind::Status, true) == 0);
+    assert(countPages(frame, DisplayPageKind::Status, false) == 0);
     frame.manualPage = 0;
     assert(displayPage(frame).pages < manualPages);
     frame.manualPage = -1;
@@ -357,24 +389,28 @@ static void checkGroups() {
   assert(countPages(frame, DisplayPageKind::Clouds, false) == 0);
   frame.closedGroups = GROUP_RECEPTION;
   assert(countPages(frame, DisplayPageKind::Ogn, true) == 0);
-  // Everything closed: the five images, clock and overview remain manually;
-  // the automatic rotation keeps the clock.
+  // Everything closed: the five images and the clock remain in both orders.
   frame.closedGroups = GROUP_ALL;
-  frame.manualPage = 0;
-  assert(displayPage(frame).pages == 7 && displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+  for (const bool manual : {true, false}) {
+    frame.manualPage = manual ? 0 : -1;
+    assert(displayPage(frame).pages == 6 && displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    for (const Group& group : groups) assert(countPages(frame, group.image, manual) == 1);
+  }
   frame.manualPage = -1;
-  assert(displayPage(frame).pages == 1 && displayPage(frame).kind == DisplayPageKind::Clock);
   // A group without pages has no image, and a switched-off image cannot
   // leave its group closed and unreachable.
   frame.closedGroups = 0;
   frame.config.widgets.slots[0].station = 0;
   assert(countPages(frame, DisplayPageKind::StationsIntro, true) == 0);
+  assert(countPages(frame, DisplayPageKind::StationsIntro, false) == 0);
   frame.config.widgets.forecast = false;
   frame.config.widgets.hiddenPages = HIDE_CLOUDS;
   assert(countPages(frame, DisplayPageKind::WeatherIntro, true) == 0);
+  assert(countPages(frame, DisplayPageKind::WeatherIntro, false) == 0);
   frame.closedGroups = GROUP_SITES | GROUP_DHV;
   frame.config.widgets.hiddenPages = HIDE_CLOUDS | HIDE_SITES_INTRO | HIDE_DHV_INTRO;
   assert(countPages(frame, DisplayPageKind::SitesIntro, true) == 0);
+  assert(countPages(frame, DisplayPageKind::SitesIntro, false) == 0);
   assert(countPages(frame, DisplayPageKind::Sites, false) >= 1);
   assert(countPages(frame, DisplayPageKind::Dhv, false) == 1);
   frame.config.widgets.hiddenPages = 0;
@@ -393,7 +429,8 @@ static void checkGroups() {
   };
   navigation.apply(frame);
   navigation.presented(frame);
-  assert(displayPage(frame).kind == DisplayPageKind::Widgets && !navigation.closedGroups());
+  assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && !navigation.closedGroups());
+  show(DisplayPageKind::Widgets);
   // On an ordinary page the long press still releases all pages.
   assert(!navigation.apply(frame, PageButtonAction::AllPages));
   navigation.presented(frame);
@@ -419,6 +456,7 @@ static void checkGroups() {
     for (int i = 0; i < pages; ++i) {
       navigation.apply(frame, PageButtonAction::Next);
       assert(displayPage(frame).kind != group.content);
+      assert(i == pages-1 || displayPage(frame).kind != group.image);
       navigation.presented(frame);
     }
     assert(displayPage(frame).kind == group.image);
@@ -436,6 +474,32 @@ static void checkGroups() {
     navigation.apply(frame, PageButtonAction::Next);
     navigation.presented(frame);
     assert(group.bit == GROUP_RECEPTION || displayPage(frame).kind == group.content);
+    if (group.bit != GROUP_RECEPTION) {
+      // After the group's last page its image returns, and the group can be
+      // closed right there; the single remaining image opens it again.
+      int contentPages = 1;
+      for (; contentPages < 6 && !displayGroup(displayPage(frame).kind); ++contentPages) {
+        navigation.apply(frame, PageButtonAction::Next);
+        navigation.presented(frame);
+      }
+      assert(displayPage(frame).kind == group.image && contentPages >= 2);
+      const int last = frame.manualPage;
+      navigation.apply(frame, PageButtonAction::Previous);
+      assert(!displayGroup(displayPage(frame).kind));  // really the image after the pages
+      navigation.apply(frame, PageButtonAction::Next);
+      assert(frame.manualPage == last);
+      navigation.presented(frame);
+      assert(navigation.apply(frame, PageButtonAction::AllPages));
+      assert(navigation.closedGroups() == group.bit && displayPage(frame).kind == group.image);
+      navigation.presented(frame);
+      navigation.apply(frame, PageButtonAction::Previous);
+      assert(displayPage(frame).kind != group.content && displayPage(frame).kind != group.image);
+      navigation.apply(frame, PageButtonAction::Next);
+      navigation.presented(frame);
+      assert(navigation.apply(frame, PageButtonAction::AllPages));
+      assert(!navigation.closedGroups() && displayPage(frame).kind == group.image);
+      navigation.presented(frame);
+    }
     navigation.apply(frame, PageButtonAction::Automatic);
     navigation.presented(frame);
   }
@@ -447,23 +511,50 @@ static void checkGroups() {
   assert(!navigation.closedGroups());
   navigation.apply(frame, PageButtonAction::Automatic);
   navigation.presented(frame);
-
-  // ntfy keeps priority: the long press confirms the message only.
-  show(DisplayPageKind::DhvIntro);
-  frame.notice.visible = true;
-  frame.notice.revision = 7;
-  assert(navigation.apply(frame, PageButtonAction::AllPages));
-  assert(!navigation.closedGroups() && !frame.notice.visible);
-  assert(displayPage(frame).kind == DisplayPageKind::DhvIntro);
-  navigation.presented(frame);
-  frame.notice.visible = true;
+  // In the automatic rotation the shown image is toggled as well and stays.
+  frame.elapsedMs = 30000;
   navigation.apply(frame);
-  assert(!frame.notice.visible);  // stays confirmed
+  assert(frame.manualPage < 0 && displayPage(frame).kind == DisplayPageKind::StationsIntro);
+  navigation.presented(frame);
+  assert(navigation.apply(frame, PageButtonAction::AllPages));
+  assert(navigation.closedGroups() == GROUP_STATIONS);
+  assert(frame.manualPage >= 0 && displayPage(frame).kind == DisplayPageKind::StationsIntro);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::Automatic);
+  navigation.presented(frame);
+  for (int step = 0; step < 24; ++step) {  // closed: image only, no widgets
+    frame.elapsedMs = step*30000;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind != DisplayPageKind::Widgets);
+    navigation.presented(frame);
+  }
+  frame.elapsedMs = 0;
+  show(DisplayPageKind::StationsIntro);
+  navigation.apply(frame, PageButtonAction::AllPages);
+  assert(!navigation.closedGroups());
+  navigation.presented(frame);
   navigation.apply(frame, PageButtonAction::Automatic);
   navigation.presented(frame);
 
-  // Closed reception group: reception neither interrupts nor is reachable;
-  // opening it again brings radar and OGN back.
+  // ntfy keeps priority: either long press confirms the message only.
+  for (const auto action : {PageButtonAction::AllPages, PageButtonAction::Status}) {
+    show(DisplayPageKind::DhvIntro);
+    frame.notice.visible = true;
+    ++frame.notice.revision;
+    assert(navigation.apply(frame, action));
+    assert(!navigation.closedGroups() && !frame.notice.visible && !frame.statusPage);
+    assert(displayPage(frame).kind == DisplayPageKind::DhvIntro);
+    navigation.presented(frame);
+    frame.notice.visible = true;
+    navigation.apply(frame);
+    assert(!frame.notice.visible);  // stays confirmed
+    frame.notice.visible = false;
+    navigation.apply(frame, PageButtonAction::Automatic);
+    navigation.presented(frame);
+  }
+
+  // Closed reception group: reception neither interrupts nor is reachable,
+  // only the image stays; opening it again brings radar and OGN back.
   show(DisplayPageKind::ReceptionIntro);
   navigation.apply(frame, PageButtonAction::AllPages);
   navigation.presented(frame);
@@ -472,21 +563,24 @@ static void checkGroups() {
   frame.targetCount = 1;
   strcpy(frame.targets[0].id, "ABCDEF");
   receiveOgn(frame);
-  for (int step = 0; step < 12; ++step) {
+  int images = 0;
+  for (int step = 0; step < 24; ++step) {
     frame.elapsedMs = step*30000;
     frame.widgetElapsedMs = frame.elapsedMs;
     frame.widgetClock = true;
     navigation.apply(frame);
     const auto kind = displayPage(frame).kind;
     assert(kind != DisplayPageKind::Radar && kind != DisplayPageKind::Ogn &&
-           kind != DisplayPageKind::ReceptionIntro && kind != DisplayPageKind::Empty);
+           kind != DisplayPageKind::Empty);
+    images += kind == DisplayPageKind::ReceptionIntro;
     assert(!frame.receptionClock);
     navigation.presented(frame);
   }
+  assert(images == 2);  // once per round of twelve
   assert(receptionImageActive(frame));  // the image still shows the reception
   show(DisplayPageKind::ReceptionIntro);
   navigation.apply(frame, PageButtonAction::Previous);
-  assert(displayPage(frame).kind == DisplayPageKind::Status);
+  assert(displayPage(frame).kind == DisplayPageKind::Clock);
   navigation.apply(frame, PageButtonAction::Next);
   navigation.presented(frame);
   navigation.apply(frame, PageButtonAction::AllPages);
@@ -503,6 +597,148 @@ static void checkGroups() {
   assert(restarted.closedGroups() == GROUP_DHV);
   restarted.apply(frame);
   assert(frame.closedGroups == GROUP_DHV);
+}
+
+// The station overview is reached only with the 10 s press: it is in no
+// rotation, paging on leaves it, and nothing but another 10 s press returns.
+static void checkStatusPage() {
+  Snapshot frame;
+  frame.now = 1800000000;
+  configureOgn(frame);
+  frame.config.widgets.slots[0].station = 47800;
+  frame.config.widgets.clock = true;
+  frame.sites.enabled = true;
+  frame.dhv.pages[0] = 1;
+  PageNavigation navigation;
+  const auto never = [&]() {
+    // Neither a full manual round in both directions nor the automatic
+    // rotation ever shows the overview.
+    for (const auto action : {PageButtonAction::Next, PageButtonAction::Previous}) {
+      for (int i = 0; i < 60; ++i) {
+        navigation.apply(frame, action);
+        assert(displayPage(frame).kind != DisplayPageKind::Status && !frame.statusPage);
+        navigation.presented(frame);
+      }
+    }
+    while (displayGroup(displayPage(frame).kind)) {  // not on a group image
+      navigation.apply(frame, PageButtonAction::Next);
+      navigation.presented(frame);
+    }
+    navigation.apply(frame, PageButtonAction::AllPages);  // all pages released
+    assert(!navigation.closedGroups());
+    navigation.presented(frame);
+    for (int i = 0; i < 60; ++i) {
+      navigation.apply(frame, PageButtonAction::Next);
+      assert(displayPage(frame).kind != DisplayPageKind::Status);
+      navigation.presented(frame);
+    }
+    navigation.apply(frame, PageButtonAction::Automatic);
+    navigation.presented(frame);
+    for (int step = 0; step < 60; ++step) {
+      frame.elapsedMs += 30000;
+      navigation.apply(frame);
+      assert(displayPage(frame).kind != DisplayPageKind::Status);
+      navigation.presented(frame);
+    }
+  };
+  navigation.apply(frame);
+  navigation.presented(frame);
+  never();
+  // From the automatic rotation: shown at once and held, also over time.
+  frame.elapsedMs = 2*30000;
+  navigation.apply(frame);
+  navigation.presented(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Widgets && frame.manualPage < 0);
+  assert(!navigation.apply(frame, PageButtonAction::Status));  // not consumed: splash stops
+  assert(frame.statusPage && displayPage(frame).kind == DisplayPageKind::Status);
+  navigation.presented(frame);
+  for (int step = 0; step < 10; ++step) {
+    frame.elapsedMs += 30000;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    navigation.presented(frame);
+  }
+  navigation.apply(frame, PageButtonAction::Status);  // again: stays
+  assert(displayPage(frame).kind == DisplayPageKind::Status);
+  // Paging on continues after the page shown before and does not come back.
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(!frame.statusPage && displayPage(frame).kind == DisplayPageKind::StationsIntro);
+  assert(frame.manualPage >= 0);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+  navigation.presented(frame);
+  never();
+  // From a fixed page: backwards leaves it just the same.
+  for (int i = 0; i < 40 && displayPage(frame).kind != DisplayPageKind::Clock; ++i) {
+    navigation.apply(frame, PageButtonAction::Next);
+    navigation.presented(frame);
+  }
+  assert(displayPage(frame).kind == DisplayPageKind::Clock);
+  navigation.apply(frame, PageButtonAction::Status);
+  navigation.presented(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Status);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(!frame.statusPage && displayGroup(displayPage(frame).kind) == GROUP_DHV);
+  navigation.presented(frame);
+  // The triple click leaves it for the automatic rotation.
+  navigation.apply(frame, PageButtonAction::Status);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::Automatic);
+  assert(!frame.statusPage && frame.manualPage < 0);
+  assert(displayPage(frame).kind != DisplayPageKind::Status);
+  navigation.presented(frame);
+  // A 3 s press on the overview releases all pages; no group changes, even
+  // when a group image was shown before.
+  for (int i = 0; i < 40 && displayPage(frame).kind != DisplayPageKind::DhvIntro; ++i) {
+    navigation.apply(frame, PageButtonAction::Next);
+    navigation.presented(frame);
+  }
+  assert(displayPage(frame).kind == DisplayPageKind::DhvIntro);
+  navigation.apply(frame, PageButtonAction::Status);
+  assert(!navigation.apply(frame, PageButtonAction::AllPages));  // before the refresh
+  assert(!navigation.closedGroups() && frame.statusPage);
+  navigation.presented(frame);
+  assert(!navigation.apply(frame, PageButtonAction::AllPages));
+  assert(!navigation.closedGroups() && displayPage(frame).kind == DisplayPageKind::Status);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(displayPage(frame).kind == DisplayPageKind::Dhv);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::Automatic);
+  navigation.presented(frame);
+  // Starting reception takes over as it does from any page reached by paging.
+  navigation.apply(frame, PageButtonAction::Status);
+  navigation.presented(frame);
+  frame.targetCount = 1;
+  strcpy(frame.targets[0].id, "ABCDEF");
+  navigation.apply(frame);
+  assert(!frame.statusPage && displayPage(frame).kind == DisplayPageKind::Radar);
+  navigation.presented(frame);
+  // During reception the overview is still reachable, and paging on returns
+  // to the reception pages.
+  navigation.apply(frame, PageButtonAction::Status);
+  assert(displayPage(frame).kind == DisplayPageKind::Status);
+  navigation.presented(frame);
+  frame.elapsedMs += 600000;
+  navigation.apply(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Status);
+  navigation.apply(frame, PageButtonAction::Next);
+  const auto kind = displayPage(frame).kind;
+  assert(kind == DisplayPageKind::Radar || kind == DisplayPageKind::ReceptionIntro);
+  // With a closed reception group reception does not end the overview.
+  frame.targetCount = 0;
+  navigation.apply(frame, PageButtonAction::Automatic);
+  navigation.presented(frame);
+  PageNavigation closed;
+  closed.setClosedGroups(GROUP_RECEPTION);
+  closed.apply(frame);
+  closed.presented(frame);
+  closed.apply(frame, PageButtonAction::Status);
+  closed.presented(frame);
+  frame.targetCount = 1;
+  closed.apply(frame);
+  assert(frame.statusPage && displayPage(frame).kind == DisplayPageKind::Status);
 }
 
 // The reception image shows the antenna alone without reception and the
@@ -530,11 +766,12 @@ static void checkReceptionImage() {
     PageNavigation navigation;
     navigation.apply(frame);
     navigation.presented(frame);
-    for (int i = 0; i < 20 && displayPage(frame).kind != DisplayPageKind::ReceptionIntro; ++i) {
+    // Fix the image by paging once round to it.
+    for (int i = 0; i < 20 && (!i || displayPage(frame).kind != DisplayPageKind::ReceptionIntro); ++i) {
       navigation.apply(frame, PageButtonAction::Next);
       navigation.presented(frame);
     }
-    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && frame.manualPage >= 0);
     if (closed) {
       navigation.apply(frame, PageButtonAction::AllPages);
       navigation.presented(frame);
@@ -579,7 +816,8 @@ static void checkReceptionImage() {
       navigation.apply(frame);
       navigation.presented(frame);
     }
-    for (int round = 0; round < 2; ++round) {
+    int images = 0, active = 0;
+    for (int round = 0; round < 3; ++round) {
       for (const auto& step : sequence) {
         setReception(frame, step[0], step[1]);
         frame.elapsedMs += 30000;
@@ -587,14 +825,19 @@ static void checkReceptionImage() {
         frame.widgetClock = true;
         navigation.apply(frame);
         const auto kind = displayPage(frame).kind;
-        assert(kind == DisplayPageKind::Widgets || kind == DisplayPageKind::Forecast ||
-               kind == DisplayPageKind::Clouds);
+        assert(kind != DisplayPageKind::Radar && kind != DisplayPageKind::Ogn);
         assert(frame.manualPage < 0 && !frame.receptionClock);
         assert(navigation.closedGroups() == GROUP_RECEPTION);
         assert(receptionImageActive(frame) == (step[0] || step[1]));
+        // The closed group's image keeps its turn and shows the reception.
+        if (kind == DisplayPageKind::ReceptionIntro) {
+          ++images;
+          active += receptionImageActive(frame);
+        }
         navigation.presented(frame);
       }
     }
+    assert(images == 4 && active > 0 && active < images);
   }
 }
 
@@ -605,29 +848,33 @@ static void checkSitesPages() {
   frame.sites.enabled = true;
   frame.dhv.pages[0] = 1;
   frame.config.widgets.clock = true;
-  const DisplayPageKind order[] = {DisplayPageKind::Widgets, DisplayPageKind::Forecast,
+  const DisplayPageKind order[] = {DisplayPageKind::ReceptionIntro,
+                                   DisplayPageKind::StationsIntro, DisplayPageKind::Widgets,
+                                   DisplayPageKind::WeatherIntro, DisplayPageKind::Forecast,
                                    DisplayPageKind::Clouds, DisplayPageKind::SitesIntro,
                                    DisplayPageKind::Sites, DisplayPageKind::Sites,
                                    DisplayPageKind::DhvIntro, DisplayPageKind::Dhv, DisplayPageKind::Clock};
-  for (int step = 0; step < 18; ++step) {
+  for (int step = 0; step < 24; ++step) {
     frame.elapsedMs = step*30000;
     const auto page = displayPage(frame);
-    assert(page.pages == 9 && page.kind == order[step%9]);
-    if (step % 9 == 5) assert(page.sites == sitesPageCount(frame.sites));
+    assert(page.pages == 12 && page.kind == order[step%12]);
+    if (step % 12 == 8) assert(page.sites == sitesPageCount(frame.sites));
   }
   // Disabled feature: no sites page anywhere in the rotation.
   frame.sites.enabled = false;
-  for (int step = 0; step < 5; ++step) {
+  for (int step = 0; step < 9; ++step) {
     frame.elapsedMs = step*30000;
-    assert(displayPage(frame).pages == 6 && displayPage(frame).kind != DisplayPageKind::Sites &&
+    assert(displayPage(frame).pages == 9 && displayPage(frame).kind != DisplayPageKind::Sites &&
            displayPage(frame).kind != DisplayPageKind::SitesIntro);
   }
-  // Without the forecast there are no weather pages; sites moves up like
-  // every optional page, directly after the widgets.
+  // Without the forecast there are no weather pages and no weather image;
+  // sites moves up like every optional page, directly after the widgets.
   frame.sites.enabled = true;
   frame.config.widgets.forecast = false;
   frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
-  frame.elapsedMs = 30000;
+  frame.elapsedMs = 2*30000;
+  assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+  frame.elapsedMs = 3*30000;
   assert(displayPage(frame).kind == DisplayPageKind::SitesIntro);
 }
 
@@ -659,7 +906,11 @@ static void checkIndependentPages() {
         assert(sitePages == sitesPageCount(frame.sites));
         frame.manualPage = -1;
         int autoForecast = 0, autoCloud = 0, autoRose = 0;
-        for (int i = 0; i < 1 + forecast + clouds + rose + sitePages; ++i) {
+        frame.elapsedMs = 0;
+        const int automaticPages = displayPage(frame).pages;
+        // Reception, weather (if it has pages) and launch-site images.
+        assert(automaticPages == 2 + (forecast || clouds) + forecast + clouds + rose + sitePages);
+        for (int i = 0; i < automaticPages; ++i) {
           frame.elapsedMs = i * 10000;
           const auto page = displayPage(frame);
           autoForecast += page.kind == DisplayPageKind::Forecast;
@@ -697,7 +948,9 @@ static void checkPicturePageSwitches() {
         sites += page.kind == DisplayPageKind::Sites;
         dhv += page.kind == DisplayPageKind::Dhv;
       }
-      assert(sitesIntro == !(mask & 1) && dhvIntro == !(mask & 2));
+      // Shown once automatically, before and after the pages manually.
+      const int images = manual ? 2 : 1;
+      assert(sitesIntro == ((mask & 1) ? 0 : images) && dhvIntro == ((mask & 2) ? 0 : images));
       assert(sites == 1 && dhv == 1);
     }
   }
@@ -711,39 +964,53 @@ static void checkSitesPageTimer() {
   frame.config.widgets.clock = true;
   frame.config.widgets.intervalSeconds = 10;
   frame.sites.enabled = true;
+  // Rotation: reception image, sites image, two sites pages, clock. Every
+  // image and sites page gets a full interval after the panel has shown it.
   SitesPageTimer timer;
   timer.update(frame, 3500);
+  assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+  timer.presented(frame, 5000);
+  timer.update(frame, 14999);
+  assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+  timer.update(frame, 15000);
   assert(displayPage(frame).kind == DisplayPageKind::SitesIntro);
-  timer.update(frame, 9000);
+  timer.update(frame, 20000);
   assert(displayPage(frame).kind == DisplayPageKind::SitesIntro);
-  timer.update(frame, 20000);  // slow e-paper refresh must not skip the page
+  timer.update(frame, 30000);  // slow e-paper refresh must not skip the page
   assert(displayPage(frame).kind == DisplayPageKind::SitesIntro);
-  timer.presented(frame, 22000);
-  timer.update(frame, 31999);
+  timer.presented(frame, 32000);
+  timer.update(frame, 41999);
   assert(displayPage(frame).kind == DisplayPageKind::SitesIntro);
-  timer.update(frame, 32000);
+  timer.update(frame, 42000);
   assert(displayPage(frame).kind == DisplayPageKind::Sites &&
          displayPage(frame).sites == 0);
-  timer.presented(frame, 33000);
-  timer.update(frame, 42999);
+  timer.presented(frame, 43000);
+  timer.update(frame, 52999);
   assert(displayPage(frame).kind == DisplayPageKind::Sites);
-  timer.update(frame, 43000);
+  timer.update(frame, 53000);
   assert(displayPage(frame).kind == DisplayPageKind::Sites &&
          displayPage(frame).sites == sitesPageCount(frame.sites));
-  timer.presented(frame, 44000);
-  timer.update(frame, 54000);
+  timer.presented(frame, 54000);
+  timer.update(frame, 64000);
   assert(displayPage(frame).kind == DisplayPageKind::Clock);
 
   // An incoming reception or a manual page always interrupts the hold.
-  timer.update(frame, 64000);
-  assert(displayPage(frame).kind == DisplayPageKind::SitesIntro);
+  timer.update(frame, 74000);
+  assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
   frame.targetCount = 1;
-  timer.update(frame, 65000);
+  timer.update(frame, 75000);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
   frame.targetCount = 0;
   frame.manualPage = 0;
-  timer.update(frame, 66000);
+  timer.update(frame, 76000);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
+  // The station overview is no part of the rotation and stops the hold too.
+  frame.manualPage = -1;
+  frame.statusPage = true;
+  timer.update(frame, 77000);
+  assert(displayPage(frame).kind == DisplayPageKind::Status);
+  timer.update(frame, 200000);
+  assert(displayPage(frame).kind == DisplayPageKind::Status);
 
   Snapshot dhv;
   dhv.config.enabled = true;
@@ -753,14 +1020,41 @@ static void checkSitesPageTimer() {
   dhv.dhv.pages[0] = 1;
   SitesPageTimer dhvTimer;
   dhvTimer.update(dhv, 0);
+  assert(displayPage(dhv).kind == DisplayPageKind::ReceptionIntro);
+  dhvTimer.presented(dhv, 1000);
+  dhvTimer.update(dhv, 11000);
   assert(displayPage(dhv).kind == DisplayPageKind::DhvIntro);
-  dhvTimer.update(dhv, 20000);
+  dhvTimer.update(dhv, 30000);
   assert(displayPage(dhv).kind == DisplayPageKind::DhvIntro);
-  dhvTimer.presented(dhv, 21000);
-  dhvTimer.update(dhv, 30999);
+  dhvTimer.presented(dhv, 31000);
+  dhvTimer.update(dhv, 40999);
   assert(displayPage(dhv).kind == DisplayPageKind::DhvIntro);
-  dhvTimer.update(dhv, 31000);
+  dhvTimer.update(dhv, 41000);
   assert(displayPage(dhv).kind == DisplayPageKind::Dhv);
+
+  // The station and weather images are held like the others.
+  Snapshot images;
+  images.config.enabled = true;
+  images.config.widgets.intervalSeconds = 10;
+  images.config.widgets.slots[0].station = 47800;
+  SitesPageTimer imageTimer;
+  imageTimer.update(images, 0);
+  imageTimer.presented(images, 0);
+  const DisplayPageKind held[] = {DisplayPageKind::StationsIntro, DisplayPageKind::WeatherIntro};
+  uint32_t at = 10000;
+  for (const DisplayPageKind kind : held) {
+    imageTimer.update(images, at);
+    assert(displayPage(images).kind == kind);
+    imageTimer.update(images, at+25000);  // not shown yet
+    assert(displayPage(images).kind == kind);
+    imageTimer.presented(images, at+26000);
+    imageTimer.update(images, at+35999);
+    assert(displayPage(images).kind == kind);
+    imageTimer.update(images, at+36000);
+    assert(displayPage(images).kind != kind);  // widget or forecast page, not held
+    imageTimer.update(images, at+46000);
+    at += 46000;
+  }
 
   Snapshot multi;
   multi.config.enabled = true;
@@ -773,16 +1067,19 @@ static void checkSitesPageTimer() {
   for (int i = 0; i < 5; ++i) multi.sites.days[0].rows[i].slots = 1;
   SitesPageTimer multiTimer;
   multiTimer.update(multi, 0);
-  assert(displayPage(multi).kind == DisplayPageKind::SitesIntro);
+  assert(displayPage(multi).kind == DisplayPageKind::ReceptionIntro);
   multiTimer.presented(multi, 1000);
   multiTimer.update(multi, 11000);
+  assert(displayPage(multi).kind == DisplayPageKind::SitesIntro);
+  multiTimer.presented(multi, 12000);
+  multiTimer.update(multi, 22000);
   assert(displayPage(multi).kind == DisplayPageKind::Sites && displayPage(multi).sites == 0);
-  multiTimer.update(multi, 30000);  // second page is held until presented too
+  multiTimer.update(multi, 40000);  // second page is held until presented too
   assert(displayPage(multi).kind == DisplayPageKind::Sites && displayPage(multi).sites == 0);
-  multiTimer.presented(multi, 31000);
-  multiTimer.update(multi, 40999);
+  multiTimer.presented(multi, 41000);
+  multiTimer.update(multi, 50999);
   assert(displayPage(multi).sites == 0);
-  multiTimer.update(multi, 41000);
+  multiTimer.update(multi, 51000);
   assert(displayPage(multi).sites == 1);
 
   // Changing the page plan during the intro must not freeze rotation.
@@ -796,6 +1093,8 @@ static void checkSitesPageTimer() {
     changed.sites.enabled = true;
     SitesPageTimer clock;
     clock.update(changed, 1000);
+    clock.presented(changed, 1000);
+    clock.update(changed, 11000);
     assert(displayPage(changed).kind == DisplayPageKind::SitesIntro);
     if (scenario == 0) {
       changed.sites.enabled = false;
@@ -808,10 +1107,11 @@ static void checkSitesPageTimer() {
       changed.config.widgets.hiddenPages &= ~flat::HIDE_CLOUDS;
       changed.config.widgets.intervalSeconds = 15;
     }
-    clock.update(changed, 3000);
+    clock.update(changed, 13000);
     assert(displayPage(changed).kind != DisplayPageKind::SitesIntro);
     const auto first = displayPage(changed);
-    clock.update(changed, 19000);
+    clock.presented(changed, 13500);
+    clock.update(changed, 29000);
     assert(displayPage(changed).kind != first.kind ||
            displayPage(changed).index != first.index);
   }
@@ -822,6 +1122,7 @@ int main() {
   checkDhvPages();
   checkOrderedPages();
   checkGroups();
+  checkStatusPage();
   checkReceptionImage();
   checkSitesPages();
   checkIndependentPages();
@@ -834,9 +1135,9 @@ int main() {
     frame.config.widgets.hiddenPages |= HIDE_CLOUDS;
     PageNavigation navigation;
     navigation.presented(frame);
-    navigation.apply(frame, PageButtonAction::Next);
-    navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    // Once round (radar, OGN) fixes the reception image.
+    for (int i = 0; i < 3; ++i) navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && frame.manualPage >= 0);
     assert(!receptionImageActive(frame));
     frame.targetCount = 1;
     navigation.apply(frame);
@@ -860,13 +1161,16 @@ int main() {
     frame.config.widgets.forecast = false;
     frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     frame.config.widgets.clock = true;
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    frame.elapsedMs = 30000;
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    frame.elapsedMs = 0;
     frame.manualPage = 1;
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     frame.manualPage = 2;
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
-    frame.manualPage = 3;
-    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    frame.manualPage = 3;  // wraps: the station overview is no manual page
+    assert(displayPage(frame).kind == DisplayPageKind::Radar && displayPage(frame).pages == 3);
     frame.manualPage = -1;
     frame.targetCount = 1;
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
@@ -875,7 +1179,7 @@ int main() {
     frame.config.widgets.forecast = true;
     frame.config.widgets.hiddenPages &= ~flat::HIDE_CLOUDS;
     frame.ognCount = 1;
-    assert(widgetPage(frame.config.widgets, 0, 120000, 1).kind == DisplayPageKind::Clock);
+    assert(widgetPage(frame.config.widgets, 0, 7*30000, 1).kind == DisplayPageKind::Clock);
     frame.config.widgets.clock = false;
     for (uint32_t time = 0; time < 300000; time += 30000)
       assert(widgetPage(frame.config.widgets, 0, time, 1).kind != DisplayPageKind::Clock);
@@ -922,11 +1226,15 @@ int main() {
     assert(!button.active());
     assert(button.poll(true, 1000) == PageButtonAction::None);
     assert(button.poll(true, 1030) == PageButtonAction::None);
-    assert(button.poll(true, 4000) == PageButtonAction::AllPages);
+    // Held past three seconds: nothing yet, the command follows the release.
+    assert(button.poll(true, 4000) == PageButtonAction::None);
     assert(button.poll(true, 4001) == PageButtonAction::None);
     assert(button.poll(true, 5000) == PageButtonAction::None);
+    assert(button.active());
     assert(button.poll(false, 5100) == PageButtonAction::None);
-    assert(button.poll(false, 5130) == PageButtonAction::None);
+    assert(button.poll(false, 5130) == PageButtonAction::AllPages);
+    assert(button.poll(false, 5700) == PageButtonAction::None);
+    assert(!button.active());
     // A release just before the threshold remains a short press after debounce.
     assert(button.poll(true, 6000) == PageButtonAction::None);
     assert(button.poll(true, 6030) == PageButtonAction::None);
@@ -954,10 +1262,11 @@ int main() {
     assert(tap(button, 13000) == PageButtonAction::None);
     assert(button.poll(true, 13200) == PageButtonAction::None);
     assert(button.poll(true, 13230) == PageButtonAction::None);
-    assert(button.poll(true, 16200) == PageButtonAction::AllPages);
+    assert(button.poll(true, 16200) == PageButtonAction::None);
     assert(button.poll(true, 16201) == PageButtonAction::None);
     assert(button.poll(false, 16300) == PageButtonAction::None);
-    assert(button.poll(false, 16330) == PageButtonAction::None);
+    assert(button.poll(false, 16330) == PageButtonAction::AllPages);
+    assert(button.poll(false, 16900) == PageButtonAction::None);  // no click left over
     assert(!button.active());
     // Exactly three seconds is a long press, including release debouncing.
     assert(button.poll(true, 17000) == PageButtonAction::None);
@@ -974,8 +1283,42 @@ int main() {
     PageButton wrapped;
     assert(wrapped.poll(true, UINT32_MAX-99) == PageButtonAction::None);
     assert(wrapped.poll(true, UINT32_MAX-69) == PageButtonAction::None);
-    assert(wrapped.poll(true, 2900) == PageButtonAction::AllPages);
-    assert(wrapped.poll(true, 2901) == PageButtonAction::None);
+    assert(wrapped.poll(true, 2899) == PageButtonAction::None);
+    assert(wrapped.poll(false, 2900) == PageButtonAction::None);
+    assert(wrapped.poll(false, 2930) == PageButtonAction::AllPages);
+    // Ten seconds held: the station overview, once, while still held, and
+    // no three-second command before it or on the release.
+    PageButton overview;
+    assert(overview.poll(true, 100) == PageButtonAction::None);
+    assert(overview.poll(true, 130) == PageButtonAction::None);
+    for (uint32_t now = 200; now < 10100; now += 50)
+      assert(overview.poll(true, now) == PageButtonAction::None);
+    assert(overview.poll(true, 10099) == PageButtonAction::None);
+    assert(overview.poll(true, 10100) == PageButtonAction::Status);
+    assert(overview.poll(true, 10101) == PageButtonAction::None);
+    assert(overview.poll(true, 30000) == PageButtonAction::None);
+    assert(overview.poll(false, 30100) == PageButtonAction::None);
+    assert(overview.poll(false, 30130) == PageButtonAction::None);
+    assert(overview.poll(false, 31000) == PageButtonAction::None);
+    assert(!overview.active());
+    // One millisecond short of ten seconds is still the three-second command.
+    assert(overview.poll(true, 40000) == PageButtonAction::None);
+    assert(overview.poll(true, 40030) == PageButtonAction::None);
+    assert(overview.poll(false, 49999) == PageButtonAction::None);
+    assert(overview.poll(false, 50029) == PageButtonAction::AllPages);
+    assert(overview.poll(false, 51000) == PageButtonAction::None);
+    // Exactly ten seconds, noticed only at the release: the overview alone.
+    assert(overview.poll(true, 60000) == PageButtonAction::None);
+    assert(overview.poll(true, 60030) == PageButtonAction::None);
+    assert(overview.poll(false, 70000) == PageButtonAction::None);
+    assert(overview.poll(false, 70030) == PageButtonAction::Status);
+    assert(overview.poll(false, 71000) == PageButtonAction::None);
+    assert(!overview.active());
+    PageButton wrappedOverview;
+    assert(wrappedOverview.poll(true, UINT32_MAX-99) == PageButtonAction::None);
+    assert(wrappedOverview.poll(true, UINT32_MAX-69) == PageButtonAction::None);
+    assert(wrappedOverview.poll(true, 9899) == PageButtonAction::None);
+    assert(wrappedOverview.poll(true, 9900) == PageButtonAction::Status);
     PageButton wrappedClicks;
     assert(tap(wrappedClicks, UINT32_MAX-199) == PageButtonAction::None);
     assert(wrappedClicks.poll(false, 404) == PageButtonAction::None);
@@ -1033,9 +1376,9 @@ int main() {
     assert(button.poll(true, 3605) == PageButtonAction::None);
     assert(button.poll(true, 3635) == PageButtonAction::None);
     assert(button.poll(true, 6604) == PageButtonAction::None);
-    assert(button.poll(true, 6605) == PageButtonAction::AllPages);
+    assert(button.poll(true, 6605) == PageButtonAction::None);
     assert(button.poll(false, 6700) == PageButtonAction::None);
-    assert(button.poll(false, 6730) == PageButtonAction::None);
+    assert(button.poll(false, 6730) == PageButtonAction::AllPages);
     assert(button.poll(false, 7300) == PageButtonAction::None);
     // A genuinely late press begins a separate gesture, not a double click.
     assert(tap(button, 8000) == PageButtonAction::None);         // release edge 8080
@@ -1060,7 +1403,7 @@ int main() {
     Snapshot frame;
     frame.config.widgets.slots[0].station = 47800;
     frame.sequence = 7;
-    frame.elapsedMs = 30000;
+    frame.elapsedMs = 4*30000;
     PageNavigation navigation;
     assert(displayPage(frame).kind == DisplayPageKind::Forecast);
     navigation.presented(frame);
@@ -1074,7 +1417,7 @@ int main() {
     assert(displayPage(frame).kind == DisplayPageKind::Clouds);
     assert(frame.sequence == 7 && frame.now == 1800000000 && frame.elapsedMs == 600000);
     navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    assert(displayPage(frame).kind == DisplayPageKind::WeatherIntro);  // again after the last page
     navigation.presented(frame);
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Radar && frame.targetCount == 0);
@@ -1085,7 +1428,9 @@ int main() {
     assert(displayPage(frame).kind == DisplayPageKind::StationsIntro);
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Widgets);
-    assert(displayPage(frame).slots[0] == 0 && displayPage(frame).pages == 8);
+    assert(displayPage(frame).slots[0] == 0 && displayPage(frame).pages == 9);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::StationsIntro);  // after the last widget
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::WeatherIntro);
     navigation.apply(frame, PageButtonAction::Next);
@@ -1095,8 +1440,9 @@ int main() {
     assert(displayPage(frame).kind == DisplayPageKind::Forecast);
     navigation.apply(frame, PageButtonAction::Previous);
     navigation.apply(frame, PageButtonAction::Previous);
+    navigation.apply(frame, PageButtonAction::Previous);
     assert(displayPage(frame).kind == DisplayPageKind::Widgets);
-    frame.elapsedMs = 30000;
+    frame.elapsedMs = 4*30000;
     navigation.apply(frame, PageButtonAction::Automatic);
     assert(displayPage(frame).kind == DisplayPageKind::Forecast);
     navigation.presented(frame);
@@ -1105,19 +1451,22 @@ int main() {
     frame.config.widgets.forecast = false;
     frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     frame.config.widgets.slots[0].station = 0;
-    navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
-    navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    // Only the reception group is left: radar and its image, manually.
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
-    assert(displayPage(frame).pages == 3);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    assert(displayPage(frame).pages == 2);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
+    // The automatic rotation then shows the reception image alone.
     navigation.apply(frame, PageButtonAction::Automatic);
-    assert(displayPage(frame).kind == DisplayPageKind::Empty);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && displayPage(frame).pages == 1);
   }
   {
     Snapshot frame;
     frame.config.widgets.slots[0].station = 47800;
+    frame.elapsedMs = 2*30000;  // the widget page of the automatic rotation
     PageNavigation navigation;
     navigation.presented(frame);
     frame.notice.visible = true;
@@ -1135,7 +1484,7 @@ int main() {
     navigation.apply(frame);
     assert(!frame.notice.visible);
     navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::WeatherIntro);
+    assert(displayPage(frame).kind == DisplayPageKind::StationsIntro);
     frame.notice.visible = true;
     navigation.apply(frame, PageButtonAction::Automatic);
     assert(!frame.notice.visible);
@@ -1152,6 +1501,25 @@ int main() {
     assert(frame.notice.visible);
     assert(navigation.apply(frame, PageButtonAction::AllPages));
     assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Widgets);
+    // The ten-second press confirms a message as well and shows no overview.
+    frame.notice.revision = 9;
+    frame.notice.visible = true;
+    navigation.apply(frame);
+    assert(frame.notice.visible);
+    assert(navigation.apply(frame, PageButtonAction::Status));
+    assert(!frame.notice.visible && !frame.statusPage);
+    assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+    // Without a message it shows the overview; a message then covers it and
+    // its confirmation returns to the overview.
+    assert(!navigation.apply(frame, PageButtonAction::Status));
+    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    navigation.presented(frame);
+    frame.notice.revision = 10;
+    frame.notice.visible = true;
+    assert(navigation.apply(frame, PageButtonAction::Next));
+    assert(frame.notice.visible && frame.statusPage);
+    assert(navigation.apply(frame, PageButtonAction::AllPages));
+    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Status);
   }
   {
     Snapshot frame;
@@ -1160,16 +1528,17 @@ int main() {
     frame.notice.visible = true;
     PageNavigation navigation;
     assert(navigation.apply(frame, PageButtonAction::Next));
-    assert(frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Empty);
+    assert(frame.notice.visible && displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     assert(navigation.apply(frame, PageButtonAction::AllPages));
-    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::Empty);
+    assert(!frame.notice.visible && displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    assert(frame.manualPage < 0 && !navigation.closedGroups());
     frame.notice.visible = true;
     navigation.apply(frame);
     assert(!frame.notice.visible);
     navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && frame.manualPage >= 0);
     navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::Status);
+    assert(displayPage(frame).kind == DisplayPageKind::Radar);
   }
   {
     for (bool forecast : {false, true}) {
@@ -1185,19 +1554,27 @@ int main() {
           assert(displayPage(frame).kind != DisplayPageKind::Status);
         }
         frame.manualPage = 0;
-        frame.manualPage = displayPage(frame).pages-1;
+        const int manualPages = displayPage(frame).pages;
+        for (int i = 0; i < manualPages; ++i) {
+          frame.manualPage = i;
+          assert(displayPage(frame).kind != DisplayPageKind::Status);
+        }
+        frame.statusPage = true;
         assert(displayPage(frame).kind == DisplayPageKind::Status);
         const uint64_t key = displayPageKey(frame, Layout());
+        frame.statusPage = false;
         frame.manualPage = 0;
         assert(displayPage(frame).kind == DisplayPageKind::Radar);
         assert(key != displayPageKey(frame, Layout()));
         PageNavigation navigation;
         navigation.apply(frame, PageButtonAction::AllPages);
         navigation.apply(frame, PageButtonAction::Previous);
-        assert(displayPage(frame).kind == DisplayPageKind::Status);
+        assert(frame.manualPage == manualPages-1 && displayPage(frame).kind != DisplayPageKind::Status);
         navigation.presented(frame);
         navigation.apply(frame, PageButtonAction::Next);
         assert(displayPage(frame).kind == DisplayPageKind::Radar);
+        navigation.apply(frame, PageButtonAction::Status);
+        assert(displayPage(frame).kind == DisplayPageKind::Status);
         navigation.apply(frame, PageButtonAction::Automatic);
         assert(frame.manualPage == -1 && displayPage(frame).kind != DisplayPageKind::Status);
       }
@@ -1212,7 +1589,7 @@ int main() {
     navigation.apply(frame);
     navigation.presented(frame);
     navigation.apply(frame, PageButtonAction::Next);
-    assert(displayPage(frame).kind == DisplayPageKind::WeatherIntro);
+    assert(displayPage(frame).kind == DisplayPageKind::StationsIntro);
     navigation.presented(frame);
     frame.targetCount = 1;
     frame.elapsedMs = 10000;
@@ -1256,8 +1633,6 @@ int main() {
     navigation.apply(frame, PageButtonAction::Previous);
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
     navigation.apply(frame, PageButtonAction::Previous);
-    assert(displayPage(frame).kind == DisplayPageKind::Status);
-    navigation.apply(frame, PageButtonAction::Previous);
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
     navigation.presented(frame);
     // Adding or expiring OGN reception must not shift a fixed clock to another page.
@@ -1281,6 +1656,10 @@ int main() {
     collectOgnFavorites(frame);
     frame.elapsedMs = 0;
     navigation.apply(frame);
+    assert(frame.manualPage < 0 && displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    assert(!receptionImageActive(frame));
+    frame.elapsedMs = 2*30000;
+    navigation.apply(frame);
     assert(frame.manualPage < 0 && displayPage(frame).kind == DisplayPageKind::Widgets);
   }
   {
@@ -1289,8 +1668,10 @@ int main() {
     frame.config.widgets.forecast = false;
     frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     frame.config.widgets.clock = true;
+    frame.elapsedMs = 30000;  // the clock follows the reception image
     PageNavigation navigation;
     navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
     navigation.presented(frame);
     navigation.apply(frame, PageButtonAction::Previous);
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
@@ -1324,6 +1705,9 @@ int main() {
     navigation.apply(frame);
     assert(displayPage(frame).kind == DisplayPageKind::Radar);
     frame.targetCount = 0;
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    frame.elapsedMs += 30000;
     navigation.apply(frame);
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
     // Long-hold protection also survives a reception-free period.
@@ -1380,7 +1764,7 @@ int main() {
     assert(displayPage(frame).kind == DisplayPageKind::Ogn);
     header = receptionHeader(frame);
     assert(header.radarCount == 3 && !header.ognNames[0]);
-    frame.manualPage = 8;
+    frame.manualPage = 10;
     assert(displayPage(frame).kind == DisplayPageKind::Clock);
     header = receptionHeader(frame);
     assert(header.radarCount == 3 && !strcmp(header.ognNames, "Alex"));
@@ -1411,53 +1795,67 @@ int main() {
     config.intervalSeconds = seconds;
     config.forecastView = ForecastView::Alternating;
     const uint32_t interval = uint32_t(seconds)*1000;
-    assert(widgetPage(config, 0, interval-1).forecastView == ForecastView::Daily);
-    assert(widgetPage(config, 0, interval).forecastView == ForecastView::Periods);
-    assert(widgetPage(config, 0, 2*interval).kind == DisplayPageKind::Clouds);
-    assert(widgetPage(config, 0, 3*interval).forecastView == ForecastView::Daily);
+    // Reception image, weather image, daily, periods, clouds.
+    assert(widgetPage(config, 0, interval-1).kind == DisplayPageKind::ReceptionIntro);
+    assert(widgetPage(config, 0, interval).kind == DisplayPageKind::WeatherIntro);
+    assert(widgetPage(config, 0, 2*interval).kind == DisplayPageKind::Forecast);
+    assert(widgetPage(config, 0, 3*interval-1).forecastView == ForecastView::Daily);
+    assert(widgetPage(config, 0, 3*interval).forecastView == ForecastView::Periods);
+    assert(widgetPage(config, 0, 4*interval).kind == DisplayPageKind::Clouds);
+    assert(widgetPage(config, 0, 5*interval).kind == DisplayPageKind::ReceptionIntro);
+    assert(widgetPage(config, 0, 7*interval).forecastView == ForecastView::Daily);
   }
   {
     WidgetSettings settings;
-    assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Forecast);
+    assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::ReceptionIntro);
+    assert(widgetPage(settings, 0, 30000).kind == DisplayPageKind::WeatherIntro);
+    assert(widgetPage(settings, 0, 60000).kind == DisplayPageKind::Forecast);
     for (int i = 0; i < MAX_WIDGETS; ++i) settings.slots[i].station = 47800+i;
+    assert(widgetPage(settings, 0, 30000).kind == DisplayPageKind::StationsIntro);
     for (int i = 0; i < MAX_WIDGETS; ++i) {
-      const auto page = widgetPage(settings, 0, i*30000);
+      const auto page = widgetPage(settings, 0, (i+2)*30000);
       assert(page.kind == DisplayPageKind::Widgets && page.count == 1 && page.slots[0] == i);
     }
-    assert(widgetPage(settings, 0, 360000).kind == DisplayPageKind::Forecast);
-    assert(widgetPage(settings, 0, 390000).kind == DisplayPageKind::Clouds);
-    assert(widgetPage(settings, 0, 420000).kind == DisplayPageKind::Widgets);
+    assert(widgetPage(settings, 0, 14*30000).kind == DisplayPageKind::WeatherIntro);
+    assert(widgetPage(settings, 0, 15*30000).kind == DisplayPageKind::Forecast);
+    assert(widgetPage(settings, 0, 16*30000).kind == DisplayPageKind::Clouds);
+    assert(widgetPage(settings, 0, 17*30000).kind == DisplayPageKind::ReceptionIntro);
+    assert(widgetPage(settings, 0, 19*30000).kind == DisplayPageKind::Widgets);
     assert(widgetPage(settings, 1, 360000).kind == DisplayPageKind::Radar);
     settings.grid = true;
     for (int i = 0; i < 3; ++i) {
-      const auto page = widgetPage(settings, 0, i*30000);
+      const auto page = widgetPage(settings, 0, (i+2)*30000);
       assert(page.count == 4 && page.slots[0] == 4*i && page.slots[3] == 4*i+3);
     }
     settings.forecast = false;
     settings.hiddenPages |= HIDE_CLOUDS;
     for (auto& slot : settings.slots) slot.page = false;
-    assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Widgets);
-    assert(widgetPage(settings, 0, 0).count == 4);
+    assert(widgetPage(settings, 0, 60000).kind == DisplayPageKind::Widgets);
+    assert(widgetPage(settings, 0, 60000).count == 4);
     for (auto& slot : settings.slots) slot.station = 0;
-    assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Empty);
+    // Nothing configured: the automatic rotation is the reception image
+    // alone; manual paging has no page beyond the reception group.
+    assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::ReceptionIntro);
+    assert(widgetPage(settings, 0, 0).pages == 1);
+    assert(widgetPage(settings, 0, 0, 0, 0, 0, 0, true).kind == DisplayPageKind::Empty);
     settings.forecast = true;
     settings.hiddenPages &= ~HIDE_CLOUDS;
     settings.forecastView = ForecastView::Daily;
-    assert(widgetPage(settings, 0, 0).forecastView == ForecastView::Daily);
-    assert(widgetPage(settings, 0, 30000).kind == DisplayPageKind::Clouds);
-    assert(widgetPage(settings, 0, 60000).kind == DisplayPageKind::Forecast);
+    assert(widgetPage(settings, 0, 60000).forecastView == ForecastView::Daily);
+    assert(widgetPage(settings, 0, 90000).kind == DisplayPageKind::Clouds);
+    assert(widgetPage(settings, 0, 180000).kind == DisplayPageKind::Forecast);
     settings.forecastView = ForecastView::Alternating;
-    assert(widgetPage(settings, 0, 29999).forecastView == ForecastView::Daily);
-    assert(widgetPage(settings, 0, 30000).forecastView == ForecastView::Periods);
-    assert(widgetPage(settings, 0, 60000).kind == DisplayPageKind::Clouds);
-    assert(widgetPage(settings, 0, 90000).forecastView == ForecastView::Daily);
+    assert(widgetPage(settings, 0, 89999).forecastView == ForecastView::Daily);
+    assert(widgetPage(settings, 0, 90000).forecastView == ForecastView::Periods);
+    assert(widgetPage(settings, 0, 120000).kind == DisplayPageKind::Clouds);
+    assert(widgetPage(settings, 0, 210000).forecastView == ForecastView::Daily);
     settings.slots[0].station = 47800;
-    const auto daily = widgetPage(settings, 0, 30000);
-    const auto periods = widgetPage(settings, 0, 60000);
-    assert(widgetPage(settings, 0, 0).kind == DisplayPageKind::Widgets);
+    const auto daily = widgetPage(settings, 0, 4*30000);
+    const auto periods = widgetPage(settings, 0, 5*30000);
+    assert(widgetPage(settings, 0, 2*30000).kind == DisplayPageKind::Widgets);
     assert(daily.kind == DisplayPageKind::Forecast && daily.forecastView == ForecastView::Daily);
     assert(periods.kind == DisplayPageKind::Forecast && periods.forecastView == ForecastView::Periods);
-    assert(daily.pages == 4 && periods.pages == 4);
+    assert(daily.pages == 7 && periods.pages == 7);
     assert(widgetPage(settings, 1, 60000).kind == DisplayPageKind::Radar);
     settings.forecast = false;
     settings.hiddenPages |= HIDE_CLOUDS;

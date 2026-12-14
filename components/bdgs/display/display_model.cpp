@@ -29,6 +29,12 @@ PageButtonAction PageButton::poll(bool pressed, uint32_t now) {
       longPress_ = false;
     } else if (!longPress_) {
       // Measure to the release edge, not the end of release debouncing.
+      // The 3 s command waits for the release: a press held on reaches 10 s
+      // and must then give the station overview alone.
+      if (changedAt_-pressedAt_ >= 10000) {
+        clicks_ = 0;
+        return PageButtonAction::Status;
+      }
       if (changedAt_-pressedAt_ >= 3000) {
         clicks_ = 0;
         return PageButtonAction::AllPages;
@@ -40,10 +46,10 @@ PageButtonAction PageButton::poll(bool pressed, uint32_t now) {
       }
     }
   }
-  if (pressed_ && raw_ && !longPress_ && now-pressedAt_ >= 3000) {
+  if (pressed_ && raw_ && !longPress_ && now-pressedAt_ >= 10000) {
     longPress_ = true;
     clicks_ = 0;
-    return PageButtonAction::AllPages;
+    return PageButtonAction::Status;
   }
   if (clicks_ && !raw_ && !pressed_ && now-releasedAt_ >= 525 &&
       now-changedAt_ >= 30) {
@@ -103,7 +109,7 @@ static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
   const int ogn = radar && manualOgnPage(snapshot) ? 1 : 0;
   WidgetPage page = rotationPage(snapshot, 0, true);
   const int contentPages = page.kind == DisplayPageKind::Empty ? 0 : page.pages;
-  const int pages = radar+ogn+1+contentPages+1;
+  const int pages = radar+ogn+1+contentPages;
   const int index = selected % pages;
   if (index < radar) {
     page = WidgetPage();
@@ -114,9 +120,6 @@ static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
   } else if (index == radar+ogn) {
     page = WidgetPage();
     page.kind = DisplayPageKind::ReceptionIntro;
-  } else if (index == pages-1) {
-    page = WidgetPage();
-    page.kind = DisplayPageKind::Status;
   } else {
     page = rotationPage(snapshot, uint32_t(index-radar-ogn-1)*interval, true);
   }
@@ -140,6 +143,12 @@ static WidgetPage receptionDisplayPage(const Snapshot& snapshot, uint32_t elapse
 }
 
 WidgetPage displayPage(const Snapshot& snapshot) {
+  if (snapshot.statusPage) {
+    // Outside every rotation: reached only with the 10 s button press.
+    WidgetPage page;
+    page.kind = DisplayPageKind::Status;
+    return page;
+  }
   if (snapshot.manualPage >= 0) return manualDisplayPage(snapshot, snapshot.manualPage);
   return receptionDisplayPage(snapshot, snapshot.receptionClock ?
       snapshot.receptionElapsedMs : snapshot.elapsedMs);
@@ -147,7 +156,7 @@ WidgetPage displayPage(const Snapshot& snapshot) {
 
 void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
   const bool automatic = snapshot.config.enabled && snapshot.manualPage < 0 &&
-      !receptionShown(snapshot);
+      !snapshot.statusPage && !receptionShown(snapshot);
   if (!automatic && pending_) {
     offset_ += now - started_;
     pending_ = false;
@@ -160,8 +169,7 @@ void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
     return;
   }
   const WidgetPage page = displayPage(snapshot);
-  const bool sites = page.kind == DisplayPageKind::Sites ||
-      page.kind == DisplayPageKind::SitesIntro || page.kind == DisplayPageKind::DhvIntro;
+  const bool sites = page.kind == DisplayPageKind::Sites || displayGroup(page.kind);
   if (pending_ && (!sites || page.kind != pageKind_ || page.sites != sitePage_)) {
     offset_ += now - started_;
     pending_ = false;
@@ -188,7 +196,7 @@ void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
 
 void SitesPageTimer::presented(const Snapshot& snapshot, uint32_t now) {
   if (!pending_ || snapshot.notice.visible || snapshot.manualPage >= 0 ||
-      receptionShown(snapshot) ||
+      snapshot.statusPage || receptionShown(snapshot) ||
       displayPage(snapshot).kind != pageKind_ ||
       displayPage(snapshot).sites != sitePage_) return;
   offset_ += now - started_;
@@ -238,7 +246,8 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action, bool ima
   const bool noticeActive = snapshot.notice.visible && !noticeDismissed_;
   bool consumed = noticeActive && action != PageButtonAction::None;
   if (noticeActive) {
-    if (action == PageButtonAction::AllPages) {
+    // Any long press confirms the message, and nothing else.
+    if (action == PageButtonAction::AllPages || action == PageButtonAction::Status) {
       dismissedNoticeRevision_ = snapshot.notice.revision;
       noticeDismissed_ = true;
     }
@@ -246,8 +255,16 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action, bool ima
   }
   // On a group image the long press opens or closes that group instead of
   // releasing all pages. It counts only for the image the panel really shows.
+  if (action == PageButtonAction::Status) {
+    status_ = true;
+    action = PageButtonAction::None;
+  } else if (action == PageButtonAction::Next || action == PageButtonAction::Previous ||
+             action == PageButtonAction::Automatic) {
+    // Paging on leaves the overview; only another 10 s press returns to it.
+    status_ = false;
+  }
   const uint8_t group = displayGroup(shownKind_);
-  if (action == PageButtonAction::AllPages && imageVisible && group &&
+  if (action == PageButtonAction::AllPages && imageVisible && group && !status_ &&
       (page_ < 0 || manualDisplayPage(snapshot, page_).kind == shownKind_)) {
     closed_ ^= group;
     snapshot.closedGroups = closed_;
@@ -269,6 +286,7 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action, bool ima
   const bool automatic = action == PageButtonAction::Automatic;
   const bool unlock = action == PageButtonAction::AllPages;
   if ((arrived && !manualReception_ && !unlock) || automatic) {
+    status_ = false;
     page_ = -1;
     allPages_ = false;
     receptionStartedMs_ = snapshot.elapsedMs;
@@ -351,6 +369,7 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action, bool ima
     }
   }
   if (noticeDismissed_) snapshot.notice.visible = false;
+  snapshot.statusPage = status_;
   snapshot.manualPage = page_;
   if (page_ >= 0) {
     snapshot.sequence = sequence_;
@@ -370,8 +389,11 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action, bool ima
 void PageNavigation::presented(const Snapshot& snapshot) {
   if (snapshot.notice.visible) return;
   const WidgetPage page = displayPage(snapshot);
-  shownPage_ = manualPageIndex(snapshot, page);
   shownKind_ = page.kind;
+  // The overview is no page of the rotation: paging on continues from the
+  // page shown before it.
+  if (snapshot.statusPage) return;
+  shownPage_ = manualPageIndex(snapshot, page);
   shownOgn_ = page.kind == DisplayPageKind::Ogn ? ognMapFavorite(snapshot) : -1;
   sequence_ = snapshot.sequence;
   elapsedMs_ = snapshot.manualPage >= 0 ? snapshot.manualElapsedMs :

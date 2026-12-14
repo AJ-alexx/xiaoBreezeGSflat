@@ -1946,7 +1946,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   }
   g.drawFastHLine(0, 464, 800, BLACK);
   smallText(g, 14, 470, page.kind == DisplayPageKind::Status ?
-      "1x vor | 2x zurueck | 3x Automatik | 3s alle Seiten | Signal = letztes Paket, kein Reichweitentest" :
+      "1x vor | 2x zurueck | 3x Automatik | 3s alle Seiten/Gruppe | 10s diese Seite | Signal = letztes Paket, kein Reichweitentest" :
       page.kind == DisplayPageKind::Ogn ||
       (radarPage && radarAuxIsOgn(snapshot)) ?
       "OGN: letzte gemeldete Hoehe MSL, kein AGL | Ablauf 3min | Kein Kollisionswarner" :
