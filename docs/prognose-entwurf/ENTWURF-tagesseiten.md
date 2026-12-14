@@ -229,11 +229,8 @@ oder ausschaltet, liegt an verschiedenen Stellen:
   nach dem Dreifachklick zur Automatik. Ihr Schalter steht in der
   Weboberfläche bei Display, wird aber mit den allgemeinen
   Stationseinstellungen gespeichert, nicht mit den Displayeinstellungen.
-- **Wetter der Bodenstation:** Unter diesem Namen gibt es keine Seite. Am
-  nächsten kommt der Wetterbericht, der im Display „3 Tage am
-  Stationsstandort“ heißt, samt Wolkenverteilung; die Anleitung nennt ihn
-  an anderer Stelle „Bericht der Bodenstation“. Das ist bereits die Gruppe
-  Wetterbericht mit ihren zwei Schaltern (siehe offene Entscheidung).
+- **Wetter der Bodenstation:** siehe eigener Abschnitt
+  „Bodenstations-Wetterbericht“ unten.
 - **Alles ausgeschaltet:** Heute zeigt die Automatik dann das Empfangsbild,
   weil die Gruppe Empfang nicht abschaltbar ist. Einen Rückfall auf die
   Werbeseite gibt es nicht.
@@ -251,6 +248,50 @@ oder ausschaltet, liegt an verschiedenen Stellen:
 - Seitenlogik: ausgeschaltete Gruppe ohne Bild und ohne Seiten; Rückfall
   auf die Werbeseite, wenn nichts mehr übrig ist.
 - Die Werbeseite als eigene Seite, falls sie im Umlauf erscheinen soll.
+
+## Bodenstations-Wetterbericht
+
+Klarstellung des Nutzers, wörtlich:
+
+> es gibt einen wetterbericht in zwei ausführungen die auch unter
+> einstellung im Wechsel abgefragt werden können. sie beinhalten die
+> koordinaten der Bodenstation sowie die Wokenverteilungsseite.
+> Wolkenverteilungsseite kann mit haken auch zu und weggechaltet werden
+> unter der Abrage von 'bodenstations' wetterbericht
+
+Festgehalten:
+
+- „Wetter der Bodenstation“ ist der bestehende Wetterbericht. Es ist keine
+  neue Seite gemeint.
+- Beide Ausführungen des Wetterberichts bleiben über die Einstellungen
+  wählbar, einzeln oder im Wechsel.
+- Der Wetterbericht und die Wolkenverteilung beziehen sich auf die
+  Koordinaten der Bodenstation.
+- Die Wolkenverteilungsseite hat einen eigenen Haken und steht unter der
+  Abfrage des Bodenstations-Wetterberichts.
+
+### Ist-Zustand in der Firmware (geprüft am Code, Stand `84e0cf1`)
+
+Das stimmt mit dem Vorhandenen überein:
+
+- **Zwei Ausführungen:** Auswahlfeld „Wetterbericht-Ansicht“ in den
+  Displayeinstellungen mit drei Werten: „Ein Bild pro Tag mit Windrichtung
+  und Windstaerke“, „Drei Bilder pro Tag: morgens / mittags / abends“ und
+  „Beide Ansichten im Wechsel“. Im Wechsel sind es zwei Seiten
+  hintereinander.
+- **Ein/Aus:** Haken „Wetterbericht anzeigen“.
+- **Wolkenverteilung:** eigener Haken „Wolkenschichten anzeigen“. Er steht
+  direkt unter „Wetterbericht anzeigen“. Die Wolkenseite kann heute auch
+  ohne Wetterbericht eingeschaltet sein.
+- **Ort:** Beide Seiten nutzen dieselbe Prognose für die in den
+  Stationseinstellungen eingetragene Position der Bodenstation; die
+  Kopfzeile der Seiten lautet „3 Tage am Stationsstandort“.
+- **Gruppe:** Wetterbericht und Wolkenverteilung bilden bereits die Gruppe
+  „Wetterbericht“ mit eigenem Gruppenbild.
+
+Für die Umsetzung fehlt hier nur die Einordnung in den neuen Abschnitt
+„Gruppenbilder“ (offene Entscheidung 10) und gegebenenfalls die
+Umbenennung der Beschriftungen in „Bodenstations-Wetterbericht“.
 
 ## Was die Firmware für die Seiten noch nicht hat
 
@@ -294,10 +335,13 @@ oder ausschaltet, liegt an verschiedenen Stellen:
    der Haken nach dem Update bei allen überwachten Geländen zunächst
    gesetzt sein (Verhalten wie bisher) oder aus?
 9. **Windrose:** Bleibt der bestehende Schalter zum Abschalten erhalten?
-10. **Was ist „Wetter der Bodenstation“?** Ist damit die bestehende Gruppe
-    Wetterbericht gemeint (3-Tage-Bericht am Stationsstandort samt
-    Wolkenverteilung), also ein gemeinsamer Schalter für beide Seiten? Oder
-    eine andere, neue Seite, etwa mit Messwerten?
+10. **Bodenstations-Wetterbericht und Gruppenschalter:** Geklärt ist, was
+    gemeint ist (siehe Abschnitt „Bodenstations-Wetterbericht“). Offen ist
+    die Zuordnung: Ist der Schalter „Wetter der Bodenstation“ im Abschnitt
+    „Gruppenbilder“ derselbe wie der Ein/Aus-Schalter der Gruppe
+    Wetterbericht (mit Gruppenbild), oder ein eigener Schalter daneben? Und
+    stehen die Auswahl der Ausführung und der Wolken-Haken künftig dort
+    oder bleiben sie an ihrer heutigen Stelle?
 11. **Werbeseite:** Soll sie als eigene Seite im Umlauf laufen, wenn sie
     eingeschaltet ist? Oder bleibt sie wie bisher nur kurz nach
     Seitenfreigabe und Dreifachklick sichtbar und zusätzlich der Rückfall,
