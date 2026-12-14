@@ -223,6 +223,16 @@ So verstanden:
   erreichbar und lässt sich dort wie jede andere Seite fixieren. Ist
   Werbung ausgeschaltet, erscheint sie nur noch als Rückfall, wenn alle
   Seiten abgeschaltet sind.
+- **Bei Empfang keine Werbung (vom Nutzer klargestellt):** „wenn ogn
+  empfang und radar empfang, wird hin und her geschaltet. dabei ist keine
+  Werbung vorgesehen. es gibt bei empfang keinen größeren automatischen
+  seitenwechsel, wenn dieser geöffnet startet“. Bei offener Gruppe Empfang
+  und aktivem Empfang wechselt die Automatik nur zwischen den aktiven
+  Radar- und OGN-Seiten. Die Werbeseite erscheint dabei nicht, und es gibt
+  keinen Umlauf durch die übrigen Gruppen. Das entspricht dem bestehenden
+  Empfangsumlauf der Firmware. Die früher bestätigte Regel bleibt: das
+  Empfangsgruppenbild steht einmal am Anfang jedes Empfangsumlaufs, nicht
+  am Ende.
 - Ist alles ausgeschaltet, zeigt das Display trotzdem die Werbeseite, auch
   wenn Werbung ausgeschaltet ist.
 - Davon getrennt bleibt das Öffnen und Schließen am Taster: Eine
@@ -368,10 +378,10 @@ Noch offen:
    stehen die Auswahl der Ansicht und der Wolken-Haken künftig dort oder
    bleiben sie an ihrer heutigen Stelle?
 6. **Werbeseite im Umlauf, Einzelheiten:** Entschieden ist, dass sie
-   automatisch und manuell erreichbar und fixierbar ist. Nicht festgelegt
-   sind ihre Stelle im Umlauf, ob sie auch während des Empfangsumlaufs
-   erscheint, und ob das bisherige kurze Einblenden nach Seitenfreigabe
-   und Dreifachklick zusätzlich bleibt oder entfällt.
+   automatisch und manuell erreichbar und fixierbar ist und bei Empfang
+   nicht erscheint. Nicht festgelegt sind ihre Stelle im Umlauf und ob das
+   bisherige kurze Einblenden nach Seitenfreigabe und Dreifachklick
+   zusätzlich bleibt oder entfällt.
 7. **Gruppe Empfang ausgeschaltet:** Erscheinen Radar und OGN dann auch
    bei Empfang nicht mehr?
 8. **Doppelte Schalter:** Ersetzen die neuen Gruppenschalter die
@@ -385,3 +395,9 @@ Noch offen:
 11. **Bestehende Geräte:** Sollen nach dem Update alle Gruppen
     eingeschaltet sein, die heute Seiten zeigen, damit sich ohne Zutun
     nichts ändert?
+12. **Empfangsbild im Empfangsumlauf:** Der Nutzer beschreibt den
+    Empfangsumlauf als Hin- und Herschalten zwischen Radar und OGN. Zuvor
+    bestätigt und so in der Firmware: Jeder Umlauf beginnt mit dem
+    Empfangsgruppenbild (Antenne mit Pilot), dann folgen Radar und OGN.
+    Bleibt das Gruppenbild Teil dieses Umlaufs? Bis zur Antwort bleibt es
+    beim bestätigten Verhalten.
