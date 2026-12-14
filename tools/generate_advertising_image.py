@@ -56,6 +56,7 @@ def main():
         encoding="ascii",
     )
     print(f"Generated {WIDTH}x{HEIGHT} monochrome image ({len(pixels)} bytes)")
+    print("Now run tools/pack_group_images.py: the firmware links the packed copy.")
 
 
 if __name__ == "__main__":

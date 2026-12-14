@@ -27,6 +27,7 @@
 #include "maps.h"
 #include "dhv.h"
 #include "sites.h"
+#include "widget_svg.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pm.h"
@@ -217,42 +218,30 @@ static void setPanelState(PanelState state) {
   portEXIT_CRITICAL(&panelStatusMux);
 }
 
-// 800x480 1-bit splash, row-major, MSB first, 1 = white: matches the panel
-// framebuffer, so it is copied verbatim without a second runtime buffer.
-#include "advertising_image.inc"
-static_assert(sizeof(kAdvertisingImage) == 48000,
-              "Advertising splash must cover the full 800x480 framebuffer.");
-
-// Photo intro of the launch-sites page, same format as the advertising
-// splash: copied verbatim into the framebuffer, no second runtime buffer.
-#include "launch_sites_intro_image.inc"
-static_assert(sizeof(kLaunchSitesIntroImage) == 48000,
-              "Launch-sites intro must cover the full 800x480 framebuffer.");
-// Alternative when no site is displayed for today, including missing data.
-// This is not a verdict on actual flying conditions.
-#include "launch_sites_nomatch_image.inc"
-static_assert(sizeof(kLaunchSitesNoMatchImage) == 48000,
-              "Launch-sites no-match intro must cover the full 800x480 framebuffer.");
-#include "dhv_xc_intro_image.inc"
-static_assert(sizeof(kDhvXcIntroImage) == 48000,
-              "DHV-XC intro must cover the full 800x480 framebuffer.");
-// The same kind of landscape without pilots: shown only when the configured
-// clubs provably have no flight dated today.
-#include "dhv_xc_empty_image.inc"
-static_assert(sizeof(kDhvXcEmptyImage) == 48000,
-              "DHV-XC empty-day image must cover the full 800x480 framebuffer.");
-#include "reception_quiet_image.inc"
-#include "reception_active_image.inc"
-static_assert(sizeof(kReceptionQuietImage) == 48000 &&
-              sizeof(kReceptionActiveImage) == 48000,
-              "Reception images must cover the full 800x480 framebuffer.");
-// Group images of the weather stations and the weather report pages.
-#include "weather_stations_intro_image.inc"
-#include "weather_intro_image.inc"
-#include "compass_intro_image.inc"
-static_assert(sizeof(kWeatherStationsIntroImage) == 48000 &&
-              sizeof(kWeatherIntroImage) == 48000 && sizeof(kCompassIntroImage) == 48000,
-              "Group images must cover the full 800x480 framebuffer.");
+// 800x480 1-bit images, row-major, MSB first, 1 = white: the panel
+// framebuffer format. They are linked gzip-compressed (about 30 % smaller,
+// lossless) so the application fits its partition; tools/pack_group_images.py
+// packs them from the *_image.inc files.
+#include "packed_images.inc"
+struct PackedImage {
+  const uint8_t* data;
+  size_t size;
+};
+#define PACKED_IMAGE(name) PackedImage{name##Gz, sizeof(name##Gz)}
+// Expands an image into the framebuffer. A failure (no PSRAM for the
+// temporary copy) leaves a white page; the caller still draws its caption.
+static bool unpackImage(uint8_t* pixels, const PackedImage& image) {
+  size_t size = 0;
+  uint8_t* expanded = flat::inflateMapGzip(image.data, image.size, size);
+  const bool ok = expanded && size == 48000;
+  if (ok) memcpy(pixels, expanded, 48000);
+  else {
+    memset(pixels, 0xFF, 48000);
+    ESP_LOGE("epaper", "Image could not be unpacked (PSRAM?)");
+  }
+  heap_caps_free(expanded);
+  return ok;
+}
 // Closed page groups (flat::GROUP_* bits), kept in NVS across restarts.
 static uint8_t storedClosedGroups = 0;
 
@@ -380,7 +369,7 @@ static void runPanel(void*) {
       if (!initialized) initialized = flat_epaper_init();
       bool shown = initialized;
       if (shown) {
-        memcpy(pixels, kAdvertisingImage, sizeof(kAdvertisingImage));
+        unpackImage(pixels, PACKED_IMAGE(kAdvertisingImage));
         shown = flat_epaper_present(pixels, true);
       }
       esp_pm_lock_release(awake);
@@ -427,15 +416,17 @@ static void runPanel(void*) {
       if (!initialized) initialized = flat_epaper_init();
       bool shown = initialized;
       if (shown) {
-        const uint8_t* image = pageKind == flat::DisplayPageKind::DhvIntro ?
-            (variant ? kDhvXcEmptyImage : kDhvXcIntroImage) :
+        const PackedImage image = pageKind == flat::DisplayPageKind::DhvIntro ?
+            (variant ? PACKED_IMAGE(kDhvXcEmptyImage) : PACKED_IMAGE(kDhvXcIntroImage)) :
             pageKind == flat::DisplayPageKind::ReceptionIntro ?
-            (variant ? kReceptionActiveImage : kReceptionQuietImage) :
-            pageKind == flat::DisplayPageKind::StationsIntro ? kWeatherStationsIntroImage :
-            pageKind == flat::DisplayPageKind::WeatherIntro ? kWeatherIntroImage :
-            pageKind == flat::DisplayPageKind::CompassIntro ? kCompassIntroImage :
-            (variant ? kLaunchSitesNoMatchImage : kLaunchSitesIntroImage);
-        memcpy(pixels, image, 48000);
+            (variant ? PACKED_IMAGE(kReceptionActiveImage) : PACKED_IMAGE(kReceptionQuietImage)) :
+            pageKind == flat::DisplayPageKind::StationsIntro ?
+            PACKED_IMAGE(kWeatherStationsIntroImage) :
+            pageKind == flat::DisplayPageKind::WeatherIntro ? PACKED_IMAGE(kWeatherIntroImage) :
+            pageKind == flat::DisplayPageKind::CompassIntro ? PACKED_IMAGE(kCompassIntroImage) :
+            (variant ? PACKED_IMAGE(kLaunchSitesNoMatchImage) :
+                       PACKED_IMAGE(kLaunchSitesIntroImage));
+        unpackImage(pixels, image);
         flat::renderGroupLabel(panel, pageGroup, groupClosed, note);
         shown = flat_epaper_present(pixels, true);
       }
