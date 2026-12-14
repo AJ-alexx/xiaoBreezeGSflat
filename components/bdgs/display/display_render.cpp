@@ -1890,6 +1890,19 @@ void renderGroupLabel(Adafruit_GFX& g, uint8_t group, bool closed, const char* n
   }
 }
 
+// Everything is switched off in the settings: one plain cloud, nothing else.
+static void idleCloud(Adafruit_GFX& g) {
+  const auto shape = [&](int inset, uint16_t color) {
+    g.fillCircle(318, 262, 58-inset, color);
+    g.fillCircle(388, 212, 82-inset, color);
+    g.fillCircle(474, 240, 64-inset, color);
+    g.fillRoundRect(260+inset, 262, 280-2*inset, 58-inset, 29-inset/2, color);
+    g.fillRect(318, 262, 156, 40, color);
+  };
+  shape(0, BLACK);
+  shape(7, WHITE);
+}
+
 void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layout) {
   const WidgetPage page = displayPage(snapshot);
   const bool radarPage = page.kind == DisplayPageKind::Radar;
@@ -1902,6 +1915,10 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   if (snapshot.notice.visible) {
     noticePage(g, snapshot.notice);
     specialReceptionHeader(g, reception, 300);
+    return;
+  }
+  if (page.kind == DisplayPageKind::Empty && !(snapshot.enabledGroups & GROUP_ALL)) {
+    idleCloud(g);
     return;
   }
   if (page.kind == DisplayPageKind::Clock) {

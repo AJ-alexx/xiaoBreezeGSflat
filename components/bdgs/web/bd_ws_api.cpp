@@ -741,32 +741,12 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
       reply(fd, response);
       save_result(fd, doc, false, error.c_str());
     } else {
-      // The advertising splash is saved with the display options; absent in
-      // requests from older clients or backups, which keep the stored choice.
-      bool advertisingChanged = false, advertisingSaved = true;
-      if (!doc["showAdvertising"].isNull()) {
-        const bool show = doc["showAdvertising"].as<bool>();
-        settings_lock();
-        advertisingChanged = settings.disableAdvertising == show;
-        settings.disableAdvertising = !show;
-        settings_unlock();
-        if (advertisingChanged) {
-          advertisingSaved = save_preferences();
-          if (advertisingSaved) displayAdvertisingChanged();
-        }
-      }
       JsonDocument response;
-      if (!advertisingSaved) {
-        response["error"] = "Werbeeinstellung konnte nicht in NVS gespeichert werden.";
-        reply(fd, response);
-        save_result(fd, doc, false, "Werbeeinstellung konnte nicht in NVS gespeichert werden.");
-      } else {
-        response["type"] = "display_config";
-        response["msg"] = "Displayeinstellungen gespeichert";
-        displayReadSettings(response);
-        reply(fd, response);
-        save_result(fd, doc, true);
-      }
+      response["type"] = "display_config";
+      response["msg"] = "Displayeinstellungen gespeichert";
+      displayReadSettings(response);
+      reply(fd, response);
+      save_result(fd, doc, true);
     }
   }
 
@@ -935,14 +915,6 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     settings_lock();
     bool autoOffSwitchedOn = new_apAutoOff && !settings.apAutoOff;
     settings.apAutoOff = new_apAutoOff;
-    // Advertising splash on the display; absent in requests from older
-    // clients or backups, which then keep the stored choice.
-    bool advertisingChanged = false;
-    if (!doc["showAdvertising"].isNull()) {
-      const bool show = doc["showAdvertising"].as<bool>();
-      advertisingChanged = settings.disableAdvertising == show;
-      settings.disableAdvertising = !show;
-    }
     bool staChanged = (strcmp(settings.wifi_ssid, new_sta_ssid) != 0) ||
                       (strcmp(settings.wifi_password, new_sta_pass) != 0);
     bool apChanged = (strcmp(settings.ap_ssid, new_ap_ssid) != 0) ||
@@ -965,7 +937,6 @@ void bd_ws_handle_command(int fd, const char* data, size_t len) {
     }
     // A changed WLAN can disconnect the browser. Confirm committed NVS first.
     save_result(fd, doc, true);
-    if (advertisingChanged) displayAdvertisingChanged();
 
     // Switching auto-off on starts a fresh window, so the AP does not vanish
     // the moment the setting is saved; any other change just re-runs the policy.

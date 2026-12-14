@@ -258,12 +258,14 @@ static int ink(const Pixels& pixels, int x, int y, int width, int height) {
   return count;
 }
 
+#include <Fonts/FlatSansBold18pt.h>
 #include <Fonts/FlatSansBold24pt.h>
 #include "reception_quiet_image.inc"
 #include "reception_active_image.inc"
 #include "weather_stations_intro_image.inc"
 #include "weather_intro_image.inc"
 #include "launch_sites_intro_image.inc"
+#include "launch_sites_nomatch_image.inc"
 #include "dhv_xc_intro_image.inc"
 #include "compass_intro_image.inc"
 
@@ -375,6 +377,80 @@ static void checkGroupLabels(const char* examples) {
 }
 
 // Invented fixture flights; nothing here is a DHV-XC value.
+// The hint on the launch-sites image and the page shown when every group and
+// the clock are switched off.
+static void checkGroupNoteAndIdleCloud(const char* examples) {
+  const int top = flat::GROUP_LABEL_TOP;
+  for (const bool closed : {false, true}) {
+    Pixels photo;
+    memcpy(photo.data(), kLaunchSitesNoMatchImage, photo.size());
+    Pixels plain = photo, noted = photo;
+    PanelCanvas plainPanel(plain.data()), notedPanel(noted.data());
+    flat::renderGroupLabel(plainPanel, flat::GROUP_SITES, closed);
+    flat::renderGroupLabel(notedPanel, flat::GROUP_SITES, closed, "Keine Prognosedaten");
+    // The bar with name and open/closed state is the same; the hint stands
+    // on its own white plate above it and leaves the rest of the photo alone.
+    assert(sameArea(plain, noted, 0, top-2, 800, 480-top+2));
+    assert(!sameArea(plain, noted, 12, top-50, 330, 42));
+    assert(sameArea(noted, photo, 0, 0, 800, top-52) && sameArea(noted, photo, 400, 0, 400, top-2));
+    Pixels expected;
+    PanelCanvas panel(expected.data());
+    panel.fillScreen(0xFFFF);
+    panel.setFont(&FlatSansBold18pt);
+    panel.setTextColor(0x0000);
+    panel.setCursor(26, top-19);
+    panel.print("Keine Prognosedaten");
+    assert(ink(expected, 20, top-46, 320, 34) > 1200);
+    assert(sameArea(noted, expected, 20, top-46, 320, 34));
+    if (examples && !closed) {
+      std::ofstream output(std::string(examples)+"/gruppenbild-fluggelaende-keine-daten.pbm",
+                           std::ios::binary);
+      output << "P4\n800 480\n";
+      for (uint8_t byte : noted) output.put(static_cast<char>(~byte));
+      assert(output.good());
+    }
+  }
+
+  flat::Snapshot frame;
+  strcpy(frame.station, "BEISPIEL");
+  frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages = flat::HIDE_CLOUDS;
+  frame.enabledGroups = 0;
+  frame.targetCount = 1;  // reception changes nothing
+  const Pixels cloud = image(frame);
+  // One plain outline in the middle of an otherwise empty page: no header,
+  // no text, no footer.
+  assert(ink(cloud, 250, 120, 300, 210) > 3000);
+  assert(ink(cloud, 0, 0, 800, 120) == 0 && ink(cloud, 0, 330, 800, 150) == 0);
+  assert(ink(cloud, 0, 120, 250, 210) == 0 && ink(cloud, 550, 120, 250, 210) == 0);
+  assert(ink(cloud, 330, 230, 140, 60) == 0);  // hollow
+  frame.manualPage = 2;
+  assert(image(frame) == cloud);
+  frame.manualPage = -1;
+  if (examples) {
+    std::ofstream output(std::string(examples)+"/alles-ausgeschaltet.pbm", std::ios::binary);
+    output << "P4\n800 480\n";
+    for (uint8_t byte : cloud) output.put(static_cast<char>(~byte));
+    assert(output.good());
+  }
+  // A message keeps its priority over the cloud.
+  frame.notice.visible = true;
+  strcpy(frame.notice.text, "Test");
+  assert(image(frame) != cloud);
+  frame.notice.visible = false;
+  // One group switched on, or only closed groups: never the cloud.
+  frame.enabledGroups = flat::GROUP_DHV;
+  assert(image(frame) != cloud);
+  frame.enabledGroups = flat::GROUP_ALL;
+  frame.closedGroups = flat::GROUP_ALL;
+  assert(image(frame) != cloud);
+  // The clock alone is shown as the clock.
+  frame.enabledGroups = 0;
+  frame.closedGroups = 0;
+  frame.config.widgets.clock = true;
+  assert(image(frame) != cloud);
+}
+
 static void fixtureFlights(flat::DhvClub& club, const char* date, int count, int points) {
   for (int i = 0; i < count; ++i) {
     flat::DhvFlight& flight = club.flights[club.count];
@@ -602,8 +678,8 @@ static void checkDhvPages(const char* examples) {
 static void checkSitesRender(const char* examples) {
   flat::Snapshot frame;
   frame.config.widgets.forecast = false;
-  frame.config.widgets.hiddenPages = flat::HIDE_CLOUDS | flat::HIDE_SITES_INTRO |
-      flat::HIDE_SITES_ROSE;
+  frame.config.widgets.hiddenPages = flat::HIDE_CLOUDS;
+  frame.enabledGroups = flat::GROUP_SITES;
   strcpy(frame.station, "BEISPIEL");
   strcpy(frame.updated, "BEISPIEL");
   flat::SitesView& view = frame.sites;
@@ -824,8 +900,8 @@ static void checkSiteHourlyRender(const char* examples) {
   flat::Snapshot frame;
   strcpy(frame.station, "BEISPIEL");
   frame.config.widgets.forecast = false;
-  frame.config.widgets.hiddenPages = flat::HIDE_CLOUDS | flat::HIDE_SITES_INTRO |
-      flat::HIDE_SITES_ROSE;
+  frame.config.widgets.hiddenPages = flat::HIDE_CLOUDS;
+  frame.enabledGroups = flat::GROUP_SITES;
   frame.sites.enabled = frame.sites.stationValid = true;
   frame.sites.watched = 1;
   auto& row = frame.sites.today.rows[0];
@@ -982,6 +1058,7 @@ static void checkSiteHourlyRender(const char* examples) {
 int main(int argc, char** argv) {
   checkSiteHourlyRender(argc > 1 ? argv[1] : nullptr);
   checkGroupLabels(argc > 1 ? argv[1] : nullptr);
+  checkGroupNoteAndIdleCloud(argc > 1 ? argv[1] : nullptr);
   checkRefreshSignature();
   checkDhvPages(argc > 1 ? argv[1] : nullptr);
   checkSitesRender(argc > 1 ? argv[1] : nullptr);
@@ -1236,9 +1313,9 @@ int main(int argc, char** argv) {
   assert(restored.widgets.slots[11].station == 47800);
   assert(restored.version == 8 && restored.widgets.clock && restored.ogn[0].enabled &&
          !strcmp(restored.ogn[0].callsign, "FNTABC123"));
-  config.widgets.hiddenPages |= flat::HIDE_SITES_INTRO | flat::HIDE_DHV_INTRO;
-  assert(loadConfig(&config, sizeof(config)).widgets.hiddenPages ==
-         (flat::HIDE_CLOUDS | flat::HIDE_SITES_INTRO | flat::HIDE_DHV_INTRO));
+  // The bits of the former image switches survive a reload untouched.
+  config.widgets.hiddenPages |= 4 | 8;
+  assert(loadConfig(&config, sizeof(config)).widgets.hiddenPages == (flat::HIDE_CLOUDS | 4 | 8));
   config.version = 6;
   const auto migratedV6 = loadConfig(&config, sizeof(config));
   assert(migratedV6.version == 8 && !migratedV6.widgets.clock);

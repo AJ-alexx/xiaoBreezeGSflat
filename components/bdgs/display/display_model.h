@@ -128,7 +128,6 @@ struct StationStatus {
   bool sleepScheduled = false, sendAprs = false, aprsConnected = false;
   bool sendBreezedude = false, autoUpdate = false;
   bool diagnostics = false, remoteConfig = false;
-  bool showAdvertising = true;
   uint16_t sleepOffMinutes = 0, sleepOnMinutes = 0;
   int elevation = 0, aircraftCount = 0, aircraftByProtocol[3] = {};
   int weatherStations = 0;
@@ -154,6 +153,7 @@ struct Snapshot {
   int manualPage = -1;
   uint32_t manualElapsedMs = 0;
   uint8_t closedGroups = 0;  // GROUP_* bits; set by PageNavigation
+  uint8_t enabledGroups = GROUP_ALL;  // GROUP_* bits switched on in the settings
   bool statusPage = false;   // station overview requested; set by PageNavigation
   int64_t now = 0;
   WidgetImage widgets[MAX_WIDGETS];
@@ -207,19 +207,6 @@ class PageNavigation {
   int receptionFirst_ = 0;
 };
 
-// Full-screen advertising splash after PageButtonAction::Automatic/AllPages.
-// Its interval runs from the successful e-paper presentation, not the event.
-class AdvertisingSplash {
- public:
-  void trigger(uint32_t now);
-  void stop() { active_ = false; }
-  bool update(uint32_t now, uint32_t intervalMs, bool noticeVisible = false);
-  bool onPanel() const { return onPanel_; }
-  void presented(bool advertising, uint32_t now);
- private:
-  bool active_ = false, onPanel_ = false;
-  uint32_t presentedAt_ = 0;
-};
 
 // Give sites and intro pages a full interval after the panel refresh.
 class SitesPageTimer {

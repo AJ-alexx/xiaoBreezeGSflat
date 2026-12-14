@@ -14,15 +14,9 @@ WIDTH, HEIGHT = 800, 480
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
-    parser.add_argument(
-        "--preview", type=Path, default=ROOT / "docs/images/werbung.png"
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=ROOT / "components/bdgs/display/advertising_image.inc",
-    )
-    parser.add_argument("--symbol", default="kAdvertisingImage")
+    parser.add_argument("--preview", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--symbol", required=True)
     args = parser.parse_args()
     if not args.symbol.isascii() or not args.symbol.isidentifier():
         parser.error("--symbol must be an ASCII C identifier")

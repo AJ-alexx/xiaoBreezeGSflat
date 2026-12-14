@@ -323,7 +323,7 @@ async function main() {
     ntfyToken:'test-only-token'});
   DISPLAY_FIELDS.forEach(f => { c[f] = true; });
   Object.assign(c, {displayBackground:'alternating',forecastView:1,displayClock:true,
-    displayClouds:true,displaySitesRose:false,displaySitesIntro:false,displayDhvIntro:true,
+    displayClouds:true,displayGroupCompass:false,displayGroupSites:false,displayGroupDhv:true,
     displayTitle:'Mein Display',widgetRadar:12,widgetInterval:120,widgetGrid:true,widgetForecast:false});
   for (let i=1;i<=6;++i) Object.assign(c, {
     [`displayFavorite${i}`]:`FANET:11000${i}`, [`displayLabel${i}`]:`Pilot ${i}`,
@@ -419,16 +419,17 @@ async function main() {
   assert.equal(serverUserDb.length, 6);  // absent section keeps the stored overlay
   assert.equal(server.displayClock,true);
   assert.equal(server.displayClouds,true);
-  assert.equal(server.displaySitesRose,false);
-  assert.equal(server.displaySitesIntro,false);
-  assert.equal(server.displayDhvIntro,true);
+  // A backup from before the group switches keeps the stored switches.
+  assert.equal(server.displayGroupCompass,false);
+  assert.equal(server.displayGroupSites,false);
+  assert.equal(server.displayGroupDhv,true);
+  assert.equal(server.displayGroupReception,true);
   assert.equal(server.displayBackground,'alternating');
   assert.equal(server.displayOgn6,true);
   assert.equal(server.widgetId12,'47012');
   assert.equal(server.widgetId1,'47800');
   assert.equal(server.displayFavorite1,'FANET:ABC123');
   assert.equal(server.dhvClub1,'12852'); // backups from before DHV-XC keep the clubs
-  assert.equal(server.showAdvertising,true); // absent in old backups keeps the choice
   // ... and neither the web password nor the session.
   assert.deepEqual(serverAccess,backup.webAccess);
   assert.equal(auth.token,'session-1');
@@ -447,14 +448,17 @@ async function main() {
   assert.deepEqual([auth.required,auth.token,auth.expiresAt],[false,'',0]);
   await restoreBackup({webAccess:{salt:'c'.repeat(32),hash:'d'.repeat(64)}});
   assert.deepEqual([auth.required,auth.token],[true,'session-2']);
-  // Backups from before flat.25 stored the advertising choice as 0/1 under
-  // WLAN; it now restores as a display checkbox through save_display.
+  // The former switches of the advertising picture, the wind rose and the
+  // image pages are dropped: they restore nothing and block nothing.
   savedGroups.length=0;
-  await restoreBackup({showAdvertising:0});
+  await assert.rejects(restoreBackup({showAdvertising:0}),/Keine bekannten Einstellungen/);
+  await assert.rejects(restoreBackup({displaySitesRose:true,displaySitesIntro:false,displayDhvIntro:true}),
+    /Keine bekannten Einstellungen/);
+  assert.deepEqual(savedGroups,[]);
+  await restoreBackup({showAdvertising:1,displaySitesRose:true,displayGroupCompass:true,displayGroupSites:true});
   assert.deepEqual(savedGroups,['save_display']);
-  assert.equal(server.showAdvertising,false);
-  await restoreBackup({showAdvertising:1});
-  assert.equal(server.showAdvertising,true);
+  assert.deepEqual([server.displayGroupCompass,server.displayGroupSites,server.displayGroupDhv],[true,true,true]);
+  assert(!('showAdvertising' in server) && !('displaySitesRose' in server));
   savedGroups.length=0;
   await restoreBackup({dhvClub2:' 5 ',dhvLabel2:'Zweiter'});
   assert.deepEqual(savedGroups,['save_dhv']);
@@ -516,8 +520,8 @@ async function main() {
   await restoreBackup({ntfyToken:''});
   assert.equal(server.ntfyToken,'');
   const before = savedGroups.length;
-  for (const invalid of [{displayClock:'true'},{displayClouds:null},{displaySitesRose:'yes'},
-      {displaySitesIntro:1},{displayDhvIntro:null},
+  for (const invalid of [{displayClock:'true'},{displayClouds:null},{displayGroupCompass:'yes'},
+      {displayGroupSites:1},{displayGroupDhv:null},
       {displayClock:true,widgetMinutes12:31},
       {unknown:1},{_backupVersion:999,displayClock:true},[],null,{widgetId1:null},
       {flarmDutyProfile:4},{sta_password:'x'.repeat(64)},{dhvClub1:'Gleitschirmclub'},

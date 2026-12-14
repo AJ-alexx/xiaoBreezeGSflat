@@ -73,7 +73,7 @@ const char* displayGroupName(uint8_t group) {
 
 WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs, int ognCount,
                       int dhvPages, int sitesPages, uint8_t closedGroups, bool manual,
-                      int rosePages, bool sitesEnabled) {
+                      int rosePages, bool sitesEnabled, uint8_t enabledGroups) {
   WidgetPage page;
   if (targetCount) { page.kind = DisplayPageKind::Radar; return page; }
   int eligible[MAX_WIDGETS], count = 0;
@@ -84,14 +84,19 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   int forecastPages = !config.forecast ? 0 :
       config.forecastView == ForecastView::Alternating ? 2 : 1;
   int cloudPages = (config.hiddenPages & HIDE_CLOUDS) ? 0 : 1;
-  // Every group with pages has its image, open or closed. A group can be
-  // closed only on that image, so a switched-off image leaves its group open.
+  // A group switched off in the settings has neither image nor pages.
+  if (!(enabledGroups & GROUP_STATIONS)) widgetPages = 0;
+  if (!(enabledGroups & GROUP_WEATHER)) forecastPages = cloudPages = 0;
+  if (!(enabledGroups & GROUP_SITES)) { sitesPages = 0; sitesEnabled = false; }
+  if (!(enabledGroups & GROUP_COMPASS)) rosePages = 0;
+  if (!(enabledGroups & GROUP_DHV)) dhvPages = 0;
+  // Every group with pages has its image, open or closed.
   const bool stationsImage = widgetPages != 0;
   const bool weatherImage = forecastPages+cloudPages != 0;
   // The launch-sites image stays while the feature is on: without a list
   // page it is the only place that says why.
-  const bool sitesImage = (sitesPages || sitesEnabled) && !(config.hiddenPages & HIDE_SITES_INTRO);
-  const bool dhvImage = dhvPages && !(config.hiddenPages & HIDE_DHV_INTRO);
+  const bool sitesImage = sitesPages || sitesEnabled;
+  const bool dhvImage = dhvPages != 0;
   const bool compassImage = rosePages != 0;  // the wind rose of the launch sites
   if (closedGroups & GROUP_STATIONS) widgetPages = 0;
   if (closedGroups & GROUP_WEATHER) forecastPages = cloudPages = 0;
@@ -99,7 +104,7 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   if (dhvImage && (closedGroups & GROUP_DHV)) dhvPages = 0;
   if (closedGroups & GROUP_COMPASS) rosePages = 0;
   // Manual paging places the reception image itself, after radar and OGN.
-  const int receptionIntro = manual ? 0 : 1;
+  const int receptionIntro = manual || !(enabledGroups & GROUP_RECEPTION) ? 0 : 1;
   // Paging manually, the image returns after the last page of an open
   // group, so the group can be closed right after looking through it.
   const int stationsEnd = manual && stationsImage && widgetPages ? 1 : 0;
@@ -124,6 +129,8 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   const int dhvPagesFirst = dhvFirst + (dhvImage ? 1 : 0);
   const int clockFirst = dhvPagesFirst + dhvPages + dhvEnd;
   page.pages = std::max(1, clockFirst + (config.clock ? 1 : 0));
+  // Nothing to show: an empty page, never a widget page without widgets.
+  if (clockFirst + (config.clock ? 1 : 0) == 0) return page;
   const uint32_t interval = std::max(10u, unsigned(config.intervalSeconds))*1000;
   page.index = (elapsedMs/interval) % page.pages;
   const int index = page.index;

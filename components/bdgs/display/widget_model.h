@@ -22,8 +22,9 @@ struct WidgetConfig {
 };
 
 enum class ForecastView : uint8_t { Daily = 0, Alternating = 1, Periods = 2 };
-constexpr uint8_t HIDE_CLOUDS = 1, HIDE_SITES_ROSE = 2,
-    HIDE_SITES_INTRO = 4, HIDE_DHV_INTRO = 8;
+// Bits 2, 4 and 8 held the former switches of the wind rose and of the two
+// image pages; the group switches replaced them. Stored values keep the bits.
+constexpr uint8_t HIDE_CLOUDS = 1;
 
 struct WidgetSettings {
   WidgetConfig slots[MAX_WIDGETS];
@@ -52,6 +53,7 @@ enum class DisplayPageKind { Radar, Widgets, Forecast, Clouds, Empty, Ogn, Statu
 
 // Page groups. Each has an image page on which a long button press opens or
 // closes it; of a closed group only that image remains in every rotation.
+// A group switched off in the settings has neither image nor pages.
 constexpr uint8_t GROUP_RECEPTION = 1, GROUP_STATIONS = 2, GROUP_WEATHER = 4,
     GROUP_SITES = 8, GROUP_DHV = 16, GROUP_COMPASS = 32, GROUP_ALL = 63;
 // The group whose image page this is; 0 for every other page.
@@ -74,6 +76,6 @@ bool widgetUrl(const WidgetConfig& config, char* output, size_t capacity);
 WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs,
                       int ognCount = 0, int dhvPages = 0, int sitesPages = 0,
                       uint8_t closedGroups = 0, bool manual = false, int rosePages = 0,
-                      bool sitesEnabled = false);
+                      bool sitesEnabled = false, uint8_t enabledGroups = GROUP_ALL);
 
 }  // namespace flat

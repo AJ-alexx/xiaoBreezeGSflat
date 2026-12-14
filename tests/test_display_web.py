@@ -24,10 +24,12 @@ const fields = {
   forecastView: { value: '2' },
   displayClock: { type: 'checkbox', checked: false },
   displayClouds: { type: 'checkbox', checked: true },
-  displaySitesRose: { type: 'checkbox', checked: false },
-  displaySitesIntro: { type: 'checkbox', checked: true },
-  displayDhvIntro: { type: 'checkbox', checked: false },
-  showAdvertising: { type: 'checkbox', checked: true },
+  displayGroupReception: { type: 'checkbox', checked: true },
+  displayGroupStations: { type: 'checkbox', checked: false },
+  displayGroupWeather: { type: 'checkbox', checked: true },
+  displayGroupSites: { type: 'checkbox', checked: true },
+  displayGroupCompass: { type: 'checkbox', checked: false },
+  displayGroupDhv: { type: 'checkbox', checked: true },
   displayTitle: { value: 'Alpenblick' },
   displayFavorites: { addEventListener: (_, callback) => { inputHandlers.favorites = callback; } },
   displayWidgets: { addEventListener: (_, callback) => { inputHandlers.widgets = callback; } },
@@ -106,10 +108,16 @@ assert.equal(messages[0].displayBackground, 'white');
 assert.equal(messages[0].forecastView, 2);
 assert.equal(messages[0].displayClock, false);
 assert.equal(messages[0].displayClouds, true);
-assert.equal(messages[0].displaySitesRose, false);
-assert.equal(messages[0].displaySitesIntro, true);
-assert.equal(messages[0].displayDhvIntro, false);
-assert.equal(messages[0].showAdvertising, true);
+// One switch per group; the former wind-rose, image and advertising
+// switches are no longer sent.
+assert.equal(messages[0].displayGroupReception, true);
+assert.equal(messages[0].displayGroupStations, false);
+assert.equal(messages[0].displayGroupWeather, true);
+assert.equal(messages[0].displayGroupSites, true);
+assert.equal(messages[0].displayGroupCompass, false);
+assert.equal(messages[0].displayGroupDhv, true);
+for (const gone of ['displaySitesRose', 'displaySitesIntro', 'displayDhvIntro', 'showAdvertising'])
+  assert(!(gone in messages[0]), gone);
 assert.equal(messages[0].displayFavoritesOnly, false);
 assert.equal(messages[0].displayFanet, true);
 assert.equal(messages[0].widgetUnit1, 0);

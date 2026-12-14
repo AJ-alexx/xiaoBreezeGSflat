@@ -497,36 +497,44 @@
       <p class="hint" id="displayStatus">Display startet</p>
       <p class="hint" id="forecastStatus">Warte auf Wetterdaten</p>
       <p class="hint" id="ognStatus">OGN aus</p>
-      <div class="section-title">Displayseiten im Seitenwechsel</div>
-      <p class="hint">Gewünschte Seiten auswählen und unten mit <strong>Display speichern</strong> übernehmen.</p>
+      <div class="section-title">Gruppenbilder</div>
+      <p class="hint">Jede Gruppe hat ein Gruppenbild und ihre Seiten. Eine ausgeschaltete Gruppe erscheint gar nicht: weder ihr Bild noch ihre Seiten. Eine eingeschaltete Gruppe wird am Display auf ihrem Gruppenbild mit langem Tastendruck geöffnet oder geschlossen. Ist alles ausgeschaltet, zeigt das Display nur eine einfache Wolke. Mit <strong>Display speichern</strong> übernehmen.</p>
+      <label class="check">
+        <input type="checkbox" id="displayGroupReception">
+        <span class="text">Gruppe Empfang<small>Radar und OGN-Favoriten. Ausgeschaltet bleiben beide auch bei Empfang verborgen; das Display springt dann nicht auf Radar oder OGN.</small></span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="displayGroupStations">
+        <span class="text">Gruppe Wetterstationen<small>Alle eingerichteten Wetterstations-Widgets.</small></span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="displayGroupWeather">
+        <span class="text">Gruppe Wetterbericht<small>Wetterbericht Zuhause und Wolkenschichten, soweit unten gewählt.</small></span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="displayGroupSites">
+        <span class="text">Gruppe Fluggelände<small>Heute Fluggelände, Vorausschau Fluggelände und die Höhenwind-Diagramme. Die Fluggelände müssen zusätzlich im Bereich Fluggelände aktiviert sein.</small></span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="displayGroupCompass">
+        <span class="text">Gruppe Kompass Fluggebiete<small>Hangstart-Windrose mit den Fluggeländen. Ersetzt den früheren Schalter der Windrose; die Fluggelände müssen aktiviert sein.</small></span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="displayGroupDhv">
+        <span class="text">Gruppe DHV-XC<small>Die Seiten der eingetragenen Vereine.</small></span>
+      </label>
+      <div class="section-title">Inhalte und Uhr</div>
       <label class="check">
         <input type="checkbox" id="widgetForecast">
-        <span class="text">Wetterbericht Zuhause anzeigen<small>Wetterbericht für den Standort der Bodenstation.</small></span>
+        <span class="text">Wetterbericht Zuhause anzeigen<small>Wetterbericht für den Standort der Bodenstation, in der Gruppe Wetterbericht.</small></span>
       </label>
       <label class="check">
         <input type="checkbox" id="displayClouds">
-        <span class="text">Wolkenschichten anzeigen</span>
-      </label>
-      <label class="check">
-        <input type="checkbox" id="displaySitesRose">
-        <span class="text">Hangstart-Windrose anzeigen<small>Die Fluggelände-Seite muss zusätzlich im Bereich Fluggelände aktiviert sein.</small></span>
+        <span class="text">Wolkenschichten anzeigen<small>In der Gruppe Wetterbericht.</small></span>
       </label>
       <label class="check">
         <input type="checkbox" id="displayClock">
-        <span class="text">Uhrseite anzeigen<small>Analoge Uhr, digitale Ortszeit und Datum; bei Empfang mit OGN-/RADAR-Hinweisen oben rechts. Während Empfang zuerst mit mehr als 3 Sekunden Tastendruck alle Seiten freigeben. Mit Display speichern übernehmen.</small></span>
-      </label>
-      <div class="section-title">Werbung und Bildseiten</div>
-      <label class="check">
-        <input type="checkbox" id="showAdvertising">
-        <span class="text">Werbung anzeigen<small>Zeigt nach der Seitenfreigabe (Taste laenger als 3 Sekunden) oder dem Wechsel in die Automatik (Dreifachklick) das Werbebild fuer ein Seitenintervall auf dem Display. Mit Display speichern übernehmen.</small></span>
-      </label>
-      <label class="check">
-        <input type="checkbox" id="displaySitesIntro">
-        <span class="text">Bild vor Gelände-Wetterbericht anzeigen</span>
-      </label>
-      <label class="check">
-        <input type="checkbox" id="displayDhvIntro">
-        <span class="text">Bild vor DHV-XC anzeigen</span>
+        <span class="text">Uhrseite anzeigen<small>Analoge Uhr, digitale Ortszeit und Datum; gehört zu keiner Gruppe. Bei Empfang mit OGN-/RADAR-Hinweisen oben rechts. Während Empfang zuerst mit mehr als 3 Sekunden Tastendruck alle Seiten freigeben.</small></span>
       </label>
       <div class="section-title">Darstellung und Seitenwechsel</div>
       <div class="form-grid">

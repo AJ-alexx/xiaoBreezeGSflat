@@ -59,25 +59,11 @@ PageButtonAction PageButton::poll(bool pressed, uint32_t now) {
   return action;
 }
 
-void AdvertisingSplash::trigger(uint32_t now) {
-  active_ = true;
-  // Already on the panel: restart the interval instead of refreshing again.
-  if (onPanel_) presentedAt_ = now;
-}
-
-bool AdvertisingSplash::update(uint32_t now, uint32_t intervalMs, bool noticeVisible) {
-  if (noticeVisible) return false;
-  if (active_ && onPanel_ && now-presentedAt_ >= intervalMs) active_ = false;
-  return active_;
-}
-
-void AdvertisingSplash::presented(bool advertising, uint32_t now) {
-  if (advertising && !onPanel_) presentedAt_ = now;
-  onPanel_ = advertising;
-}
-
+// Radar and OGN pages exist only in an open reception group. Switched off
+// in the settings, the group stays hidden even while something is received.
 static bool receptionOpen(const Snapshot& snapshot) {
-  return !(snapshot.closedGroups & GROUP_RECEPTION);
+  return (snapshot.enabledGroups & GROUP_RECEPTION) &&
+      !(snapshot.closedGroups & GROUP_RECEPTION);
 }
 
 static bool receptionShown(const Snapshot& snapshot) {
@@ -89,10 +75,10 @@ static WidgetPage rotationPage(const Snapshot& snapshot, uint32_t elapsedMs, boo
   const auto& config = snapshot.config.widgets;
   const int sites = snapshot.sites.enabled ? sitesPageCount(snapshot.sites) : 0;
   // The wind rose is the page of its own group "Kompass Fluggebiete".
-  const int rose = snapshot.sites.enabled && !(config.hiddenPages & HIDE_SITES_ROSE)
-      ? sitesRosePageCount(snapshot.sites) : 0;
+  const int rose = snapshot.sites.enabled ? sitesRosePageCount(snapshot.sites) : 0;
   return widgetPage(config, 0, elapsedMs, 0, dhvPageCount(snapshot.dhv), sites,
-                    snapshot.closedGroups, manual, rose, snapshot.sites.enabled);
+                    snapshot.closedGroups, manual, rose, snapshot.sites.enabled,
+                    snapshot.enabledGroups);
 }
 
 static bool manualRadarPage(const Snapshot& snapshot) {
@@ -110,9 +96,11 @@ static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
   // reception group keeps only its image page.
   const int radar = manualRadarPage(snapshot) ? 1 : 0;
   const int ogn = manualOgnPage(snapshot) ? 1 : 0;
+  const int image = (snapshot.enabledGroups & GROUP_RECEPTION) ? 1 : 0;
   WidgetPage page = rotationPage(snapshot, 0, true);
   const int contentPages = page.kind == DisplayPageKind::Empty ? 0 : page.pages;
-  const int pages = radar+ogn+1+contentPages;
+  const int pages = radar+ogn+image+contentPages;
+  if (!pages) return WidgetPage();  // everything switched off
   const int index = selected % pages;
   if (index < radar) {
     page = WidgetPage();
@@ -120,11 +108,11 @@ static WidgetPage manualDisplayPage(const Snapshot& snapshot, int selected) {
   } else if (index < radar+ogn) {
     page = WidgetPage();
     page.kind = DisplayPageKind::Ogn;
-  } else if (index == radar+ogn) {
+  } else if (image && index == radar+ogn) {
     page = WidgetPage();
     page.kind = DisplayPageKind::ReceptionIntro;
   } else {
-    page = rotationPage(snapshot, uint32_t(index-radar-ogn-1)*interval, true);
+    page = rotationPage(snapshot, uint32_t(index-radar-ogn-image)*interval, true);
   }
   page.index = index;
   page.pages = pages;

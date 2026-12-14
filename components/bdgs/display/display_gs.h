@@ -7,7 +7,6 @@ void displayButtonStart(void* task);
 bool displayButtonPoll();
 bool displayIsEnabled();
 bool displayTrackingActive();
-void displayAdvertisingChanged();
 void displaySitesChanged();
 void displayTick();
 void displayReadSettings(JsonDocument& response);

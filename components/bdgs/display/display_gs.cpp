@@ -244,10 +244,20 @@ static bool unpackImage(uint8_t* pixels, const PackedImage& image) {
 }
 // Closed page groups (flat::GROUP_* bits), kept in NVS across restarts.
 static uint8_t storedClosedGroups = 0;
-
-static uint32_t advertisingIntervalMs(const flat::Snapshot& frame) {
-  return std::max(10u, unsigned(frame.config.widgets.intervalSeconds)) * 1000u;
-}
+// Page groups switched on in the settings (flat::GROUP_* bits), NVS key
+// "enabled". A device whose display was set up before the switches existed
+// has no such key and starts with every group off.
+static uint8_t storedEnabledGroups = flat::GROUP_ALL;
+static const struct {
+  const char* field;
+  uint8_t group;
+} kGroupFields[] = {
+    {"displayGroupReception", flat::GROUP_RECEPTION},
+    {"displayGroupStations", flat::GROUP_STATIONS},
+    {"displayGroupWeather", flat::GROUP_WEATHER},
+    {"displayGroupSites", flat::GROUP_SITES},
+    {"displayGroupCompass", flat::GROUP_COMPASS},
+    {"displayGroupDhv", flat::GROUP_DHV}};
 
 static void logSitesMemory(const char* phase) {
   const uint32_t internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
@@ -271,7 +281,6 @@ static void runPanel(void*) {
   flat::DisplayBackgroundState background;
   flat::PageNavigation navigation;
   navigation.setClosedGroups(storedClosedGroups);
-  flat::AdvertisingSplash advertising;
   flat::SitesPageTimer sitesTimer;
   flat::DisplayPageKind imageOnPanel = flat::DisplayPageKind::Empty;
   int imageVariantOnPanel = 0;
@@ -293,14 +302,7 @@ static void runPanel(void*) {
   PanelCanvas panel(pixels);
   for (;;) {
     displayTick();
-    if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) {
-      // The splash interval can end between snapshots; redraw the
-      // last ordinary frame then instead of waiting for the next publish.
-      if (faulted || !frame.config.enabled) continue;
-      const bool advertisingEnded = advertising.onPanel() &&
-          !advertising.update(millis(), advertisingIntervalMs(frame), frame.notice.visible);
-      if (!advertisingEnded) continue;
-    }
+    if (xQueueReceive(panelQueue, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) continue;
     if (!frame.config.enabled) {
       mapsRequest(frame);
       if (initialized && !faulted) {
@@ -313,7 +315,6 @@ static void runPanel(void*) {
       noticeShown = false;
       clockShown = false;
       background = flat::DisplayBackgroundState();
-      advertising = flat::AdvertisingSplash();
       sitesTimer = flat::SitesPageTimer();
       imageOnPanel = flat::DisplayPageKind::Empty;
       setPanelState(PanelState::Off);
@@ -321,6 +322,7 @@ static void runPanel(void*) {
     }
     if (faulted) continue;
     frame.closedGroups = navigation.closedGroups();
+    frame.enabledGroups = storedEnabledGroups;
     sitesTimer.update(frame, millis());
     const auto notice = frame.notice;
     const uint32_t sequence = frame.sequence;
@@ -329,17 +331,7 @@ static void runPanel(void*) {
     while (pageButtonQueue && xQueueReceive(pageButtonQueue, &action, 0) == pdTRUE) {
       frame.notice = notice;
       frame.sequence = sequence;
-      // A group image hidden behind the splash cannot be toggled.
-      const bool consumed = navigation.apply(frame, action, !advertising.onPanel());
-      if (!consumed) {
-        if (action == flat::PageButtonAction::Automatic ||
-            action == flat::PageButtonAction::AllPages) {
-          if (frame.status.showAdvertising) advertising.trigger(millis());
-        } else {
-          // Manual paging returns to the ordinary view immediately.
-          advertising.stop();
-        }
-      }
+      navigation.apply(frame, action, true);
       buttonChanged = true;
     }
     if (!buttonChanged) navigation.apply(frame);
@@ -352,45 +344,11 @@ static void runPanel(void*) {
       storage.end();
     }
     sitesTimer.update(frame, millis());
-    if (!frame.status.showAdvertising) advertising.stop();
     mapsRequest(frame);
     const auto header = flat::receptionHeader(frame);
     const bool headerChanged = header.radarCount != lastHeader.radarCount ||
         strcmp(header.ognNames, lastHeader.ognNames);
     const uint32_t now = millis();
-    if (advertising.update(now, advertisingIntervalMs(frame), frame.notice.visible)) {
-      if (advertising.onPanel()) {
-        // The unchanged splash stays as presented; no refresh per snapshot.
-        navigation.presented(frame);
-        continue;
-      }
-      setPanelState(PanelState::Updating);
-      esp_pm_lock_acquire(awake);
-      if (!initialized) initialized = flat_epaper_init();
-      bool shown = initialized;
-      if (shown) {
-        unpackImage(pixels, PACKED_IMAGE(kAdvertisingImage));
-        shown = flat_epaper_present(pixels, true);
-      }
-      esp_pm_lock_release(awake);
-      faulted = !shown;
-      if (faulted) {
-        ESP_LOGE("epaper", "Display failed. Check wiring; toggle display off/on to retry.");
-        setPanelState(PanelState::Error);
-        continue;
-      }
-      advertising.presented(true, millis());
-      imageOnPanel = flat::DisplayPageKind::Empty;
-      navigation.presented(frame);
-      // The panel no longer shows a tracked page; force a clean full redraw
-      // of the ordinary view once the splash interval ends.
-      background = flat::DisplayBackgroundState();
-      lastSignature = 0;
-      noticeShown = false;
-      clockShown = false;
-      setPanelState(PanelState::Ready);
-      continue;
-    }
     const auto pageKind = flat::displayPage(frame).kind;
     const uint8_t pageGroup = flat::displayGroup(pageKind);
     if (!frame.notice.visible && pageGroup) {
@@ -441,7 +399,6 @@ static void runPanel(void*) {
       imageVariantOnPanel = imageVariant;
       sitesTimer.presented(frame, millis());
       navigation.presented(frame);
-      advertising.presented(false, millis());
       background = flat::DisplayBackgroundState();
       lastSignature = 0;
       noticeShown = false;
@@ -502,7 +459,6 @@ static void runPanel(void*) {
       imageOnPanel = flat::DisplayPageKind::Empty;
       sitesTimer.presented(frame, millis());
       navigation.presented(frame);
-      advertising.presented(false, millis());
       noticeShown = frame.notice.visible;
       clockShown = clockVisible;
       clockMinute = minute;
@@ -531,6 +487,10 @@ void displayBegin(bool resetSettings) {
   }
   if (!resetSettings && storage.isKey("groups"))
     storedClosedGroups = storage.getUChar("groups", 0) & flat::GROUP_ALL;
+  if (!resetSettings && storage.isKey("enabled"))
+    storedEnabledGroups = storage.getUChar("enabled", 0) & flat::GROUP_ALL;
+  else if (!resetSettings && storage.isKey("config"))
+    storedEnabledGroups = 0;  // set up before the group switches: all off until chosen
   if (resetSettings) {
     if (!storage.clear()) Serial.println("E-Paper: resetting NVS settings failed.");
   } else if (storage.isKey("config")) {
@@ -658,18 +618,12 @@ bool displayIsEnabled() {
   return enabled;
 }
 
-void displayAdvertisingChanged() {
-  // Publish a fresh snapshot promptly so a disabled setting stops an active
-  // splash without waiting for the periodic refresh.
+void displaySitesChanged() {
+  // Saved launch-site settings reach the panel without the periodic delay.
   if (!panelConfigMutex || xSemaphoreTake(panelConfigMutex, pdMS_TO_TICKS(100)) != pdTRUE)
     return;
   ++panelConfigRevision;
   xSemaphoreGive(panelConfigMutex);
-}
-
-void displaySitesChanged() {
-  // Saved launch-site settings reach the panel without the periodic delay.
-  displayAdvertisingChanged();
 }
 
 bool displayWidgetSettings(flat::WidgetSettings& config, bool& enabled) {
@@ -703,9 +657,8 @@ void displayReadSettings(JsonDocument& response) {
     response["widgetGrid"] = panelConfig.widgets.grid;
     response["widgetForecast"] = panelConfig.widgets.forecast;
     response["displayClouds"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_CLOUDS);
-    response["displaySitesRose"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_SITES_ROSE);
-    response["displaySitesIntro"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_SITES_INTRO);
-    response["displayDhvIntro"] = !(panelConfig.widgets.hiddenPages & flat::HIDE_DHV_INTRO);
+    for (const auto& entry : kGroupFields)
+      response[entry.field] = bool(storedEnabledGroups & entry.group);
     response["displayClock"] = panelConfig.widgets.clock;
     response["widgetInterval"] = panelConfig.widgets.intervalSeconds;
     for (int i = 0; i < flat::MAX_WIDGETS; ++i) {
@@ -725,11 +678,6 @@ void displayReadSettings(JsonDocument& response) {
     }
     xSemaphoreGive(panelConfigMutex);
   }
-  // The advertising splash lives in the global settings (one NVS source of
-  // truth) but is edited and saved with the display options.
-  settings_lock();
-  response["showAdvertising"] = !settings.disableAdvertising;
-  settings_unlock();
   displayReadStatus(response);
 }
 
@@ -939,24 +887,30 @@ bool displaySaveSettings(JsonVariantConst request, String& error) {
     if (request["displayClouds"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_CLOUDS;
     else next.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   }
-  if (!request["displaySitesRose"].isUnbound()) {
-    if (request["displaySitesRose"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_SITES_ROSE;
-    else next.widgets.hiddenPages |= flat::HIDE_SITES_ROSE;
-  }
-  if (!request["displaySitesIntro"].isUnbound()) {
-    if (request["displaySitesIntro"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_SITES_INTRO;
-    else next.widgets.hiddenPages |= flat::HIDE_SITES_INTRO;
-  }
-  if (!request["displayDhvIntro"].isUnbound()) {
-    if (request["displayDhvIntro"].as<bool>()) next.widgets.hiddenPages &= ~flat::HIDE_DHV_INTRO;
-    else next.widgets.hiddenPages |= flat::HIDE_DHV_INTRO;
+  // Group switches. A request without them (an older backup or client)
+  // keeps the stored choice; the former switches of the wind rose, the
+  // image pages and the advertising picture are accepted and ignored.
+  uint8_t groups = storedEnabledGroups;
+  for (const auto& entry : kGroupFields) {
+    const JsonVariantConst value = request[entry.field];
+    if (value.isUnbound()) continue;
+    if (!value.is<bool>()) {
+      xSemaphoreGive(panelConfigMutex);
+      error = "Gruppenschalter muessen an/aus sein.";
+      return false;
+    }
+    if (value.as<bool>()) groups |= entry.group;
+    else groups &= ~entry.group;
   }
   Preferences storage;
   const bool opened = storage.begin("flat_display", false);
-  const bool saved = opened &&
+  // The switches are written with every save: from then on the device
+  // counts as set up with them.
+  const bool saved = opened && storage.putUChar("enabled", groups) == 1 &&
       storage.putBytes("config", &next, sizeof(next)) == sizeof(next);
   if (opened) storage.end();
   if (saved) {
+    storedEnabledGroups = groups;
     panelConfig = next;
     ognConfigure(next.ogn, next.enabled);
     ++panelConfigRevision;
@@ -1028,7 +982,6 @@ void displayTick() {
   status.autoUpdate = settings.autoUpdate;
   status.diagnostics = !settings.disableDiagnostics;
   status.remoteConfig = !settings.disableRemoteConfig;
-  status.showAdvertising = !settings.disableAdvertising;
   settings_unlock();
   status.wifiConnected = bd_net_sta_connected();
   if (status.wifiConnected) {

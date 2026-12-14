@@ -1657,7 +1657,7 @@ $('saveNtfyBtn').addEventListener('click', () => {
   catch (error) { ntfyPending = null; toast(error.message, 'error'); }
 });
 
-const DISPLAY_FIELDS = ['displayEnabled', 'displayBackground', 'forecastView', 'displayClock', 'displayClouds', 'displaySitesRose', 'displaySitesIntro', 'displayDhvIntro', 'showAdvertising', 'displayTitle', 'displayFanet', 'displayFlarm', 'displayAdsl',
+const DISPLAY_FIELDS = ['displayEnabled', 'displayBackground', 'forecastView', 'displayClock', 'displayClouds', 'displayGroupReception', 'displayGroupStations', 'displayGroupWeather', 'displayGroupSites', 'displayGroupCompass', 'displayGroupDhv', 'displayTitle', 'displayFanet', 'displayFlarm', 'displayAdsl',
   'displayParagliders', 'displayAircraft', 'displayPedestrians', 'displayOtherTargets',
   'displayFavoritesOnly', 'displayRadarWeather', ...Array.from({ length: 6 }, (_, i) =>
   [`displayFavorite${i + 1}`, `displayLabel${i + 1}`, `displayOgn${i + 1}`, `displayOgnId${i + 1}`]).flat(),
@@ -1665,6 +1665,11 @@ const DISPLAY_FIELDS = ['displayEnabled', 'displayBackground', 'forecastView', '
   ...Array.from({ length: 12 }, (_, i) =>
     ['widgetId', 'widgetStyle', 'widgetMinutes', 'widgetUnit', 'widgetTimezone']
       .map(prefix => `${prefix}${i + 1}`)).flat()];
+// One switch per page group; off = neither its image nor its pages.
+const DISPLAY_GROUP_FIELDS = DISPLAY_FIELDS.filter(field => field.startsWith('displayGroup'));
+// Switches of earlier versions (wind rose, image pages, advertising picture).
+// Backups may still carry them; they are dropped without effect.
+const DISPLAY_LEGACY_FIELDS = ['displaySitesRose', 'displaySitesIntro', 'displayDhvIntro', 'showAdvertising'];
 let displayPending = null;
 $('displayFavorites').innerHTML = Array.from({ length: 6 }, (_, i) => `
   <details class="settings-entry" name="display-favorite">
@@ -1755,8 +1760,8 @@ function displayPayload(source) {
     data[field] = typeof value === 'string' ? value.trim() : value;
   });
   const encoder = new TextEncoder();
-  if (['displayClock', 'displayClouds', 'displaySitesRose', 'displaySitesIntro', 'displayDhvIntro', 'showAdvertising'].some(field => typeof data[field] !== 'boolean')) {
-    throw new Error('Displayseiten / Werbung: Schalter muss ein oder aus sein.');
+  if (['displayClock', 'displayClouds', ...DISPLAY_GROUP_FIELDS].some(field => typeof data[field] !== 'boolean')) {
+    throw new Error('Gruppenbilder / Displayseiten: Schalter muss ein oder aus sein.');
   }
   if (!['black', 'white', 'alternating'].includes(data.displayBackground) || ![0, 1, 2].includes(data.forecastView)) {
     throw new Error('Display-Hintergrund oder Wetteransicht ungueltig.');
@@ -3851,8 +3856,7 @@ function sitesUserImportSteps(records) {
 function backupPlan(data, current) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Keine Konfigurationsdatei.');
   if (data._backupVersion !== undefined && data._backupVersion !== 1) throw new Error('Unbekannte Sicherungsversion.');
-  // Backups from before flat.25 stored the advertising choice as 0/1 under WLAN.
-  if (typeof data.showAdvertising === 'number') data.showAdvertising = data.showAdvertising !== 0;
+  for (const field of DISPLAY_LEGACY_FIELDS) delete data[field];
   const provided = BACKUP_FIELDS.filter(f => Object.hasOwn(data, f));
   if (!provided.length && !Object.hasOwn(data, 'sitesUserDb') && !Object.hasOwn(data, 'webAccess')) {
     throw new Error('Keine bekannten Einstellungen enthalten.');

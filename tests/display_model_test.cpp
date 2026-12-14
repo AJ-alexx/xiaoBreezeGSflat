@@ -344,12 +344,14 @@ static void checkOrderedPages() {
     const auto page = displayPage(frame);
     assert(page.kind == automatic[i%automaticPages] && page.pages == automaticPages);
   }
-  // Switched-off images are missing in both orders.
-  frame.config.widgets.hiddenPages = HIDE_SITES_INTRO | HIDE_DHV_INTRO;
-  frame.elapsedMs = 0;
-  assert(displayPage(frame).pages == automaticPages-2);
+  // The stored bits of the former image switches no longer hide anything.
   frame.manualPage = 0;
-  assert(displayPage(frame).pages == manualPages-2-4);
+  const int manualBefore = displayPage(frame).pages;
+  frame.config.widgets.hiddenPages |= 2 | 4 | 8;
+  assert(displayPage(frame).pages == manualBefore);
+  frame.manualPage = -1;
+  frame.elapsedMs = 0;
+  assert(displayPage(frame).pages == automaticPages);
 }
 
 static int countPages(Snapshot& frame, DisplayPageKind kind, bool manual) {
@@ -464,12 +466,6 @@ static void checkGroups() {
   frame.config.widgets.hiddenPages = HIDE_CLOUDS;
   assert(countPages(frame, DisplayPageKind::WeatherIntro, true) == 0);
   assert(countPages(frame, DisplayPageKind::WeatherIntro, false) == 0);
-  frame.closedGroups = GROUP_SITES | GROUP_DHV;
-  frame.config.widgets.hiddenPages = HIDE_CLOUDS | HIDE_SITES_INTRO | HIDE_DHV_INTRO;
-  assert(countPages(frame, DisplayPageKind::SitesIntro, true) == 0);
-  assert(countPages(frame, DisplayPageKind::SitesIntro, false) == 0);
-  assert(countPages(frame, DisplayPageKind::Sites, false) >= 1);
-  assert(countPages(frame, DisplayPageKind::Dhv, false) == 1);
   frame.config.widgets.hiddenPages = 0;
   frame.config.widgets.forecast = true;
   frame.config.widgets.slots[0].station = 47800;
@@ -1492,8 +1488,9 @@ static void checkIndependentPages() {
     for (int clouds = 0; clouds < 2; ++clouds) {
       for (int rose = 0; rose < 2; ++rose) {
         frame.config.widgets.forecast = forecast;
-        frame.config.widgets.hiddenPages =
-            (clouds ? 0 : HIDE_CLOUDS) | (rose ? 0 : HIDE_SITES_ROSE);
+        frame.config.widgets.hiddenPages = clouds ? 0 : HIDE_CLOUDS;
+        // The wind rose is switched with its group "Kompass Fluggebiete".
+        frame.enabledGroups = rose ? GROUP_ALL : GROUP_ALL & ~GROUP_COMPASS;
         int forecasts = 0, cloudPages = 0, roses = 0, sitePages = 0;
         frame.manualPage = 0;
         const int pages = displayPage(frame).pages;
@@ -1528,38 +1525,120 @@ static void checkIndependentPages() {
   }
 }
 
-static void checkPicturePageSwitches() {
+static void checkGroupSwitches() {
   Snapshot frame;
-  frame.config.widgets.forecast = false;
-  frame.config.widgets.hiddenPages = HIDE_CLOUDS | HIDE_SITES_ROSE;
-  frame.config.widgets.intervalSeconds = 10;
+  frame.now = 1800000000;
+  configureOgn(frame);
+  frame.config.widgets.intervalSeconds = 30;  // the step of countPages
+  frame.config.widgets.slots[0].station = 47800;
   frame.sites.enabled = true;
-  frame.sites.today.count = 1;  // one list page
+  frame.sites.today.count = 1;
   frame.dhv.pages[0] = 1;
-  for (int mask = 0; mask < 4; ++mask) {
-    frame.config.widgets.hiddenPages = HIDE_CLOUDS | HIDE_SITES_ROSE |
-        ((mask & 1) ? HIDE_SITES_INTRO : 0) |
-        ((mask & 2) ? HIDE_DHV_INTRO : 0);
-    for (int manual = 0; manual < 2; ++manual) {
-      int sitesIntro = 0, dhvIntro = 0, sites = 0, dhv = 0;
-      frame.manualPage = manual ? 0 : -1;
-      frame.elapsedMs = 0;
-      const int pages = displayPage(frame).pages;
-      for (int i = 0; i < pages; ++i) {
-        if (manual) frame.manualPage = i;
-        else frame.elapsedMs = i * 10000;
-        const auto page = displayPage(frame);
-        sitesIntro += page.kind == DisplayPageKind::SitesIntro;
-        dhvIntro += page.kind == DisplayPageKind::DhvIntro;
-        sites += page.kind == DisplayPageKind::Sites;
-        dhv += page.kind == DisplayPageKind::Dhv;
+  const struct {
+    uint8_t group;
+    DisplayPageKind image, page;
+  } groups[] = {{GROUP_STATIONS, DisplayPageKind::StationsIntro, DisplayPageKind::Widgets},
+                {GROUP_WEATHER, DisplayPageKind::WeatherIntro, DisplayPageKind::Forecast},
+                {GROUP_SITES, DisplayPageKind::SitesIntro, DisplayPageKind::Sites},
+                {GROUP_COMPASS, DisplayPageKind::CompassIntro, DisplayPageKind::Rose},
+                {GROUP_DHV, DisplayPageKind::DhvIntro, DisplayPageKind::Dhv}};
+  for (const auto& off : groups) {
+    for (const bool manual : {false, true}) {
+      // Switched off: neither the image nor a page, open or closed.
+      for (const uint8_t closed : {uint8_t(0), off.group}) {
+        frame.enabledGroups = GROUP_ALL & ~off.group;
+        frame.closedGroups = closed;
+        assert(countPages(frame, off.image, manual) == 0);
+        assert(countPages(frame, off.page, manual) == 0);
+        // Every other group keeps its image and its pages.
+        for (const auto& other : groups) {
+          if (other.group == off.group) continue;
+          assert(countPages(frame, other.image, manual) == (manual ? 2 : 1));
+          assert(countPages(frame, other.page, manual) >= 1);
+        }
+        assert(countPages(frame, DisplayPageKind::ReceptionIntro, manual) == 1);
       }
-      // Shown once automatically, before and after the pages manually.
-      const int images = manual ? 2 : 1;
-      assert(sitesIntro == ((mask & 1) ? 0 : images) && dhvIntro == ((mask & 2) ? 0 : images));
-      assert(sites == 1 && dhv == 1);
+      frame.closedGroups = 0;
+      // Switched on again: both are back.
+      frame.enabledGroups = GROUP_ALL;
+      assert(countPages(frame, off.image, manual) == (manual ? 2 : 1));
+      assert(countPages(frame, off.page, manual) >= 1);
     }
   }
+
+  // Reception switched off: hidden completely, even while something is
+  // received, for both sources; nothing jumps to radar or OGN.
+  for (const bool ogn : {false, true}) {
+    Snapshot receiving = frame;
+    receiving.enabledGroups = GROUP_ALL & ~GROUP_RECEPTION;
+    PageNavigation navigation;
+    navigation.apply(receiving);
+    navigation.presented(receiving);
+    const DisplayPageKind before = displayPage(receiving).kind;
+    if (ogn) receiveOgn(receiving);
+    else {
+      receiving.targetCount = 1;
+      strcpy(receiving.targets[0].id, "ABCDEF");
+    }
+    navigation.apply(receiving);
+    assert(receiving.manualPage < 0 && displayPage(receiving).kind == before);
+    for (const bool manual : {false, true}) {
+      assert(countPages(receiving, DisplayPageKind::Radar, manual) == 0);
+      assert(countPages(receiving, DisplayPageKind::Ogn, manual) == 0);
+      assert(countPages(receiving, DisplayPageKind::ReceptionIntro, manual) == 0);
+    }
+    // A long press on the automatically shown page releases all pages as
+    // usual; it never leads to a reception page.
+    navigation.presented(receiving);
+    navigation.apply(receiving, PageButtonAction::AllPages);
+    assert(displayPage(receiving).kind != DisplayPageKind::ReceptionIntro &&
+           displayPage(receiving).kind != DisplayPageKind::Radar &&
+           displayPage(receiving).kind != DisplayPageKind::Ogn);
+    navigation.apply(receiving, PageButtonAction::Automatic);
+    // Switched on again while the reception lasts: the pilots are shown.
+    receiving.enabledGroups = GROUP_ALL;
+    navigation.apply(receiving);
+    assert(displayPage(receiving).kind == (ogn ? DisplayPageKind::Ogn : DisplayPageKind::Radar));
+    assert(countPages(receiving, DisplayPageKind::ReceptionIntro, true) == 1);
+  }
+
+  // Everything switched off: one empty page in both orders, whatever is
+  // received or closed. Only this state shows the plain cloud.
+  frame.enabledGroups = 0;
+  frame.targetCount = 1;
+  for (const uint8_t closed : {uint8_t(0), uint8_t(GROUP_ALL)}) {
+    frame.closedGroups = closed;
+    frame.manualPage = -1;
+    assert(displayPage(frame).kind == DisplayPageKind::Empty && displayPage(frame).pages == 1);
+    frame.manualPage = 3;
+    assert(displayPage(frame).kind == DisplayPageKind::Empty && displayPage(frame).pages == 1);
+  }
+  frame.closedGroups = 0;
+  frame.manualPage = -1;
+  PageNavigation idle;
+  idle.apply(frame);
+  idle.presented(frame);
+  for (const PageButtonAction action : {PageButtonAction::Next, PageButtonAction::Previous,
+                                        PageButtonAction::AllPages, PageButtonAction::Automatic}) {
+    idle.apply(frame, action);
+    assert(displayPage(frame).kind == DisplayPageKind::Empty && !idle.closedGroups());
+    idle.presented(frame);
+  }
+  // The station overview and a message keep their priority.
+  idle.apply(frame, PageButtonAction::Status);
+  assert(displayPage(frame).kind == DisplayPageKind::Status);
+  idle.apply(frame, PageButtonAction::Next);
+  assert(displayPage(frame).kind == DisplayPageKind::Empty);
+  // The clock is no group: switched on, it is the only page.
+  frame.config.widgets.clock = true;
+  frame.manualPage = -1;
+  assert(displayPage(frame).kind == DisplayPageKind::Clock && displayPage(frame).pages == 1);
+  // Closing every group is not switching off: all six images remain.
+  frame.enabledGroups = GROUP_ALL;
+  frame.closedGroups = GROUP_ALL;
+  frame.config.widgets.clock = false;
+  frame.targetCount = 0;
+  assert(displayPage(frame).pages == 6 && displayPage(frame).kind != DisplayPageKind::Empty);
 }
 
 static void checkSitesPageTimer() {
@@ -1749,7 +1828,7 @@ int main() {
   checkReceptionLongPress();
   checkSitesPages();
   checkIndependentPages();
-  checkPicturePageSwitches();
+  checkGroupSwitches();
   checkSitesPageTimer();
   {
     Snapshot frame;
@@ -1954,42 +2033,6 @@ int main() {
     assert(tap(wrappedClicks, UINT32_MAX-199) == PageButtonAction::None);
     assert(wrappedClicks.poll(false, 404) == PageButtonAction::None);
     assert(wrappedClicks.poll(false, 405) == PageButtonAction::Next);
-  }
-  {
-    // Advertising splash: the interval runs from the successful presentation.
-    AdvertisingSplash splash;
-    assert(!splash.update(1000, 30000) && !splash.onPanel());
-    splash.trigger(1000);
-    assert(splash.update(1000, 30000));
-    assert(!splash.update(1000, 30000, true));  // A notice takes priority.
-    assert(splash.update(20000, 30000));  // drawing may take long; still due
-    splash.presented(true, 21000);
-    assert(splash.onPanel());
-    assert(splash.update(50999, 30000));
-    assert(!splash.update(51000, 30000));  // 30 s after presentation, not event
-    assert(splash.onPanel());              // the panel still shows it
-    splash.presented(false, 51200);
-    assert(!splash.onPanel() && !splash.update(51200, 30000));
-    // A repeated trigger while visible restarts the interval reliably.
-    splash.trigger(60000);
-    splash.presented(true, 61000);
-    splash.trigger(80000);
-    assert(splash.update(90999, 30000));
-    assert(splash.update(109999, 30000));
-    assert(!splash.update(110000, 30000));
-    splash.presented(false, 110100);
-    // Switching the setting off or paging manually stops a pending splash.
-    splash.trigger(120000);
-    splash.stop();
-    assert(!splash.update(120000, 30000));
-    // ... and an active one, which stays on the panel until replaced.
-    splash.trigger(130000);
-    assert(splash.update(130000, 30000));
-    splash.presented(true, 131000);
-    splash.stop();
-    assert(!splash.update(131500, 30000) && splash.onPanel());
-    splash.presented(false, 132000);
-    assert(!splash.onPanel());
   }
   {
     // The following press starts at the deadline, before it is debounced.

@@ -63,9 +63,8 @@ struct Settings {
   // switched off on the station.
   bool disableRemoteConfig;
 
-  // Advertising splash on the e-paper display (display/display_gs.cpp) after
-  // unlocking all pages or switching back to automatic rotation; shown unless
-  // switched off ("Werbung anzeigen"). Carved out of reserved[].
+  // Former switch of the advertising picture, which no longer exists. The
+  // byte keeps its place so the stored settings do not shift.
   bool disableAdvertising;
 
   // Reserved for future settings, always zero. New fields are carved out of
