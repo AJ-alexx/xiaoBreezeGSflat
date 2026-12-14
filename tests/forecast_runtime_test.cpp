@@ -52,7 +52,10 @@ static void mockFree(void* pointer) {
 }
 static int64_t esp_timer_get_time() { return clockUs; }
 static int pdMS_TO_TICKS(int n) { return n; }
+static int receptionPeriod;  // task seconds per half cycle of on/off reception; 0 = unchanged
+static int taskSeconds;
 static void vTaskDelay(int) {
+  if (receptionPeriod) tracking = (++taskSeconds / receptionPeriod) % 2 == 0;
   clockMs += delayAdvance;
   if (delayRemaining && !--delayRemaining) throw 1;
 }
@@ -242,7 +245,24 @@ int main() {
   forecastSiteNote(note, sizeof(note));
   assert(!note[0]);
 
+  // Reception that comes and goes (45 s on, 45 s off): downloads run back
+  // to back while it is quiet and spaced while it lasts; none is lost.
+  sitesPending = 40;
+  receptionPeriod = 45;
+  const int loadedBefore = sitesLoaded;
+  // Half the time reception without a break needs for twenty sites: less
+  // reception loads quicker, as seen on the device.
+  delayRemaining = 20 * int(flat::FETCH_TRACKING_SPACING_MS) / 1000 / 2;
+  try { runForecast(nullptr); } catch (int) {}
+  receptionPeriod = 0;
+  tracking = true;
+  assert(sitesLoaded - loadedBefore == 20 && !sitesFailed);
+  sitesPending = 0;
+  delayRemaining = 5;
+  try { runForecast(nullptr); } catch (int) {}
+
   // A site whose forecast fails is named in the status until one loads again.
+  sitesAsked = 20; sitesLoaded = 20;
   sitesPending = 22;
   httpStatus = 503;
   delayRemaining = 40;
