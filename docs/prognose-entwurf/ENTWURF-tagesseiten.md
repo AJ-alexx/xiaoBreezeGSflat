@@ -1,6 +1,15 @@
 # ENTWURF: Fluggelände heute und 2-Tage-Seite
 
-**Stand: Entwurf zur Freigabe. Nichts davon ist in der Firmware.** Die Bilder
+**Stand: Der Entwurf ist in der Firmware umgesetzt (flat.42-Teststand, nicht
+auf Hardware getestet).** Maßgeblich sind jetzt die
+[Benutzeranleitung](../benutzeranleitung.md) und der README-Abschnitt
+flat.42; dieses Dokument bleibt als Entscheidungsprotokoll erhalten. Gegenüber
+dem Text unten gilt nach späteren Nutzerentscheidungen: Das Werbebild ist
+entfernt; sind alle Gruppen und die Uhr ausgeschaltet, erscheint eine
+gezeichnete Wolke. Die Gruppenschalter ersetzen die Schalter der Windrose und
+der Bildseiten. Nach einem OTA-Update sind zunächst alle Gruppen aus. Die
+Windrose steht in der neuen Gruppe „Kompass Fluggebiete“, zusammen mit der
+Geländeliste nach Entfernung. Die Bilder
 stammen aus `render_tagesseiten_entwurf.py` und zeigen ausschließlich
 erfundene BEISPIELDATEN (Geländenamen, Wind, Wetter). Es wird nichts
 abgerufen.

@@ -255,13 +255,38 @@ beim Vollrefresh ist weiterhin normal.
 Nach dem Ausschalten kann das letzte Bild stehen bleiben. Das ist keine
 aktuelle Anzeige mehr.
 
-**Werbung anzeigen** (Haken direkt unter **Uhrseite anzeigen**, Standard
-gesetzt) steuert das Werbebild auf dem Display: Nach dem Freigeben aller
-Seiten (Taste laenger als 3 Sekunden) oder dem Wechsel zurueck in die
-Automatik (Dreifachklick) erscheint das Bild fuer genau ein eingestelltes
-Seitenintervall und danach wieder die normale Ansicht. Haken entfernen
-beendet auch ein gerade angezeigtes Werbebild. Mit **Display speichern**
-uebernehmen.
+Unter **Gruppenbilder** hat jede der sechs Seitengruppen (Empfang,
+Wetterstationen, Wetterbericht, Fluggelände, Kompass Fluggebiete, DHV-XC)
+einen eigenen Schalter. **Ausgeschaltet erscheint die Gruppe gar nicht:
+weder ihr Gruppenbild noch ihre Seiten.** Das ist etwas anderes als das
+Schließen am Taster, bei dem das Gruppenbild stehen bleibt. Darunter stehen
+unter **Inhalte und Uhr** die Schalter für den Wetterbericht Zuhause, die
+Wolkenschichten und die Uhrseite. Mit **Display speichern** übernehmen.
+
+- **Nach dem Update sind auf einem bereits eingerichteten Gerät zunächst
+  alle Gruppen ausgeschaltet.** Das Display zeigt dann nur die Wolke (oder
+  die Uhr, falls sie eingeschaltet ist), bis du die gewünschten Gruppen hier
+  einschaltest und speicherst. Alle übrigen Einstellungen, die beobachteten
+  Gelände und die Wetterstationen bleiben unverändert erhalten. Ein neues
+  oder zurückgesetztes Gerät startet mit allen Gruppen eingeschaltet.
+- **Gruppe Empfang ausgeschaltet:** Radar und OGN-Favoriten bleiben
+  vollständig verborgen, auch während etwas empfangen wird; das Display
+  springt dann nicht auf eine Empfangsseite. Die Empfangshinweise in der
+  Kopfzeile der übrigen Seiten bleiben.
+- **Kompass Fluggebiete** ersetzt den früheren Schalter „Hangstart-Windrose
+  anzeigen“. Die früheren Schalter für das Bild vor den Fluggeländen und vor
+  DHV-XC gibt es nicht mehr: Zu einer eingeschalteten Gruppe gehört immer
+  ihr Gruppenbild.
+- **Alles ausgeschaltet** (alle sechs Gruppen und die Uhr): Das Display
+  zeigt nur eine einfache gezeichnete Wolke, ohne Text. Sie erscheint
+  ausschließlich in diesem Fall, nicht bei nur geschlossenen Gruppen. Eine
+  ntfy-Nachricht und die Stationsübersicht (Zehn-Sekunden-Druck) haben
+  weiterhin Vorrang.
+
+![Anzeige, wenn alle Gruppen und die Uhr ausgeschaltet sind](images/alles-ausgeschaltet.png)
+
+Das frühere Werbebild gibt es nicht mehr, weder nach einem langen
+Tastendruck noch im Seitenwechsel.
 
 Der **Displaytitel fuer Radar und Widgetseiten** ist frei waehlbar. Leer
 bedeutet: Stationsname verwenden. Die Vorhersageseite heisst unabhaengig davon
@@ -575,7 +600,7 @@ stattdessen diese Gruppe. Zeigt das Display eine Radar- oder OGN-Seite, die
 der Empfang von selbst eingeblendet hat, führt der lange Druck auf das
 Gruppenbild Empfang: dort schließt ein weiterer langer Druck die Gruppe,
 kurze Drücke blättern weiter (vorwärts zu den übrigen Seiten, rückwärts zu
-den Pilotenseiten). Dabei erscheint kein Werbebild. Auf einer Radar- oder
+den Pilotenseiten). Auf einer Radar- oder
 OGN-Seite, zu der du selbst geblättert hast, gibt der lange Druck wie bisher
 nur alle Seiten frei. Der Befehl wirkt **beim Loslassen**, nicht mehr
 schon nach drei Sekunden, damit er sich nicht mit dem Zehn-Sekunden-Druck
@@ -618,8 +643,8 @@ langer Tastendruck bewirkt.
 | **Empfang** | Radar mit Listenunterseiten, OGN-Favoriten | Antenne; bei Radar- oder OGN-Empfang mit Empfangsbögen und Pilot. Manuell **nach** den Empfangsseiten, in der Automatik am Anfang der Gruppe. |
 | **Wetterstationen** | alle Wetterstations-Widgets | Wetterstation |
 | **Wetterbericht** | Wetterbericht und Wolkenverteilung | Wetter über den Bergen |
-| **Fluggelände** | Übersicht und Stundenseiten | Hangstart-Bild bzw. Bild „kein Start“ |
-| **Kompass Fluggebiete** | Hangstart-Windrose mit den Fluggeländen (steht nur noch hier, nicht mehr in der Gruppe Fluggelände) | Blick des Piloten ins Tal mit zeigender Hand und Kompass. Die Gruppe gibt es nur, solange die Windrose eingeschaltet ist. |
+| **Fluggelände** | Heute Fluggelände, Vorausschau Fluggelände, Höhenwind-Diagramme | Startender Pilot, wenn heute mindestens ein Gelände eine fliegbare Stunde hat; sonst sitzender Pilot. Ohne Prognosedaten sitzender Pilot mit dem Hinweis **Keine Prognosedaten**. |
+| **Kompass Fluggebiete** | Hangstart-Windrose (steht nur noch hier), danach die Liste aller beobachteten Gelände nach Entfernung | Blick des Piloten ins Tal mit zeigender Hand und Kompass |
 | **DHV-XC** | alle Vereinsseiten | Flugszene mit Gleitschirmen; Landschaft ohne Piloten, wenn die eingetragenen Vereine heute nachweislich keinen Flug haben |
 
 Uhr und Stationsuebersicht gehören zu keiner Gruppe.
@@ -678,14 +703,13 @@ geöffnete einen weißen mit **Gruppe offen**.
   Einstellungssicherung. Das Zurücksetzen aller Einstellungen öffnet alle
   Gruppen.
 - Eine Gruppe ohne Seiten (zum Beispiel keine Wetterstation eingetragen)
-  hat kein Gruppenbild. Ist das Bild vor den Fluggeländen oder vor DHV-XC in
-  den Displayeinstellungen abgeschaltet, erscheint es nirgends; diese Gruppe
-  kann dann am Gerät nicht geschlossen werden und gilt als geöffnet.
+  hat kein Gruppenbild. Die Gruppe Fluggelände behält ihr Bild, solange die
+  Fluggelände aktiviert sind, auch wenn gerade keine Listenseite existiert.
+- Eine in den Displayeinstellungen **ausgeschaltete** Gruppe hat weder Bild
+  noch Seiten und kann am Taster nicht geöffnet werden.
 - Auf allen anderen Seiten gibt derselbe Druck wie bisher alle Seiten
   frei. Eine sichtbare ntfy-Nachricht hat Vorrang: der lange Druck
-  bestätigt dann nur die Nachricht und ändert keine Gruppe. Während das
-  Werbebild angezeigt wird, ändert der lange Druck ebenfalls keine Gruppe.
-- Nach dem Öffnen oder Schließen erscheint kein Werbebild.
+  bestätigt dann nur die Nachricht und ändert keine Gruppe.
 - **Gruppenbild DHV-XC:** Die Landschaft ohne Piloten erscheint nur, wenn
   die Fluglisten aller eingetragenen Vereine erfolgreich und vor höchstens
   einer Stunde geladen wurden und keinen Flug mit heutigem Datum enthalten.
@@ -696,14 +720,6 @@ geöffnete einen weißen mit **Gruppe offen**.
 - Jedes Gruppenbild wird als vollständiger Bildaufbau gezeichnet. Mit den
   Gruppenbildern in der Automatik gibt es deshalb mehr Vollrefreshs als
   zuvor; ein längeres Seitenintervall verringert sie.
-
-Nach der Seitenfreigabe und dem Dreifachklick erscheint zunaechst fuer ein
-Seitenintervall das Werbebild, sofern der Haken **Werbung anzeigen** in den
-Displayeinstellungen gesetzt ist; die Zeit laeuft ab dem fertig
-gezeichneten Bild. Ein Klick blaettert sofort weiter, erneutes Ausloesen
-startet das Intervall neu. Die gewaehlte Betriebsart gilt dabei ab sofort;
-nur die Anzeige wartet das Intervall ab. Beim Start oder durch Empfang
-erscheint das Bild nie von selbst.
 
 Eine sichtbare ntfy-Nachricht hat Vorrang. Halte den Taster mindestens drei
 Sekunden, um sie zu bestaetigen und zur vorherigen Ansicht zurueckzukehren.
@@ -749,7 +765,6 @@ von selbst.
   Empfangsseite.
 - Eine sichtbare ntfy-Nachricht hat Vorrang: der lange Druck bestaetigt
   dann nur die Nachricht und zeigt die Uebersicht nicht.
-- Es erscheint kein Werbebild.
 
 Die Seite zeigt WLAN-Name, Verbindungszustand, Signalstaerke und IP-Adresse
 sowie Name, Zustand und IP des Stations-AP. Dazu kommen Firmware und
@@ -918,7 +933,7 @@ XC Therm oder Meteoblue. Die kostenlose API ist für nichtkommerzielle Nutzung.
 
 ## Windprognose & Fluggelände
 
-![Beispiel: Tagesansicht Windprognose & Fluggelände bei vielen Treffern](images/bedienung-fluggelaende.png)
+![Beispiel: Seite Heute Fluggelände](images/bedienung-fluggelaende.png)
 
 *Beispielwerte zur Darstellung, keine echten Gelaende-Empfehlungen.*
 
@@ -930,7 +945,7 @@ Drachengelaende sind aussortiert) mit Name, Koordinaten und zugelassenen
 Startrichtungen. Alle Gelaende lassen sich seit flat.28 **bearbeiten,
 ergaenzen und loeschen** (siehe unten); angezeigt und durchsucht wird immer
 der wirksame Datenbestand aus Basisdatenbank plus eigenen Aenderungen. Die
-Seite erscheint im Seitenwechsel direkt **nach der Wolkenverteilung** und
+Gruppe erscheint im Seitenwechsel direkt **nach dem Wetterbericht** und
 vergleicht fuer jedes beobachtete Gelaende eine eigene Ortsprognose
 (ICON-D2/ICON-EU ueber Open-Meteo) fuer heute, morgen und uebermorgen
 mit dessen Startrichtungen und den eingestellten Windgrenzen. Der
@@ -953,15 +968,17 @@ dauern. Schlaegt der Abruf eines Gelaendes fehl, wird nur dieses Gelaende
 fruehestens nach fuenf Minuten erneut versucht (nach einer Zurueckstellung
 nach 15 Sekunden); die anderen Gelaende sind davon nicht betroffen.
 
-Nach den Geländeübersichten folgen **Stundendiagramme ausschliesslich für heute,
-für jedes heute angezeigte Gelände mit eigener Ortsprognose**. Morgen und
-übermorgen bekommen kein solches Diagramm; die Dreitagesübersicht bleibt.
-Die heutigen Diagramme sind automatisch
-und mit der Seitentaste erreichbar. Im Kopf stehen Geländename, Koordinaten,
-Startplatzhöhe, lokales Datum und Abrufzeit; die Daten stammen nicht vom
-Stationsstandort. Sämtliche Prognosen berücksichtigen **09–20 Uhr Ortszeit**:
-auch Tages-Maxima, Temperaturspanne und Niederschlagssumme beziehen sich nur
-auf diese zwölf Stunden. Die Übersichtstermine sind 09/12/18 Uhr.
+Nach den beiden Listenseiten folgen **Höhenwind-Diagramme ausschließlich für
+heute**, und nur für Gelände, bei denen im WLAN-Menü der Haken
+**Höhenwind-Diagramm** gesetzt ist **und** die heute mindestens **zwei**
+fliegbare Stunden haben. Eine einzelne passende Stunde reicht nicht, und
+eine Stunde ohne Daten zählt nie als passend. Nach dem Update ist der Haken
+bei jedem Gelände zunächst **aus**; es erscheint also kein Diagramm, bis du
+ihn setzt. Die Diagramme stehen in derselben Reihenfolge wie die Liste
+„Heute Fluggelände“: die meisten fliegbaren Stunden zuerst, bei Gleichstand
+das nähere Gelände. Im Kopf stehen Geländename, Koordinaten, Startplatzhöhe,
+lokales Datum und Abrufzeit; die Daten stammen nicht vom Stationsstandort.
+Die Diagramme zeigen **09–20 Uhr Ortszeit**.
 
 Im oberen Diagramm stehen zwölf stündliche Werte von 09 bis 20 Uhr. Der
 tatsächliche 10-m-Bodenwind ist dünn durchgezogen, die Bodenböen bilden ein
@@ -1031,9 +1048,8 @@ Stunden, steht ein **`*` direkt hinter dem Gelaendenamen: Der Wetterbericht
 dieses Gelaendes ist nicht aktuell.** Der Stern ist ein Hinweis, kein
 Ausschluss: Das Gelaende wird mit den aelteren Werten weiter nach Windgrenzen
 und Startrichtung beurteilt und angezeigt. **Aeltere Prognosen koennen von
-den tatsaechlichen Bedingungen deutlich abweichen.** Im Seitenkopf stehen der
-Stand der aeltesten verwendeten Prognose und die Zahl der nicht aktuellen
-Gelaende.
+den tatsaechlichen Bedingungen deutlich abweichen.** Im Seitenkopf steht der
+Stand der aeltesten verwendeten Prognose.
 
 Grenzen dieser Speicherung: Die Ortsprognosen liegen **nur im Arbeitsspeicher
 (PSRAM), nicht im Flash**. Nach Neustart, Stromausfall, Tiefschlaf oder einem
@@ -1044,71 +1060,70 @@ Ortsprognose keinen der drei angezeigten Tage mehr ab, ist sie nicht mehr
 nutzbar; Tage, die sie nicht mehr enthaelt, bleiben fuer dieses Gelaende leer.
 Unvollstaendige oder fehlende Ortsdaten werden nicht als Treffer gewertet.
 Begrenzt der Dienst Anfragen (HTTP 429), pausieren alle Wetterabrufe eine Stunde.
-Die Zahl fehlender oder unvollstaendiger Ortsprognosen steht im Kopf.
 Die Speicherschwelle ist keine Reservierung und garantiert keinen
 ueberlastungsfreien Betrieb.
 
-Vor der Wetterberichtseite liegt eine **eigene Bildseite**, automatisch wie
-von Hand erreichbar. In der Automatik gilt das eingestellte Seitenintervall
-auch fuer diese Bildseite. Welches
-Bild erscheint, entscheidet **ausschliesslich der heutige Tag**: Passt heute
-zu irgendeiner der drei Stunden ein beobachtetes Gelaende, kommt das Foto
-eines startenden Piloten; ohne angezeigten Treffer heute sitzt stattdessen ein
-Pilot mit Gleitschirmrucksack am Startplatz.
-Das Sitz-Bild erscheint auch, wenn heute wegen fehlender Daten kein
-Gelaende angezeigt wird; mit `*` markierte Treffer aus aelteren Ortsprognosen
-zaehlen wie andere Treffer. Das Bild ist **keine Flugwetterbewertung**.
-Morgen und uebermorgen beeinflussen die Bildwahl nicht. ntfy-Nachrichten und
-das Werbebild behalten ihren Vorrang; per Taste kann normal weiter- oder
-zurueckgeblaettert werden. Auch vor den DHV-XC-Ansichten liegt eine eigene
-Bildseite mit Streckenfliegern. Beide Bildseiten lassen sich im WLAN-Menue
-unter **Display / Werbung und Bildseiten** einzeln ein- und ausschalten; die
-Wetterbericht- und DHV-XC-Seiten selbst bleiben davon unberuehrt.
+**Gruppenbild.** Vor den Seiten steht das Gruppenbild **Fluggelände**.
+Welches Bild erscheint, entscheidet **ausschließlich der heutige Tag**: Hat
+heute mindestens ein beobachtetes Gelände eine fliegbare Stunde zwischen 09
+und 19 Uhr, kommt das Foto eines startenden Piloten; sonst sitzt ein Pilot
+mit Gleitschirmrucksack am Startplatz. Konnte heute für **kein** Gelände
+etwas geprüft werden (keine Ortsprognose geladen), erscheint der sitzende
+Pilot mit dem Hinweis **Keine Prognosedaten**. Fehlende Daten gelten weder
+als fliegbar noch als nicht fliegbar. Das Bild ist **keine
+Flugwetterbewertung und keine Flugfreigabe**.
 
-Die Seite ist wie ein Wetterbericht aufgebaut: **drei Tagesspalten**
-(HEUTE links, MORGEN mittig, UEBERMORGEN rechts, jeweils mit Wochentag und
-Datum) mit je **drei Zeitbaendern** (FRUEH 8 Uhr oben, MITTAG 12 Uhr mittig,
-ABEND 18 Uhr unten). Jedes Band nennt die Uhrzeit.
-Darunter stehen die zur Stunde passenden Gelaende, **nach Entfernung
-sortiert - das naechste zur Station zuerst**: Name, direkt dahinter die
-Höhenwind/Bodenböe in km/h (z. B. `15/25`) und die tatsaechliche
-Entfernung in km. Rechts zeigt ein **Kompassring** den
-zugelassenen Startsektor des Gelaendes (Norden fest oben, Osten rechts);
-ein **duenner Pfeil ganz aussen** auf der Seite, **aus der der Wind kommt**,
-endet mit der Spitze am Ring und zeigt nach innen. Der Pfeil folgt dem
-**exakten Gradwert der Prognose**, nicht gerundeten Himmelsrichtungen.
-Buchstaben am Ring gibt es bewusst keine.
+![Gruppenbild Fluggelände ohne Prognosedaten](images/gruppenbild-fluggelaende-keine-daten.png)
 
-Bei `15/25` bedeutet **15** den naeherungsweisen Hoehenwind und **25**
-normalerweise die modellierte Boee in 10 m ueber dem lokalen Modellboden.
-Ist die Bodenboee kleiner als der Hoehenwind dieser Stunde, steht stattdessen
-der hoechste verfuegbare stuendliche Hoehenwind des Tages an zweiter Stelle.
-Dieser Tageswert ist keine Boee oder kurzzeitige Windspitze. Die Windgrenzen
-werden ebenfalls mit diesem Ersatzwert geprueft. Beide Werte koennen die
-tatsaechlichen Verhaeltnisse am Startplatz deutlich verfehlen. Zwei Sternchen
-`**` kennzeichnen stattdessen den Bericht der Bodenstation, bei dem auch der
-Wind bodennah ist und kein Hoehenwind-Ersatz berechnet wird.
+**Heute Fluggelände.** Die Seite zeigt für heute die Stunden **09 bis 19
+Uhr** Ortszeit, eine Spalte je Stunde, und je Zeile ein Gelände mit
+mindestens einer fliegbaren Stunde. „Fliegbar“ heißt hier nur: Wind in
+Startplatzhöhe und Böe liegen innerhalb deiner Windgrenzen **und** der Wind
+kommt aus einer zugelassenen Startrichtung des Geländes. Sortiert ist nach
+der Zahl fliegbarer Stunden, die meisten zuerst; bei Gleichstand steht das
+nähere Gelände oben. Unter dem Namen stehen Startrichtungen, die Zahl
+fliegbarer Stunden und, wenn Platz ist, die Entfernung.
 
-![Beispiel: Dreitagesansicht mit wenigen Treffern und grosser Schrift](images/bedienung-fluggelaende-wenig.png)
+In jeder Zelle steht:
 
-Bis zu vier Treffer pro Zeitband passen in die Dreitagesansicht. Bei mehr
-Treffern folgen Tagesansichten fuer heute, morgen und uebermorgen, mit
-weiteren Teilseiten bei mehr als zwoelf Treffern in einem Zeitband. Kein
-Treffer wird wegen Platzmangels ausgelassen. Lange Namen werden notfalls
-gekuerzt; Entfernung und Windwerte bleiben sichtbar. Fehlende Daten werden
-nicht als guenstiger Wind interpretiert.
+- links das **Wettersymbol dieses Geländes für diese Stunde** (Ortsprognose
+  des Geländes, dieselben Symbole wie im Wetterbericht; nachts bei klarem
+  Himmel ein Mond). Es gibt keine gemeinsame Symbolzeile vom
+  Stationsstandort. Fehlt der Wettercode, steht dort `?`.
+- bei einer fliegbaren Stunde rechts der **Startsektor-Kreis** (Norden oben,
+  echte 16 Sektoren; schwarz = zugelassene Startrichtungen, Ring =
+  Rundumstart) mit dem **Windpfeil außen** auf der Seite, aus der der Wind
+  kommt, und darunter `23/30`: **Wind in Startplatzhöhe / Bodenböe** in
+  km/h.
+- `-`, wenn die Stunde geprüft wurde und außerhalb der Grenzwerte oder der
+  Startrichtungen liegt.
+- `?`, wenn Wind oder Böe für diese Stunde nicht geliefert wurden. Das ist
+  keine Aussage über die Bedingungen.
 
-Hat ein Gelaende noch gar keine eigene nutzbare Ortsprognose (zum Beispiel
-kurz nach dem Start oder nach dem Anhaken), wird der Wetterbericht der
-Bodenstation uebernommen, sofern dieser hoechstens drei Stunden alt ist.
-Zwei kleine hochgestellte Sternchen `**` hinter dem Gelaendenamen und eine
-kurze Legende im Seitenkopf kennzeichnen diesen Ersatz unauffaellig. Aeltere
-eigene Ortsdaten haben immer Vorrang vor dem Stationsersatz. Sobald eine
-Ortsprognose geladen ist, wird diese verwendet. Stationswind kann vom Wind am
-Gelaende erheblich abweichen. Ohne gueltige Stationsprognose bleibt der Wert
-fehlend und wird im Kopf unter **Daten fehlen** gezaehlt.
+Ein `*` hinter dem Namen kennzeichnet eine Ortsprognose, die älter als drei
+Stunden ist. Ist die Bodenböe kleiner als der Wind in Startplatzhöhe dieser
+Stunde, steht an zweiter Stelle der höchste Höhenwind des Tages; mit diesem
+Wert werden auch die Grenzen geprüft. Beide Werte sind Modellnäherungen und
+können die tatsächlichen Verhältnisse am Startplatz deutlich verfehlen.
 
-![Beispiel: Stern fuer nicht aktuellen Wetterbericht, zwei Sternchen fuer den Bericht der Bodenstation](images/fluggelaende-markierungen.png)
+**Höchstens sechs Gelände stehen auf einer Seite**, damit die Symbole lesbar
+bleiben. Bei mehr Geländen folgen weitere Seiten, und der Titel lautet dann
+**Heute Fluggelände Teil 1/2**, **Teil 2/2** usw. Hat heute kein Gelände eine
+fliegbare Stunde, gibt es diese Seite nicht, weder in der Automatik noch
+beim Blättern; es bleibt das Gruppenbild.
+
+![Beispiel: Vorausschau Fluggelände für morgen und übermorgen](images/fluggelaende-vorausschau.png)
+
+**Vorausschau Fluggelände.** Die zweite Seite zeigt **morgen und
+übermorgen**, jeweils **09, 12, 15 und 18 Uhr**, mit denselben Zellen und
+derselben Sortierung. Ihr Titel trägt immer eine eigene Teilzählung:
+**Vorausschau Fluggelände Teil 1/1**, bei mehr als sechs Geländen **Teil
+1/2**, **Teil 2/2** usw. Die Zählungen von „Heute“ und „Vorausschau“ sind
+getrennt. Ohne ein Gelände mit fliegbarem Termin entfällt auch diese Seite.
+
+Ein Gelände ohne eigene Ortsprognose erscheint auf keiner der beiden Seiten;
+der Wetterbericht der Bodenstation wird dort nicht als Ersatz verwendet.
+Lange Namen werden notfalls gekürzt.
 
 Weder aktuelle noch aeltere Prognosen sind eine Flugfreigabe oder eine Aussage
 zur Flugsicherheit; es gibt keine Gewaehr fuer die tatsaechlichen Bedingungen.
@@ -1144,9 +1159,34 @@ Favoriten tragen vor der Entfernung das Kuerzel **Fav** (frueher ein Stern);
 der Stern bedeutet bei Gelaenden nur noch "Wetterbericht nicht aktuell".
 Gelaende ohne Richtungsangabe stehen ohne Verbindungslinie bei den Namen.
 Der Schalter **Fluggelände-Seite
-anzeigen** aktiviert die Geländeanzeigen. Unter **Displayseiten im Seitenwechsel**
-laesst sich die Windrose zusaetzlich getrennt ein- und ausschalten. Wetterbericht,
-Wolkenschichten und Uhr haben dort ebenfalls eigene Schalter. Keine Flugfreigabe.
+anzeigen** aktiviert die Geländeanzeigen. Die Windrose gehört zur Gruppe
+**Kompass Fluggebiete** und wird mit deren Gruppenschalter unter
+**Gruppenbilder** ein- und ausgeschaltet. Keine Flugfreigabe.
+
+### Geländeliste nach Entfernung
+
+![Beispiel: Liste der beobachteten Gelände in der Gruppe Kompass Fluggebiete](images/kompass-gelaendeliste.png)
+
+Nach der Windrose folgt in der Gruppe **Kompass Fluggebiete** die Liste
+**aller beobachteten Gelände**: die im Umkreis angehakten Gelände und alle
+Favoriten, Hangstart- wie Schleppgelände, unabhängig von Prognose,
+Windgrenzen und dem Geländearten-Filter. Sortiert ist nach der Entfernung
+zur Bodenstation, **das nächste Gelände zuerst**. Je Gelände stehen:
+
+- der **Startsektor-Kreis** mit den tatsächlichen Startrichtungen nach den
+  16 Sektoren (Norden oben; zum Beispiel S, SSW und SW einzeln), bei
+  Rundumstart ein Ring,
+- der Name,
+- die Entfernung zur Bodenstation, die **Starthöhe** aus der Datenbank und
+  die Startrichtungen als Text; Favoriten tragen **Fav**.
+
+Fehlt in der Datenbank die Starthöhe, steht **Starthöhe ?**; fehlen die
+Startrichtungen, steht **Start ?** und im Kreis ein Fragezeichen. Es wird
+nichts geschätzt. Achtzehn Gelände passen auf eine Seite; bei mehr folgen
+weitere Seiten (**Teil 1/2**, **Teil 2/2** …). Ohne beobachtetes Gelände
+gibt es keine Listenseite. Angehakte Gelände außerhalb des eingestellten
+Umkreises werden nicht beobachtet und stehen deshalb nicht in der Liste.
+Keine Flugfreigabe.
 
 Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
 **Fluggelände** direkt unter den Displayeinstellungen:
@@ -1168,6 +1208,12 @@ Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
   auswaehlen, uebernehmen. Freitext ohne Treffer legt nie ein neues Gelaende
   an; "Kein passendes GS-Gelände in der geladenen DHV-Datenbank gefunden"
   heisst nur, dass der Eintrag in diesem Datenstand fehlt.
+- **Höhenwind-Diagramm**: Unter jedem angehakten Gelände und jedem
+  Favoriten steht ein eigener Haken. Nur mit Haken bekommt das Gelände eine
+  Diagrammseite, und nur an Tagen mit mindestens zwei fliegbaren Stunden.
+  Der Haken ist anfangs aus, wird mit **Fluggelände speichern** dauerhaft
+  gespeichert und ist Teil der Einstellungssicherung. Wird ein Gelände
+  abgewählt, entfällt sein Haken.
 - **Windgrenzen**: minimale und maximale Windstaerke sowie maximale Boee in
   km/h. Ohne diese Grenzen zeigt die Seite bewusst keine Vorschlaege,
   sondern "Windgrenzen einstellen" - es gibt keine eingebauten

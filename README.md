@@ -47,6 +47,48 @@ Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
 
+## flat.42 (Teststand): Gruppen, neue Fluggelände-Seiten, Kompass Fluggebiete
+
+Nicht auf Hardware getestet. Einzelheiten zur Bedienung stehen in der
+[Benutzeranleitung](docs/benutzeranleitung.md).
+
+- **Sechs Seitengruppen** mit beschriftetem Gruppenbild: Empfang,
+  Wetterstationen, Wetterbericht, Fluggelände, Kompass Fluggebiete, DHV-XC.
+  Öffnen und Schließen am Taster (drei bis unter zehn Sekunden auf dem
+  Gruppenbild); Ein- und Ausschalten je Gruppe im WLAN-Menü unter
+  **Display / Gruppenbilder**. Ausgeschaltet = weder Bild noch Seiten; eine
+  ausgeschaltete Gruppe Empfang bleibt auch bei Empfang verborgen.
+- **Nach einem Update per OTA sind auf einem eingerichteten Gerät zunächst
+  alle Gruppen ausgeschaltet** (NVS-Schlüssel `enabled` in `flat_display`
+  fehlt). Das Display zeigt dann nur eine gezeichnete Wolke, bis Gruppen
+  eingeschaltet werden. Nach einem USB-Komplettflash (NVS gelöscht) sind
+  alle Gruppen eingeschaltet.
+- **Heute Fluggelände** (09–19 Uhr) und **Vorausschau Fluggelände Teil x/y**
+  (morgen/übermorgen 09/12/15/18 Uhr) ersetzen die Dreitagesübersicht: je
+  Gelände und Stunde das Wettersymbol der Ortsprognose dieses Geländes, der
+  16-Sektoren-Startkreis mit Windpfeil und Wind in Startplatzhöhe/Bodenböe.
+  Höchstens sechs Gelände je Seite; leere Seiten entfallen. Der
+  Stationsersatz (`**`) wird auf diesen Seiten nicht mehr verwendet.
+- **Höhenwind-Diagramm je Gelände** nur mit eigenem Haken (anfangs aus,
+  NVS-Blob `diagrams` in `flat_sites`, Teil der Sicherung) und mindestens
+  zwei fliegbaren Stunden heute.
+- **Kompass Fluggebiete**: Hangstart-Windrose und Liste aller beobachteten
+  Gelände nach Entfernung mit Starthöhe, Startsektoren und Entfernung;
+  fehlende Angaben stehen als `?`.
+- Gruppenbild Fluggelände mit Hinweis **Keine Prognosedaten**, wenn heute
+  nichts geprüft werden konnte; Gruppenbild DHV-XC als Landschaft ohne
+  Piloten an einem nachweislich flugfreien Tag.
+- **Das Werbebild ist entfernt** (Bild, Schalter und Einblendung). Sind alle
+  Gruppen und die Uhr ausgeschaltet, zeichnet das Display eine einfache
+  Wolke.
+- **Programmgröße:** Die neun 800×480-Bilder werden gzip-komprimiert
+  eingebunden (`components/bdgs/display/packed_images.inc`, erzeugt mit
+  `tools/pack_group_images.py` aus den `*_image.inc`-Dateien) und mit dem
+  vorhandenen Karten-Entpacker ins Bild kopiert. Ohne das überschritt der
+  Build die 2,5-MB-App-Partition um 16 KB. Partitionstabelle und OTA-Layout
+  sind unverändert. Nach dem Ändern eines Bildes `tools/pack_group_images.py`
+  ausführen; `tests/test_packed_images.py` prüft die Übereinstimmung.
+
 ## flat.41: Neues DHV-XC-Bild
 
 Die DHV-XC-Bildseite zeigt das freigegebene helle Motiv mit Streckenfliegern.
@@ -1228,21 +1270,8 @@ zweiter oder dritter Druck loest keinen vorzeitigen Einfach-/Doppelklick aus;
 ein Druck von 3000 bis unter 10000 ms gilt beim Loslassen genau einmal als
 Drei-Sekunden-Befehl, ab 10000 ms genau einmal als Zehn-Sekunden-Befehl.
 
-Nach der Seitenfreigabe (ab drei Sekunden halten) und dem Dreifachklick
-zur Automatik zeigt das Display zunaechst fuer ein Seitenintervall das
-Werbebild (Gleitschirm-Wingover mit den Schriftzuegen *Breezedude* und
-*AJ976*), gemessen ab fertig gezeichnetem Bild, danach die normale Ansicht.
-Ein kurzer Klick blaettert sofort weiter, erneutes Ausloesen startet das
-Intervall neu; beim Start oder durch Funkempfang erscheint das Bild nie.
-Der Haken **Werbung anzeigen** in den Displayeinstellungen, direkt unter
-**Uhrseite anzeigen** (Standard gesetzt; seit flat.25 dort statt im
-WLAN-Bereich, gespeichert mit **Display speichern**), schaltet das Verhalten
-ab und beendet auch ein gerade
-sichtbares Werbebild. Die Bildquelle `docs/images/werbung.png` und die
-eingebettete Ressource `components/bdgs/display/advertising_image.inc`
-werden reproduzierbar mit Pillow erzeugt:
-`python tools/generate_advertising_image.py --source docs/images/werbung.png`
-(`pip install Pillow`).
+Das fruehere Werbebild nach Seitenfreigabe und Dreifachklick ist entfernt
+(siehe flat.42).
 
 Die **Stationsuebersicht** gehoert zu keinem Umlauf: sie erscheint nur
 nach einem Tastendruck von mindestens zehn Sekunden, **nie im automatischen

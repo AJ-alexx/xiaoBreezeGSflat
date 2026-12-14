@@ -92,19 +92,40 @@ then reads all records back and compares IDs, names, coordinates, elevations,
 directions, types and deletions before confirming success. The JSON import limit is 256 KiB;
 WebSocket slices stay below 8 KiB.
 
-The display settings `displaySitesIntro` and `displayDhvIntro` are independent
-booleans for the image pages before site forecasts and DHV-XC. Missing fields
-in older `save_display` requests or backups preserve the existing choices.
-The settings do not disable the forecast or DHV-XC content pages.
-
 Page groups (reception, weather stations, weather report, launch sites,
-compass with the launch-site wind rose,
-DHV-XC) are opened and closed only with a button press of 3 s up to 10 s on
-their image page; the image pages are part of the automatic rotation. A
-press of 10 s shows the station overview, which is part of no rotation. The closed groups are stored as one byte under the NVS key `groups` in
-the `flat_display` namespace; they are not part of `save_display`, the status
-responses or the settings backup. A group whose image is switched off with
-`displaySitesIntro` or `displayDhvIntro` counts as open.
+compass with the launch-site wind rose and the list of watched sites, DHV-XC)
+have two independent states:
+
+- **Switched on or off** in the display settings: `displayGroupReception`,
+  `displayGroupStations`, `displayGroupWeather`, `displayGroupSites`,
+  `displayGroupCompass` and `displayGroupDhv` (booleans in `save_display`,
+  the `config` response and the settings backup). A group switched off has
+  neither its image page nor its content pages; a switched-off reception
+  group stays hidden while something is received. The mask is stored as one
+  byte under the NVS key `enabled` in the `flat_display` namespace. A device
+  whose display settings were stored before this key existed starts with all
+  groups off; a new or reset device starts with all groups on. A
+  `save_display` request or backup without these fields keeps the stored
+  switches. With all groups and the clock switched off the panel shows one
+  plain drawn cloud.
+- **Opened or closed** with a button press of 3 s up to 10 s on the group's
+  image page; of a closed group only the image remains. The closed groups
+  are stored under the NVS key `groups`; they are not part of `save_display`,
+  the status responses or the settings backup.
+
+A press of 10 s shows the station overview, which is part of no rotation.
+
+The former fields `displaySitesRose`, `displaySitesIntro`, `displayDhvIntro`
+and `showAdvertising` no longer exist. The firmware ignores them in requests
+and the web UI drops them from older backups. The advertising picture has
+been removed.
+
+`save_sites` and the settings backup carry `sitesDiagrams`: the IDs of the
+watched sites whose height-wind diagram page is switched on (subset of
+`sitesChecked` and `sitesFavorites`, stored as NVS blob `diagrams` in
+`flat_sites`). Absent in a request, the stored switches are kept; absent in
+NVS (every device before this switch), no diagram is switched on. A diagram
+page additionally needs at least two flyable hours today.
 
 ### ntfy display messages
 
@@ -252,7 +273,7 @@ The protected save/config/export protocol adds:
 | `widgetGrid` | Boolean: four widgets per page instead of one |
 | `widgetForecast` | Boolean: include weather forecast in idle rotation |
 | `displayClouds` | Boolean: include the cloud-layers page independently |
-| `displaySitesRose` | Boolean: include the Hangstart wind rose when the launch-site page is enabled |
+| `displayGroupReception`, `displayGroupStations`, `displayGroupWeather`, `displayGroupSites`, `displayGroupCompass`, `displayGroupDhv` | Boolean each: page group switched on; off hides its image and its pages |
 | `displayBackground` | String: `white` (default), `black` or `alternating`; applies to all e-paper pages, including ntfy. Alternating starts white and defers page-triggered color changes until the next regular full refresh (at least 180 seconds apart). Intermediate updates use partial refresh. Manual fixed-color changes can force an immediate full refresh. |
 | `forecastView` | Integer 0 (one daily symbol with wind), 1 (both views in rotation), 2 (morning/midday/evening symbols, default) |
 | `widgetId1` ... `widgetId12` | String: empty, positive 32-bit numeric ID, or ID prefixed with `w` |
