@@ -1,5 +1,6 @@
 #include "forecast_model.h"
 #include "forecast_json.h"
+#include "fetch_policy.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -8,7 +9,7 @@
 #include <new>
 
 using esp_err_t = int;
-constexpr int ESP_OK = 0, ESP_FAIL = -1, ESP_ERR_NO_MEM = -2;
+constexpr int ESP_OK = 0, ESP_FAIL = -1, ESP_ERR_NO_MEM = -2, ESP_ERR_HTTP_EAGAIN = 0x7007;
 constexpr int MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8BIT = 2, MALLOC_CAP_INTERNAL = 4;
 constexpr int pdPASS = 1, pdTRUE = 1, portMAX_DELAY = -1;
 using SemaphoreHandle_t = int*;
@@ -17,13 +18,22 @@ static int delayRemaining;
 static uint32_t clockMs = 10000, delayAdvance;
 static bool tracking, ota, otaUploadInProgress, wifiConnected = true, failPsram;
 static bool expectSiteElevation;
+static bool taskRun;  // station and site requests mixed: no fixed expectation
 static size_t freeInternal = 65536;
 static void* allocated;
+// Steps of 5 s without data before the header and before the body arrive.
+static int headerWaits, bodyWaits;
+static int64_t clockUs = 1000;
+static int lowMemoryAt;       // reception tick at which internal RAM runs short
+static int sitesPending, sitesAsked, sitesLoaded, sitesFailed;
 static uint32_t millis() { return clockMs; }
 static bool displayTrackingActive() { return tracking; }
 static bool displayIsEnabled() { return true; }
 static bool ota_gs_busy() { return ota; }
-static void bd_net_receive_tick() { if (++ticks == triggerAt) tracking = true; }
+static void bd_net_receive_tick() {
+  if (++ticks == triggerAt) tracking = true;
+  if (ticks == lowMemoryAt) freeInternal = flat::FETCH_INTERNAL_FLOOR - 1;
+}
 template<class F> static bool bd_net_run(F f) { f(); return true; }
 static size_t heap_caps_get_free_size(int caps) {
   assert(caps == (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
@@ -40,7 +50,7 @@ static void mockFree(void* pointer) {
   free(pointer);
   allocated = nullptr;
 }
-static int64_t esp_timer_get_time() { return 1000; }
+static int64_t esp_timer_get_time() { return clockUs; }
 static int pdMS_TO_TICKS(int n) { return n; }
 static void vTaskDelay(int) {
   clockMs += delayAdvance;
@@ -60,9 +70,18 @@ struct SiteForecastRequest {
   int32_t latE6 = 0, lonE6 = 0;
   int16_t elevationM = INT16_MIN;
 };
-static bool sitesNextForecast(double, double, bool, uint32_t, SiteForecastRequest&) { return false; }
-static void sitesFinishForecast(const SiteForecastRequest&, const flat::Forecast*, uint32_t,
-                                const flat::SiteForecastTimeline* = nullptr) {}
+static bool sitesNextForecast(double, double, bool, uint32_t, SiteForecastRequest& request) {
+  if (sitesAsked >= sitesPending) return false;
+  request.id = uint32_t(++sitesAsked);
+  request.latE6 = 47000000;
+  request.lonE6 = 11000000;
+  return true;
+}
+static void sitesFinishForecast(const SiteForecastRequest&, const flat::Forecast* forecast, uint32_t,
+                                const flat::SiteForecastTimeline* = nullptr) {
+  if (forecast) ++sitesLoaded;
+  else ++sitesFailed;
+}
 #define ESP_LOGE(...) ((void)0)
 #define ESP_LOGI(...) ((void)0)
 #define ESP_LOGW(...) ((void)0)
@@ -79,7 +98,8 @@ static Client client;
 static int esp_crt_bundle_attach(void*) { return 0; }
 static Client* esp_http_client_init(const esp_http_client_config_t* config) {
   assert(config->timeout_ms == 5000 && config->disable_auto_redirect);
-  if (expectSiteElevation) {
+  if (taskRun) {
+  } else if (expectSiteElevation) {
     assert(strstr(config->url,
                   "latitude=47.123456&longitude=11.654321&elevation=1340&"));
     assert(strstr(config->url, "wind_speed_950hPa"));
@@ -91,11 +111,15 @@ static Client* esp_http_client_init(const esp_http_client_config_t* config) {
   return &client;
 }
 static int esp_http_client_open(Client*, int) { return ESP_OK; }
-static int64_t esp_http_client_fetch_headers(Client*) { return 2; }
+static int64_t esp_http_client_fetch_headers(Client*) {
+  if (headerWaits) { --headerWaits; clockUs += 5000000; return -ESP_ERR_HTTP_EAGAIN; }
+  return 2;
+}
 static int esp_http_client_get_status_code(Client*) { return httpStatus; }
 static int esp_http_client_read(Client* c, char* target, size_t size) {
   assert(size <= 1024);
   if (c->offset) return 0;
+  if (bodyWaits) { --bodyWaits; clockUs += 5000000; return -ESP_ERR_HTTP_EAGAIN; }
   assert(size >= 2);
   memcpy(target, "{}", 2);
   c->offset = 2;
@@ -108,8 +132,8 @@ static const char* esp_err_to_name(int) { return "error"; }
 namespace flat {
 bool parseForecast(char*, size_t, int64_t, Forecast& result, char*, size_t,
                    int elevationM, bool siteForecast, SiteForecastTimeline*) {
-  assert(siteForecast == expectSiteElevation);
-  if (siteForecast) assert(elevationM == 1340);
+  if (!taskRun) assert(siteForecast == expectSiteElevation);
+  if (siteForecast && !taskRun) assert(elevationM == 1340);
   ++parsed;
   result.available = true;
   return true;
@@ -123,43 +147,112 @@ int main() {
   flat::Forecast forecast;
   char error[112];
   bool deferred = false, throttled = false;
-  tracking = true;
-  assert(!download(47, 11, forecast, error, sizeof(error), deferred, throttled) && deferred);
-  assert(!allocated && !cleaned);
-  tracking = false;
-  freeInternal = 65535;
-  deferred = false;
-  assert(!download(47, 11, forecast, error, sizeof(error), deferred, throttled) && deferred);
-  freeInternal = 65536;
+  const auto fetch = [&]() {
+    deferred = throttled = false;
+    error[0] = '\0';
+    return download(47, 11, forecast, error, sizeof(error), deferred, throttled);
+  };
+
+  // Low internal RAM and an update hold a download back before it connects.
+  freeInternal = flat::FETCH_INTERNAL_FLOOR - 1;
+  assert(!fetch() && deferred && strstr(error, "interner RAM 65535 / 65536"));
+  assert(!allocated && !cleaned && !connections);
+  freeInternal = flat::FETCH_INTERNAL_FLOOR;
   otaUploadInProgress = true;
-  deferred = false;
-  assert(!download(47, 11, forecast, error, sizeof(error), deferred, throttled) && deferred);
+  assert(!fetch() && deferred && strstr(error, "Update") && !connections);
   otaUploadInProgress = false;
-  ticks = 0; triggerAt = 1; deferred = false;
-  assert(!download(47, 11, forecast, error, sizeof(error), deferred, throttled) && deferred);
-  assert(!allocated && closed == 1 && cleaned == 1 && !parsed && strstr(error, "Tracking"));
-  tracking = false; ticks = 0; triggerAt = 3; deferred = false;
-  assert(!download(47, 11, forecast, error, sizeof(error), deferred, throttled) && deferred);
-  assert(!allocated && closed == 2 && cleaned == 2 && !parsed);
-  tracking = false; ticks = 0; triggerAt = 0; deferred = false;
-  assert(download(47, 11, forecast, error, sizeof(error), deferred, throttled) && !deferred);
-  assert(!allocated && forecast.available && parsed == 1);
+  ota = true;
+  assert(!fetch() && deferred && !connections);
+  ota = false;
+
+  // Live reception no longer holds the forecast back for good: the first
+  // download runs at once ...
+  tracking = true;
+  assert(fetch() && !deferred && forecast.available && parsed == 1 && connections == 1);
+  // ... the next one keeps its distance, so forwarding has the net task ...
+  assert(!fetch() && deferred && strstr(error, "Funkempfang") && connections == 1);
+  clockMs += flat::FETCH_TRACKING_SPACING_MS - 1;
+  assert(!fetch() && deferred && connections == 1);
+  // ... and then runs, however long the reception lasts.
+  clockMs += 1;
+  assert(fetch() && !deferred && connections == 2 && parsed == 2);
+  // Without reception there is no spacing.
+  tracking = false;
+  assert(fetch() && fetch() && connections == 4);
+
+  // Reception starting in the middle of a download does not throw it away.
+  ticks = 0; triggerAt = 1;
+  assert(fetch() && !deferred && tracking && parsed == 5 && !allocated);
+  tracking = false; triggerAt = 0;
+  // RAM running short in the middle still stops it, without a result.
+  const int closedBefore = closed;
+  ticks = 0; lowMemoryAt = 2;
+  assert(!fetch() && deferred && strstr(error, "interner RAM") && parsed == 5);
+  assert(!allocated && closed == closedBefore + 1);
+  lowMemoryAt = 0;
+  freeInternal = flat::FETCH_INTERNAL_FLOOR;
+
+  // A slow answer is waited for in 5 s steps instead of failing at the first.
+  headerWaits = 3; bodyWaits = 2;
+  assert(fetch() && !deferred && parsed == 6);
+  // Nothing within the 30 s of one request: said so, retried later.
+  clockUs = 1000; headerWaits = 6;
+  assert(!fetch() && !deferred && strstr(error, "keine Antwort nach 30 s") && parsed == 6);
+  assert(!allocated);
+  clockUs = 1000; headerWaits = 0;
+
   expectSiteElevation = true; deferred = throttled = false;
   assert(download(47.123456, 11.654321, forecast, error, sizeof(error),
                   deferred, throttled, 1340, true));
-  assert(parsed == 2 && !allocated);
+  assert(parsed == 7 && !allocated);
   expectSiteElevation = false;
-  failPsram = true; deferred = false;
-  assert(!download(47, 11, forecast, error, sizeof(error), deferred, throttled) && !deferred);
+  failPsram = true;
+  assert(!fetch() && !deferred);
   assert(!allocated && strstr(error, "error"));
-  failPsram = false; httpStatus = 429; deferred = throttled = false;
-  assert(!download(47, 11, forecast, error, sizeof(error), deferred, throttled));
+  failPsram = false; httpStatus = 429;
+  assert(!fetch());
   assert(!deferred && throttled && !allocated && strstr(error, "429"));
-  const int before = connections;
+  int before = connections;
   mutex = &sem;
   delayAdvance = 15 * 60 * 1000;
   delayRemaining = 5;
   try { runForecast(nullptr); } catch (int) {}
   assert(connections - before == 2);  // first 429, then retry after one hour
+
+  // The whole task with pilots received without a break, as on a station at
+  // a flying site: the station forecast and all twenty watched sites load,
+  // one after the other, each at least the spacing after the one before.
+  httpStatus = 200;
+  taskRun = true;
+  tracking = true;
+  sitesPending = 20;
+  sitesAsked = sitesLoaded = sitesFailed = 0;
+  before = connections;
+  const int parsedBefore = parsed;
+  const uint32_t began = clockMs;
+  delayAdvance = 1000;
+  delayRemaining = 21 * 30;  // seconds of task time
+  try { runForecast(nullptr); } catch (int) {}
+  assert(sitesLoaded == 20 && !sitesFailed);
+  assert(connections - before == 21 && parsed - parsedBefore == 21);
+  // No faster than the spacing allows, and not much slower.
+  assert(clockMs - began >= 20 * flat::FETCH_TRACKING_SPACING_MS);
+  assert(clockMs - began <= 21 * 30 * 1000u);
+  char note[112];
+  forecastSiteNote(note, sizeof(note));
+  assert(!note[0]);
+
+  // A site whose forecast fails is named in the status until one loads again.
+  sitesPending = 22;
+  httpStatus = 503;
+  delayRemaining = 40;
+  try { runForecast(nullptr); } catch (int) {}
+  forecastSiteNote(note, sizeof(note));
+  assert(sitesFailed == 1 && strstr(note, "HTTP 503"));
+  httpStatus = 200;
+  delayRemaining = 40;
+  try { runForecast(nullptr); } catch (int) {}
+  forecastSiteNote(note, sizeof(note));
+  assert(sitesLoaded == 21 && !note[0]);
   return 0;
 }

@@ -7,6 +7,7 @@
 // like this today, and it does not measure the ESP32's TLS, WLAN or heap.
 #include "dhv.h"
 #include "dhv_json.h"
+#include "fetch_policy.h"
 #include "esp_heap_caps.h"
 
 #include <arpa/inet.h>
@@ -64,7 +65,7 @@ static bool displayIsEnabled() { return true; }
 static bool displayTrackingActive() { return false; }
 static void bd_net_receive_tick() {}
 static bool bd_net_call(void (*fn)(void*), void* context, uint32_t timeout) {
-  assert(timeout == 250 && lockDepth == 0);
+  assert(timeout == 4000 && lockDepth == 0);
   fn(context);
   return true;
 }

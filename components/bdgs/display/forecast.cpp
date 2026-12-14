@@ -1,5 +1,6 @@
 #include "forecast.h"
 #include "forecast_json.h"
+#include "fetch_policy.h"
 #include "display_gs.h"
 #include "sites.h"
 #include "bd_state.h"
@@ -26,21 +27,45 @@ SemaphoreHandle_t mutex;
 flat::Forecast cache;
 flat::SiteForecastTimeline* siteTimeline;
 double cacheLat = 1000, cacheLon = 1000;
+// Why the latest launch-site forecast did not load; empty after a success.
+char siteNote[112];
 constexpr size_t MAX_BODY = flat::FORECAST_BODY_LIMIT;
+// One request, from connecting to the last byte.
+constexpr int64_t REQUEST_BUDGET_US = 30000000;
 
+flat::FetchLoad fetchLoad() {
+  flat::FetchLoad load;
+  load.update = otaUploadInProgress || ota_gs_busy();
+  load.freeInternal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  load.tracking = displayTrackingActive();
+  return load;
+}
+
+bool waitText(flat::FetchWait wait, const flat::FetchLoad& load, char* error, size_t size) {
+  if (wait == flat::FetchWait::None) return false;
+  if (wait == flat::FetchWait::Memory)
+    snprintf(error, size, "Wetterabruf wartet: interner RAM %u / %u Bytes",
+             unsigned(load.freeInternal), unsigned(flat::FETCH_INTERNAL_FLOOR));
+  else snprintf(error, size, "Wetterabruf wartet: %s", flat::fetchWaitText(wait));
+  return true;
+}
+
+// Before a download starts: live reception spaces the downloads out.
+bool deferForecastStart(char* error, size_t size) {
+  const flat::FetchLoad load = fetchLoad();
+  return waitText(flat::fetchPacer().startWait(load, millis()), load, error, size);
+}
+
+// During a download: reception no longer throws the started download away.
 bool deferForecast(char* error, size_t size) {
-  if (displayTrackingActive() || otaUploadInProgress || ota_gs_busy() ||
-      heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < 64 * 1024) {
-    snprintf(error, size, "Wetterabruf wartet: Tracking / RAM / Update hat Vorrang");
-    return true;
-  }
-  return false;
+  const flat::FetchLoad load = fetchLoad();
+  return waitText(flat::fetchRunningWait(load), load, error, size);
 }
 
 bool download(double lat, double lon, flat::Forecast& result, char* error, size_t errorSize,
               bool& deferred, bool& throttled, int elevationM = INT16_MIN,
               bool siteForecast = false, flat::SiteForecastTimeline* timeline = nullptr) {
-  if (deferForecast(error, errorSize)) { deferred = true; return false; }
+  if (deferForecastStart(error, errorSize)) { deferred = true; return false; }
   char url[flat::FORECAST_URL_CAPACITY];
   if (!flat::forecastUrl(lat, lon, url, sizeof(url), elevationM, siteForecast)) {
     snprintf(error, errorSize, "Wetter: Stationskoordinaten oder Anfrage ungueltig");
@@ -69,12 +94,22 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
     status = ESP_FAIL;
   }
   if (status == ESP_OK) {
-    const int64_t length = esp_http_client_fetch_headers(client);
-    bd_net_receive_tick();
-    const int http = esp_http_client_get_status_code(client);
-    if (deferForecast(error, errorSize)) {
-      deferred = true;
-    } else if (http == 200 && length <= static_cast<int64_t>(MAX_BODY) && length >= 0) {
+    // "Again" means that nothing arrived within one 5 s step, not that the
+    // request failed: a slow answer is waited for until the request's time
+    // is up, with the reception service running between the steps.
+    int64_t length;
+    do {
+      length = esp_http_client_fetch_headers(client);
+      bd_net_receive_tick();
+      if (deferForecast(error, errorSize)) { deferred = true; break; }
+    } while (length == -ESP_ERR_HTTP_EAGAIN && esp_timer_get_time()-started < REQUEST_BUDGET_US);
+    const int http = length >= 0 ? esp_http_client_get_status_code(client) : 0;
+    if (deferred) {
+    } else if (length == -ESP_ERR_HTTP_EAGAIN) {
+      snprintf(error, errorSize, "Wetterdienst: keine Antwort nach 30 s");
+    } else if (length < 0) {
+      snprintf(error, errorSize, "Wetterdienst: Verbindung endet ohne Antwort");
+    } else if (http == 200 && length <= static_cast<int64_t>(MAX_BODY)) {
       size_t used = 0;
       int count = 0;
       do {
@@ -83,8 +118,10 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
         bd_net_receive_tick();
         if (count > 0) used += count;
         if (deferForecast(error, errorSize)) { deferred = true; break; }
-      } while (count > 0 && used < MAX_BODY && esp_timer_get_time()-started < 30000000);
-      if (!deferred && count >= 0 && used <= MAX_BODY && esp_timer_get_time()-started < 30000000 &&
+      } while ((count > 0 || count == -ESP_ERR_HTTP_EAGAIN) && used < MAX_BODY &&
+               esp_timer_get_time()-started < REQUEST_BUDGET_US);
+      if (!deferred && count >= 0 && used <= MAX_BODY &&
+          esp_timer_get_time()-started < REQUEST_BUDGET_US &&
           esp_http_client_is_complete_data_received(client)) {
         body[used] = '\0';
         ok = flat::parseForecast(body, used, time(nullptr), result, error, errorSize,
@@ -103,6 +140,8 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
   esp_http_client_close(client);
   esp_http_client_cleanup(client);
   free(body);
+  // The spacing under live reception counts from here.
+  flat::fetchPacer().finished(millis());
   return ok;
 }
 
@@ -155,7 +194,9 @@ void runForecast(void*) {
       }
       xSemaphoreGive(mutex);
       if (throttled) { rateLimited = true; rateLimitAt = millis(); }
-      interval = ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 15000 : 300000;
+      // Waiting for its turn, the station forecast asks again every second:
+      // it is checked before the launch sites and so gets the next free slot.
+      interval = ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 1000 : 300000;
       if (ok) ESP_LOGI("forecast", "Updated ICON weather/clouds at %.6f, %.6f", lat, lon);
       else ESP_LOGE("forecast", "%s", error);
     }
@@ -163,7 +204,7 @@ void runForecast(void*) {
         now - lastSiteAttempt >= sitePollInterval) {
       lastSiteAttempt = now;
       char error[112] = {};
-      if (!deferForecast(error, sizeof(error))) {
+      if (!deferForecastStart(error, sizeof(error))) {
         SiteForecastRequest request;
         if (sitesNextForecast(lat, lon, true, now, request)) {
           sitePollInterval = 3000;
@@ -181,8 +222,12 @@ void runForecast(void*) {
                               ok ? siteTimeline : nullptr);
           if (!ok) ESP_LOGW("forecast", "Gelaende %lu: %s",
                             static_cast<unsigned long>(request.id), error);
+          xSemaphoreTake(mutex, portMAX_DELAY);
+          if (ok) siteNote[0] = '\0';
+          else snprintf(siteNote, sizeof(siteNote), "%s", error);
+          xSemaphoreGive(mutex);
         } else sitePollInterval = 30000;
-      } else sitePollInterval = 15000;
+      } else sitePollInterval = 5000;
     }
     wasOnline = online && enabled;
     vTaskDelay(pdMS_TO_TICKS(1000));
@@ -205,6 +250,14 @@ void forecastBegin() {
       siteTimeline = nullptr;
     }
   }
+}
+
+void forecastSiteNote(char* output, size_t size) {
+  output[0] = '\0';
+  if (!mutex) return;
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  snprintf(output, size, "%s", siteNote);
+  xSemaphoreGive(mutex);
 }
 
 void forecastRead(flat::Forecast& result, double lat, double lon) {

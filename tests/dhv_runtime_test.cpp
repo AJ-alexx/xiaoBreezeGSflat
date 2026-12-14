@@ -1,5 +1,6 @@
 #include "dhv.h"
 #include "dhv_json.h"
+#include "fetch_policy.h"
 
 #include <algorithm>
 #include <cassert>
@@ -57,7 +58,9 @@ static bool displayIsEnabled() { return displayOn; }
 static bool displayTrackingActive() { return trackingActive; }
 static void bd_net_receive_tick() { ++receiveTicks; }
 static bool bd_net_call(void (*fn)(void*), void* context, uint32_t timeout) {
-  assert(timeout == 250 && lockDepth == 0);  // never wait for the network with the lock held
+  // As long as the widget and forecast downloads wait: the net task may be
+  // in an upload of received data. Never with the lock held.
+  assert(timeout == 4000 && lockDepth == 0);
   if (!runNetwork) return false;
   fn(context);
   return true;
@@ -643,23 +646,15 @@ int main() {
   reboot(true);
   assert(nvs.empty() && setting("dhvClub1").empty());
 
-  // General requests wait without opening HTTPS while tracking or heap is busy.
+  // General requests wait without opening HTTPS while the heap is short.
   const size_t beforeGeneral = requested.size();
-  trackingActive = true;
-  dhvGeneralTick();
-  assert(requested.size() == beforeGeneral);
-  shown = locked();
-  assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "Tracking / RAM"));
-  dhvUnlock();
-  trackingActive = false;
-  freeInternal = GENERAL_INTERNAL_FLOOR - 1;
-  clockMs += flat::DHV_BUSY_MS;
+  freeInternal = flat::FETCH_INTERNAL_FLOOR - 1;
   dhvGeneralTick();
   assert(requested.size() == beforeGeneral);
   shown = locked();
   assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "interner RAM"));
   dhvUnlock();
-  freeInternal = GENERAL_INTERNAL_FLOOR;
+  freeInternal = flat::FETCH_INTERNAL_FLOOR;
   clockMs += flat::DHV_BUSY_MS;
   // The unfiltered page accepts different clubs and never fills up with older days.
   answers.push_back(list(flights("2026-07-22", 1, 20000, 50, "A") + "," +
@@ -684,21 +679,57 @@ int main() {
   assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[5].id == 21005);
   dhvUnlock();
 
-  // Traffic arriving during a request interrupts it without replacing the cache.
+  // Pilots received without a break no longer keep the list from loading.
+  // Traffic arriving during a request does not throw the request away ...
   clockMs += flat::DHV_REFRESH_MS;
   answers.push_back(list(flights("2026-07-24", 13, 23000, 100), 13));
   duringDownload = []() { trackingActive = true; };
   dhvGeneralTick();
+  duringDownload = nullptr;
+  shown = locked();
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[0].id == 23000);
+  assert(!shown.dhv.clubs[flat::DHV_GENERAL].error[0]);
+  dhvUnlock();
+  // ... a list of several requests is one refresh and is finished ...
+  clockMs += flat::DHV_REFRESH_MS;
+  const size_t beforePaged = requested.size();
+  answers.push_back(list(flights("2026-07-25", 12, 25000, 100), 30));
+  answers.push_back(list(flights("2026-07-25", 1, 25100, 20) + "," +
+                         flights("2026-07-24", 1, 25200, 90), 30));
+  dhvGeneralTick();
+  assert(requested.size() == beforePaged + 2);
+  shown = locked();
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[0].id == 25000);
+  assert(!shown.dhv.clubs[flat::DHV_GENERAL].error[0]);
+  dhvUnlock();
+  // ... and the next refresh keeps its distance from the one before, so
+  // forwarding has the net task in between: said so, old list kept.
+  state->general.retryMs = 0;
+  const size_t beforeSpaced = requested.size();
+  clockMs += flat::FETCH_TRACKING_SPACING_MS - 1;
+  dhvGeneralTick();
+  assert(requested.size() == beforeSpaced);
+  shown = locked();
+  assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "Funkempfang"));
+  assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[0].id == 25000);
+  dhvUnlock();
+  // Reception still lasting, the spacing over: it loads.
+  state->general.retryMs = 0;
+  clockMs += 1;
+  answers.push_back(list(flights("2026-07-26", 13, 21000, 100), 13));
+  dhvGeneralTick();
+  assert(requested.size() == beforeSpaced + 1);
   shown = locked();
   assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[0].id == 21000);
-  assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "Tracking / RAM"));
+  assert(!shown.dhv.clubs[flat::DHV_GENERAL].error[0]);
   dhvUnlock();
+  // The club lists were never held back by reception and are not spaced.
   trackingActive = false;
 
   // Falling below the internal heap floor during a request also preserves the cache.
-  clockMs += flat::DHV_BUSY_MS;
+  clockMs += flat::DHV_REFRESH_MS;
   answers.push_back(list(flights("2026-07-24", 13, 24000, 100), 13));
-  duringDownload = []() { freeInternal = GENERAL_INTERNAL_FLOOR - 1; };
+  duringDownload = []() { freeInternal = flat::FETCH_INTERNAL_FLOOR - 1; };
   dhvGeneralTick();
   shown = locked();
   assert(shown.dhv.clubs[flat::DHV_GENERAL].data->flights[0].id == 21000);

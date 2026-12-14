@@ -706,11 +706,16 @@ void displayReadStatus(JsonDocument& response) {
     for (const auto& clouds : day.clouds)
       cloudPeriods += clouds.valid[0] && clouds.valid[1] && clouds.valid[2];
   }
-  char forecastStatus[160];
-  snprintf(forecastStatus, sizeof(forecastStatus),
-           "Modelldaten: Wolken %d/18 Zeitpunkte", cloudPeriods);
-  response["forecastStatus"] = forecast.fetching ? "Wetter- und Wolkenmodelle werden geladen" :
-      forecast.error[0] ? forecast.error : forecast.stale ? "Vorhersage veraltet (>3 Stunden)" : forecastStatus;
+  char modelStatus[48], siteNote[112], forecastStatus[320];
+  snprintf(modelStatus, sizeof(modelStatus), "Modelldaten: Wolken %d/18 Zeitpunkte", cloudPeriods);
+  forecastSiteNote(siteNote, sizeof(siteNote));
+  // The station forecast first, then why a launch-site forecast is missing.
+  snprintf(forecastStatus, sizeof(forecastStatus), "%s%s%s",
+           forecast.fetching ? "Wetter- und Wolkenmodelle werden geladen" :
+           forecast.error[0] ? forecast.error :
+           forecast.stale ? "Vorhersage veraltet (>3 Stunden)" : modelStatus,
+           siteNote[0] ? " | Gel\u00e4nde-Ortsprognose: " : "", siteNote);
+  response["forecastStatus"] = forecastStatus;
 }
 
 bool displaySaveSettings(JsonVariantConst request, String& error) {

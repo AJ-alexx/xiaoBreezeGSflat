@@ -1,3 +1,4 @@
+#include "fetch_policy.h"
 #include "dhv.h"
 
 #include <Arduino.h>
@@ -52,22 +53,27 @@ SemaphoreHandle_t mutex = nullptr;
 constexpr const char* kDhvStatusKeys[flat::DHV_CLUBS] = {"dhvStatus1", "dhvStatus2"};
 constexpr const char* kDhvClubKeys[flat::DHV_CLUBS] = {"dhvClub1", "dhvClub2"};
 constexpr const char* kDhvLabelKeys[flat::DHV_CLUBS] = {"dhvLabel1", "dhvLabel2"};
-// Conservative headroom for tracking and network allocations; this is a
-// start/continue gate, not a reservation against allocations by other tasks.
-constexpr size_t GENERAL_INTERNAL_FLOOR = 64 * 1024;
+// The net task may be in an upload of received data when a request arrives;
+// it takes the request between two uploads. Waited for as long as the widget
+// and forecast downloads wait.
+constexpr uint32_t NET_START_WAIT_MS = 4000;
 
-bool generalMustWait(char* error, size_t size) {
-  if (displayTrackingActive()) {
-    snprintf(error, size, "DHV-XC wartet: Tracking / RAM hat Vorrang");
-    return true;
-  }
-  const size_t freeInternal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  if (freeInternal < GENERAL_INTERNAL_FLOOR) {
+// The general list waits like the forecasts (fetch_policy.h): live
+// reception spaces its refreshes out instead of holding them back for good,
+// and a refresh that has started is finished. `starting` is the check before
+// a refresh, otherwise the check within one.
+bool generalMustWait(char* error, size_t size, bool starting) {
+  flat::FetchLoad load;
+  load.freeInternal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  load.tracking = displayTrackingActive();
+  const flat::FetchWait wait = starting ? flat::fetchPacer().startWait(load, millis())
+                                        : flat::fetchRunningWait(load);
+  if (wait == flat::FetchWait::None) return false;
+  if (wait == flat::FetchWait::Memory)
     snprintf(error, size, "DHV-XC wartet: interner RAM %u / %u Bytes",
-             unsigned(freeInternal), unsigned(GENERAL_INTERNAL_FLOOR));
-    return true;
-  }
-  return false;
+             unsigned(load.freeInternal), unsigned(flat::FETCH_INTERNAL_FLOOR));
+  else snprintf(error, size, "DHV-XC wartet: %s", flat::fetchWaitText(wait));
+  return true;
 }
 
 void* psram(size_t size) {
@@ -116,7 +122,7 @@ const char* statusMeaning(int http) {
 
 bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, size_t size,
               bool general, bool& deferred) {
-  if (general && generalMustWait(error, size)) {
+  if (general && generalMustWait(error, size, false)) {
     deferred = true;
     return false;
   }
@@ -140,7 +146,7 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
   int http = 0, redirects = 0;
   int64_t length = -1;
   for (;; ++redirects) {
-    if (general && generalMustWait(error, size)) {
+    if (general && generalMustWait(error, size, false)) {
       deferred = true;
       esp_http_client_close(client);
       esp_http_client_cleanup(client);
@@ -155,7 +161,7 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
     do {
       length = esp_http_client_fetch_headers(client);
       bd_net_receive_tick();
-      if (general && generalMustWait(error, size)) {
+      if (general && generalMustWait(error, size, false)) {
         deferred = true;
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
@@ -210,9 +216,9 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
       int count = 0;
       bool tooLarge = false;
       do {
-        if (general && generalMustWait(error, size)) {
+        if (general && generalMustWait(error, size, false)) {
           deferred = true;
-          failure = "Tracking / RAM hat Vorrang";
+          failure = "interner RAM knapp";
           count = -1;
           break;
         }
@@ -291,8 +297,8 @@ bool refresh(const char* id, flat::DhvClub& list, bool& busy, Usage& usage, char
       return false;
     }
     NetRequest request = {url, nullptr, 0, false, error, size, general, false};
-    // Waits at most 250 ms for the net task; once started, until it has finished.
-    if (!bd_net_call(dhvNetRequest, &request, 250)) {
+    // Waits for the net task to take the request; once started, until it has finished.
+    if (!bd_net_call(dhvNetRequest, &request, NET_START_WAIT_MS)) {
       busy = true;
       snprintf(error, size, "DHV-XC: Netzwerk beschaeftigt, neuer Versuch folgt");
     }
@@ -406,7 +412,7 @@ static void dhvTickList(bool general) {
   xSemaphoreGive(mutex);
 
   char deferReason[96] = {};
-  if (general && generalMustWait(deferReason, sizeof(deferReason))) {
+  if (general && generalMustWait(deferReason, sizeof(deferReason), true)) {
     xSemaphoreTake(mutex, portMAX_DELAY);
     slot.loading = false;
     slot.retryMs = flat::DHV_BUSY_MS;
@@ -428,6 +434,8 @@ static void dhvTickList(bool general) {
   flat::DhvClub* list = memory ? new(memory) flat::DhvClub() : nullptr;
   if (!list) snprintf(error, sizeof(error), "Kein PSRAM fuer DHV-XC-Flugliste");
   else ok = refresh(id, *list, busy, usage, error, sizeof(error), general);
+  // The spacing under live reception counts from the end of the refresh.
+  if (general) flat::fetchPacer().finished(millis());
 
   xSemaphoreTake(mutex, portMAX_DELAY);
   // A club changed meanwhile owns this slot now; its own refresh follows.
