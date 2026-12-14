@@ -224,7 +224,7 @@ Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
 Das eingecheckte USB-Image unter `firmware/usb/` meldet sich als
-`0.7.5-flat.42-testneobeta2` (Quellstand `56e7864`). Der
+`0.7.5-flat.42-testneobeta2` (Quellstand `25ec574`). Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 
@@ -965,7 +965,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 Das fertig gebaute [USB-Testimage](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es wurde aus dem
-Arbeitszweig `copilot/hourly-weather-icons` gebaut (Quellstand `56e7864`) und
+Arbeitszweig `copilot/hourly-weather-icons` gebaut (Quellstand `25ec574`) und
 meldet sich mit der Versionskennung `0.7.5-flat.42-testneobeta2`.
 Gegenueber flat.41 kommen hinzu: Wettersymbole je Stunde auf den
 Stundenseiten der Fluggelaende, die fuenf Seitengruppen (Empfang,
@@ -1025,9 +1025,9 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Das Image wurde
-mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Lauf 49350148546,
-Quellstand `56e7864`); es ist 8.388.608 Bytes gross und hat SHA256
-`ae29a33e57d1010da6f788a0d1babde29a2e3e63e347a50b936cae626a413405`.
+mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Lauf 49353735001,
+Quellstand `25ec574`); es ist 8.388.608 Bytes gross und hat SHA256
+`a84c23459a951e03b5459083809cf040dd7abcb47a442476417523aaed16f330`.
 Firmware-Build und Host-Testlauf (Job `logic`) dieses Laufs waren
 erfolgreich. **Auf echter Hardware ist dieser Stand nicht geprueft:**
 Tasterzeiten, Gruppenbilder und Bildwechsel auf dem E-Paper,
