@@ -175,6 +175,83 @@ jedes zur Wetterüberwachung markierte Gelände einen zusätzlichen Haken
 - Heute-Seite und 2-Tage-Seite selbst; die bisherige 3-Tage-Übersicht
   entfällt dafür.
 
+## Einstellungsbereich „Gruppenbilder“ (bisher „Werbung“)
+
+Vom Nutzer festgelegt, noch nicht umgesetzt. Wortlaut des Nutzers:
+
+> die abfrage im einstellungsbereich, Werbung wird zu Gruppenbilder, dort
+> kann man ganze gruppen weg und zuschalten, mit Wegschalten wird auch das
+> Gruppenbild nicht mehr angezeigt. unter den Gruppenbildern ist auch
+> Werbung eine Seite, das ist die Seite wo Breezedude und AJ976 steht.
+> werden alle seiten deaktiviert, erscheint trotz ausgeschaltet doch die
+> Werbung seite. Uhr anzeigen wird ebenfalls dort zur Auswahl hinzugefügt,
+> ob man diese anzeigen oder nicht anzeigen lassen möchte, sowie wetter der
+> Bodenstation in den auswahlmöglichkeiten, aber dieser kann ebenfalls
+> abgeschaltet werden.
+
+So verstanden:
+
+- Der Abschnitt „Werbung und Bildseiten“ der Displayeinstellungen heißt
+  künftig „Gruppenbilder“.
+- Dort lässt sich jede Gruppe als Ganzes ein- und ausschalten. Eine
+  ausgeschaltete Gruppe erscheint gar nicht: weder ihr Gruppenbild noch
+  ihre Inhaltsseiten, weder in der Automatik noch beim manuellen Blättern.
+- Im selben Abschnitt stehen einzelne Schalter für die Werbeseite
+  (Breezedude / AJ976), die Uhr und das Wetter der Bodenstation.
+- Ist alles ausgeschaltet, zeigt das Display trotzdem die Werbeseite, auch
+  wenn Werbung ausgeschaltet ist.
+- Davon getrennt bleibt das Öffnen und Schließen am Taster: Eine
+  eingeschaltete Gruppe zeigt ihr Gruppenbild und lässt sich dort öffnen
+  und schließen. Eine in den Einstellungen ausgeschaltete Gruppe wird
+  überhaupt nicht angezeigt.
+- ntfy-Vorrang, die Stationsübersicht per Zehn-Sekunden-Druck, gespeicherte
+  Einstellungen und die Einstellungssicherung bleiben erhalten.
+
+### Ist-Zustand in der Firmware (geprüft am Code, Stand `84e0cf1`)
+
+Es gibt keinen einheitlichen Gruppenschalter. Was heute eine Gruppe ein-
+oder ausschaltet, liegt an verschiedenen Stellen:
+
+| Gruppe / Seite | Heutiger Schalter | Ort in der Weboberfläche |
+|---|---|---|
+| Empfang | keiner; die Gruppe ist immer vorhanden | – |
+| Wetterstationen | Stations-ID eintragen bzw. leeren | Display, Widget-Liste |
+| Wetterbericht | „Wetterbericht anzeigen“, „Wolkenschichten anzeigen“ | Display, Displayseiten |
+| Fluggelände | „Fluggelände-Seite anzeigen“ | eigener Bereich Fluggelände |
+| DHV-XC | Vereins-ID eintragen bzw. leeren | eigener Bereich DHV-XC |
+| Uhr | „Uhrseite anzeigen“ | Display, Displayseiten |
+| Werbeseite | „Werbung anzeigen“ | Display, „Werbung und Bildseiten“ |
+| Bild vor Fluggelände / vor DHV-XC | je ein Schalter | Display, „Werbung und Bildseiten“ |
+| Windrose | „Hangstart-Windrose anzeigen“ | Display, Displayseiten |
+
+- **Werbeseite:** Sie ist heute keine Seite des Umlaufs. Sie erscheint nur
+  für ein Seitenintervall nach der Seitenfreigabe (langer Tastendruck) und
+  nach dem Dreifachklick zur Automatik. Ihr Schalter steht in der
+  Weboberfläche bei Display, wird aber mit den allgemeinen
+  Stationseinstellungen gespeichert, nicht mit den Displayeinstellungen.
+- **Wetter der Bodenstation:** Unter diesem Namen gibt es keine Seite. Am
+  nächsten kommt der Wetterbericht, der im Display „3 Tage am
+  Stationsstandort“ heißt, samt Wolkenverteilung; die Anleitung nennt ihn
+  an anderer Stelle „Bericht der Bodenstation“. Das ist bereits die Gruppe
+  Wetterbericht mit ihren zwei Schaltern (siehe offene Entscheidung).
+- **Alles ausgeschaltet:** Heute zeigt die Automatik dann das Empfangsbild,
+  weil die Gruppe Empfang nicht abschaltbar ist. Einen Rückfall auf die
+  Werbeseite gibt es nicht.
+- Die Bildschalter vor Fluggelände und DHV-XC schalten nur das Bild ab,
+  nicht die Gruppe; eine Gruppe ohne Bild lässt sich am Taster nicht
+  schließen.
+
+### Was für die Umsetzung fehlt
+
+- Ein gespeicherter Ein/Aus-Zustand je Gruppe, getrennt vom
+  Offen/Geschlossen-Zustand des Tasters, mit Übernahme bestehender
+  Einstellungen und Aufnahme in die Einstellungssicherung.
+- Der neue Abschnitt „Gruppenbilder“ in der Weboberfläche und das
+  Zusammenführen der verstreuten Schalter.
+- Seitenlogik: ausgeschaltete Gruppe ohne Bild und ohne Seiten; Rückfall
+  auf die Werbeseite, wenn nichts mehr übrig ist.
+- Die Werbeseite als eigene Seite, falls sie im Umlauf erscheinen soll.
+
 ## Was die Firmware für die Seiten noch nicht hat
 
 - Die Stationsprognose speichert je Tag nur drei Wettercodes (09/12/18 Uhr).
@@ -217,3 +294,28 @@ jedes zur Wetterüberwachung markierte Gelände einen zusätzlichen Haken
    der Haken nach dem Update bei allen überwachten Geländen zunächst
    gesetzt sein (Verhalten wie bisher) oder aus?
 9. **Windrose:** Bleibt der bestehende Schalter zum Abschalten erhalten?
+10. **Was ist „Wetter der Bodenstation“?** Ist damit die bestehende Gruppe
+    Wetterbericht gemeint (3-Tage-Bericht am Stationsstandort samt
+    Wolkenverteilung), also ein gemeinsamer Schalter für beide Seiten? Oder
+    eine andere, neue Seite, etwa mit Messwerten?
+11. **Werbeseite:** Soll sie als eigene Seite im Umlauf laufen, wenn sie
+    eingeschaltet ist? Oder bleibt sie wie bisher nur kurz nach
+    Seitenfreigabe und Dreifachklick sichtbar und zusätzlich der Rückfall,
+    wenn alles aus ist?
+12. **Gruppe Empfang ausgeschaltet:** Erscheinen Radar und OGN dann auch
+    bei Empfang nicht mehr, und bleiben nur die Empfangshinweise in der
+    Kopfzeile der anderen Seiten?
+13. **Doppelte Schalter:** Ersetzen die neuen Gruppenschalter die
+    bestehenden („Fluggelände-Seite anzeigen“, „Wetterbericht anzeigen“,
+    „Wolkenschichten anzeigen“, „Uhrseite anzeigen“), oder bleiben diese
+    daneben bestehen? Bei Wetterstationen und DHV-XC käme der
+    Gruppenschalter zu den eingetragenen IDs hinzu.
+14. **Bildschalter vor Fluggelände und DHV-XC:** Entfallen sie, weil jede
+    eingeschaltete Gruppe ihr Gruppenbild zeigt?
+15. **„Alle Seiten deaktiviert“:** Zählt dazu auch, wenn Gruppen zwar
+    eingeschaltet, aber leer sind (keine Station eingetragen, keine Daten)?
+    Und zählt die immer per Taster erreichbare Stationsübersicht nicht mit?
+16. **Bestehende Geräte:** Sollen nach dem Update alle Gruppen
+    eingeschaltet sein, die heute Seiten zeigen, damit sich ohne Zutun
+    nichts ändert?
+
