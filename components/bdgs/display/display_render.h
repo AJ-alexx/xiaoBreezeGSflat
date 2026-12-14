@@ -9,7 +9,8 @@ void renderDisplay(Adafruit_GFX& gfx, const Snapshot& snapshot, const Layout& la
 // Caption bar along the bottom of a group image: the group's name and
 // whether a long button press will open or close it.
 constexpr int GROUP_LABEL_TOP = 424;
-void renderGroupLabel(Adafruit_GFX& gfx, uint8_t group, bool closed);
+void renderGroupLabel(Adafruit_GFX& gfx, uint8_t group, bool closed,
+                      const char* note = nullptr);
 uint64_t displayFrameSignature(const uint8_t* pixels, const Snapshot& snapshot);
 
 }  // namespace flat

@@ -364,7 +364,6 @@ void checkViewAndInvalidation() {
   sitesRead(view, LAT, LON, true, forecast);
   assert(view.watched == 1 && view.days[0].matched == 1);
   assert(!strcmp(view.days[0].rows[0].name, site.name));
-  assert(!flat::sitesTodayAssessedNoMatch(view));
 
   // Saving the kind filter invalidates the cached view without removing the site.
   request["sitesShowSlope"] = site.kind != flat::SITE_SLOPE;
@@ -519,9 +518,6 @@ void checkForecastRetention() {
   // A keeps its own old values with the mark instead of the station's.
   assert(row(siteA) && row(siteA)->localOld && !row(siteA)->stationFallback);
   assert(row(siteA)->winds[0].speed == 15);
-  for (int i = 0; i < view.days[0].rowCount; ++i)
-    if (!strcmp(view.days[0].rows[i].name, siteA.name))
-      assert(view.hourly[i].forecast.hours[7].wind.speed == 17);
   // B never had a forecast of its own: station substitute.
   assert(view.forecastOld == 1 && view.forecastFallback == 1);
   assert(status("1 geladen, 1 nicht aktuell") && status("1 letzter Abruf ohne Ergebnis"));
@@ -547,9 +543,6 @@ void checkForecastRetention() {
   assert(row(siteA) && row(siteA)->localOld && !row(siteA)->stationFallback);
   assert(row(siteA)->winds[0].speed == 15);
   assert(row(siteB) && !row(siteB)->localOld && row(siteB)->winds[0].speed == 18);
-  for (int i = 0; i < view.days[0].rowCount; ++i)
-    if (!strcmp(view.days[0].rows[i].name, siteA.name))
-      assert(view.hourly[i].forecast.hours[7].wind.speed == 17);
   assert(view.forecastOld == 1 && view.forecastFallback == 0);
   assert(status("2 geladen, 1 nicht aktuell") && status("1 letzter Abruf ohne Ergebnis"));
 
@@ -675,8 +668,9 @@ void checkFullSelection() {
     for (const auto& day : view.days) {
       assert(day.matched == unionCount && day.rowCount == unionCount);
       for (int slot = 0; slot < 3; ++slot) {
-        assert(expected[slot] > flat::SITES_BAND_ROWS_MAX);
-        assert(flat::sitesSlotRows(day, slot) == expected[slot]);
+        int rows = 0;
+        for (int i = 0; i < day.rowCount; ++i) rows += (day.rows[i].slots >> slot) & 1;
+        assert(rows == expected[slot]);
       }
       for (int i = 1; i < day.rowCount; ++i)
         assert(day.rows[i - 1].km <= day.rows[i].km);

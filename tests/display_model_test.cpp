@@ -275,6 +275,7 @@ static void checkOrderedPages() {
   frame.config.widgets.forecastView = ForecastView::Alternating;
   frame.config.widgets.clock = true;
   frame.sites.enabled = true;
+  frame.sites.today.count = 1;  // one list page
   frame.dhv.pages[0] = 1;
   frame.dhv.pages[DHV_GENERAL] = 1;
   // Paging manually, every open group shows its image before its first and
@@ -374,6 +375,7 @@ static void checkGroups() {
   frame.config.widgets.slots[0].station = 47800;
   frame.config.widgets.clock = true;
   frame.sites.enabled = true;
+  frame.sites.today.count = 1;  // one list page
   frame.dhv.pages[0] = 1;
   struct Group { uint8_t bit; DisplayPageKind image, content; const char* name; };
   const Group groups[] = {
@@ -663,6 +665,7 @@ static void checkStatusPage() {
   frame.config.widgets.slots[0].station = 47800;
   frame.config.widgets.clock = true;
   frame.sites.enabled = true;
+  frame.sites.today.count = 1;  // one list page
   frame.dhv.pages[0] = 1;
   PageNavigation navigation;
   const auto never = [&]() {
@@ -1413,6 +1416,7 @@ static void checkSitesPages() {
   Snapshot frame;
   frame.config.widgets.slots[0].station = 47800;
   frame.sites.enabled = true;
+  frame.sites.today.count = 1;  // one list page
   frame.dhv.pages[0] = 1;
   frame.config.widgets.clock = true;
   const DisplayPageKind order[] = {DisplayPageKind::ReceptionIntro,
@@ -1428,6 +1432,35 @@ static void checkSitesPages() {
     const auto page = displayPage(frame);
     assert(page.pages == 13 && page.kind == order[step%13]);
   }
+  // Nothing flyable and no diagram: no empty list page, automatic or manual.
+  // The group image stays; it alone says that nothing is listed.
+  frame.sites.today.count = 0;
+  for (int manual = 0; manual < 2; ++manual) {
+    int images = 0;
+    frame.manualPage = manual ? 0 : -1;
+    frame.elapsedMs = 0;
+    const int pages = displayPage(frame).pages;
+    for (int i = 0; i < pages; ++i) {
+      if (manual) frame.manualPage = i;
+      else frame.elapsedMs = i*30000;
+      assert(displayPage(frame).kind != DisplayPageKind::Sites);
+      images += displayPage(frame).kind == DisplayPageKind::SitesIntro;
+    }
+    assert(images == 1);
+  }
+  // Only the two-day list has rows: its pages are the group's only pages.
+  frame.sites.ahead.count = 7;
+  frame.manualPage = 0;
+  int ahead = 0;
+  for (int i = 0, pages = displayPage(frame).pages; i < pages; ++i) {
+    frame.manualPage = i;
+    ahead += displayPage(frame).kind == DisplayPageKind::Sites;
+  }
+  assert(ahead == 2);
+  frame.sites.ahead.count = 0;
+  frame.manualPage = -1;
+  frame.elapsedMs = 0;
+  frame.sites.today.count = 1;
   // Disabled feature: no sites page and no wind rose anywhere in the rotation.
   frame.sites.enabled = false;
   for (int step = 0; step < 9; ++step) {
@@ -1440,6 +1473,7 @@ static void checkSitesPages() {
   // Without the forecast there are no weather pages and no weather image;
   // sites moves up like every optional page, directly after the widgets.
   frame.sites.enabled = true;
+  frame.sites.today.count = 1;  // one list page
   frame.config.widgets.forecast = false;
   frame.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
   frame.elapsedMs = 2*30000;
@@ -1451,6 +1485,7 @@ static void checkSitesPages() {
 static void checkIndependentPages() {
   Snapshot frame;
   frame.sites.enabled = true;
+  frame.sites.today.count = 1;  // one list page
   frame.sites.stationValid = true;
   frame.config.widgets.intervalSeconds = 10;
   for (int forecast = 0; forecast < 2; ++forecast) {
@@ -1499,6 +1534,7 @@ static void checkPicturePageSwitches() {
   frame.config.widgets.hiddenPages = HIDE_CLOUDS | HIDE_SITES_ROSE;
   frame.config.widgets.intervalSeconds = 10;
   frame.sites.enabled = true;
+  frame.sites.today.count = 1;  // one list page
   frame.dhv.pages[0] = 1;
   for (int mask = 0; mask < 4; ++mask) {
     frame.config.widgets.hiddenPages = HIDE_CLOUDS | HIDE_SITES_ROSE |
@@ -1534,6 +1570,7 @@ static void checkSitesPageTimer() {
   frame.config.widgets.clock = true;
   frame.config.widgets.intervalSeconds = 10;
   frame.sites.enabled = true;
+  frame.sites.today.count = 1;  // one list page
   // Rotation: reception image, sites image, sites page, compass image, wind
   // rose, clock. Every image, sites page and the wind rose get a full
   // interval after the panel has shown them.
@@ -1646,8 +1683,7 @@ static void checkSitesPageTimer() {
   multi.config.widgets.clock = true;
   multi.config.widgets.intervalSeconds = 10;
   multi.sites.enabled = true;
-  multi.sites.days[0].rowCount = 5;
-  for (int i = 0; i < 5; ++i) multi.sites.days[0].rows[i].slots = 1;
+  multi.sites.today.count = 7;  // two today pages
   SitesPageTimer multiTimer;
   multiTimer.update(multi, 0);
   assert(displayPage(multi).kind == DisplayPageKind::ReceptionIntro);
@@ -1674,6 +1710,7 @@ static void checkSitesPageTimer() {
     changed.config.widgets.hiddenPages |= flat::HIDE_CLOUDS;
     changed.config.widgets.clock = true;
     changed.sites.enabled = true;
+    changed.sites.today.count = 1;  // one list page
     SitesPageTimer clock;
     clock.update(changed, 1000);
     clock.presented(changed, 1000);

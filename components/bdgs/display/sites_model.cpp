@@ -438,7 +438,7 @@ void addPlanRow(SitePlan& plan, const SitePlanRow& row) {
 // two-day page.
 void addSitePlans(SitesView& view, const EffectiveSite& site, const ActiveSite& active,
                   const SiteForecastTimeline& timeline, const SitesSelection& selection,
-                  bool localOld) {
+                  bool localOld, const Forecast& weather, bool diagram) {
   static SitePlanRow row;  // large; the display task builds one view at a time
   const auto start = [&]() {
     row = SitePlanRow();
@@ -457,6 +457,16 @@ void addSitePlans(SitesView& view, const EffectiveSite& site, const ActiveSite& 
       row.flyable += row.cells[i].flyable();
     }
     if (delivered) ++view.todayChecked;
+    if (diagram && row.flyable >= SITES_DIAGRAM_MIN_HOURS && view.hourlyCount < SITES_DAY_ROWS) {
+      row.hourly = int16_t(view.hourlyCount++);
+      SiteHourly& detail = view.hourly[row.hourly];
+      detail.forecast = *day;
+      detail.latE6 = site.latE6;
+      detail.lonE6 = site.lonE6;
+      detail.elevationM = site.elevationM;
+      detail.utcOffset = weather.utcOffset;
+      detail.fetchedAt = weather.fetchedAt;
+    }
     addPlanRow(view.today, row);
   }
   start();
@@ -474,13 +484,22 @@ void addSitePlans(SitesView& view, const EffectiveSite& site, const ActiveSite& 
 }
 }  // namespace
 
+bool sitesDiagramSelected(const SitesDiagrams* diagrams, uint32_t id) {
+  if (!diagrams) return false;
+  const int count = std::min<int>(diagrams->count, SITES_MAX_ACTIVE);
+  for (int i = 0; i < count; ++i)
+    if (diagrams->ids[i] == id) return true;
+  return false;
+}
+
 int sitesPlanPageCount(const SitePlan& plan) {
   return (plan.count + SITES_PLAN_PAGE_ROWS - 1) / SITES_PLAN_PAGE_ROWS;
 }
 
 void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool stationValid,
                        double lat, double lon, const Forecast& station,
-                       const SiteForecast* forecasts, int forecastCount, int64_t now) {
+                       const SiteForecast* forecasts, int forecastCount, int64_t now,
+                       const SitesDiagrams* diagrams) {
   sitesResetView(view);
   view.enabled = selection.enabled;
   view.stationValid = stationValid;
@@ -551,7 +570,8 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
     if ((site.kind == SITE_SLOPE && (selection.hiddenKinds & SITE_HIDE_SLOPE)) ||
         (site.kind == SITE_TOWING && (selection.hiddenKinds & SITE_HIDE_TOWING))) continue;
     if (!stationFallback && timeline && timeline->available)
-      addSitePlans(view, site, active[i], *timeline, selection, localOld);
+      addSitePlans(view, site, active[i], *timeline, selection, localOld, *weather,
+                   sitesDiagramSelected(diagrams, site.id));
     bool incomplete = false;
     for (int day = 0; day < 3; ++day) {
       SitesDay& target = view.days[day];
@@ -590,19 +610,6 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
       row.stationFallback = stationFallback;
       row.localOld = localOld;
       for (int slot = 0; slot < SITES_SLOTS; ++slot) row.winds[slot] = slots[slot];
-      if (day == 0 && !stationFallback && timeline && timeline->available) {
-        for (const SiteForecastDay& candidate : timeline->days) {
-          if (strcmp(candidate.date, target.date)) continue;
-          SiteHourly& detail = view.hourly[rowIndex];
-          detail.forecast = candidate;
-          detail.latE6 = site.latE6;
-          detail.lonE6 = site.lonE6;
-          detail.elevationM = site.elevationM;
-          detail.utcOffset = weather->utcOffset;
-          detail.fetchedAt = weather->fetchedAt;
-          break;
-        }
-      }
     }
     if (incomplete && !stationFallback) ++view.forecastMissing;
   }
@@ -637,72 +644,47 @@ uint32_t sitesForecastFingerprint(const Forecast& forecast) {
   return hash;
 }
 
-int sitesSlotRows(const SitesDay& day, int slot) {
-  if (slot < 0 || slot >= SITES_SLOTS) return 0;
-  int rows = 0;
-  const int count = std::min<int>(day.rowCount, SITES_DAY_ROWS);
-  for (int i = 0; i < count; ++i)
-    if (day.rows[i].slots & (uint8_t(1) << slot)) ++rows;
-  return rows;
-}
-
-int sitesMaxBandRows(const SitesView& view) {
-  int most = 0;
-  for (const SitesDay& day : view.days)
-    for (int slot = 0; slot < SITES_SLOTS; ++slot)
-      most = std::max(most, sitesSlotRows(day, slot));
-  return most;
-}
-
-int sitesOverviewPageCount(const SitesView& view) {
-  if (sitesMaxBandRows(view) <= SITES_BAND_ROWS_MAX) return 1;
-  int pages = 0;
-  for (const SitesDay& day : view.days) {
-    int most = 0;
-    for (int slot = 0; slot < SITES_SLOTS; ++slot)
-      most = std::max(most, sitesSlotRows(day, slot));
-    pages += std::max(1, (most + SITES_DAY_BAND_ROWS - 1) / SITES_DAY_BAND_ROWS);
-  }
-  return pages;
-}
-
-bool sitesHourlyPagePosition(const SitesView& view, int page, int& day, int& row) {
-  day = row = -1;
-  page -= sitesOverviewPageCount(view);
-  if (page < 0) return false;
-  const SitesDay& data = view.days[0];
-  for (int r = 0; r < std::min<int>(data.rowCount, SITES_DAY_ROWS); ++r) {
-    if (!view.hourly[r].forecast.date[0] || data.rows[r].stationFallback) continue;
-    if (!page--) { day = 0; row = r; return true; }
-  }
-  return false;
-}
-
 int sitesPageCount(const SitesView& view) {
-  int pages = sitesOverviewPageCount(view);
-  const SitesDay& day = view.days[0];
-  for (int row = 0; row < std::min<int>(day.rowCount, SITES_DAY_ROWS); ++row)
-    if (view.hourly[row].forecast.date[0] && !day.rows[row].stationFallback) ++pages;
-  return pages;
+  return sitesPlanPageCount(view.today) + sitesPlanPageCount(view.ahead) +
+      std::min<int>(view.hourlyCount, SITES_DAY_ROWS);
 }
 
-void sitesPagePosition(const SitesView& view, int page, int& day, int& part) {
-  day = -1;
-  part = 0;
-  if (sitesOverviewPageCount(view) == 1) return;
-  for (day = 0; day < 3; ++day) {
-    int most = 0;
-    for (int slot = 0; slot < SITES_SLOTS; ++slot)
-      most = std::max(most, sitesSlotRows(view.days[day], slot));
-    const int pages = std::max(1, (most + SITES_DAY_BAND_ROWS - 1) / SITES_DAY_BAND_ROWS);
-    if (page < pages) { part = std::max(0, page); return; }
-    page -= pages;
+SitesPagePosition sitesPagePosition(const SitesView& view, int page) {
+  SitesPagePosition position;
+  if (page < 0) return position;
+  const int today = sitesPlanPageCount(view.today), ahead = sitesPlanPageCount(view.ahead);
+  if (page < today) {
+    position.kind = SitesPageKind::Today;
+    position.part = page;
+    position.parts = today;
+    return position;
   }
-  day = 2;
+  page -= today;
+  if (page < ahead) {
+    position.kind = SitesPageKind::Ahead;
+    position.part = page;
+    position.parts = ahead;
+    return position;
+  }
+  page -= ahead;
+  // Diagram pages keep the order of the today list.
+  for (int row = 0; row < std::min<int>(view.today.count, SITES_MAX_ACTIVE); ++row) {
+    if (view.today.rows[row].hourly < 0) continue;
+    if (!page--) {
+      position.kind = SitesPageKind::Diagram;
+      position.row = row;
+      return position;
+    }
+  }
+  return position;
 }
 
 bool sitesTodayAssessedNoMatch(const SitesView& view) {
-  return view.days[0].matched == 0;
+  return view.today.count == 0;
+}
+
+bool sitesTodayNoForecast(const SitesView& view) {
+  return view.todayChecked == 0;
 }
 
 int sitesRoseMidpoint(uint16_t directions) {

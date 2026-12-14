@@ -92,7 +92,7 @@ static WidgetPage rotationPage(const Snapshot& snapshot, uint32_t elapsedMs, boo
   const int rose = snapshot.sites.enabled && !(config.hiddenPages & HIDE_SITES_ROSE)
       ? sitesRosePageCount(snapshot.sites) : 0;
   return widgetPage(config, 0, elapsedMs, 0, dhvPageCount(snapshot.dhv), sites,
-                    snapshot.closedGroups, manual, rose);
+                    snapshot.closedGroups, manual, rose, snapshot.sites.enabled);
 }
 
 static bool manualRadarPage(const Snapshot& snapshot) {

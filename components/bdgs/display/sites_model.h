@@ -206,6 +206,7 @@ struct SitePlanRow {
   uint16_t directions = 0;
   uint8_t flyable = 0;    // flyable cells of this row
   bool localOld = false;  // from a local forecast older than 3 hours
+  int16_t hourly = -1;    // SitesView::hourly entry of its diagram page, or none
   SitePlanCell cells[SITES_TODAY_HOURS];
 };
 static_assert(SITES_AHEAD_CELLS <= SITES_TODAY_HOURS, "Both pages share the row type.");
@@ -214,7 +215,21 @@ struct SitePlan {
   SitePlanRow rows[SITES_MAX_ACTIVE];
 };
 
-// Hourly forecast of one of today's rows, for its height-wind diagram page.
+// Sites whose height-wind diagram page the user switched on. Its own NVS
+// blob: a device without it (every device before this switch existed) has
+// no diagram pages until the user ticks a site.
+struct SitesDiagrams {
+  uint32_t version = 1;
+  uint16_t count = 0, reserved = 0;
+  uint32_t ids[SITES_MAX_ACTIVE] = {};
+};
+static_assert(sizeof(SitesDiagrams) == 8 + 4*SITES_MAX_ACTIVE,
+              "Keep the stored diagram selection layout.");
+bool sitesDiagramSelected(const SitesDiagrams* diagrams, uint32_t id);
+// A diagram page needs its switch and this many flyable hours today.
+constexpr int SITES_DIAGRAM_MIN_HOURS = 2;
+
+// Hourly forecast of one row of the today list, for its height-wind diagram page.
 struct SiteHourly {
   SiteForecastDay forecast;
   int32_t latE6 = 0, lonE6 = 0, utcOffset = 0;
@@ -246,8 +261,9 @@ struct SitesView {
   bool forecastAvailable = false, forecastStale = false;
   int64_t forecastFetchedAt = 0;
   SitesDay days[3];
-  // Only today's rows have diagram pages: one entry per row of days[0].
+  // Diagram pages: rows of `today` point here with SitePlanRow::hourly.
   SiteHourly hourly[SITES_DAY_ROWS];
+  uint16_t hourlyCount = 0;
   SitePlan today, ahead;
   // Watched sites whose own forecast delivered wind for at least one of
   // today's hours. Zero means: nothing could be checked for today.
@@ -308,7 +324,8 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
                   double lat, double lon, const Forecast& forecast);
 void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool stationValid,
                        double lat, double lon, const Forecast& station,
-                       const SiteForecast* forecasts, int forecastCount, int64_t now);
+                       const SiteForecast* forecasts, int forecastCount, int64_t now,
+                       const SitesDiagrams* diagrams = nullptr);
 
 // Fingerprint of the forecast fields this feature depends on: availability,
 // staleness, dates and per-hour wind validity/direction/speed/gust. A re-fetch
@@ -318,21 +335,25 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
 // stale flag makes forecast expiry invalidate even without a fresh fetch.
 uint32_t sitesForecastFingerprint(const Forecast& forecast);
 
-constexpr int SITES_BAND_ROWS_MAX = 4;  // densest legible grid per time band
-constexpr int SITES_DAY_BAND_ROWS = 12;
-
-int sitesSlotRows(const SitesDay& day, int slot);  // rows matching this time band
-int sitesMaxBandRows(const SitesView& view);       // fullest of the nine bands
-int sitesOverviewPageCount(const SitesView& view);
 // Pages of the today / two-day lists; zero when a list is empty.
 int sitesPlanPageCount(const SitePlan& plan);
+// Pages of the launch-sites group: the today list, the two-day list, then
+// one diagram page per selected site in the order of the today list. A list
+// without rows has no page.
 int sitesPageCount(const SitesView& view);
-bool sitesHourlyPagePosition(const SitesView& view, int page, int& day, int& row);
-void sitesPagePosition(const SitesView& view, int page, int& day, int& part);
+enum class SitesPageKind : uint8_t { None, Today, Ahead, Diagram };
+struct SitesPagePosition {
+  SitesPageKind kind = SitesPageKind::None;
+  int part = 0, parts = 0;  // list pages: part of its own list
+  int row = -1;             // diagram pages: row of the today list
+};
+SitesPagePosition sitesPagePosition(const SitesView& view, int page);
 
 // The sitting image means no site is currently displayed for today; it is
 // not a verdict that flying conditions are bad.
 bool sitesTodayAssessedNoMatch(const SitesView& view);
+// No watched site delivered a forecast for today: nothing could be checked.
+bool sitesTodayNoForecast(const SitesView& view);
 
 constexpr int SITES_ROSE_LABELS_PER_SIDE = 18;
 struct SitesRoseLabels {

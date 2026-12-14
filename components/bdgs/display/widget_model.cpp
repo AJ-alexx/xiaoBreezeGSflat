@@ -73,7 +73,7 @@ const char* displayGroupName(uint8_t group) {
 
 WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t elapsedMs, int ognCount,
                       int dhvPages, int sitesPages, uint8_t closedGroups, bool manual,
-                      int rosePages) {
+                      int rosePages, bool sitesEnabled) {
   WidgetPage page;
   if (targetCount) { page.kind = DisplayPageKind::Radar; return page; }
   int eligible[MAX_WIDGETS], count = 0;
@@ -88,7 +88,9 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   // closed only on that image, so a switched-off image leaves its group open.
   const bool stationsImage = widgetPages != 0;
   const bool weatherImage = forecastPages+cloudPages != 0;
-  const bool sitesImage = sitesPages && !(config.hiddenPages & HIDE_SITES_INTRO);
+  // The launch-sites image stays while the feature is on: without a list
+  // page it is the only place that says why.
+  const bool sitesImage = (sitesPages || sitesEnabled) && !(config.hiddenPages & HIDE_SITES_INTRO);
   const bool dhvImage = dhvPages && !(config.hiddenPages & HIDE_DHV_INTRO);
   const bool compassImage = rosePages != 0;  // the wind rose of the launch sites
   if (closedGroups & GROUP_STATIONS) widgetPages = 0;

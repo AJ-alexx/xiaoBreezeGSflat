@@ -419,81 +419,37 @@ void testFingerprint() {
 
 void testPages() {
   SitesView view;
-  view.enabled = true;
-  view.stationValid = true;
-  view.limitsConfigured = true;
-  view.forecastAvailable = true;
-  view.watched = 3;
-  for (SitesDay& day : view.days)
-    for (SitesSlot& slot : day.slots) { slot.valid = true; slot.state = SlotState::Eligible; }
+  // Nothing flyable: no page at all, and nothing to draw for any index.
+  assert(sitesPageCount(view) == 0);
+  assert(sitesPagePosition(view, 0).kind == SitesPageKind::None);
+  assert(sitesTodayAssessedNoMatch(view) && sitesTodayNoForecast(view));
 
-  assert(sitesPageCount(view) == 1);
-  assert(sitesMaxBandRows(view) == 0);
-
-  // Fullest band (any day, any slot) decides the row density.
-  view.days[1].rowCount = 6;
-  for (int i = 0; i < 6; ++i) view.days[1].rows[i].slots = i < 5 ? 0x4 : 0x1;
-  view.days[0].rowCount = 2;
-  view.days[0].rows[0].slots = 0x7;
-  view.days[0].rows[1].slots = 0x3;
-  assert(sitesMaxBandRows(view) == 5);  // tomorrow's ABEND band
-  assert(sitesPageCount(view) == 3);
-  int day, part;
-  for (int page = 0; page < 3; ++page) {
-    sitesPagePosition(view, page, day, part);
-    assert(day == page && part == 0);
+  // Today list, two-day list, then the diagram pages in today's order.
+  view.today.count = 7;  // two parts
+  view.ahead.count = 13; // three parts
+  view.today.rows[1].hourly = 1;
+  view.today.rows[4].hourly = 0;
+  view.hourlyCount = 2;
+  view.todayChecked = 9;
+  assert(sitesPageCount(view) == 2 + 3 + 2);
+  assert(!sitesTodayAssessedNoMatch(view) && !sitesTodayNoForecast(view));
+  for (int page = 0; page < 7; ++page) {
+    const SitesPagePosition at = sitesPagePosition(view, page);
+    if (page < 2) assert(at.kind == SitesPageKind::Today && at.part == page && at.parts == 2);
+    else if (page < 5) assert(at.kind == SitesPageKind::Ahead && at.part == page-2 && at.parts == 3);
+    else assert(at.kind == SitesPageKind::Diagram && at.row == (page == 5 ? 1 : 4));
   }
-  view.days[1].rowCount = 13;
-  for (int i = 0; i < 13; ++i) view.days[1].rows[i].slots = 0x4;
-  assert(sitesPageCount(view) == 4);
-  sitesPagePosition(view, 2, day, part);
-  assert(day == 1 && part == 1);
-  sitesPagePosition(view, 3, day, part);
-  assert(day == 2 && part == 0);
+  assert(sitesPagePosition(view, 7).kind == SitesPageKind::None);
+  assert(sitesPagePosition(view, -1).kind == SitesPageKind::None);
 
-  // Today has a match: launch photo, never the sitting pilot.
-  view.days[0].matched = 1;
-  assert(!sitesTodayAssessedNoMatch(view));
-
-  // Match only tomorrow with fully assessed valid data today: a bad day today.
-  view.days[0].matched = 0;
-  view.days[0].rowCount = 0;
-  view.days[1].matched = 6;
-  for (SitesSlot& slot : view.days[0].slots) slot.state = SlotState::WindHigh;
-  assert(sitesTodayAssessedNoMatch(view));
-  view.days[0].slots[2].state = SlotState::GustHigh;
-  assert(sitesTodayAssessedNoMatch(view));
-
-  // An empty displayed day uses the sitting image even if data is missing.
-  view.days[0].slots[1].state = SlotState::Missing;
-  assert(sitesTodayAssessedNoMatch(view));
-  view.days[0].slots[1].state = SlotState::GustMissing;
-  assert(sitesTodayAssessedNoMatch(view));
-  view.days[0].slots[1].state = SlotState::NoLimits;
-  assert(sitesTodayAssessedNoMatch(view));
-  view.days[0].slots[1].state = SlotState::WindLow;
-  assert(sitesTodayAssessedNoMatch(view));
-
-  // The image represents displayed matches, not a weather verdict.
-  view.forecastStale = true;
-  assert(sitesTodayAssessedNoMatch(view));
-  view.forecastStale = false;
-  view.forecastAvailable = false;
-  assert(sitesTodayAssessedNoMatch(view));
-  view.forecastAvailable = true;
-  view.limitsConfigured = false;
-  assert(sitesTodayAssessedNoMatch(view));
-  view.limitsConfigured = true;
-  view.watched = 0;
-  assert(sitesTodayAssessedNoMatch(view));
-  view.watched = 3;
-  view.stationValid = false;
-  assert(sitesTodayAssessedNoMatch(view));
-  view.stationValid = true;
-  view.enabled = false;
-  assert(sitesTodayAssessedNoMatch(view));
-  view.enabled = true;
-  assert(sitesTodayAssessedNoMatch(view));
+  // An empty list has no page; the other one keeps its own part count.
+  view.today.count = 0;
+  view.hourlyCount = 0;
+  assert(sitesPageCount(view) == 3);
+  assert(sitesPagePosition(view, 0).kind == SitesPageKind::Ahead &&
+         sitesPagePosition(view, 0).parts == 3);
+  // Checked but nothing flyable: sitting pilot without the missing-data hint.
+  assert(sitesTodayAssessedNoMatch(view) && !sitesTodayNoForecast(view));
 }
 
 void testLocalForecasts() {
@@ -529,31 +485,11 @@ void testLocalForecasts() {
   assert(view.days[0].rows[0].winds[0].speed == 15);
   assert(view.days[0].rows[1].winds[0].direction == 180);
   assert(view.forecastFallback == 0 && !view.days[0].rows[0].stationFallback);
-  assert(sitesOverviewPageCount(view) == 1 && sitesPageCount(view) == 3);
-  int hourlyDay, hourlyRow;
-  assert(!sitesHourlyPagePosition(view, 0, hourlyDay, hourlyRow));
-  assert(sitesHourlyPagePosition(view, 1, hourlyDay, hourlyRow) && hourlyDay == 0 && hourlyRow == 0);
-  assert(sitesHourlyPagePosition(view, 2, hourlyDay, hourlyRow) && hourlyDay == 0 && hourlyRow == 1);
-  assert(!sitesHourlyPagePosition(view, 3, hourlyDay, hourlyRow));
-  view.days[1].rowCount = 1;  // rows of later days never add diagram pages
-  assert(sitesPageCount(view) == 3);
-  assert(!sitesHourlyPagePosition(view, 3, hourlyDay, hourlyRow));
-  assert(view.hourly[0].forecast.hours[0].wind.speed == 12);
-  assert(view.hourly[1].forecast.hours[0].wind.speed == 13);
-  // Each site's page carries that site's own weather code and day/night hour.
-  assert(view.hourly[0].forecast.hours[0].weatherCode == 61);
-  assert(!view.hourly[0].forecast.hours[0].night);
-  assert(view.hourly[1].forecast.hours[0].weatherCode == 0);
-  assert(view.hourly[1].forecast.hours[0].night);
-  assert(view.hourly[0].forecast.hours[1].weatherCode == -1);
-  assert(view.hourly[0].latE6 == local[0].latE6);
   local[0].forecast.available = false;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
   assert(view.days[0].matched == 2 && view.forecastMissing == 2 && view.forecastFallback == 1);
   assert(view.days[0].rows[0].stationFallback && view.days[0].rows[0].winds[0].speed == 20);
   assert(!view.days[0].rows[1].stationFallback && view.days[0].rows[1].winds[0].speed == 18);
-  assert(sitesPageCount(view) == 2);  // station substitute is never a site hourly forecast
-  assert(!view.hourly[0].forecast.date[0]);
   station.stale = true;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
   assert(view.days[0].matched == 1 && view.forecastFallback == 0);
@@ -653,6 +589,33 @@ void testSitePlans() {
   assert(shorter.cells[3].speed == 35 && shorter.cells[3].weatherCode == 3);
   assert(sitesPlanPageCount(view.today) == 1 && view.ahead.count == 0);
 
+  // Diagram pages: never without the site's switch.
+  assert(view.hourlyCount == 0 && longer.hourly < 0 && shorter.hourly < 0);
+  assert(sitesPageCount(view) == 1);
+  SitesDiagrams diagrams;
+  diagrams.ids[diagrams.count++] = 1;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010, &diagrams);
+  // Two flyable hours are enough; the page shows that site's own hours.
+  assert(view.hourlyCount == 1 && view.today.rows[0].hourly < 0 && view.today.rows[1].hourly == 0);
+  assert(sitesPageCount(view) == 2 && sitesPagePosition(view, 1).kind == SitesPageKind::Diagram &&
+         sitesPagePosition(view, 1).row == 1);
+  assert(view.hourly[0].forecast.hours[2].weatherCode == 61);
+  assert(view.hourly[0].forecast.hours[2].launch.speed == 22);
+  assert(view.hourly[0].latE6 == local[0].latE6);
+  // Both switched on: the pages follow the today list, longest first.
+  diagrams.ids[diagrams.count++] = 9;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010, &diagrams);
+  assert(view.hourlyCount == 2 && sitesPageCount(view) == 3);
+  assert(sitesPagePosition(view, 1).row == 0 && sitesPagePosition(view, 2).row == 1);
+  assert(view.hourly[view.today.rows[0].hourly].forecast.hours[0].night);
+  assert(view.hourly[view.today.rows[0].hourly].latE6 == local[1].latE6);
+  // One flyable hour is not enough, switch or not; a missing hour never counts.
+  local[0].timeline.days[0].hours[11-9].launch = ForecastWind();
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010, &diagrams);
+  assert(view.today.count == 2 && view.today.rows[1].flyable == 1);
+  assert(view.hourlyCount == 1 && view.today.rows[1].hourly < 0 && view.today.rows[0].hourly == 0);
+  set(0, 0, 11, 22, 30, 61);
+
   // Equal hours: the nearer site first.
   for (int hour = 12; hour <= 14; ++hour) set(0, 0, hour, 20, 25, 2);
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
@@ -746,7 +709,6 @@ void testOldLocalForecasts() {
   assert(view.days[0].rows[1].winds[0].speed == 18 &&
          view.days[0].rows[1].winds[0].direction == 180);
   assert(view.forecastAvailable && view.forecastFetchedAt == fetched);
-  assert(!sitesTodayAssessedNoMatch(view));
 
   // The mark is a hint, not a filter - but the filters themselves stay.
   local[0].forecast.days[0].winds[0] = wind(180, 15, 25);  // wrong direction

@@ -411,7 +411,11 @@ static void runPanel(void*) {
           frame.dhv.today == flat::DhvToday::None :
           pageKind == flat::DisplayPageKind::ReceptionIntro && flat::receptionImageActive(frame);
       const bool groupClosed = frame.closedGroups & pageGroup;
-      const int imageVariant = (variant ? 1 : 0) | (groupClosed ? 2 : 0);
+      // Nothing checked is said in words; the sitting pilot alone would
+      // read like an assessed day without a match.
+      const char* note = pageKind == flat::DisplayPageKind::SitesIntro &&
+          flat::sitesTodayNoForecast(frame.sites) ? "Keine Prognosedaten" : nullptr;
+      const int imageVariant = (variant ? 1 : 0) | (groupClosed ? 2 : 0) | (note ? 4 : 0);
       if (imageOnPanel == pageKind && imageVariantOnPanel == imageVariant) {
         sitesTimer.presented(frame, millis());
         navigation.presented(frame);
@@ -432,7 +436,7 @@ static void runPanel(void*) {
             pageKind == flat::DisplayPageKind::CompassIntro ? kCompassIntroImage :
             (variant ? kLaunchSitesNoMatchImage : kLaunchSitesIntroImage);
         memcpy(pixels, image, 48000);
-        flat::renderGroupLabel(panel, pageGroup, groupClosed);
+        flat::renderGroupLabel(panel, pageGroup, groupClosed, note);
         shown = flat_epaper_present(pixels, true);
       }
       esp_pm_lock_release(awake);
