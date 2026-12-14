@@ -571,7 +571,13 @@ rechts die Liste; die kleine OGN-Anzeige im Radar bleibt eine Liste.
 **Drei bis unter zehn Sekunden halten, dann loslassen:** den Zugang zu
 allen Seiten freigeben, nicht die Automatik einschalten. Ausnahme: Zeigt das
 Display gerade ein Gruppenbild, öffnet oder schließt der lange Druck
-stattdessen diese Gruppe. Der Befehl wirkt **beim Loslassen**, nicht mehr
+stattdessen diese Gruppe. Zeigt das Display eine Radar- oder OGN-Seite, die
+der Empfang von selbst eingeblendet hat, führt der lange Druck auf das
+Gruppenbild Empfang: dort schließt ein weiterer langer Druck die Gruppe,
+kurze Drücke blättern weiter (vorwärts zu den übrigen Seiten, rückwärts zu
+den Pilotenseiten). Dabei erscheint kein Werbebild. Auf einer Radar- oder
+OGN-Seite, zu der du selbst geblättert hast, gibt der lange Druck wie bisher
+nur alle Seiten frei. Der Befehl wirkt **beim Loslassen**, nicht mehr
 schon nach drei Sekunden, damit er sich nicht mit dem Zehn-Sekunden-Druck
 überschneidet. Zunaechst bleibt die aktuelle Ansicht fixiert; danach kannst
 du auch Widgets, Wetter und Uhr auswaehlen. Es wird nicht zusaetzlich

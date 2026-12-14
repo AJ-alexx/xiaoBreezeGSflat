@@ -70,10 +70,23 @@ jeweiligen Fluggelände.“
 Die Ortsprognose jedes Geländes liefert den stündlichen Wettercode bereits;
 dafür ist kein neuer Abruf nötig.
 
+## Seitentitel
+
+**Vom Nutzer entschieden:** Der Seitentitel lautet „Vorausschau Fluggelände
+Teil 1/1“. Die Teilzählung richtet sich nach der tatsächlichen Seitenzahl,
+zum Beispiel „Teil 1/2“ und „Teil 2/2“. Die Heute-Ansicht und die
+Morgen-/Übermorgen-Ansicht müssen zeitlich eindeutig unterscheidbar bleiben.
+
+Die Entwurfsbilder zeigen noch die alten Titel „Fluggelände heute“ und
+„Fluggelände 2 Tage“. Wie die Teilzählung über beide Ansichten läuft, ist
+offen (siehe offene Entscheidung 1); bis dahin wird kein Titel umgesetzt.
+
 ## Aufbau der Felder und Überlauf
 
 - Jedes Feld: links das Wettersymbol, rechts der Startrichtungs-Kreis mit
   Windpfeil, darunter Wind/Böe. Das braucht 54 px Zeilenhöhe.
+- **Vom Nutzer entschieden:** höchstens 6 Fluggelände je Seite, weitere auf
+  Folgeseiten, damit die Wettersymbole lesbar bleiben.
 - Dadurch passen **höchstens 6 Gelände auf eine Seite** (im ersten Entwurf
   ohne Symbol je Feld waren es 10). Weitere kommen auf Folgeseiten; die
   Kopfzeile nennt „6 von 17 fliegbar | 11 auf Folgeseite“. Es wird nichts
@@ -354,17 +367,40 @@ Fehlt noch:
   3-Tage-Übersicht.
 - Die Auswertung für das Gruppenbild samt Hinweis „Keine Prognosedaten“.
 
+## Langer Druck auf einer Empfangsseite (umgesetzt)
+
+Vom Nutzer festgelegt und in der Firmware umgesetzt: Auf einer Radar- oder
+OGN-Seite, die der Empfang automatisch eingeblendet hat, führt der lange
+Druck (3 bis unter 10 s) zurück auf das Gruppenbild Empfang. Dort kann man
+die Gruppe mit einem weiteren langen Druck schließen oder weiterblättern.
+Werbung wird dabei nicht eingeblendet. ntfy-Bestätigung und der
+Zehn-Sekunden-Druck für die Stationsübersicht haben weiter Vorrang bzw.
+bleiben unverändert.
+
+So umgesetzt, dass die bisherige Wirkung des langen Drucks erhalten bleibt:
+Mit dem Sprung auf das Gruppenbild sind alle Seiten freigegeben, sodass
+Weiterblättern vom Gruppenbild zu den übrigen Gruppen führt. Auf einer
+Radar- oder OGN-Seite, zu der man selbst geblättert hat, gibt der lange
+Druck wie bisher nur alle Seiten frei.
+
 ## Offene Entscheidungen
 
 Entschieden und oben eingearbeitet sind: Wettersymbole nur je Gelände,
+höchstens 6 Gelände je Seite, der Seitentitel „Vorausschau Fluggelände
+Teil x/y“, der lange Druck auf Empfangsseiten,
 Gruppenbild bei fehlenden Prognosedaten, Bedingung und Sortierung der
 Diagrammseiten samt Migration des Hakens, Gleichstand, Werbeseite im Umlauf, Name „Wetterbericht
 Zuhause“ nur in den Einstellungen.
 
 Noch offen:
 
-1. **Geländezahl je Seite:** höchstens 6 wie gezeichnet, oder eine dichtere
-   Darstellung mit kleineren Symbolen?
+1. **Teilzählung im Seitentitel:** Zählt „Teil x/y“ die Heute-Seiten und
+   die Morgen-/Übermorgen-Seiten gemeinsam durch (Beispiel: zwei
+   Heute-Seiten und eine 2-Tage-Seite ergeben Teil 1/3, 2/3, 3/3), oder
+   zählt jede Ansicht für sich (Heute Teil 1/2, 2/2; Morgen/Übermorgen
+   Teil 1/1)? Und wo steht die Zeitangabe: im Titel selbst („Vorausschau
+   Fluggelände heute“) oder daneben („So 12.07.“ bzw. die Tagesbalken
+   „MORGEN“/„ÜBERMORGEN“)?
 2. **Seite ohne Daten:** Entfällt eine Heute- oder 2-Tage-Seite, die nur
    wegen fehlender Prognosedaten leer ist, ebenfalls? Das Gruppenbild zeigt
    dann „Keine Prognosedaten“.

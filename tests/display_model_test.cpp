@@ -1214,7 +1214,10 @@ static void checkManualReceptionPages() {
   receive(frame, true, false);
   navigation.apply(frame);
   navigation.presented(frame);
-  navigation.apply(frame, PageButtonAction::AllPages);
+  navigation.apply(frame, PageButtonAction::AllPages);  // to the group image, all pages released
+  assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && frame.manualPage == 1);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::Previous);  // fix the radar page
   assert(displayPage(frame).kind == DisplayPageKind::Radar && frame.manualPage == 0);
   navigation.presented(frame);
   receive(frame, false, false);
@@ -1280,6 +1283,127 @@ static void checkManualReceptionPages() {
   alone.presented(bare);
   alone.apply(bare, PageButtonAction::Previous);
   assert(displayPage(bare).kind == DisplayPageKind::Radar);
+}
+
+// Long press (3 s up to 10 s) on a radar or OGN page that reception brought
+// up leads to the reception group image; there the next long press closes
+// the group and short presses page on.
+static void checkReceptionLongPress() {
+  for (const bool ogn : {false, true}) {
+    Snapshot frame;
+    frame.now = 1800000000;
+    configureOgn(frame);
+    frame.config.widgets.forecast = false;
+    frame.config.widgets.hiddenPages = HIDE_CLOUDS;
+    frame.config.widgets.clock = true;
+    PageNavigation navigation;
+    const auto receive = [&]() {
+      if (ogn) receiveOgn(frame);
+      else {
+        frame.targetCount = 1;
+        strcpy(frame.targets[0].id, "ABCDEF");
+      }
+    };
+    const DisplayPageKind pilots = ogn ? DisplayPageKind::Ogn : DisplayPageKind::Radar;
+    navigation.apply(frame);
+    navigation.presented(frame);
+    receive();
+    navigation.apply(frame);
+    assert(displayPage(frame).kind == pilots && frame.manualPage < 0);
+    navigation.presented(frame);
+    // ntfy first: the long press confirms the message and nothing else.
+    frame.notice.visible = true;
+    frame.notice.revision = 4;
+    assert(navigation.apply(frame, PageButtonAction::AllPages));
+    assert(!frame.notice.visible && frame.manualPage < 0 && displayPage(frame).kind == pilots);
+    navigation.presented(frame);
+    frame.notice.visible = false;
+    // The long press: group image, fixed, group still open, no splash (consumed).
+    assert(navigation.apply(frame, PageButtonAction::AllPages));
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && frame.manualPage >= 0);
+    assert(!navigation.closedGroups() && receptionImageActive(frame));
+    // A second press before the panel shows the image changes nothing.
+    navigation.apply(frame, PageButtonAction::AllPages);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && !navigation.closedGroups());
+    navigation.presented(frame);
+    // Paging on from the image: forwards to the next page, back to the pilots.
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::Clock);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind == pilots);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+    navigation.presented(frame);
+    // The following long press on the image closes the group.
+    assert(navigation.apply(frame, PageButtonAction::AllPages));
+    assert(navigation.closedGroups() == GROUP_RECEPTION);
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && displayPage(frame).pages == 2);
+    navigation.presented(frame);
+    assert(navigation.apply(frame, PageButtonAction::AllPages));  // and opens it again
+    assert(!navigation.closedGroups());
+    navigation.presented(frame);
+    // Back in the automatic reception round the rule applies again; ten
+    // seconds still show the station overview instead.
+    navigation.apply(frame, PageButtonAction::Automatic);
+    assert(displayPage(frame).kind == pilots && frame.manualPage < 0);
+    navigation.presented(frame);
+    assert(!navigation.apply(frame, PageButtonAction::Status));
+    assert(displayPage(frame).kind == DisplayPageKind::Status && !navigation.closedGroups());
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Automatic);
+    navigation.presented(frame);
+    // The splash covering the page: the press is not for the page beneath.
+    assert(!navigation.apply(frame, PageButtonAction::AllPages, false));
+    assert(displayPage(frame).kind == pilots);
+    navigation.apply(frame, PageButtonAction::Automatic);
+    navigation.presented(frame);
+    // A pilot page the user paged to keeps the old long press: all pages
+    // released, the page stays.
+    navigation.apply(frame, PageButtonAction::Next);       // group image
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Next);       // pilots again, fixed
+    assert(displayPage(frame).kind == pilots && frame.manualPage >= 0);
+    navigation.presented(frame);
+    assert(!navigation.apply(frame, PageButtonAction::AllPages));
+    assert(displayPage(frame).kind == pilots && !navigation.closedGroups());
+    navigation.apply(frame, PageButtonAction::Automatic);
+    navigation.presented(frame);
+  }
+  // Pages outside reception keep the old long press, also the group image
+  // of the automatic reception round (it toggles the group as before).
+  Snapshot frame;
+  frame.now = 1800000000;
+  configureOgn(frame);
+  frame.config.widgets.slots[0].station = 47800;
+  PageNavigation navigation;
+  frame.elapsedMs = 2*30000;
+  navigation.apply(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Widgets);
+  navigation.presented(frame);
+  assert(!navigation.apply(frame, PageButtonAction::AllPages));  // releases all pages, splash follows
+  assert(displayPage(frame).kind == DisplayPageKind::Widgets && !navigation.closedGroups());
+  navigation.apply(frame, PageButtonAction::Automatic);
+  navigation.presented(frame);
+  // Both sources: from the radar page and from the OGN page alike.
+  frame.targetCount = 1;
+  strcpy(frame.targets[0].id, "ABCDEF");
+  receiveOgn(frame);
+  frame.elapsedMs = 0;
+  navigation.apply(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar);
+  navigation.presented(frame);
+  frame.elapsedMs += 30000;
+  navigation.apply(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Ogn && frame.manualPage < 0);
+  navigation.presented(frame);
+  assert(navigation.apply(frame, PageButtonAction::AllPages));
+  assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(displayPage(frame).kind == DisplayPageKind::Radar);
 }
 
 static void checkSitesPages() {
@@ -1571,6 +1695,7 @@ int main() {
   checkReceptionImage();
   checkReceptionRotation();
   checkManualReceptionPages();
+  checkReceptionLongPress();
   checkSitesPages();
   checkIndependentPages();
   checkPicturePageSwitches();

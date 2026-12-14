@@ -299,6 +299,20 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action, bool ima
     // Paging on leaves the overview; only another 10 s press returns to it.
     status_ = false;
   }
+  // Long press on a radar or OGN page that reception itself brought up:
+  // back to the reception group image, where the group can be closed or
+  // paged on from. All pages are released as before; no splash follows.
+  if (action == PageButtonAction::AllPages && imageVisible && !status_ && page_ < 0 &&
+      receptionShown(snapshot) &&
+      (shownKind_ == DisplayPageKind::Radar || shownKind_ == DisplayPageKind::Ogn)) {
+    WidgetPage image;
+    image.kind = DisplayPageKind::ReceptionIntro;
+    page_ = manualPageIndex(snapshot, image);
+    allPages_ = true;
+    manualReception_ = true;
+    action = PageButtonAction::None;
+    consumed = true;
+  }
   const uint8_t group = displayGroup(shownKind_);
   if (action == PageButtonAction::AllPages && imageVisible && group && !status_ &&
       (page_ < 0 || manualDisplayPage(snapshot, page_).kind == shownKind_)) {

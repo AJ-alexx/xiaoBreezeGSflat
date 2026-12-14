@@ -1177,7 +1177,11 @@ frei und fixiert zunaechst die aktuelle Ansicht. Danach sind auch Widgets,
 Wetter und die optionale Uhr erreichbar. Der Befehl wirkt beim Loslassen
 (`PageButtonAction::AllPages`); **ab zehn Sekunden** erscheint stattdessen,
 noch waehrend des Haltens, die Stationsuebersicht
-(`PageButtonAction::Status`), und das Loslassen loest nichts weiter aus. Die bewusste manuelle Auswahl waehrend Empfang
+(`PageButtonAction::Status`), und das Loslassen loest nichts weiter aus.
+Auf einer Radar- oder OGN-Seite, die der Empfang selbst eingeblendet hat,
+fuehrt der Drei-Sekunden-Druck auf das Gruppenbild Empfang (alle Seiten
+freigegeben, kein Werbebild); dort schliesst der naechste lange Druck die
+Gruppe. Die bewusste manuelle Auswahl waehrend Empfang
 bzw. die Freigabe bleibt vor weiterem Pilotenempfang geschuetzt, bis die
 Automatik wieder eingeschaltet wird.
 
