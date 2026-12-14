@@ -233,7 +233,7 @@ oder ausschaltet, liegt an verschiedenen Stellen:
   Weboberfläche bei Display, wird aber mit den allgemeinen
   Stationseinstellungen gespeichert, nicht mit den Displayeinstellungen.
 - **Wetter der Bodenstation:** siehe eigener Abschnitt
-  „Bodenstations-Wetterbericht“ unten.
+  „Wetterbericht Zuhause“ unten.
 - **Alles ausgeschaltet:** Heute zeigt die Automatik dann das Empfangsbild,
   weil die Gruppe Empfang nicht abschaltbar ist. Einen Rückfall auf die
   Werbeseite gibt es nicht.
@@ -253,9 +253,14 @@ oder ausschaltet, liegt an verschiedenen Stellen:
 - Die Werbeseite als eigene Seite des Umlaufs. Bisher ist sie nur ein
   kurzes Zwischenbild nach Seitenfreigabe und Dreifachklick.
 
-## Bodenstations-Wetterbericht
+## Wetterbericht Zuhause (bisher „Wetterbericht“, Bodenstations-Wetterbericht)
 
-Klarstellung des Nutzers, wörtlich:
+**Gewünschte Bezeichnung (vom Nutzer festgelegt): „Wetterbericht Zuhause“.**
+So soll der Wetterbericht der Bodenstation künftig heißen. Er behält seine
+beiden auswählbaren Ansichten und die separat zuschaltbare
+Wolkenverteilung.
+
+Klarstellung des Nutzers zum Inhalt, wörtlich:
 
 > es gibt einen wetterbericht in zwei ausführungen die auch unter
 > einstellung im Wechsel abgefragt werden können. sie beinhalten die
@@ -293,9 +298,12 @@ Das stimmt mit dem Vorhandenen überein:
 - **Gruppe:** Wetterbericht und Wolkenverteilung bilden bereits die Gruppe
   „Wetterbericht“ mit eigenem Gruppenbild.
 
-Für die Umsetzung fehlt hier nur die Einordnung in den neuen Abschnitt
-„Gruppenbilder“ (offene Entscheidung 10) und gegebenenfalls die
-Umbenennung der Beschriftungen in „Bodenstations-Wetterbericht“.
+Für die Umsetzung fehlen hier die Einordnung in den neuen Abschnitt
+„Gruppenbilder“ (offene Entscheidung 10) und die Umbenennung in
+„Wetterbericht Zuhause“. Bisher steht „Wetterbericht“ an diesen Stellen:
+Beschriftung des Gruppenbilds, Kopfzeile der Wetterberichtseiten, Haken
+„Wetterbericht anzeigen“ und Auswahlfeld „Wetterbericht-Ansicht“ in der
+Weboberfläche sowie in der Anleitung.
 
 ## Was die Firmware für die Seiten noch nicht hat
 
@@ -339,8 +347,8 @@ Umbenennung der Beschriftungen in „Bodenstations-Wetterbericht“.
    der Haken nach dem Update bei allen überwachten Geländen zunächst
    gesetzt sein (Verhalten wie bisher) oder aus?
 9. **Windrose:** Bleibt der bestehende Schalter zum Abschalten erhalten?
-10. **Bodenstations-Wetterbericht und Gruppenschalter:** Geklärt ist, was
-    gemeint ist (siehe Abschnitt „Bodenstations-Wetterbericht“). Offen ist
+10. **Wetterbericht Zuhause und Gruppenschalter:** Geklärt ist, was
+    gemeint ist (siehe Abschnitt „Wetterbericht Zuhause“). Offen ist
     die Zuordnung: Ist der Schalter „Wetter der Bodenstation“ im Abschnitt
     „Gruppenbilder“ derselbe wie der Ein/Aus-Schalter der Gruppe
     Wetterbericht (mit Gruppenbild), oder ein eigener Schalter daneben? Und
@@ -368,4 +376,8 @@ Umbenennung der Beschriftungen in „Bodenstations-Wetterbericht“.
 16. **Bestehende Geräte:** Sollen nach dem Update alle Gruppen
     eingeschaltet sein, die heute Seiten zeigen, damit sich ohne Zutun
     nichts ändert?
+17. **Wo gilt der Name „Wetterbericht Zuhause“?** Überall (Gruppenbild,
+    Kopfzeile der Seiten, Weboberfläche, Anleitung) oder nur in den
+    Einstellungen? Die Kopfzeile der Seiten lautet bisher „Wetterbericht“
+    mit dem Zusatz „3 Tage am Stationsstandort“.
 
