@@ -94,6 +94,23 @@ int main(int argc, char** argv) {
       assert(timeline.days[0].hours[0].wind.speed == 10);  // actual 10 m wind, not height interpolation
       assert(timeline.days[0].hours[0].source == flat::ForecastSource::IconD2);
       assert(timeline.days[1].hours[3].source == flat::ForecastSource::IconEU);
+      // Hourly launch-height wind: exactly the values of the daily limit
+      // check at 09, 12 and 18 h, including its gust rule; missing stays missing.
+      const int slotHours[] = {0, 3, 9};
+      for (int d = 0; d < 3; ++d) {
+        for (int slot = 0; slot < 3; ++slot) {
+          const auto& daily = result.days[d].winds[slot];
+          const auto& hourly = timeline.days[d].hours[slotHours[slot]].launch;
+          assert(hourly.valid == daily.valid);
+          if (!daily.valid) continue;
+          assert(hourly.speed == daily.speed && hourly.gust == daily.gust &&
+                 hourly.direction == daily.direction);
+        }
+        for (const auto& hour : timeline.days[d].hours)
+          if (hour.launch.valid) assert(hour.launch.gust >= 0 && hour.launch.speed >= 0);
+      }
+      assert(!timeline.days[0].hours[3].launch.valid);  // 12 h: no wind delivered
+      assert(timeline.days[0].hours[0].launch.valid);
       const auto& day = timeline.days[0];
       // Weather symbol data per hour: D2 first, EU only where D2 has no valid code.
       assert(day.hours[0].weatherCode == 61 && !day.hours[0].night);

@@ -255,6 +255,12 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
             saved.wind = ground[groundModel];
             saved.source = groundModel ? ForecastSource::IconEU : ForecastSource::IconD2;
           }
+          if (wind.valid && wind.hasDirection) {
+            saved.launch.valid = true;
+            saved.launch.speed = wind.wind;
+            saved.launch.gust = wind.gust;
+            saved.launch.direction = wind.direction;
+          }
           for (int model = 0; model < 2 && saved.weatherCode < 0; ++model) {
             float code;
             if (number(values[model][2], hour, 0, 99, code) && code == int(code) &&
@@ -293,6 +299,12 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
       for (ForecastWind& wind : next.days[day].winds) {
         if (wind.valid && wind.gust < wind.speed)
           wind.gust = siteDailyWindMax[day];
+      }
+      // The same rule for every hour, so both checks see the same values.
+      if (!timeline) continue;
+      for (SiteForecastHour& hour : timeline->days[day].hours) {
+        if (hour.launch.valid && hour.launch.gust < hour.launch.speed)
+          hour.launch.gust = siteDailyWindMax[day];
       }
     }
   }

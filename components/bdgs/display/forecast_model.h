@@ -29,6 +29,9 @@ constexpr int FORECAST_PROFILE_LEVELS = 4;
 constexpr int SITE_FORECAST_FIRST_HOUR = 9, SITE_FORECAST_HOURS = 12;
 struct SiteForecastHour {
   ForecastWind wind;
+  // Wind at launch height with the ground gust: the values the launch-site
+  // limit check uses, here for every hour instead of 09/12/18 h only.
+  ForecastWind launch;
   ForecastWind profile[FORECAST_PROFILE_LEVELS];
   ForecastSource source = ForecastSource::None;
   ForecastSource profileSource[FORECAST_PROFILE_LEVELS] = {};

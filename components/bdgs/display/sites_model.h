@@ -242,6 +242,19 @@ float siteDistanceKm(double lat1, double lon1, double lat2, double lon2);
 
 bool validSiteLimits(float minWind, float maxWind, float maxGust);
 SlotState siteSlotState(const ForecastWind& wind, const SitesSelection& selection);
+// Limit check of one site and hour. `state` judges wind and gust like
+// siteSlotState(); `direction` says whether the wind comes from one of the
+// site's launch sectors. Missing data is never flyable.
+struct SiteHourCheck {
+  SlotState state = SlotState::Missing;
+  bool direction = false;
+  bool flyable() const { return state == SlotState::Eligible && direction; }
+};
+SiteHourCheck siteHourCheck(const SiteForecastHour& hour, uint16_t directions,
+                            const SitesSelection& selection);
+// Flyable hours of a day from `firstHour` on, every `step` hours, `count` times.
+int siteFlyableHours(const SiteForecastDay& day, uint16_t directions,
+                     const SitesSelection& selection, int firstHour, int step, int count);
 
 // Union of checked sites within the radius and favorites at any distance,
 // nearest first (unrounded distance, then name bytes, then ID). Unknown and

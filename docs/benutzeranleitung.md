@@ -830,7 +830,7 @@ angezeigt wird, kehrt die Anzeige automatisch zum Radar zurueck.
 
 Der **Wetterbericht** zeigt drei Tage fuer den gespeicherten
 **Stationsstandort**, nicht fuer die ausgewaehlte Widget-Wetterstation.
-Unter **Settings / Display / Wetterbericht-Ansicht** waehlst du ein
+Unter **Settings / Display / Wetterbericht Zuhause: Ansicht** waehlst du ein
 zusammengefasstes Wettersymbol pro Tag, drei Symbole fuer morgens/mittags/abends
 oder beide Ansichten im Wechsel. Beide Ansichten enthalten Windrichtung,
 Grundwind und Boeen fuer 09:00, 12:00 und 18:00 Ortszeit. Bei **Beide Ansichten**

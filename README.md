@@ -1337,7 +1337,9 @@ bleiben beim Laden erhalten. Ab **0.7.5-flat.5** bleibt die gewaehlte
 Farbe auch beim Wechsel zwischen Voll- und Teilrefresh erhalten; eine
 zusaetzliche Invertierung beim Teilrefresh ist entfernt. Das kurze Blinken
 waehrend des Vollrefresh bleibt normal und ist kein Ansichtswechsel.
-**Wetterbericht-Ansicht** waehlt ein Symbol pro Tag mit Winddaten, drei Symbole
+**Wetterbericht Zuhause: Ansicht** (so heisst der Wetterbericht der
+Bodenstation in den Einstellungen; auf dem Display bleibt es bei
+„Wetterbericht“) waehlt ein Symbol pro Tag mit Winddaten, drei Symbole
 fuer morgens/mittags/abends oder beide Ansichten im Wechsel. Beide zeigen
 Windrichtung, Grundwind und Boeen um 09:00, 12:00 und 18:00 Ortszeit.
 Der Wechsel nutzt die konfigurierte Seitenwechselzeit; Radar hat weiter Vorrang.

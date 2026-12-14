@@ -127,6 +127,58 @@ void testSlotState() {
   assert(siteSlotState(wind(NAN, 20, 25), s) == SlotState::Missing);
 }
 
+// Hourly check: wind at launch height and ground gust against the limits,
+// wind direction against the site's 16 launch sectors. Missing data, missing
+// limits and sites without direction data are never flyable.
+void testHourCheck() {
+  const SitesSelection s = limits_10_30_40();
+  const uint16_t south = 1u << 8, ssw = 1u << 9, sw = 1u << 10;
+  SiteForecastHour hour;
+  assert(!siteHourCheck(hour, 0xFFFF, s).flyable());  // nothing delivered
+  assert(siteHourCheck(hour, 0xFFFF, s).state == SlotState::Missing);
+  hour.wind = wind(180, 20, 25);  // the 10 m wind alone does not count
+  assert(!siteHourCheck(hour, south, s).flyable());
+  hour.launch = wind(180, 20, 25);
+  assert(siteHourCheck(hour, south, s).flyable());
+  // S, SSW and SW are three different sectors of 22.5 degrees each.
+  assert(!siteHourCheck(hour, ssw, s).flyable() && !siteHourCheck(hour, sw, s).flyable());
+  hour.launch.direction = 191;  // still S (168.75 to 191.25)
+  assert(siteHourCheck(hour, south, s).flyable() && !siteHourCheck(hour, ssw, s).flyable());
+  hour.launch.direction = 192;  // SSW
+  assert(!siteHourCheck(hour, south, s).flyable() && siteHourCheck(hour, ssw, s).flyable());
+  hour.launch.direction = 225;  // SW
+  assert(siteHourCheck(hour, sw, s).flyable() && !siteHourCheck(hour, ssw, s).flyable());
+  assert(siteHourCheck(hour, south | sw, s).flyable());  // separate sectors
+  assert(siteHourCheck(hour, 0xFFFF, s).flyable());      // all-round
+  assert(!siteHourCheck(hour, 0, s).flyable());          // no direction data
+  assert(siteHourCheck(hour, 0, s).state == SlotState::Eligible && !siteHourCheck(hour, 0, s).direction);
+  // Limits as in the daily check.
+  hour.launch = wind(225, 31, 35);
+  assert(siteHourCheck(hour, sw, s).state == SlotState::WindHigh && !siteHourCheck(hour, sw, s).flyable());
+  hour.launch = wind(225, 20, 41);
+  assert(siteHourCheck(hour, sw, s).state == SlotState::GustHigh && !siteHourCheck(hour, sw, s).flyable());
+  hour.launch = wind(225, 20, NAN);
+  assert(siteHourCheck(hour, sw, s).state == SlotState::GustMissing && !siteHourCheck(hour, sw, s).flyable());
+  hour.launch = wind(225, 20, 25);
+  SitesSelection open;  // limits never configured
+  assert(siteHourCheck(hour, sw, open).state == SlotState::NoLimits && !siteHourCheck(hour, sw, open).flyable());
+
+  // Counting: today 09-19 h hourly, later days 09/12/15/18 h.
+  SiteForecastDay day;
+  assert(siteFlyableHours(day, sw, s, 9, 1, 11) == 0);  // no date: no forecast
+  strcpy(day.date, "2026-07-12");
+  for (int i = 0; i < SITE_FORECAST_HOURS; ++i) day.hours[i].launch = wind(225, 20, 25);
+  assert(siteFlyableHours(day, sw, s, 9, 1, 11) == 11);  // 20 h is not counted
+  assert(siteFlyableHours(day, sw, s, 9, 3, 4) == 4);
+  assert(siteFlyableHours(day, south, s, 9, 1, 11) == 0);
+  day.hours[6].launch = ForecastWind();            // 15 h missing
+  day.hours[3].launch.direction = 180;             // 12 h from S
+  assert(siteFlyableHours(day, sw, s, 9, 1, 11) == 9);
+  assert(siteFlyableHours(day, sw, s, 9, 3, 4) == 2);    // 09 and 18 h
+  assert(siteFlyableHours(day, sw, s, 8, 1, 30) == 10);  // out-of-range hours are ignored
+  assert(siteFlyableHours(day, sw, s, 9, 0, 4) == 0);
+}
+
 void testActive() {
   SitesSelection s = limits_10_30_40();
   s.checked[0] = 1; s.checked[1] = 2; s.checked[2] = 3; s.checked[3] = 4;
@@ -659,6 +711,7 @@ int main() {
   testDistance();
   testLimits();
   testSlotState();
+  testHourCheck();
   testActive();
   testCompute();
   testRosePages();

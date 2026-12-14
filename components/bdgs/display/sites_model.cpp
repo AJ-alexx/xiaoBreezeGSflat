@@ -258,6 +258,27 @@ SlotState siteSlotState(const ForecastWind& wind, const SitesSelection& selectio
   return SlotState::Eligible;
 }
 
+SiteHourCheck siteHourCheck(const SiteForecastHour& hour, uint16_t directions,
+                            const SitesSelection& selection) {
+  SiteHourCheck check;
+  check.state = siteSlotState(hour.launch, selection);
+  check.direction = check.state != SlotState::Missing &&
+      siteMatchesWind(directions, hour.launch.direction);
+  return check;
+}
+
+int siteFlyableHours(const SiteForecastDay& day, uint16_t directions,
+                     const SitesSelection& selection, int firstHour, int step, int count) {
+  int flyable = 0;
+  if (!day.date[0] || step < 1) return 0;
+  for (int i = 0; i < count; ++i) {
+    const int index = firstHour + i*step - SITE_FORECAST_FIRST_HOUR;
+    if (index < 0 || index >= SITE_FORECAST_HOURS) continue;
+    flyable += siteHourCheck(day.hours[index], directions, selection).flyable();
+  }
+  return flyable;
+}
+
 int sitesActive(const SitesSelection& selection, double lat, double lon,
                 ActiveSite* output, int capacity) {
   int count = 0;
