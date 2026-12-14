@@ -89,6 +89,37 @@ Nicht auf Hardware getestet. Einzelheiten zur Bedienung stehen in der
   sind unverändert. Nach dem Ändern eines Bildes `tools/pack_group_images.py`
   ausführen; `tests/test_packed_images.py` prüft die Übereinstimmung.
 
+## flat.42, Nachtrag: Internetabrufe bei laufendem Empfang
+
+Rückmeldung vom Gerät: Die Seiten und Gruppen arbeiten wie gewünscht, die
+Wetterstations-Widgets laden schnell, aber Wetterbericht, Ortsprognosen und
+DHV-XC luden nicht. Im Code belegte Ursachen (nicht am Gerät nachgemessen):
+
+- **Empfang hielt die Abrufe dauerhaft zurück.** Stationsprognose,
+  Ortsprognosen und die allgemeine DHV-XC-Liste warteten, solange ein Pilot
+  oder OGN-Favorit empfangen wurde (`displayTrackingActive()`, drei Minuten
+  nach jedem Paket), und wurden abgebrochen, wenn während des Abrufs Empfang
+  begann. Die Widgets hatten diese Sperre nie. Jetzt (`fetch_policy.h`):
+  Empfang hat weiter Vorrang, verteilt diese Abrufe aber nur noch (20 s
+  Abstand nach dem Ende des vorherigen, gemeinsam für alle drei) und bricht
+  einen begonnenen Abruf nicht mehr ab. Zwischen den Abrufen gehört der
+  Netz-Task der Weiterleitung; OGN/APRS werden wie bisher auch während eines
+  Abrufs bedient. Update und weniger als 64 KiB internes RAM stoppen die
+  Abrufe unverändert.
+- **DHV-XC wartete nur 250 ms auf den Netz-Task.** Lief dort gerade ein
+  Upload empfangener Daten, schlug die Anfrage als „Netzwerk beschäftigt“
+  fehl und die ganze Liste begann 15 s später von vorn. Jetzt 4 s wie bei
+  Widgets und Wetter.
+- **Wetterabruf brach bei langsamer Antwort ab.** Kam der Antwortkopf nicht
+  innerhalb eines 5-s-Schritts, galt der Abruf als fehlgeschlagen (fünf
+  Minuten Pause). Jetzt wird wie bei DHV-XC bis zum 30-s-Limit gewartet.
+- Die Statuszeile des Wetterberichts im WLAN-Menü nennt zusätzlich den Grund
+  des zuletzt fehlgeschlagenen Geländeabrufs.
+
+Es gibt keine zusätzlichen Tasks und keine parallelen Abrufe. Ob DNS, TLS
+oder der Dienst selbst am Gerät zusätzlich bremsen, lässt sich ohne
+Gerätedaten nicht sagen; die Statuszeilen zeigen es an.
+
 ## flat.41: Neues DHV-XC-Bild
 
 Die DHV-XC-Bildseite zeigt das freigegebene helle Motiv mit Streckenfliegern.
@@ -135,8 +166,9 @@ den Stationsersatz zurueck oder aus der Anzeige).
 danach neu geladen; bis dahin gilt der Stationsersatz. Sie werden verworfen,
 wenn ein Gelaende abgewaehlt wird, aus dem Umkreis faellt oder seine
 Koordinaten geaendert werden. Tage, die eine sehr alte Prognose nicht mehr
-enthaelt, bleiben leer. Bei Tracking, OTA, HTTP 429 oder weniger als 64 KiB
+enthaelt, bleiben leer. Bei OTA, HTTP 429 oder weniger als 64 KiB
 freiem internem RAM ruhen die Abrufe wie bisher; dann altern die Daten.
+(Bei Tracking ruhen sie seit dem flat.42-Nachtrag nicht mehr, siehe oben.)
 Rund um die Drei-Stunden-Grenze kann ein Gelaende fuer die Dauer seines
 Abrufs kurz den Stern tragen. Keine Flugfreigabe, keine Gewaehr.
 
@@ -171,7 +203,8 @@ Snapshot, die mit angezeigten aelteren Prognosen entstanden waere.
 Nicht tief geprueft: Funkprotokolle, Sensor-OTA, APRS, Web-Authentifizierung,
 Energieverwaltung und der E-Paper-Treiber. Unveraendert und nur benannt: Jede
 Ortsprognose ist ein vollstaendiger Dreitagesabruf (bei 144 Gelaenden viele
-HTTPS-Abrufe je Zyklus), und waehrend Tracking ruhen alle Wetterabrufe.
+HTTPS-Abrufe je Zyklus), und waehrend Tracking ruhen alle Wetterabrufe
+(geaendert im flat.42-Nachtrag: nur noch mit Abstand).
 Kein Hardwaretest; die Heap-Pruefung ist fuer dieses PSRAM-Board weiterhin
 nicht kalibriert, Heap-Sicherheit und Dauerbetrieb sind nicht verifiziert.
 
@@ -225,8 +258,9 @@ beschrieben.
 
 Die Gelaendeseite ruft eine eigene Prognose pro beobachtetem Ort ab,
 zeigt lokale Wind-/Boeenwerte und wechselt bei Ueberlauf zu Tages- und
-Fortsetzungsseiten. Wetterabrufe werden bei Tracking, OTA oder weniger als
-64 KiB freiem internem RAM zurueckgestellt; grosse Wetterpuffer liegen im
+Fortsetzungsseiten. Wetterabrufe werden bei OTA oder weniger als
+64 KiB freiem internem RAM zurueckgestellt, bei Tracking seit dem
+flat.42-Nachtrag nur noch mit Abstand ausgefuehrt; grosse Wetterpuffer liegen im
 PSRAM. Diese Schwelle reserviert keinen RAM und ersetzt keine Messung am Board.
 Wetterdaten werden regulaer alle drei Stunden erneuert.
 Seit flat.39 bleiben aeltere Ortsprognosen markiert in Gebrauch (siehe oben).
@@ -234,9 +268,9 @@ Seit flat.39 bleiben aeltere Ortsprognosen markiert in Gebrauch (siehe oben).
 Eine zusätzliche DHV-XC-Seite zeigt höchstens sechs Flüge des letzten
 Flugtages, nach XC-Punkten sortiert und ohne Vereinsfilter. Freie Zeilen werden
 nicht mit älteren Tagen aufgefüllt. Der Flugtag und Abruffehler werden angezeigt.
-Der neue Abruf wartet bei aktiven Trackingzielen oder weniger als 64 KiB freiem
-internem RAM;
-bei neuem Verkehr während des Abrufs wird dieser an Prüfpunkten abgebrochen.
+Der Abruf wartet bei weniger als 64 KiB freiem internem RAM und wird dann
+auch an Prüfpunkten abgebrochen. Bei aktiven Trackingzielen wird er seit dem
+flat.42-Nachtrag nur noch mit Abstand ausgeführt und nicht mehr abgebrochen.
 Ein älterer Stand bleibt mit Warnung sichtbar. Die bestehenden Vereinsabrufe
 bleiben unverändert. Eine vollständige RAM-Garantie ist das nicht.
 Der allgemeine Abruf muss am Gerät gegen den echten Dienst geprüft werden.

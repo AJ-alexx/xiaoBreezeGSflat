@@ -961,12 +961,30 @@ ein geeignetes Niveau fehlt, ist kein Hoehenwind verfuegbar. Fuer 971 der 982 ei
 ist eine Hoehe aus der hochgeladenen DHV-Datenbank hinterlegt; bei elf
 Gelaenden fehlt eine eindeutige Zuordnung oder Hoehenangabe.
 Die Ortsprognosen werden nacheinander abgerufen; jedes Gelaende wird drei
-Stunden nach seinem letzten Abruf erneut geladen. Bei Tracking, OTA oder
-weniger als 64 KiB freiem internem RAM wird der Wetterabruf zurueckgestellt
-oder an einem Pruefpunkt abgebrochen; dadurch kann die Aktualisierung laenger
-dauern. Schlaegt der Abruf eines Gelaendes fehl, wird nur dieses Gelaende
-fruehestens nach fuenf Minuten erneut versucht (nach einer Zurueckstellung
-nach 15 Sekunden); die anderen Gelaende sind davon nicht betroffen.
+Stunden nach seinem letzten Abruf erneut geladen.
+
+**Abrufe bei laufendem Funkempfang.** Der Funkempfang und die Weiterleitung
+der empfangenen Daten behalten Vorrang. Solange Piloten oder OGN-Favoriten
+empfangen werden, laden der Wetterbericht, die Ortsprognosen der Gelände und
+die allgemeine DHV-XC-Liste deshalb **mit Abstand**: Der nächste dieser
+Abrufe beginnt frühestens 20 Sekunden nach dem Ende des vorherigen; ein
+begonnener Abruf wird zu Ende geführt. Bei 20 beobachteten Geländen dauert
+das erste vollständige Laden unter Dauerempfang damit etwa sieben bis zehn
+Minuten, ohne Empfang deutlich kürzer. (Bis flat.42 ruhten diese Abrufe,
+solange irgendetwas empfangen wurde; an einer Station mit ständigem Verkehr
+luden sie dadurch nie.) Bei einem Firmware-Update oder weniger als 64 KiB
+freiem internem RAM werden sie weiterhin zurückgestellt oder abgebrochen.
+Schlägt der Abruf eines Geländes fehl, wird nur dieses Gelände frühestens
+nach fünf Minuten erneut versucht; die anderen sind davon nicht betroffen.
+
+**Warum lädt etwas nicht?** Im WLAN-Menü unter **Display** steht unter dem
+Displaystatus die Zeile zum Wetterbericht. Sie nennt den Grund, wenn der
+Wetterbericht fehlt (zum Beispiel „Wetterabruf wartet: interner RAM …“,
+„Wetterdienst: HTTP …“, „keine Antwort nach 30 s“) und dahinter nach
+**Gelände-Ortsprognose:** den Grund des zuletzt fehlgeschlagenen
+Geländeabrufs. Die Statuszeile unter **Fluggelände** zählt geladene, nicht
+aktuelle und fehlgeschlagene Ortsprognosen; die Statuszeilen unter
+**DHV-XC** nennen den letzten Fehler je Verein.
 
 Nach den beiden Listenseiten folgen **Höhenwind-Diagramme ausschließlich für
 heute**, und nur für Gelände, bei denen im WLAN-Menü der Haken
