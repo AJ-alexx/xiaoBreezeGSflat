@@ -300,7 +300,7 @@ Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
 Das eingecheckte USB-Image unter `firmware/usb/` meldet sich als
-`0.7.5-flat.42-testneobeta2` (Quellstand `7a483fe`). Der
+`0.7.5-flat.42-testneobeta2` (Quellstand `4ae0894`). Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 
@@ -1041,7 +1041,8 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 Das fertig gebaute [USB-Testimage](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es wurde aus dem
-Arbeitszweig `copilot/hourly-weather-icons` gebaut (Quellstand `7a483fe`) und
+Arbeitszweig `copilot/hourly-weather-icons` gebaut (Quellstand `4ae0894`, mit dem
+flat.42-Nachtrag zu den Internetabrufen bei laufendem Empfang) und
 meldet sich mit der Versionskennung `0.7.5-flat.42-testneobeta2`.
 Gegenueber flat.41 kommen hinzu (siehe Abschnitt flat.42 oben): die sechs
 Seitengruppen mit beschrifteten Gruppenbildern und Gruppenschaltern, die
@@ -1102,12 +1103,12 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Das Image wurde
-mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Lauf 49396275293,
-Quellstand `7a483fe8d25d3cef075cab0a9c68469c6a398de0`); es ist 8.388.608
+mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Lauf 49409887505,
+Quellstand `4ae0894a6bc69f245510e176c9add56fb7d1d01a`); es ist 8.388.608
 Bytes gross und hat SHA256
-`95917deedaec600e72f83e246b8c8d03f74c51db2e212cbb80b9988f61a00a8b`.
-Die Anwendung darin belegt 2.475.216 Bytes der 2.621.440 Bytes grossen
-App-Partition (146.224 Bytes frei).
+`893df12566ac97f62039b010c70f29b340d7a362a91e64de51b600a816e8804c`.
+Die Anwendung darin belegt 2.476.176 Bytes der 2.621.440 Bytes grossen
+App-Partition (145.264 Bytes frei).
 Firmware-Build und Host-Testlauf (Job `logic`) dieses Laufs waren
 erfolgreich. **Auf echter Hardware ist dieser Stand nicht geprueft:**
 Tasterzeiten, Gruppenbilder und Bildwechsel auf dem E-Paper,
