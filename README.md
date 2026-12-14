@@ -1189,9 +1189,11 @@ Einzelheiten: `docs/benutzeranleitung.md`, Abschnitt „Gruppen öffnen und
 schließen“.
 
 **Dreimal schnell** aktiviert die Automatik. Bei Empfang wechselt sie nur
-durch alle Radar-Listenunterseiten und OGN-Piloten im eingestellten
-Seitenintervall, sonst zwischen den konfigurierten
-Widget-, Wetter- und Uhrseiten. Nach einem Neustart startet die Automatik.
+durch das Empfangsbild, alle Radar-Listenunterseiten und OGN-Piloten im
+eingestellten Seitenintervall (das Bild einmal je Umlauf am Anfang der
+Gruppe; ein beginnender Empfang zeigt sofort die Pilotenseite), sonst
+zwischen den Gruppenbildern und den konfigurierten Widget-, Wetter- und
+Uhrseiten. Nach einem Neustart startet die Automatik.
 Eine sichtbare ntfy-Nachricht hat Vorrang. Halte den Taster mindestens
 drei Sekunden, um sie zu bestaetigen und zur vorherigen Ansicht
 zurueckzukehren; kurze Tastendruecke blaettern dabei nicht. Die bestaetigte

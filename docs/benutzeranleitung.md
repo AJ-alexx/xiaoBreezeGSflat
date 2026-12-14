@@ -327,7 +327,8 @@ Ihre Nummer entspricht dem Namen rechts; Ortsnamen und Kartenhinweise
 koennen das Abzeichen nicht ueberdecken. Der eingerahmte Favorit ist der
 Mittelpunkt und liegt auch bei ueberlappenden Piloten **immer ganz oben**.
 Im eingestellten Seitenintervall folgen automatisch alle Radar-Listenunterseiten
-und jede frische OGN-Pilotenkarte. Weitere Piloten im Ausschnitt werden ebenfalls
+und jede frische OGN-Pilotenkarte; jeder weitere Umlauf beginnt mit dem
+Empfangsbild. Weitere Piloten im Ausschnitt werden ebenfalls
 markiert. Mit kurzem/Doppelklick direkt aus der Automatik vor-/rueckwaerts
 blaettern und den gewaehlten Piloten fixieren; Dreifachklick startet wieder
 die Automatik.
@@ -580,14 +581,17 @@ Drei-Sekunden-Befehl. Einzelheiten unter
 [Stationsuebersicht nur per Zehn-Sekunden-Druck](#stationsuebersicht-nur-per-zehn-sekunden-druck).
 
 **Dreimal schnell:** wieder Automatik einschalten. Dadurch endet der Schutz
-der manuellen Auswahl. Bei Empfang wechseln alle Radar-Listenunterseiten
-und alle frischen OGN-Piloten zyklisch im eingestellten Seitenintervall; ohne
+der manuellen Auswahl. Bei Empfang wechseln das Empfangsbild, alle
+Radar-Listenunterseiten und alle frischen OGN-Piloten zyklisch im
+eingestellten Seitenintervall (bei geschlossener Gruppe Empfang siehe
+[Gruppen öffnen und schließen](#gruppen-öffnen-und-schließen)); ohne
 empfangene Piloten wieder die Gruppenbilder und die konfigurierten Widget-,
 Wetter-, Gelände-, DHV-XC- und Uhrseiten.
 Nach einem Neustart startet ebenfalls die Automatik.
 
 Beim manuellen Blaettern folgt auf die Radar- und OGN-Seiten das Empfangsbild;
-in der Automatik steht es ohne Empfang am Anfang des Umlaufs.
+in der Automatik steht es am Anfang der Gruppe: ohne Empfang am Anfang des
+Umlaufs, bei Empfang vor den Radar- und OGN-Seiten.
 Ohne Ziele zeigt es nur die Antenne; bei Radar- oder OGN-Empfang erscheinen
 Empfangsboegen und ein Gleitschirmpilot. Die Bildvariante aktualisiert sich
 auch dann, wenn sich der Empfang waehrend der Bildanzeige aendert, und ist
@@ -601,7 +605,7 @@ langer Tastendruck bewirkt.
 
 | Gruppe (Beschriftung) | Seiten der Gruppe | Gruppenbild |
 |---|---|---|
-| **Empfang** | Radar mit Listenunterseiten, OGN-Favoriten | Antenne; bei Radar- oder OGN-Empfang mit Empfangsbögen und Pilot. Manuell **nach** den Empfangsseiten, in der Automatik am Anfang des Umlaufs. |
+| **Empfang** | Radar mit Listenunterseiten, OGN-Favoriten | Antenne; bei Radar- oder OGN-Empfang mit Empfangsbögen und Pilot. Manuell **nach** den Empfangsseiten, in der Automatik am Anfang der Gruppe. |
 | **Wetterstationen** | alle Wetterstations-Widgets | Wetterstation |
 | **Wetterbericht** | Wetterbericht und Wolkenverteilung | Wetter über den Bergen |
 | **Fluggelände** | Übersicht, Stundenseiten und Windrose | Hangstart-Bild bzw. Bild „kein Start“ |
@@ -621,9 +625,13 @@ Uhr und Stationsuebersicht gehören zu keiner Gruppe.
   Gruppe durchsehen und sie gleich danach schließen. Bei der Gruppe Empfang
   steht das Bild nur nach den Empfangsseiten. Eine geschlossene Gruppe hat
   nur ein Bild.
-- Solange bei geöffneter Gruppe Empfang Piloten empfangen werden, wechselt
-  die Automatik wie bisher nur zwischen Radar und OGN-Favoriten; das
-  Empfangsbild erscheint dann nicht.
+- **Automatik bei Empfang (Gruppe Empfang geöffnet):** Die Automatik
+  wechselt nur innerhalb der Gruppe Empfang. Jeder Umlauf beginnt mit dem
+  Empfangsbild (Antenne mit Empfangsbögen und Gleitschirmpilot), danach
+  folgen alle Radar-Listenunterseiten und alle frischen OGN-Piloten. Das
+  Bild erscheint je Umlauf **einmal, nur am Anfang der Gruppe**, nicht
+  zusätzlich am Ende. Beginnt der Empfang gerade erst, erscheint sofort die
+  Pilotenseite; das Bild kommt mit dem nächsten Umlauf.
 
 **Gruppe schließen oder öffnen:** zum Gruppenbild blättern (oder in der
 Automatik warten, bis es angezeigt wird), dann den Taster **länger als drei
