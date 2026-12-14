@@ -122,6 +122,59 @@ Stand der Firmware dazu (unverändert, nur zur Einordnung):
 - Die Umbenennung der Beschriftung in „Fluggelände & Prognose“ ist noch
   nicht erfolgt.
 
+## Reihenfolge der Gruppe „Fluggelände & Prognose“
+
+Vom Nutzer festgelegt, noch nicht umgesetzt:
+
+1. Gruppenbild (startender bzw. sitzender Pilot, offen/geschlossen)
+2. Heute-Seite, bei Überlauf mit Folgeseiten
+3. Morgen-/Übermorgen-Seite, bei Überlauf mit Folgeseiten
+4. Höhenwind-Diagrammseiten einzelner Gelände, nur für Gelände, bei denen
+   das in den Einstellungen angehakt ist. Reihenfolge: zuerst das Gelände
+   mit der längsten heute als passend ausgewerteten Dauer (Stunden).
+5. Windrose mit den Fluggeländen
+
+Die Regel „leere Seiten nie zeigen, auch manuell nicht“ gilt für alle diese
+Seiten. Alle Seiten bleiben Modellprognose mit Grenzwertprüfung, keine
+Flugfreigabe.
+
+**Neue Einstellung:** In der Geländedatenbank unter Einstellungen bekommt
+jedes zur Wetterüberwachung markierte Gelände einen zusätzlichen Haken
+„Höhenwind-Diagrammseite anzeigen“.
+
+### Ist-Zustand in der Firmware (geprüft am Code, Stand `84e0cf1`)
+
+- **Diagrammseite vorhanden:** Die Höhenwind-Stundenseite je Gelände gibt
+  es bereits (Windkurven 09–20 Uhr, Strömungspfeile nach Höhe, Wettersymbol
+  je Stunde).
+- **Kein Haken je Gelände vorhanden:** Es gibt keine Einstellung dafür. Die
+  Diagrammseite erscheint heute automatisch für jedes Gelände, das in der
+  heutigen Übersicht steht und eine eigene Ortsprognose hat (nicht bei
+  Ersatz durch die Stationsprognose).
+- **Reihenfolge heute:** Übersicht (3 Tage, bei vielen Geländen
+  Tagesseiten), dann die Diagrammseiten in der Reihenfolge der Übersicht
+  (nächstes Gelände zuerst), dann die Windrose. Eine Sortierung nach
+  Fliegbarkeitsdauer gibt es nicht.
+- **Windrose vorhanden:** letzte Seite der Gruppe, in den
+  Displayeinstellungen abschaltbar („displaySitesRose“).
+- **Gespeicherte Auswahl:** Die überwachten Gelände stehen als ID-Listen in
+  einem NVS-Block (bis 120 angehakte, bis 24 Favoriten). Ein Platz für einen
+  Haken je Gelände ist darin nicht vorgesehen. Die eigenen Geländeeinträge
+  haben ein Flag-Byte mit freien Bits, aber einen solchen Eintrag gibt es
+  nur für bearbeitete oder selbst angelegte Gelände.
+
+### Was für die Umsetzung fehlt
+
+- Speicherung des Hakens je überwachtem Gelände (neues Feld oder neue
+  ID-Liste, mit Übernahme bestehender Einstellungen ohne Datenverlust).
+- Haken in der Weboberfläche bei den überwachten Geländen und in der
+  Einstellungssicherung.
+- Auswahl der Diagrammseiten nach dem Haken statt automatisch.
+- Stündliche Auswertung je Gelände für heute (auch Grundlage der
+  Heute-Seite) und daraus die Sortierung der Diagrammseiten.
+- Heute-Seite und 2-Tage-Seite selbst; die bisherige 3-Tage-Übersicht
+  entfällt dafür.
+
 ## Was die Firmware für die Seiten noch nicht hat
 
 - Die Stationsprognose speichert je Tag nur drei Wettercodes (09/12/18 Uhr).
@@ -150,3 +203,17 @@ Stand der Firmware dazu (unverändert, nur zur Einordnung):
 4. Soll die Beschriftung des Gruppenbilds von „Fluggelände“ in „Fluggelände
    & Prognose“ geändert werden? Der längere Name passt in der großen Schrift
    nur gekürzt oder kleiner in den Balken.
+5. **Diagrammseiten bei Gleichstand:** Welche Reihenfolge gilt bei gleicher
+   Fliegbarkeitsdauer? Im Entwurf der Heute-Seite steht dann das nähere
+   Gelände zuerst; für die Diagrammseiten ist das nicht festgelegt.
+6. **Angehaktes Gelände, das heute nicht passt:** Erscheint seine
+   Diagrammseite trotzdem (dann hinter den passenden), oder nur bei
+   mindestens einer passenden Stunde?
+7. **Angehaktes Gelände ohne eigene Ortsprognose:** Bisher gibt es dann
+   keine Diagrammseite. Soll das so bleiben, oder soll ein Hinweis
+   erscheinen? Fehlende Daten werden nicht als „passt“ oder „passt nicht“
+   gewertet.
+8. **Bestehende Geräte:** Bisher erscheinen Diagrammseiten ohne Haken. Soll
+   der Haken nach dem Update bei allen überwachten Geländen zunächst
+   gesetzt sein (Verhalten wie bisher) oder aus?
+9. **Windrose:** Bleibt der bestehende Schalter zum Abschalten erhalten?
