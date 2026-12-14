@@ -219,7 +219,10 @@ So verstanden:
   (Breezedude / AJ976), die Uhr und das Wetter der Bodenstation.
 - **Werbeseite (vom Nutzer entschieden):** Ist Werbung eingeschaltet,
   erscheint die Werbeseite (Breezedude / AJ976) als eigene Seite
-  regelmäßig im Seitenumlauf.
+  regelmäßig im Seitenumlauf. Sie ist dann auch beim manuellen Blättern
+  erreichbar und lässt sich dort wie jede andere Seite fixieren. Ist
+  Werbung ausgeschaltet, erscheint sie nur noch als Rückfall, wenn alle
+  Seiten abgeschaltet sind.
 - Ist alles ausgeschaltet, zeigt das Display trotzdem die Werbeseite, auch
   wenn Werbung ausgeschaltet ist.
 - Davon getrennt bleibt das Öffnen und Schließen am Taster: Eine
@@ -364,10 +367,11 @@ Noch offen:
    Wetterbericht (mit Gruppenbild), oder ein eigener Schalter daneben? Und
    stehen die Auswahl der Ansicht und der Wolken-Haken künftig dort oder
    bleiben sie an ihrer heutigen Stelle?
-6. **Werbeseite im Umlauf, Einzelheiten:** ihre Stelle im Umlauf, ob sie
-   auch beim manuellen Blättern erreichbar ist, ob sie auch während des
-   Empfangsumlaufs erscheint, und ob das bisherige kurze Einblenden nach
-   Seitenfreigabe und Dreifachklick zusätzlich bleibt oder entfällt.
+6. **Werbeseite im Umlauf, Einzelheiten:** Entschieden ist, dass sie
+   automatisch und manuell erreichbar und fixierbar ist. Nicht festgelegt
+   sind ihre Stelle im Umlauf, ob sie auch während des Empfangsumlaufs
+   erscheint, und ob das bisherige kurze Einblenden nach Seitenfreigabe
+   und Dreifachklick zusätzlich bleibt oder entfällt.
 7. **Gruppe Empfang ausgeschaltet:** Erscheinen Radar und OGN dann auch
    bei Empfang nicht mehr?
 8. **Doppelte Schalter:** Ersetzen die neuen Gruppenschalter die
