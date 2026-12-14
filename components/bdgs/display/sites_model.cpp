@@ -315,6 +315,15 @@ int sitesActive(const SitesSelection& selection, double lat, double lon,
 }
 
 static void sitesAddRose(SitesView& view, const EffectiveSite& site, const ActiveSite& active) {
+  if (view.listCount < SITES_MAX_ACTIVE) {
+    SiteListRow& entry = view.list[view.listCount++];
+    siteCopyName(entry.name, sizeof(entry.name), site.name);
+    entry.km = active.km;
+    entry.directions = site.directions;
+    entry.elevationM = site.elevationM;
+    entry.kind = site.kind;
+    entry.favorite = active.favorite;
+  }
   if (site.kind != SITE_SLOPE) return;
   SiteRow& row = view.rose[view.roseCount++];
   siteCopyName(row.name, sizeof(row.name), site.name);
@@ -725,5 +734,10 @@ void sitesRoseLabels(const SitesView& view, SitesRoseLabels& labels) {
 }
 
 int sitesRosePageCount(const SitesView&) { return 1; }
+
+int sitesListPageCount(const SitesView& view) {
+  return (std::min<int>(view.listCount, SITES_MAX_ACTIVE) + SITES_LIST_PAGE_ROWS - 1) /
+      SITES_LIST_PAGE_ROWS;
+}
 
 }  // namespace flat

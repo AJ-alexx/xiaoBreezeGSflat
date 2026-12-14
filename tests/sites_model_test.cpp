@@ -26,7 +26,7 @@ const SiteRecord kSiteDb[] = {
     {13, 47040000, 11000000, 0x0001, SITE_SLOPE, "R4"},
     {14, 47060000, 11000000, 0x0001, SITE_SLOPE, "R5"},
     {15, 47070000, 11000000, 0x0001, SITE_SLOPE, "R6"},
-    {16, 47080000, 11000000, 0x0001, SITE_SLOPE, "R7"},
+    {16, 47080000, 11000000, 0x0001, SITE_SLOPE, "R7", 1250},     // the only known launch height
 };
 const int kSiteDbCount = int(sizeof(kSiteDb) / sizeof(kSiteDb[0]));
 const char kSiteDbSource[] = "test";
@@ -378,6 +378,58 @@ void testRosePages() {
       assert(index >= 0 && index < 36 && !seen[index]);
       seen[index] = true;
     }
+}
+
+// The list of the group "Kompass Fluggebiete": every watched site as the
+// database has it, nearest first.
+void testSiteList() {
+  SitesSelection s = limits_10_30_40();
+  Forecast none;  // the list needs no forecast at all
+  SitesView view;
+  sitesComputeLocal(view, s, true, LAT, LON, none, nullptr, 0, 1700000010);
+  assert(view.listCount == 0 && sitesListPageCount(view) == 0);
+
+  // Slope and towing sites, with and without launch sectors or height.
+  s.checked[0] = 2;   // Bravo, towing, 22.2 km
+  s.checked[1] = 16;  // R7, 8.9 km, 1250 m
+  s.checked[2] = 4;   // Delta, towing, 11.1 km, no launch sectors
+  s.checked[3] = 3;   // Charlie, 55.6 km: outside the radius, not watched
+  s.checkedCount = 4;
+  sitesComputeLocal(view, s, true, LAT, LON, none, nullptr, 0, 1700000010);
+  assert(view.listCount == 3 && sitesListPageCount(view) == 1);
+  assert(!strcmp(view.list[0].name, "R7") && !strcmp(view.list[1].name, "Delta") &&
+         !strcmp(view.list[2].name, "Bravo"));
+  for (int i = 1; i < view.listCount; ++i) assert(view.list[i-1].km <= view.list[i].km);
+  assert(fabsf(view.list[0].km - 8.9f) < 0.1f && fabsf(view.list[2].km - 22.2f) < 0.1f);
+  // Known values are the database's; missing ones stay missing.
+  assert(view.list[0].elevationM == 1250 && view.list[0].directions == 0x0001);
+  assert(view.list[1].elevationM == SITE_ELEVATION_UNKNOWN && view.list[1].directions == 0);
+  assert(view.list[2].elevationM == SITE_ELEVATION_UNKNOWN && view.list[2].directions == 0xC001);
+  assert(view.list[2].kind == SITE_TOWING && !view.list[2].favorite);
+  // The kind filter of the forecast pages does not thin out the list.
+  s.hiddenKinds = SITE_HIDE_TOWING | SITE_HIDE_SLOPE;
+  sitesComputeLocal(view, s, true, LAT, LON, none, nullptr, 0, 1700000010);
+  assert(view.listCount == 3);
+  s.hiddenKinds = 0;
+
+  // A favorite beyond the radius is added in its place by distance.
+  s.favorites[0] = 3;
+  s.favoriteCount = 1;
+  sitesComputeLocal(view, s, true, LAT, LON, none, nullptr, 0, 1700000010);
+  assert(view.listCount == 4 && !strcmp(view.list[3].name, "Charlie") && view.list[3].favorite);
+  // Removed from the selection: gone from the list, the others keep their order.
+  s.checked[1] = s.checked[2];
+  s.checkedCount = 2;
+  sitesComputeLocal(view, s, true, LAT, LON, none, nullptr, 0, 1700000010);
+  assert(view.listCount == 3 && !strcmp(view.list[0].name, "Delta") &&
+         !strcmp(view.list[1].name, "Bravo") && !strcmp(view.list[2].name, "Charlie"));
+
+  // Eighteen sites per page; a page exists only for entries.
+  const int counts[] = {1, 18, 19, 36, 37, SITES_MAX_ACTIVE};
+  for (int count : counts) {
+    view.listCount = uint16_t(count);
+    assert(sitesListPageCount(view) == (count+17)/18);
+  }
 }
 
 void testFingerprint() {
@@ -784,6 +836,7 @@ int main() {
   testActive();
   testCompute();
   testRosePages();
+  testSiteList();
   testFingerprint();
   testPages();
   testLocalForecasts();

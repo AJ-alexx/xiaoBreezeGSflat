@@ -76,9 +76,18 @@ static WidgetPage rotationPage(const Snapshot& snapshot, uint32_t elapsedMs, boo
   const int sites = snapshot.sites.enabled ? sitesPageCount(snapshot.sites) : 0;
   // The wind rose is the page of its own group "Kompass Fluggebiete".
   const int rose = snapshot.sites.enabled ? sitesRosePageCount(snapshot.sites) : 0;
-  return widgetPage(config, 0, elapsedMs, 0, dhvPageCount(snapshot.dhv), sites,
-                    snapshot.closedGroups, manual, rose, snapshot.sites.enabled,
-                    snapshot.enabledGroups);
+  // The compass group: the wind rose, then the list of the watched sites.
+  const int list = snapshot.sites.enabled ? sitesListPageCount(snapshot.sites) : 0;
+  WidgetPage page = widgetPage(config, 0, elapsedMs, 0, dhvPageCount(snapshot.dhv), sites,
+                               snapshot.closedGroups, manual, rose+list, snapshot.sites.enabled,
+                               snapshot.enabledGroups);
+  if (page.kind == DisplayPageKind::Rose && page.sites >= rose) {
+    page.kind = DisplayPageKind::SiteList;
+    page.sites -= rose;
+  } else if (page.kind == DisplayPageKind::Rose) {
+    page.sites = 0;
+  }
+  return page;
 }
 
 static bool manualRadarPage(const Snapshot& snapshot) {
@@ -168,7 +177,8 @@ void SitesPageTimer::update(Snapshot& snapshot, uint32_t now) {
   }
   const WidgetPage page = displayPage(snapshot);
   const bool sites = page.kind == DisplayPageKind::Sites ||
-      page.kind == DisplayPageKind::Rose || displayGroup(page.kind);
+      page.kind == DisplayPageKind::Rose || page.kind == DisplayPageKind::SiteList ||
+      displayGroup(page.kind);
   if (pending_ && (!sites || page.kind != pageKind_ || page.sites != sitePage_)) {
     offset_ += now - started_;
     pending_ = false;

@@ -1857,6 +1857,46 @@ static void sitesRosePage(Adafruit_GFX& g, const SitesView& view) {
   }
 }
 
+// The watched sites, nearest first: launch sectors, name, launch height and
+// distance to the ground station as the database has them. A value the
+// database lacks is marked with "?", never estimated.
+static void sitesListPage(Adafruit_GFX& g, const SitesView& view, int part) {
+  const int total = std::min<int>(view.listCount, SITES_MAX_ACTIVE);
+  const int parts = sitesListPageCount(view);
+  char line[160];
+  snprintf(line, sizeof(line), "%d beobachtete Gel\u00e4nde, n\u00e4chstes zuerst | Teil %d/%d",
+           total, part+1, std::max(1, parts));
+  smallText(g, 12, 60, line);
+  constexpr int ROWS = SITES_LIST_PAGE_ROWS/2, TOP = 74, ROW_H = 43, COLUMN = 394;
+  g.drawFastVLine(400, TOP, ROWS*ROW_H, BLACK);
+  const SitesSlot none;
+  for (int i = 0; i < SITES_LIST_PAGE_ROWS; ++i) {
+    const int index = part*SITES_LIST_PAGE_ROWS + i;
+    if (index >= total) break;
+    const SiteListRow& row = view.list[index];
+    const int x = 6 + (i/ROWS)*COLUMN, y = TOP + (i%ROWS)*ROW_H, cy = y + ROW_H/2;
+    if (i%ROWS) for (int dot = x+2; dot < x+COLUMN-8; dot += 3) g.drawPixel(dot, y, BLACK);
+    if (row.directions) siteCompass(g, x+22, cy, 14, row.directions, none);
+    else {
+      // No launch sectors in the database: an empty ring with a question mark.
+      g.drawCircle(x+22, cy, 14, BLACK);
+      smallText(g, x+17, cy-7, "?", 2);
+    }
+    fitTitle(g, x+46, cy+1, row.name, COLUMN-58);
+    char height[32], directions[40], start[48];
+    if (row.elevationM == SITE_ELEVATION_UNKNOWN) snprintf(height, sizeof(height), "Starth\u00f6he ?");
+    else snprintf(height, sizeof(height), "Starth\u00f6he %d m", int(row.elevationM));
+    if (row.directions) {
+      siteDirectionsText(row.directions, directions, sizeof(directions));
+      snprintf(start, sizeof(start), "Start %s", directions);
+    } else snprintf(start, sizeof(start), "Start ?");
+    snprintf(line, sizeof(line), "%.1f km | %s | %s%s", double(row.km), height, start,
+             row.favorite ? " | Fav" : "");
+    for (char* c = line; *c && *c != '|'; ++c) if (*c == '.') *c = ',';
+    fitText(g, x+46, cy+8, line, COLUMN-58);
+  }
+}
+
 void renderGroupLabel(Adafruit_GFX& g, uint8_t group, bool closed, const char* note) {
   // A closed group is unmistakable: its bar is inverted.
   const uint16_t ink = closed ? WHITE : BLACK, paper = closed ? BLACK : WHITE;
@@ -1938,6 +1978,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
       page.kind == DisplayPageKind::Ogn ? "OGN Favoriten" :
       page.kind == DisplayPageKind::Dhv ? "DHV-XC" :
       rose ? "Hangstart | Windrose" :
+      page.kind == DisplayPageKind::SiteList ? "Fluggel\u00e4nde nach Entfernung" :
       page.kind == DisplayPageKind::Status ? "Stationsuebersicht" :
       snapshot.config.title[0] ? snapshot.config.title : snapshot.station;
   char heading[65];
@@ -1965,6 +2006,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
            page.kind == DisplayPageKind::Status ? "MANUELL" :
            page.kind == DisplayPageKind::Dhv ? "DHV-XC" :
            rose ? "Startrichtungen" :
+           page.kind == DisplayPageKind::SiteList ? "Kompass Fluggebiete" :
            forecast || extra ? "Ortszeit" : "NORD OBEN");
   if (reception.radarCount) {
     snprintf(line, sizeof(line), "%d Piloten", reception.radarCount);
@@ -1991,6 +2033,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
     dhvPage(g, snapshot, page);
   } else if (rose) {
     sitesRosePage(g, snapshot.sites);
+  } else if (page.kind == DisplayPageKind::SiteList) {
+    sitesListPage(g, snapshot.sites, page.sites);
   } else if (page.kind == DisplayPageKind::Status) {
     statusDashboard(g, snapshot);
   } else {
@@ -2008,6 +2052,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
       page.kind == DisplayPageKind::Dhv ?
       "Quelle: DHV-XC (api.dhv.de) | * XC-Schnitt = XC-km / Flugdauer, berechnet; keine Fluggeschwindigkeit | Zeiten wie geliefert" :
       rose ? "Boegen: Wind kommt von dort | Abstand: Entfernung | Fav = Favorit | keine Flugfreigabe" :
+      page.kind == DisplayPageKind::SiteList ?
+      "Kreis, Nord oben: schwarz = Startrichtungen, Ring = Rundumstart | ? = Angabe fehlt | Fav = Favorit | keine Flugfreigabe" :
       "Hoehe MSL | Ziele/Flugspur 3min | Widgets: breezedude.de | Kein Kollisionswarner");
 }
 

@@ -158,6 +158,7 @@ WidgetPage widgetPage(const WidgetSettings& config, int targetCount, uint32_t el
   } else if (index >= compassFirst && index < ognFirst) {
     const int rose = index-rosePagesFirst;
     page.kind = rose < 0 || rose >= rosePages ? DisplayPageKind::CompassIntro : DisplayPageKind::Rose;
+    if (page.kind == DisplayPageKind::Rose) page.sites = rose;  // page within the compass group
   } else if (index < compassFirst) {
     const int site = index-sitePagesFirst;
     if (site < 0 || site >= sitesPages) page.kind = DisplayPageKind::SitesIntro;

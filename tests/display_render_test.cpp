@@ -896,6 +896,67 @@ static void checkRoseRender(const char* examples) {
   }
 }
 
+// The list of the watched sites in the group "Kompass Fluggebiete".
+static void checkSiteListRender(const char* examples) {
+  flat::Snapshot frame;
+  strcpy(frame.station, "BEISPIEL");
+  strcpy(frame.updated, "BEISPIEL");
+  frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages = flat::HIDE_CLOUDS;
+  frame.enabledGroups = flat::GROUP_COMPASS;
+  frame.sites.enabled = frame.sites.stationValid = true;
+  const auto add = [&](const char* name, float km, uint16_t directions, int elevation) {
+    flat::SiteListRow& row = frame.sites.list[frame.sites.listCount++];
+    strcpy(row.name, name);
+    row.km = km;
+    row.directions = directions;
+    row.elevationM = int16_t(elevation);
+  };
+  add("Kammweg", 3.4f, 0x0700, 1340);                              // S, SSW, SW
+  add("S\u00fcdrampe", 8.0f, 0xFFFF, flat::SITE_ELEVATION_UNKNOWN);  // all round, height missing
+  add("Ohne Richtung", 12.5f, 0, 620);                             // launch sectors missing
+  for (int i = 3; i < 20; ++i) {
+    char name[24];
+    snprintf(name, sizeof(name), "Gel\u00e4nde %d", i+1);
+    add(name, 13.0f+i, uint16_t(1u << (i%16)), 500+i*10);
+  }
+  frame.sites.list[5].favorite = true;
+  const auto find = [&](int part) {
+    frame.manualPage = 0;
+    for (int i = 0, pages = flat::displayPage(frame).pages; i < pages; ++i) {
+      frame.manualPage = i;
+      const auto page = flat::displayPage(frame);
+      if (page.kind == flat::DisplayPageKind::SiteList && page.sites == part) return;
+    }
+    assert(false);
+  };
+  // Geometry: two columns of nine rows, 43 px each from y = 74.
+  const auto rowY = [](int row) { return 74 + row*43; };
+  find(0);
+  const Pixels first = image(frame);
+  // Sector circle, name and the line with distance, height and directions.
+  assert(ink(first, 12, rowY(0)+5, 34, 34) > 60 && ink(first, 52, rowY(0)+4, 330, 36) > 300);
+  assert(shows(first, 52, rowY(0)+29, 1, "3,4 km | Starth\x94he 1340 m | Start S-SW"));
+  // A missing height or missing launch sectors is written as "?", not guessed.
+  assert(shows(first, 52, rowY(1)+29, 1, "8,0 km | Starth\x94he ? | Start alle"));
+  assert(shows(first, 52, rowY(2)+29, 1, "12,5 km | Starth\x94he 620 m | Start ?"));
+  assert(shows(first, 23, rowY(2)+14, 2, "?"));
+  assert(shows(first, 52, rowY(5)+29, 1, "18,0 km | Starth\x94he 550 m | Start OSO | Fav"));
+  // Eighteen entries fill both columns; the nineteenth opens the second page.
+  assert(ink(first, 406, rowY(8), 388, 43) > 300);
+  find(1);
+  const Pixels second = image(frame);
+  assert(ink(second, 6, rowY(0), 388, 43) > 300 && ink(second, 6, rowY(2), 388, 300) == 0);
+  assert(ink(second, 406, rowY(0)+2, 388, 380) == 0);
+  assert(!sameArea(first, second, 0, 56, 800, 14));  // "Teil 1/2" and "Teil 2/2"
+  if (examples) {
+    std::ofstream output(std::string(examples)+"/kompass-gelaendeliste.pbm", std::ios::binary);
+    output << "P4\n800 480\n";
+    for (uint8_t byte : first) output.put(static_cast<char>(~byte));
+    assert(output.good());
+  }
+}
+
 static void checkSiteHourlyRender(const char* examples) {
   flat::Snapshot frame;
   strcpy(frame.station, "BEISPIEL");
@@ -1063,6 +1124,7 @@ int main(int argc, char** argv) {
   checkDhvPages(argc > 1 ? argv[1] : nullptr);
   checkSitesRender(argc > 1 ? argv[1] : nullptr);
   checkRoseRender(argc > 1 ? argv[1] : nullptr);
+  checkSiteListRender(argc > 1 ? argv[1] : nullptr);
   checkPageBackground();
   checkReceptionHeaders();
   {

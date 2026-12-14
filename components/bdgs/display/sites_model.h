@@ -237,6 +237,18 @@ struct SiteHourly {
   int64_t fetchedAt = 0;
 };
 
+// One watched site of the list in the group "Kompass Fluggebiete": what the
+// database says about it, nothing derived from a forecast.
+constexpr int SITES_LIST_PAGE_ROWS = 18;  // two columns of nine
+struct SiteListRow {
+  char name[SITE_ROW_NAME_BYTES] = {};
+  float km = 0;                                  // to the ground station
+  uint16_t directions = 0;                       // 0 = no launch sectors in the database
+  int16_t elevationM = SITE_ELEVATION_UNKNOWN;   // launch height; unknown stays unknown
+  uint8_t kind = 0;
+  bool favorite = false;
+};
+
 struct SitesDay {
   char date[11] = {};
   SitesSlot slots[SITES_SLOTS];
@@ -270,6 +282,9 @@ struct SitesView {
   uint16_t todayChecked = 0;
   uint16_t roseCount = 0;
   SiteRow rose[SITES_MAX_ACTIVE];  // selected slopes, independent of forecast eligibility
+  // Every watched site, nearest first, whatever its kind or forecast.
+  uint16_t listCount = 0;
+  SiteListRow list[SITES_MAX_ACTIVE];
 };
 
 // In-place resets: SitesView and UserSitesDb are tens of kilobytes; a value
@@ -365,6 +380,8 @@ struct SitesRoseLabels {
 int sitesRoseMidpoint(uint16_t directions);
 void sitesRoseLabels(const SitesView& view, SitesRoseLabels& labels);
 int sitesRosePageCount(const SitesView& view);
+// Pages of the watched-sites list; zero without a watched site.
+int sitesListPageCount(const SitesView& view);
 
 // UTF-8 safe bounded copy (never cuts inside a multi-byte sequence).
 void siteCopyName(char* output, size_t capacity, const char* name);

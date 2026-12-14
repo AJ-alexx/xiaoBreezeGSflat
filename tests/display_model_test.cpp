@@ -1457,6 +1457,57 @@ static void checkSitesPages() {
   frame.manualPage = -1;
   frame.elapsedMs = 0;
   frame.sites.today.count = 1;
+  // The compass group: its image, the wind rose, then the list of the
+  // watched sites on as many pages as it needs; without a watched site the
+  // list has no page, automatic or manual.
+  for (const int listed : {0, 1, 18, 19, 40}) {
+    frame.sites.listCount = uint16_t(listed);
+    const int listPages = (listed+17)/18;
+    for (const bool manual : {false, true}) {
+      frame.manualPage = manual ? 0 : -1;
+      frame.elapsedMs = 0;
+      const int pages = displayPage(frame).pages;
+      int seen = 0;
+      DisplayPageKind before = DisplayPageKind::Empty;
+      for (int i = 0; i < pages; ++i) {
+        if (manual) frame.manualPage = i;
+        else frame.elapsedMs = i*30000;
+        const auto page = displayPage(frame);
+        if (page.kind == DisplayPageKind::Rose) assert(before == DisplayPageKind::CompassIntro);
+        if (page.kind == DisplayPageKind::SiteList) {
+          assert(page.sites == seen++);
+          assert(before == (page.sites ? DisplayPageKind::SiteList : DisplayPageKind::Rose));
+        }
+        // Paging manually the image returns right after the last list page.
+        if (manual && before == DisplayPageKind::SiteList && page.kind != DisplayPageKind::SiteList)
+          assert(page.kind == DisplayPageKind::CompassIntro);
+        before = page.kind;
+      }
+      assert(seen == listPages);
+    }
+  }
+  // Closed: only the image. Switched off: nothing of the group.
+  frame.closedGroups = GROUP_COMPASS;
+  frame.manualPage = -1;
+  int images = 0;
+  for (int i = 0, pages = displayPage(frame).pages; i < pages; ++i) {
+    frame.elapsedMs = i*30000;
+    const auto kind = displayPage(frame).kind;
+    assert(kind != DisplayPageKind::Rose && kind != DisplayPageKind::SiteList);
+    images += kind == DisplayPageKind::CompassIntro;
+  }
+  assert(images == 1);
+  frame.enabledGroups = GROUP_ALL & ~GROUP_COMPASS;
+  for (int i = 0, pages = displayPage(frame).pages; i < pages; ++i) {
+    frame.elapsedMs = i*30000;
+    const auto kind = displayPage(frame).kind;
+    assert(kind != DisplayPageKind::Rose && kind != DisplayPageKind::SiteList &&
+           kind != DisplayPageKind::CompassIntro);
+  }
+  frame.enabledGroups = GROUP_ALL;
+  frame.closedGroups = 0;
+  frame.sites.listCount = 0;
+  frame.elapsedMs = 0;
   // Disabled feature: no sites page and no wind rose anywhere in the rotation.
   frame.sites.enabled = false;
   for (int step = 0; step < 9; ++step) {

@@ -49,7 +49,7 @@ struct WidgetImage {
 };
 
 enum class DisplayPageKind { Radar, Widgets, Forecast, Clouds, Empty, Ogn, Status, Clock, Dhv, Sites, SitesIntro, DhvIntro, ReceptionIntro, StationsIntro, WeatherIntro,
-                             Rose, CompassIntro };
+                             Rose, CompassIntro, SiteList };
 
 // Page groups. Each has an image page on which a long button press opens or
 // closes it; of a closed group only that image remains in every rotation.
