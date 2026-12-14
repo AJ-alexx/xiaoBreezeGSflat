@@ -164,7 +164,11 @@ void runForecast(void*) {
     const bool changed = lat != requestedLat || lon != requestedLon;
     const uint32_t now = millis();
     if (rateLimited && now - rateLimitAt >= 3600000) rateLimited = false;
-    if (!rateLimited && enabled && ready && online &&
+    // Within the spacing under live reception nothing is attempted and
+    // nothing logged. The station forecast is looked at before the launch
+    // sites in every pass, so a due one gets the next free slot.
+    const bool spaced = flat::fetchPacer().startWait(fetchLoad(), now) == flat::FetchWait::Tracking;
+    if (!rateLimited && enabled && ready && online && !spaced &&
         (changed || !wasOnline || now - lastAttempt >= interval)) {
       requestedLat = lat;
       requestedLon = lon;
@@ -194,13 +198,11 @@ void runForecast(void*) {
       }
       xSemaphoreGive(mutex);
       if (throttled) { rateLimited = true; rateLimitAt = millis(); }
-      // Waiting for its turn, the station forecast asks again every second:
-      // it is checked before the launch sites and so gets the next free slot.
-      interval = ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 1000 : 300000;
+      interval = ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 15000 : 300000;
       if (ok) ESP_LOGI("forecast", "Updated ICON weather/clouds at %.6f, %.6f", lat, lon);
       else ESP_LOGE("forecast", "%s", error);
     }
-    if (!rateLimited && enabled && ready && online &&
+    if (!rateLimited && enabled && ready && online && !spaced &&
         now - lastSiteAttempt >= sitePollInterval) {
       lastSiteAttempt = now;
       char error[112] = {};
@@ -227,9 +229,10 @@ void runForecast(void*) {
           else snprintf(siteNote, sizeof(siteNote), "%s", error);
           xSemaphoreGive(mutex);
         } else sitePollInterval = 30000;
-      } else sitePollInterval = 5000;
+      } else sitePollInterval = 15000;
     }
-    wasOnline = online && enabled;
+    // A reconnect noticed within the spacing is acted on right after it.
+    if (!spaced) wasOnline = online && enabled;
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
 }
