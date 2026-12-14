@@ -255,10 +255,12 @@ oder ausschaltet, liegt an verschiedenen Stellen:
 
 ## Wetterbericht Zuhause (bisher „Wetterbericht“, Bodenstations-Wetterbericht)
 
-**Gewünschte Bezeichnung (vom Nutzer festgelegt): „Wetterbericht Zuhause“.**
-So soll der Wetterbericht der Bodenstation künftig heißen. Er behält seine
-beiden auswählbaren Ansichten und die separat zuschaltbare
-Wolkenverteilung.
+**Bezeichnung (vom Nutzer entschieden): „Wetterbericht Zuhause“, nur in den
+Einstellungen.** So heißt der Wetterbericht der Bodenstation künftig in der
+Weboberfläche. Das Gruppenbild und die Wetterseiten auf dem Display behalten
+ihre bisherigen Beschriftungen („Wetterbericht“, „Wolkenverteilung“, „3 Tage
+am Stationsstandort“). Er behält seine beiden auswählbaren Ansichten und die
+separat zuschaltbare Wolkenverteilung.
 
 Klarstellung des Nutzers zum Inhalt, wörtlich:
 
@@ -299,11 +301,10 @@ Das stimmt mit dem Vorhandenen überein:
   „Wetterbericht“ mit eigenem Gruppenbild.
 
 Für die Umsetzung fehlen hier die Einordnung in den neuen Abschnitt
-„Gruppenbilder“ (offene Entscheidung 10) und die Umbenennung in
-„Wetterbericht Zuhause“. Bisher steht „Wetterbericht“ an diesen Stellen:
-Beschriftung des Gruppenbilds, Kopfzeile der Wetterberichtseiten, Haken
-„Wetterbericht anzeigen“ und Auswahlfeld „Wetterbericht-Ansicht“ in der
-Weboberfläche sowie in der Anleitung.
+„Gruppenbilder“ (offene Entscheidung 10) und die Umbenennung in der
+Weboberfläche: Haken „Wetterbericht anzeigen“ und Auswahlfeld
+„Wetterbericht-Ansicht“ samt der zugehörigen Stellen der Anleitung. Am
+Display ändert sich dafür nichts.
 
 ## Was die Firmware für die Seiten noch nicht hat
 
@@ -376,8 +377,3 @@ Weboberfläche sowie in der Anleitung.
 16. **Bestehende Geräte:** Sollen nach dem Update alle Gruppen
     eingeschaltet sein, die heute Seiten zeigen, damit sich ohne Zutun
     nichts ändert?
-17. **Wo gilt der Name „Wetterbericht Zuhause“?** Überall (Gruppenbild,
-    Kopfzeile der Seiten, Weboberfläche, Anleitung) oder nur in den
-    Einstellungen? Die Kopfzeile der Seiten lautet bisher „Wetterbericht“
-    mit dem Zusatz „3 Tage am Stationsstandort“.
-
