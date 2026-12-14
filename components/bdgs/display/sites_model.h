@@ -182,18 +182,52 @@ struct SiteForecast {
   bool failed = false;  // the latest finished fetch did not deliver a forecast
 };
 
+// Today and two-day pages: one row per site whose own forecast has at least
+// one flyable hour, one cell per shown hour. Station forecasts never fill
+// these rows; a cell without delivered wind stays "no data".
+constexpr int SITES_TODAY_FIRST_HOUR = 9, SITES_TODAY_HOURS = 11;       // 09-19 h hourly
+constexpr int SITES_AHEAD_FIRST_HOUR = 9, SITES_AHEAD_STEP = 3, SITES_AHEAD_TIMES = 4;  // 09/12/15/18 h
+constexpr int SITES_AHEAD_CELLS = 2*SITES_AHEAD_TIMES;                  // tomorrow, then the day after
+constexpr int SITES_PLAN_PAGE_ROWS = 6;
+constexpr uint8_t SITE_CELL_WIND = 1,     // wind at launch height delivered
+    SITE_CELL_GUST = 2,                   // ground gust delivered
+    SITE_CELL_FLYABLE = 4,                // inside the limits and a launch sector
+    SITE_CELL_NIGHT = 8;                  // the weather service reports night
+struct SitePlanCell {
+  uint8_t speed = 0, gust = 0;   // km/h, rounded
+  uint16_t direction = 0;        // degrees the wind comes from
+  int8_t weatherCode = -1;       // this site's own WMO code; -1 = not delivered
+  uint8_t flags = 0;             // SITE_CELL_*
+  bool flyable() const { return flags & SITE_CELL_FLYABLE; }
+};
+struct SitePlanRow {
+  char name[SITE_ROW_NAME_BYTES] = {};
+  float km = 0;
+  uint16_t directions = 0;
+  uint8_t flyable = 0;    // flyable cells of this row
+  bool localOld = false;  // from a local forecast older than 3 hours
+  SitePlanCell cells[SITES_TODAY_HOURS];
+};
+static_assert(SITES_AHEAD_CELLS <= SITES_TODAY_HOURS, "Both pages share the row type.");
+struct SitePlan {
+  uint16_t count = 0;  // rows: most flyable hours first, then the nearer site
+  SitePlanRow rows[SITES_MAX_ACTIVE];
+};
+
+// Hourly forecast of one of today's rows, for its height-wind diagram page.
+struct SiteHourly {
+  SiteForecastDay forecast;
+  int32_t latE6 = 0, lonE6 = 0, utcOffset = 0;
+  int16_t elevationM = SITE_ELEVATION_UNKNOWN;
+  int64_t fetchedAt = 0;
+};
+
 struct SitesDay {
   char date[11] = {};
   SitesSlot slots[SITES_SLOTS];
   uint16_t matched = 0;   // all matching watched sites of this day
   uint8_t rowCount = 0;   // nearest-first rows kept for the panel
   SiteRow rows[SITES_DAY_ROWS];
-  struct Hourly {
-    SiteForecastDay forecast;
-    int32_t latE6 = 0, lonE6 = 0, utcOffset = 0;
-    int16_t elevationM = SITE_ELEVATION_UNKNOWN;
-    int64_t fetchedAt = 0;
-  } hourly[SITES_DAY_ROWS];
 };
 
 // Travels in the display snapshot; plain data plus flash name pointers.
@@ -212,6 +246,12 @@ struct SitesView {
   bool forecastAvailable = false, forecastStale = false;
   int64_t forecastFetchedAt = 0;
   SitesDay days[3];
+  // Only today's rows have diagram pages: one entry per row of days[0].
+  SiteHourly hourly[SITES_DAY_ROWS];
+  SitePlan today, ahead;
+  // Watched sites whose own forecast delivered wind for at least one of
+  // today's hours. Zero means: nothing could be checked for today.
+  uint16_t todayChecked = 0;
   uint16_t roseCount = 0;
   SiteRow rose[SITES_MAX_ACTIVE];  // selected slopes, independent of forecast eligibility
 };
@@ -284,6 +324,8 @@ constexpr int SITES_DAY_BAND_ROWS = 12;
 int sitesSlotRows(const SitesDay& day, int slot);  // rows matching this time band
 int sitesMaxBandRows(const SitesView& view);       // fullest of the nine bands
 int sitesOverviewPageCount(const SitesView& view);
+// Pages of the today / two-day lists; zero when a list is empty.
+int sitesPlanPageCount(const SitePlan& plan);
 int sitesPageCount(const SitesView& view);
 bool sitesHourlyPagePosition(const SitesView& view, int page, int& day, int& row);
 void sitesPagePosition(const SitesView& view, int page, int& day, int& part);

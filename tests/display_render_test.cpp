@@ -1062,7 +1062,7 @@ static void checkSiteHourlyRender(const char* examples) {
   day.rowCount = day.matched = 1;
   strcpy(day.rows[0].name, "Testgel\u00e4nde");
   day.rows[0].slots = 1;
-  auto& detail = day.hourly[0];
+  auto& detail = frame.sites.hourly[0];
   strcpy(detail.forecast.date, "2026-12-13");
   detail.latE6 = 47123456;
   detail.lonE6 = 11654321;

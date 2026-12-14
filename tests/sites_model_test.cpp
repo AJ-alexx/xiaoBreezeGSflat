@@ -535,26 +535,25 @@ void testLocalForecasts() {
   assert(sitesHourlyPagePosition(view, 1, hourlyDay, hourlyRow) && hourlyDay == 0 && hourlyRow == 0);
   assert(sitesHourlyPagePosition(view, 2, hourlyDay, hourlyRow) && hourlyDay == 0 && hourlyRow == 1);
   assert(!sitesHourlyPagePosition(view, 3, hourlyDay, hourlyRow));
-  view.days[1].rowCount = 1;
-  strcpy(view.days[1].hourly[0].forecast.date, "2023-11-15");
+  view.days[1].rowCount = 1;  // rows of later days never add diagram pages
   assert(sitesPageCount(view) == 3);
   assert(!sitesHourlyPagePosition(view, 3, hourlyDay, hourlyRow));
-  assert(view.days[0].hourly[0].forecast.hours[0].wind.speed == 12);
-  assert(view.days[0].hourly[1].forecast.hours[0].wind.speed == 13);
+  assert(view.hourly[0].forecast.hours[0].wind.speed == 12);
+  assert(view.hourly[1].forecast.hours[0].wind.speed == 13);
   // Each site's page carries that site's own weather code and day/night hour.
-  assert(view.days[0].hourly[0].forecast.hours[0].weatherCode == 61);
-  assert(!view.days[0].hourly[0].forecast.hours[0].night);
-  assert(view.days[0].hourly[1].forecast.hours[0].weatherCode == 0);
-  assert(view.days[0].hourly[1].forecast.hours[0].night);
-  assert(view.days[0].hourly[0].forecast.hours[1].weatherCode == -1);
-  assert(view.days[0].hourly[0].latE6 == local[0].latE6);
+  assert(view.hourly[0].forecast.hours[0].weatherCode == 61);
+  assert(!view.hourly[0].forecast.hours[0].night);
+  assert(view.hourly[1].forecast.hours[0].weatherCode == 0);
+  assert(view.hourly[1].forecast.hours[0].night);
+  assert(view.hourly[0].forecast.hours[1].weatherCode == -1);
+  assert(view.hourly[0].latE6 == local[0].latE6);
   local[0].forecast.available = false;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
   assert(view.days[0].matched == 2 && view.forecastMissing == 2 && view.forecastFallback == 1);
   assert(view.days[0].rows[0].stationFallback && view.days[0].rows[0].winds[0].speed == 20);
   assert(!view.days[0].rows[1].stationFallback && view.days[0].rows[1].winds[0].speed == 18);
   assert(sitesPageCount(view) == 2);  // station substitute is never a site hourly forecast
-  assert(!view.days[0].hourly[0].forecast.date[0]);
+  assert(!view.hourly[0].forecast.date[0]);
   station.stale = true;
   sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
   assert(view.days[0].matched == 1 && view.forecastFallback == 0);
@@ -592,6 +591,114 @@ void testLocalForecasts() {
 // The last successfully loaded forecast of a site is kept and shown with a
 // mark once it is older than three hours; it is never replaced by the
 // station forecast and the usual wind and direction filters keep applying.
+// Today and two-day lists: each site's own hourly forecast, sorted by flyable
+// hours, then distance; nothing from the station forecast, nothing guessed.
+void testSitePlans() {
+  SitesSelection selection = limits_10_30_40();
+  selection.checked[0] = 1;
+  selection.checked[1] = 9;
+  selection.checkedCount = 2;
+  Forecast station = baseForecast();
+  SiteForecast local[2];
+  const int index[2] = {0, 4};
+  for (int i = 0; i < 2; ++i) {
+    local[i].id = i ? 9 : 1;
+    local[i].latE6 = kSiteDb[index[i]].latE6;
+    local[i].lonE6 = kSiteDb[index[i]].lonE6;
+    local[i].forecast = baseForecast();
+    local[i].timeline.available = true;
+    for (int d = 0; d < 3; ++d) strcpy(local[i].timeline.days[d].date, station.days[d].date);
+  }
+  SitesView view;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  // Forecasts without any hourly wind: nothing checked, nothing listed.
+  assert(view.today.count == 0 && view.ahead.count == 0 && view.todayChecked == 0);
+  assert(sitesPlanPageCount(view.today) == 0 && sitesPlanPageCount(view.ahead) == 0);
+
+  // A wind each site can launch into: its first allowed sector.
+  float fits[2];
+  for (int i = 0; i < 2; ++i) {
+    const EffectiveSite site = sitesEffectiveByIndex(sitesEffectiveIndexById(local[i].id));
+    int sector = 0;
+    while (!(site.directions & (1u << sector))) ++sector;
+    fits[i] = sector*22.5f;
+  }
+  const auto set = [&](int site, int day, int hour, float speed, float gust, int code) {
+    SiteForecastHour& target = local[site].timeline.days[day].hours[hour-9];
+    target.launch = wind(fits[site], speed, gust);
+    target.weatherCode = int8_t(code);
+  };
+  // Site 0: flyable 10 and 11 h, too windy 12 h. Site 1: flyable 09-13 h.
+  set(0, 0, 10, 20, 25, 2);
+  set(0, 0, 11, 22, 30, 61);
+  set(0, 0, 12, 35, 38, 3);
+  for (int hour = 9; hour <= 13; ++hour) set(1, 0, hour, 15, 20, 1);
+  local[1].timeline.days[0].hours[20-9].launch = wind(fits[1], 15, 20);  // 20 h is not shown
+  local[1].timeline.days[0].hours[0].night = true;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.todayChecked == 2 && view.today.count == 2);
+  assert(view.today.rows[0].flyable == 5 && view.today.rows[1].flyable == 2);  // longest first
+  const SitePlanRow& longer = view.today.rows[0];
+  const SitePlanRow& shorter = view.today.rows[1];
+  assert(longer.km > shorter.km);  // the farther site leads because it is flyable longer
+  assert(longer.cells[0].flyable() && longer.cells[0].speed == 15 && longer.cells[0].gust == 20);
+  assert(longer.cells[0].weatherCode == 1 && (longer.cells[0].flags & SITE_CELL_NIGHT));
+  assert(longer.cells[0].direction == uint16_t(fits[1]));
+  assert(!longer.cells[5].flyable() && !(longer.cells[5].flags & SITE_CELL_WIND));  // 14 h: no data
+  assert(longer.cells[5].weatherCode == -1);
+  assert(!shorter.cells[0].flyable() && shorter.cells[1].flyable() && shorter.cells[2].flyable());
+  assert(shorter.cells[2].weatherCode == 61 && shorter.cells[2].speed == 22 && shorter.cells[2].gust == 30);
+  // 12 h: delivered and judged, outside the limits; its weather stays shown.
+  assert((shorter.cells[3].flags & SITE_CELL_WIND) && !shorter.cells[3].flyable());
+  assert(shorter.cells[3].speed == 35 && shorter.cells[3].weatherCode == 3);
+  assert(sitesPlanPageCount(view.today) == 1 && view.ahead.count == 0);
+
+  // Equal hours: the nearer site first.
+  for (int hour = 12; hour <= 14; ++hour) set(0, 0, hour, 20, 25, 2);
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.today.rows[0].flyable == 5 && view.today.rows[1].flyable == 5);
+  assert(view.today.rows[0].km < view.today.rows[1].km);
+
+  // Two days ahead: 09/12/15/18 h of tomorrow, then of the day after.
+  set(0, 1, 12, 20, 25, 80);
+  set(0, 2, 18, 12, 15, 95);
+  set(0, 1, 13, 20, 25, 2);   // not one of the shown times
+  set(1, 2, 9, 50, 60, 3);    // judged, outside the limits
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.ahead.count == 1 && view.ahead.rows[0].flyable == 2);
+  const SitePlanRow& ahead = view.ahead.rows[0];
+  assert(ahead.cells[1].flyable() && ahead.cells[1].weatherCode == 80);
+  assert(ahead.cells[7].flyable() && ahead.cells[7].weatherCode == 95 && ahead.cells[7].speed == 12);
+  const int others[] = {0, 2, 3, 4, 5, 6};
+  for (int i : others) assert(!ahead.cells[i].flyable());
+
+  // Wind from a direction the site does not allow is judged, not flyable.
+  for (int day = 0; day < 3; ++day)
+    for (auto& hour : local[0].timeline.days[day].hours)
+      if (hour.launch.valid) hour.launch.direction = fits[0]+180;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.today.count == 1 && view.ahead.count == 0 && view.todayChecked == 2);
+
+  // No limits configured: checked, but never flyable.
+  SitesSelection open = selection;
+  open.limitsConfigured = false;
+  sitesComputeLocal(view, open, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.today.count == 0 && view.todayChecked == 2);
+
+  // A site on the station forecast never enters the lists.
+  local[1].forecast.available = false;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010);
+  assert(view.today.count == 0 && view.todayChecked == 1);
+
+  // Paging: six sites per page.
+  SitePlan plan;
+  const int counts[] = {1, 6, 7, 12, 13};
+  for (int count : counts) {
+    plan.count = uint16_t(count);
+    assert(sitesPlanPageCount(plan) == (count+5)/6);
+  }
+}
+
 void testOldLocalForecasts() {
   SitesSelection selection = limits_10_30_40();
   selection.checked[0] = 1;  // launches N
@@ -718,6 +825,7 @@ int main() {
   testFingerprint();
   testPages();
   testLocalForecasts();
+  testSitePlans();
   testOldLocalForecasts();
   printf("sites model tests passed\n");
   return 0;

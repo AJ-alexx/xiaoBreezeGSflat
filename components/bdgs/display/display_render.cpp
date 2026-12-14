@@ -1472,7 +1472,7 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
                             const ReceptionHeader& reception) {
   const SitesDay& day = snapshot.sites.days[dayIndex];
   const SiteRow& row = day.rows[rowIndex];
-  const SitesDay::Hourly& detail = day.hourly[rowIndex];
+  const SiteHourly& detail = snapshot.sites.hourly[rowIndex];
   const SiteForecastDay& data = detail.forecast;
   char line[160], date[64], elevation[24] = "Hoehe unbekannt";
   sitesDayDate(data.date, date, sizeof(date));
