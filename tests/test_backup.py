@@ -337,7 +337,7 @@ async function main() {
   Object.assign(c, {sitesEnabled:true,sitesShowSlope:true,sitesShowTowing:false,
     sitesRadius:300,sitesLimitsConfigured:true,
     sitesMinWind:5,sitesMaxWind:25,sitesMaxGust:40,
-    sitesChecked:[305419896],sitesFavorites:[19088743,2309737967]});
+    sitesChecked:[305419896],sitesFavorites:[19088743,2309737967],sitesDiagrams:[19088743]});
   server = structuredClone(c);
   state.config = structuredClone(c);
   const backup = backupData(c);
@@ -349,6 +349,7 @@ async function main() {
   assert.equal(backup.dhvClub2, '-77');
   assert.deepEqual(backup.sitesChecked, [305419896]);
   assert.deepEqual(backup.sitesFavorites, [19088743,2309737967]);
+  assert.deepEqual(backup.sitesDiagrams, [19088743]);  // diagram switches travel in the backup
   assert.equal(backup.sitesShowSlope, true);
   assert.equal(backup.sitesShowTowing, false);
   assert(!('dhvClub3' in backup));
@@ -469,6 +470,11 @@ async function main() {
   assert.equal(server.sitesRadius,50);
   assert.deepEqual(server.sitesChecked,[7]);
   assert.deepEqual(server.sitesFavorites,[19088743,2309737967]);
+  // A backup without the diagram switches keeps the stored ones.
+  assert.deepEqual(server.sitesDiagrams,[19088743]);
+  await restoreBackup({sitesDiagrams:[]});
+  assert.deepEqual(server.sitesDiagrams,[]);
+  assert.deepEqual(server.sitesChecked,[7]);
   savedGroups.length=0;
   await restoreBackup({sitesLimitsConfigured:false});
   assert.equal(server.sitesLimitsConfigured,false);

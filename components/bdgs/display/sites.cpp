@@ -20,6 +20,7 @@ constexpr int SEARCH_LIMIT = 20;  // favorite search results per request
 
 struct SitesState {
   flat::SitesSelection selection;
+  flat::SitesDiagrams diagrams;  // sites with their height-wind diagram page switched on
   flat::UserSitesDb userDb;  // edits of base records and user-created sites
   uint32_t revision = 0;  // bumped on every saved change
   // Chunked backup import: staged completely, committed only when the last
@@ -275,6 +276,7 @@ void describeSite(JsonObject entry, const flat::EffectiveSite& site, float km, b
   if (withKm) entry["km"] = int(km * 10 + 0.5f) / 10.0;
   entry["checked"] = selectionHas(selection.checked, selection.checkedCount, site.id);
   entry["favorite"] = selectionHas(selection.favorites, selection.favoriteCount, site.id);
+  entry["diagram"] = flat::sitesDiagramSelected(&state->diagrams, site.id);
   if (site.custom) entry["custom"] = true;
   if (site.edited) entry["edited"] = true;
 }
@@ -326,6 +328,16 @@ void sitesBegin(bool resetSettings) {
         created->selection = saved;
       else ESP_LOGE("sites", "Invalid stored configuration; defaults active (nothing watched)");
     }
+    // Absent on every device set up before this switch existed: no diagram
+    // page until the user ticks a site.
+    if (storage.isKey("diagrams")) {
+      flat::SitesDiagrams saved;
+      if (storage.getBytesLength("diagrams") == sizeof(saved) &&
+          storage.getBytes("diagrams", &saved, sizeof(saved)) == sizeof(saved) &&
+          saved.version == 1 && saved.count <= flat::SITES_MAX_ACTIVE)
+        created->diagrams = saved;
+      else ESP_LOGE("sites", "Invalid stored diagram selection; no diagram pages");
+    }
     if (!loadUserDb(created->userDb, storage)) {
       flat::sitesResetUserDb(created->userDb);
       ESP_LOGE("sites", "Invalid stored user sites; base database active");
@@ -355,7 +367,8 @@ void sitesRead(flat::SitesView& view, double latitude, double longitude,
       (!state->cacheExpiry || now < state->cacheExpiry);
   if (!fresh) {
     flat::sitesComputeLocal(state->view, state->selection, stationValid, latitude, longitude,
-                            forecast, state->forecasts, flat::SITES_MAX_ACTIVE, now);
+                            forecast, state->forecasts, flat::SITES_MAX_ACTIVE, now,
+                            &state->diagrams);
     state->cacheValid = true;
     state->cacheRevision = state->revision;
     state->cacheLat = latitude;
@@ -512,6 +525,8 @@ void sitesReadSettings(JsonDocument& response) {
   for (int i = 0; i < config.checkedCount; ++i) checked.add(config.checked[i]);
   JsonArray favorites = response["sitesFavorites"].to<JsonArray>();
   for (int i = 0; i < config.favoriteCount; ++i) favorites.add(config.favorites[i]);
+  JsonArray diagrams = response["sitesDiagrams"].to<JsonArray>();
+  for (int i = 0; i < state->diagrams.count; ++i) diagrams.add(state->diagrams.ids[i]);
   // Scalars only: the full user database is exported via paged sites_user
   // requests so the frame stays well below the WebSocket limit.
   response["sitesUserCount"] = state->userDb.count;
@@ -576,6 +591,14 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
       !readIdList(request["sitesFavorites"], "sitesFavorites", next.favorites,
                   next.favoriteCount, flat::SITES_MAX_FAVORITES, error, errorSize))
     return false;
+  // Height-wind diagram switches. A request without the field (a backup made
+  // before the switch existed) keeps the stored switches.
+  const JsonVariantConst diagramList = request["sitesDiagrams"];
+  flat::SitesDiagrams nextDiagrams;
+  if (!diagramList.isNull() &&
+      !readIdList(diagramList, "sitesDiagrams", nextDiagrams.ids, nextDiagrams.count,
+                  flat::SITES_MAX_ACTIVE, error, errorSize))
+    return false;
   const JsonVariantConst minWind = request["sitesMinWind"], maxWind = request["sitesMaxWind"],
       maxGust = request["sitesMaxGust"];
   const int provided = int(!minWind.isNull()) + int(!maxWind.isNull()) + int(!maxGust.isNull());
@@ -612,11 +635,25 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
     next.maxWind = state->selection.maxWind;
     next.maxGust = state->selection.maxGust;
   }
+  if (diagramList.isNull()) nextDiagrams = state->diagrams;
+  // A switch belongs to a watched site; it goes with the site.
+  uint16_t kept = 0;
+  for (int i = 0; i < nextDiagrams.count; ++i) {
+    const uint32_t id = nextDiagrams.ids[i];
+    if (selectionHas(next.checked, next.checkedCount, id) ||
+        selectionHas(next.favorites, next.favoriteCount, id))
+      nextDiagrams.ids[kept++] = id;
+  }
+  for (int i = kept; i < flat::SITES_MAX_ACTIVE; ++i) nextDiagrams.ids[i] = 0;
+  nextDiagrams.count = kept;
   Preferences storage;
   const bool opened = storage.begin("flat_sites", false);
-  const bool saved = opened && storage.putBytes("config", &next, sizeof(next)) == sizeof(next);
+  const bool saved = opened &&
+      storage.putBytes("diagrams", &nextDiagrams, sizeof(nextDiagrams)) == sizeof(nextDiagrams) &&
+      storage.putBytes("config", &next, sizeof(next)) == sizeof(next);
   if (opened) storage.end();
   if (saved) {
+    state->diagrams = nextDiagrams;
     state->selection = next;
     ++state->revision;  // invalidates the cached view promptly
   }

@@ -188,10 +188,39 @@ void checkSelectionPersistenceAndInfo() {
   assert(info[2]["id"].as<uint32_t>() == farId && info[2]["favorite"] == true);
   assert(info[2]["km"].as<double>() > 100);
 
+  // Height-wind diagram switches: off for every site until ticked. This is
+  // also the state of a device set up before the switch existed.
+  assert(settings["sitesDiagrams"].size() == 0);
+  assert(info[0]["diagram"] == false && info[2]["diagram"] == false);
+  assert(nvsStore.count("diagrams") && nvsStore.count("config"));
+  nvsStore.erase("diagrams");  // as stored by the previous firmware
+  sitesBegin(false);
+  JsonDocument updated;
+  sitesReadSettings(updated);
+  assert(updated["sitesDiagrams"].size() == 0 && updated["sitesChecked"].size() == 2);
+  // Ticked for a watched site and a favorite; a site that is not watched
+  // cannot carry a switch, an unknown ID is refused.
+  JsonArray diagrams = request["sitesDiagrams"].to<JsonArray>();
+  diagrams.add(secondId);
+  diagrams.add(farId);
+  assert(save(request, error, sizeof(error)));
+  JsonDocument ticked, tickedInfo;
+  sitesReadSettings(ticked);
+  assert(ticked["sitesDiagrams"].size() == 2);
+  sitesSelected(selectedRequest.as<JsonVariantConst>(), tickedInfo, LAT, LON, true);
+  assert(tickedInfo["sitesList"][0]["diagram"] == false);
+  assert(tickedInfo["sitesList"][1]["diagram"] == true);
+  assert(tickedInfo["sitesList"][2]["diagram"] == true);
+  diagrams.add(4294967295u);
+  assert(!save(request, error, sizeof(error)) && strstr(error, "sitesDiagrams"));
+  diagrams.remove(2);
+
   // Survives a restart (NVS), limits kept when a backup omits them.
   sitesBegin(false);
   JsonDocument reloaded;
   sitesReadSettings(reloaded);
+  assert(reloaded["sitesDiagrams"].size() == 2);
+  assert(reloaded["sitesDiagrams"][0].as<uint32_t>() == secondId);
   assert(reloaded["sitesChecked"].size() == 2);
   assert(reloaded["sitesFavorites"].size() == 1);
   assert(reloaded["sitesLimitsConfigured"] == true);
@@ -207,6 +236,25 @@ void checkSelectionPersistenceAndInfo() {
   JsonDocument after;
   sitesReadSettings(after);
   assert(after["sitesLimitsConfigured"] == true);  // an older backup keeps them
+  assert(after["sitesDiagrams"].size() == 2);      // and the diagram switches
+  // Removing a site from the watch list removes its switch; an empty list
+  // switches every diagram off again.
+  JsonDocument fewer;
+  fewer["sitesEnabled"] = true;
+  fewer["sitesRadius"] = 30;
+  fewer["sitesChecked"].to<JsonArray>().add(nearId);
+  fewer["sitesFavorites"].to<JsonArray>().add(farId);
+  assert(save(fewer, error, sizeof(error)));
+  JsonDocument dropped;
+  sitesReadSettings(dropped);
+  assert(dropped["sitesDiagrams"].size() == 1 &&
+         dropped["sitesDiagrams"][0].as<uint32_t>() == farId);
+  fewer["sitesDiagrams"].to<JsonArray>();
+  assert(save(fewer, error, sizeof(error)));
+  JsonDocument none;
+  sitesReadSettings(none);
+  assert(none["sitesDiagrams"].size() == 0);
+  assert(save(withoutLimits, error, sizeof(error)));
   assert(after["sitesMinWind"].as<float>() == 10);
   withoutLimits["sitesLimitsConfigured"] = false;
   assert(save(withoutLimits, error, sizeof(error)));

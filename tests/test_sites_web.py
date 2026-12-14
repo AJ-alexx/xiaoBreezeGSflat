@@ -65,7 +65,7 @@ vm.createContext(context);
 vm.runInContext(SOURCE, context);
 // const/let bindings stay in the vm scope: fetch the needed references.
 const ctx = vm.runInContext(
-  "({ sitesUi, siteEditor, siteEditorOpen, onSitesNearby, onSitesSearch, onSiteDeleted, onSitesSelected })",
+  "({ sitesUi, siteEditor, siteEditorOpen, onSitesNearby, onSitesSearch, onSiteDeleted, onSitesSelected, sitesDiagramIds })",
   context);
 
 // Radius list delivered by the station: one unwatched base DHV record and
@@ -176,6 +176,19 @@ assert.equal(JSON.stringify(messages[pagesBefore]),
 ctx.onSitesSelected({ generation: 9, sitesOffset: 1, sitesTotal: 2,
   sitesList: [{ id: 82, name: "Favorit", kind: "Hangstart", dir: "S", lat: 47, lon: 10 }] });
 assert($("sitesFavoritesList").innerHTML.includes("Favorit"));
+// Every watched site offers its own diagram switch; it is off until ticked
+// and only counts while the site stays watched.
+assert($("sitesFavoritesList").innerHTML.includes('data-site-diagram="82"'));
+assert(!$("sitesFavoritesList").innerHTML.includes('data-site-diagram="82" checked'));
+assert.equal(ctx.sitesDiagramIds().length, 0);
+$("sitesFavoritesList").fire("change", { target: { dataset: { siteDiagram: "82" }, checked: true } });
+$("sitesFavoritesList").fire("change", { target: { dataset: { siteDiagram: "999" }, checked: true } });
+assert.equal(JSON.stringify(ctx.sitesDiagramIds()), "[82]");
+ctx.sitesUi.favorites.delete(82);
+assert.equal(ctx.sitesDiagramIds().length, 0);
+ctx.sitesUi.favorites.add(82);
+$("sitesFavoritesList").fire("change", { target: { dataset: { siteDiagram: "82" }, checked: false } });
+assert.equal(ctx.sitesDiagramIds().length, 0);
 assert.equal(messages.length, pagesBefore + 1);
 ctx.onSitesSelected({ generation: 9, sitesOffset: 0, sitesTotal: 1, sitesList: [] });
 assert(toasts.some(t => t.includes("nicht vollständig geladen")));

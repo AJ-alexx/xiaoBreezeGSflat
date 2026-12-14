@@ -1864,9 +1864,13 @@ function setupComplete(name, lat, lon) {
 const SITES_KIND_FIELDS = ['sitesShowSlope', 'sitesShowTowing'];
 const SITES_SCALAR_FIELDS = ['sitesEnabled', ...SITES_KIND_FIELDS, 'sitesRadius', 'sitesMinWind', 'sitesMaxWind', 'sitesMaxGust'];
 const SITES_BACKUP_FIELDS = [...SITES_SCALAR_FIELDS, 'sitesLimitsConfigured', 'sitesChecked', 'sitesFavorites'];
+// Height-wind diagram switch per watched site. Optional in backups: one made
+// before the switch existed restores without touching the stored switches.
+const SITES_DIAGRAM_FIELD = 'sitesDiagrams';
 const SITES_MAX_FAVORITES = 24;
 const sitesUi = {
   checked: new Set(), favorites: new Set(),   // edited selection (numeric IDs)
+  diagrams: new Set(),                         // sites with their diagram page switched on
   meta: new Map(),                             // id -> {name, km, kind, dir, lat, lon}
   nearby: [], nearbyTotal: null, nearbyLoading: false,
   nearbyGeneration: 0, nearbyRadius: null, nearbyTimer: null, nearbyError: '',
@@ -1892,7 +1896,26 @@ function sitesSelectionDirty() {
   if (!sitesHasConfig()) return false;
   const same = (set, ids) => set.size === ids.length && ids.every(id => set.has(id));
   return !same(sitesUi.checked, c.sitesChecked || []) ||
-    !same(sitesUi.favorites, c.sitesFavorites || []);
+    !same(sitesUi.favorites, c.sitesFavorites || []) ||
+    !same(new Set(sitesDiagramIds()), c.sitesDiagrams || []);
+}
+
+// A switch only counts while its site is watched.
+function sitesDiagramIds() {
+  return [...sitesUi.diagrams].filter(id => sitesUi.checked.has(id) || sitesUi.favorites.has(id));
+}
+
+function sitesDiagramHtml(id) {
+  return `<label class="check"><input type="checkbox" data-site-diagram="${id}"${sitesUi.diagrams.has(id) ? ' checked' : ''}>
+      <span class="text">Höhenwind-Diagramm<small>Eigene Displayseite für dieses Gelände, sobald heute mindestens zwei Stunden innerhalb der Grenzwerte liegen.</small></span></label>`;
+}
+
+function sitesDiagramChange(event) {
+  const id = Number(event.target.dataset.siteDiagram);
+  if (event.target.dataset.siteDiagram === undefined || !Number.isInteger(id)) return false;
+  if (event.target.checked) sitesUi.diagrams.add(id);
+  else sitesUi.diagrams.delete(id);
+  return true;
 }
 
 function sitesDirty() {
@@ -1932,6 +1955,15 @@ function sitesPayload(source) {
     }
     data[field] = list;
   });
+  const diagrams = source ? source[SITES_DIAGRAM_FIELD] : sitesDiagramIds();
+  if (diagrams !== undefined) {
+    if (!Array.isArray(diagrams) || diagrams.length > 144 ||
+        diagrams.some(id => !Number.isInteger(id) || id < 0 || id > 0xFFFFFFFF) ||
+        new Set(diagrams).size !== diagrams.length) {
+      throw new Error('Fluggelände: ungültige Auswahl in sitesDiagrams (nur Datenbank-IDs).');
+    }
+    data[SITES_DIAGRAM_FIELD] = diagrams;
+  }
   const limits = ['sitesMinWind', 'sitesMaxWind', 'sitesMaxGust'].map(f =>
     source ? (source.sitesLimitsConfigured ? Number(source[f]) : null) : readField(f));
   const provided = limits.filter(v => v !== null).length;
@@ -1976,7 +2008,7 @@ function renderSitesNearby() {
   // (edit or delete), selected as watched or not.
   const rows = sitesUi.nearby.map(entry => `
     <label class="check"><input type="checkbox" data-site-check="${entry.id}"${sitesUi.checked.has(entry.id) ? ' checked' : ''}>
-      ${sitesEntryHtml(entry)}<button type="button" data-site-edit="${entry.id}">Bearbeiten</button></label>`);
+      ${sitesEntryHtml(entry)}<button type="button" data-site-edit="${entry.id}">Bearbeiten</button></label>${sitesUi.checked.has(entry.id) ? sitesDiagramHtml(entry.id) : ''}`);
   if (sitesUi.nearbyError) rows.push(`<p class="hint">${esc(sitesUi.nearbyError)}</p>`);
   // Checked earlier but no longer inside the radius (e.g. station moved):
   // still shown so the checkmark can be removed; watched only while inside.
@@ -1990,7 +2022,7 @@ function renderSitesNearby() {
     for (const id of outside) {
       const entry = sitesUi.meta.get(id) || { id, name: `Gelände ${id}`, kind: '?', dir: '' };
       const editable = typeof entry.lat === 'number' ? `<button type="button" data-site-edit="${id}">Bearbeiten</button>` : '';
-      rows.push(`<label class="check"><input type="checkbox" data-site-check="${id}" checked>${sitesEntryHtml(entry)}${editable}</label>`);
+      rows.push(`<label class="check"><input type="checkbox" data-site-check="${id}" checked>${sitesEntryHtml(entry)}${editable}</label>${sitesDiagramHtml(id)}`);
     }
   }
   container.innerHTML = rows.join('') ||
@@ -2007,7 +2039,7 @@ function renderSitesFavorites() {
   container.innerHTML = entries.map(entry => `
     <div class="check">${sitesEntryHtml(entry)}
       <button type="button" data-site-edit="${entry.id}">Bearbeiten</button>
-      <button type="button" data-site-remove="${entry.id}">Entfernen</button></div>`).join('') ||
+      <button type="button" data-site-remove="${entry.id}">Entfernen</button></div>${sitesDiagramHtml(entry.id)}`).join('') ||
     '<p class="hint">Keine Favoriten ausgewählt.</p>';
   renderSitesCounts();
 }
@@ -2051,7 +2083,7 @@ function onSitesStatus(data) {
 
 function onSitesConfig(data, keepEdits) {
   if (!state.config) state.config = {};
-  for (const field of [...SITES_BACKUP_FIELDS, 'sitesCheckedInfo', 'sitesFavoritesInfo']) {
+  for (const field of [...SITES_BACKUP_FIELDS, SITES_DIAGRAM_FIELD, 'sitesCheckedInfo', 'sitesFavoritesInfo']) {
     if (data[field] !== undefined) state.config[field] = data[field];
   }
   (data.sitesCheckedInfo || []).forEach(sitesRemember);
@@ -2065,6 +2097,7 @@ function onSitesConfig(data, keepEdits) {
     }
     sitesUi.checked = new Set(data.sitesChecked || []);
     sitesUi.favorites = new Set(data.sitesFavorites || []);
+    sitesUi.diagrams = new Set(data.sitesDiagrams || []);
     renderSitesNearby();
     renderSitesFavorites();
     if (connected && sitesUi.nearbyTotal !== null &&
@@ -2162,6 +2195,7 @@ $('sitesNearbyList').addEventListener('click', (event) => {
 });
 
 $('sitesNearbyList').addEventListener('change', (event) => {
+  if (sitesDiagramChange(event)) return;
   const id = Number(event.target.dataset.siteCheck);
   if (!Number.isInteger(id)) return;
   if (event.target.checked && !sitesUi.checked.has(id) && sitesUi.checked.size >= 120) {
@@ -2202,6 +2236,8 @@ $('sitesFavoritesList').addEventListener('click', (event) => {
   sitesUi.favorites.delete(id);
   renderSitesFavorites();
 });
+
+$('sitesFavoritesList').addEventListener('change', sitesDiagramChange);
 
 $('sitesNearbyMoreBtn').addEventListener('click', () => sitesRequestNearby(0));
 $('sitesRadius').addEventListener('change', () => {
@@ -3695,7 +3731,7 @@ $('rebootBtn').addEventListener('click', () => {
 
 // ------------------------------------------------------- system: backup --
 const BACKUP_FIELDS = [...SETTINGS_FIELDS, ...UPDATE_FIELDS, ...WIFI_FIELDS, ...DISPLAY_FIELDS,
-  ...DHV_FIELDS, ...SITES_BACKUP_FIELDS, ...NTFY_FIELDS, 'ntfyToken'];
+  ...DHV_FIELDS, ...SITES_BACKUP_FIELDS, SITES_DIAGRAM_FIELD, ...NTFY_FIELDS, 'ntfyToken'];
 let backupWait = null, backupSequence = 0, backupBusy = false;
 
 function finishBackupRequest(error, data) {
@@ -3894,7 +3930,7 @@ function backupPlan(data, current) {
   if (Object.hasOwn(data, 'sitesUserDb')) {
     steps.push(...sitesUserImportSteps(data.sitesUserDb));
   }
-  if (has(SITES_BACKUP_FIELDS)) {
+  if (has([...SITES_BACKUP_FIELDS, SITES_DIAGRAM_FIELD])) {
     checkTypes(SITES_BACKUP_FIELDS);
     steps.push(sitesPayload(merged));
   }
