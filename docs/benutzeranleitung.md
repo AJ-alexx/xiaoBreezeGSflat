@@ -389,8 +389,8 @@ Bei lokalen Piloten steht die OGN-Liste rechts unten mit bis zu drei Zeilen
 je Teilseite. Ein dort konfiguriertes Wetter-Widget wechselt mit diesen
 Teilseiten im eingestellten Seitenintervall. Zusaetzlich ist OGN eine eigene
 Empfangsseite, gegebenenfalls im Wechsel mit dem Radar. Ohne sichtbare
-OGN-Favoriten entfaellt sie im automatischen Umlauf; manuell zeigt eine
-konfigurierte OGN-Seite dann einen ausdruecklichen Fehlend-Hinweis.
+OGN-Favoriten entfaellt sie im automatischen Umlauf und auch beim
+manuellen Blaettern.
 **OGN verbunden** im Einstellbereich
 bezeichnet nur die Empfangsverbindung, nicht die Sichtbarkeit jedes Favoriten.
 
@@ -545,7 +545,11 @@ Klicks. Ein Display-Refresh dauert zusaetzlich mehrere Sekunden.
 
 Nach Freigabe aller Seiten ist die Reihenfolge: Radar, OGN-Favoriten,
 Empfangsbild, Wetterstationen, Wetterbericht, Wolken, Fluggelände, DHV-XC
-und Uhr. Vor den Wetterstationen, dem Wetterbericht, den Fluggeländen und
+und Uhr. **Leere Empfangsseiten werden uebersprungen:** die Radarseite
+erscheint nur, solange Funkziele angezeigt werden, die OGN-Seite nur,
+solange ein Favorit eine frische Position hat, vorwaerts wie rueckwaerts.
+Ohne jeden Empfang besteht die Gruppe Empfang beim Blaettern nur aus ihrem
+Gruppenbild. Vor den Wetterstationen, dem Wetterbericht, den Fluggeländen und
 DHV-XC steht jeweils das Gruppenbild der Gruppe, und **nach der letzten
 Seite einer geöffneten Gruppe kommt ihr Gruppenbild noch einmal** (siehe
 [Gruppen öffnen und schließen](#gruppen-öffnen-und-schließen)). Nicht
@@ -692,9 +696,11 @@ Sekunden, um sie zu bestaetigen und zur vorherigen Ansicht zurueckzukehren.
 Kurze Tastendruecke blaettern dabei nicht. Die bestaetigte Nachricht bleibt
 auch beim 15-Sekunden-Wechsel und beim Wechsel zur Automatik ausgeblendet;
 eine neue Nachricht hat wieder Vorrang. Geaenderte Seitenkonfigurationen koennen die manuelle
-Auswahl aendern. Eine konfigurierte OGN-Seite bleibt im vollstaendigen
-manuellen Umlauf an derselben Stelle; ohne Empfang steht dort ausdruecklich
-**Keine frischen OGN-Positionen**.
+Auswahl aendern. Kommen oder gehen Radar- oder OGN-Seiten mit dem Empfang,
+bleibt eine fixierte Seite stehen. Endet der Empfang der gerade fixierten
+Empfangsseite, erscheint die Seite der anderen, noch empfangenden Quelle;
+ohne jeden Empfang beginnt wieder der normale Umlauf bzw. nach Freigabe
+aller Seiten steht das Empfangsbild.
 
 ### Empfangshinweise in der Kopfzeile
 

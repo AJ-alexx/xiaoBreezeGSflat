@@ -1277,9 +1277,10 @@ Abgelaufene OGN-Positionen verschwinden unveraendert nach drei Minuten.
 Die OGN-Karte verwendet den oben beschriebenen serialisierten Kachelabruf;
 es gibt keine neuen Tasks. Funkempfang, FANET-Dekoder, Funk-/Board-Pins,
 Funkzeitprofile, NVS-Formate und Partitionsaufteilung bleiben auf dem
-gesicherten Ausgangsstand. Fuer die stabile manuelle Seitenreihenfolge bleibt
-eine konfigurierte OGN-Seite erreichbar und zeigt ohne aktuelle Positionen
-ausdruecklich fehlenden Empfang.
+gesicherten Ausgangsstand. Beim manuellen Blaettern entfallen die
+Radarseite ohne Funkziele und die OGN-Seite ohne frische Favoritenposition
+(`manualRadarPage`, `manualOgnPage`); eine fixierte Seite bleibt dabei
+stehen, weil `PageNavigation` die Auswahl mit den Empfangsseiten verschiebt.
 
 - Nordorientiertes Radar mit automatischem Reichweitenwechsel, benannten
   Gleitschirmen und Flugzeugsymbolen; rechts adaptive Pilotenliste mit Seitenwechsel.
@@ -1387,8 +1388,8 @@ Bei lokalen Piloten steht die Liste rechts unten, bei mehreren OGN-Favoriten
 in Dreiergruppen. Ein eingerichtetes Radar-Widget wechselt dort mit der Liste
 im eingestellten Seitenintervall. In der Automatik erscheint die OGN-Liste
 als eigene Empfangsseite, gegebenenfalls im Wechsel mit dem Radar.
-Ohne sichtbare OGN-Favoriten entfaellt sie im automatischen Umlauf;
-eine konfigurierte OGN-Seite bleibt manuell mit Fehlend-Hinweis erreichbar.
+Ohne sichtbare OGN-Favoriten entfaellt sie im automatischen Umlauf und
+beim manuellen Blaettern.
 
 Format und Hoehenbezug folgen der
 [offiziellen OGN-Protokollbeschreibung](https://github.com/glidernet/ogn-aprs-protocol/blob/main/Publishing_to_OGN.md).
