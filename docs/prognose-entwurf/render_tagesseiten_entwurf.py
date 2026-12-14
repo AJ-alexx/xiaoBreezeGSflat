@@ -11,8 +11,9 @@ except the bitmap fonts, which it reads so that glyph sizes match the panel.
 
 Usage (needs Pillow, like render_prognose_mockup.py):
   python3 docs/prognose-entwurf/render_tagesseiten_entwurf.py
-Writes fluggelaende-heute-entwurf[-viele][@2x].png and
-fluggelaende-2tage-entwurf[-viele][@2x].png next to this file.
+Writes fluggelaende-heute-entwurf[-viele][@2x].png,
+fluggelaende-2tage-entwurf[-viele][@2x].png and the explanation sheet
+fluggelaende-symbole-entwurf[@2x].png next to this file.
 """
 import math
 import os
@@ -28,7 +29,6 @@ BLACK, WHITE = 0, 255
 
 # ------------------------------------------------------------ example limits
 MIN_WIND, MAX_WIND, MAX_GUST = 8, 25, 35      # km/h, as set under "Fluggelände"
-MAX_ROWS = 12                                 # sites per page before a follow-up page
 
 
 # ------------------------------------------------------------ fonts (firmware)
@@ -182,31 +182,109 @@ def weather_icon(x, y, code, div=3, night=False):
         d.polygon([(x + p(5), y + p(46)), (x + p(-5), y + p(70)), (x + p(18), y + p(43))], fill=BLACK)
 
 
-# ------------------------------------------------------------ launch symbol
-def unit(bearing):
-    a = math.radians(bearing)
-    return math.sin(a), -math.cos(a)
+# ------------------------------------------------------------ launch sectors
+# Same model as the firmware (components/bdgs/display/sites_model.*): a site's
+# launch directions are a 16-bit mask, bit 0 = N ... bit 15 = NNW, one bit per
+# 22.5 degree sector centred on its compass point. 0 = no data, 0xFFFF = all.
+SECTORS = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
 
 
-def launch_symbol(px_, py_, launch, wind_from, r):
-    """Solid half disc whose round side faces the site's launch direction, and
-    the forecast wind as an arrow flowing towards it (north up). The pair is
-    centred on (px_, py_); it needs about 2.3 r + 2 px along the wind axis."""
-    length = round(r * 1.3)
-    fx, fy = unit(wind_from)                                   # towards where the wind comes from
-    shift = (r + 2 + length) / 2 - r * 0.2
-    cx, cy = px_ - fx * shift, py_ - fy * shift                # midpoint of the flat side
-    d.pieslice((cx - r, cy - r, cx + r, cy + r), launch - 180, launch, fill=BLACK)
-    nx, ny = -fy, fx
-    tip = (cx + fx * (r + 2), cy + fy * (r + 2))
-    tail = (cx + fx * (r + 2 + length), cy + fy * (r + 2 + length))
-    head_l, head_w, shaft = length * 0.55, max(3.0, length * 0.32), 1.0 if r < 11 else 1.5
-    neck = (tip[0] + fx * head_l, tip[1] + fy * head_l)
-    d.polygon([(tail[0] + nx * shaft, tail[1] + ny * shaft), (neck[0] + nx * shaft, neck[1] + ny * shaft),
-               (neck[0] - nx * shaft, neck[1] - ny * shaft), (tail[0] - nx * shaft, tail[1] - ny * shaft)],
-              fill=BLACK, outline=BLACK)
-    d.polygon([tip, (neck[0] + nx * head_w, neck[1] + ny * head_w),
-               (neck[0] - nx * head_w, neck[1] - ny * head_w)], fill=BLACK, outline=BLACK)
+def mask(*parts):
+    """mask("S"), mask("S-SW"), mask("O", "W"), mask("alle")"""
+    bits = 0
+    for part in parts:
+        if part == "alle":
+            return 0xFFFF
+        first, _, last = part.partition("-")
+        sector, end = SECTORS.index(first), SECTORS.index(last or first)
+        while True:
+            bits |= 1 << sector
+            if sector == end:
+                break
+            sector = (sector + 1) % 16
+    return bits
+
+
+def wind_sector(degrees):
+    """siteWindSector(): the sector a wind bearing falls into."""
+    return int((degrees % 360 + 11.25) / 22.5) % 16
+
+
+def matches_wind(directions, degrees):
+    """siteMatchesWind(): the wind comes from one of the site's launch sectors."""
+    return bool(directions & (1 << wind_sector(degrees)))
+
+
+def directions_text(directions):
+    """siteDirectionsText(): clockwise runs in compass order, e.g. 'S-SW' or 'O W'."""
+    if not directions:
+        return "keine Angabe"
+    if directions == 0xFFFF:
+        return "alle"
+    start = 0
+    while directions & (1 << start):
+        start += 1
+    runs, step = [], 0
+    while step < 16:
+        sector = (start + step) % 16
+        if directions & (1 << sector):
+            length = 1
+            while directions & (1 << ((sector + length) % 16)):
+                length += 1
+            runs.append((sector, length))
+            step += length
+        else:
+            step += 1
+    runs.sort()
+    return " ".join(SECTORS[s] if n == 1 else f"{SECTORS[s]}-{SECTORS[(s + n - 1) % 16]}" for s, n in runs)
+
+
+def compass_arrow(r):
+    return 9 if r >= 13 else 7 if r >= 9 else 5        # siteCompassArrow()
+
+
+def compass_extent(r):
+    return r + compass_arrow(r)                         # siteCompassExtent()
+
+
+def site_compass(cx, cy, r, directions, wind_from=None):
+    """Port of the firmware's siteCompass(): north-up ring, every launch sector
+    of the site filled black (22.5 degrees each), all-round sites as a bold
+    ring. The wind arrow sits outside the ring on the side the wind comes
+    FROM; its head ends at the rim and points to the centre (airflow)."""
+    def ring(radius):
+        d.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), outline=BLACK)
+
+    if directions == 0xFFFF:
+        for i in range(4 if r >= 10 else 3):
+            ring(r - i)
+    else:
+        for sector in range(16):
+            if not directions & (1 << sector):
+                continue
+            if r >= 20:                                        # explanation sheet only
+                d.pieslice((cx - r, cy - r, cx + r, cy + r), sector * 22.5 - 101.25,
+                           sector * 22.5 - 78.75, fill=BLACK)
+                continue
+            degrees = sector * 22.5 - 11.25
+            while degrees <= sector * 22.5 + 11.25 + 0.1:
+                a = math.radians(degrees)
+                d.line((cx, cy, cx + round(r * math.sin(a)), cy - round(r * math.cos(a))), fill=BLACK)
+                degrees += 1.5
+        ring(r)
+    if wind_from is None:
+        return
+    arrow = compass_arrow(r) if r < 20 else r // 2
+    a = math.radians(wind_from)
+    ux, uy = math.sin(a), -math.cos(a)
+
+    def at(radius, side):
+        return (cx + round(radius * ux - side * uy), cy + round(radius * uy + side * ux))
+
+    d.line((at(r + arrow, 0), at(r + 1, 0)), fill=BLACK, width=1 if r < 20 else 3)
+    barb = max(2, arrow // 3)
+    back = r + 1 + max(3, arrow - 4)
+    d.polygon([at(r + 1, 0), at(back, -barb), at(back, barb)], fill=BLACK, outline=BLACK)
 
 
 def rain_mark(x, y):
@@ -220,53 +298,57 @@ def thunder_mark(x, y):
 
 
 # ------------------------------------------------------------ example data
-# name, launch direction (deg, wind should come from there), half sector width,
-# distance km, speed factor, direction offset, old-forecast marker
+# name, launch sector mask, distance km, speed factor, direction offset, old forecast
 SITES = [
-    ("Sonnenhang", 180, 50, 3.4, 0.80, -8, False),
-    ("Hangwiese Süd", 200, 45, 6.1, 0.90, 0, False),
-    ("Südrampe", 225, 45, 8.7, 1.10, 5, False),
-    ("Westgrat", 265, 40, 12.0, 1.02, 10, True),
-    ("Almwiese West", 250, 35, 21.5, 0.75, 0, False),
-    ("Nordkante", 0, 45, 4.8, 0.90, 0, False),          # never fits these winds: not listed
+    ("Kammweg", mask("S-SW"), 14.2, 0.95, 0, False),            # three neighbouring sectors
+    ("Hangwiese Süd", mask("SSW"), 6.1, 0.90, 2, False),        # one sector: SSW only
+    ("Almwiese West", mask("S", "WSW-W"), 21.5, 0.80, 0, False),  # two separate ranges
+    ("Südrampe", mask("SW"), 8.7, 1.05, -2, False),             # one sector: SW only
+    ("Sonnenhang", mask("S"), 3.4, 0.85, -3, False),            # one sector: S only
+    ("Nordkante", mask("N"), 4.8, 0.90, 0, False),              # never fits these winds: not listed
+    ("Ohne Angabe", 0, 2.0, 0.90, 0, False),                    # no direction data: never listed
 ]
 MORE_SITES = [
-    ("Kammweg", 215, 40, 14.2, 0.95, -4, False), ("Föhnblick", 190, 35, 17.9, 0.85, 6, False),
-    ("Talblick West", 270, 45, 9.3, 0.90, 4, False), ("Jochwiese", 235, 30, 26.4, 1.00, -6, False),
-    ("Steinbruch Süd", 170, 40, 11.1, 0.80, 0, False), ("Winde Nord", 240, 60, 5.2, 0.70, 0, False),
-    ("Lerchenhang", 205, 30, 31.0, 1.05, 8, True), ("Birkenkopf", 255, 30, 19.6, 0.92, -10, False),
-    ("Mühlberg Süd", 185, 30, 23.3, 0.78, 12, False), ("Rehwiese", 245, 25, 28.8, 0.88, 6, False),
-    ("Hirschsprung", 220, 25, 34.5, 0.97, -12, False), ("Eulenstein", 275, 30, 15.7, 0.83, 0, False),
+    ("Winde Nord", mask("alle"), 5.2, 0.70, 0, False),          # all-round
+    ("Breithang", mask("SO-SW"), 17.9, 0.85, 4, False),         # five sectors
+    ("Westgrat", mask("WSW-WNW"), 12.0, 1.00, 6, True),
+    ("Talblick", mask("O", "W"), 9.3, 0.90, 14, False),         # opposite sectors
+    ("Jochwiese", mask("SSW-SW"), 26.4, 1.00, -4, False),
+    ("Steinbruch Süd", mask("SSO-S"), 11.1, 0.80, -6, False),
+    ("Lerchenhang", mask("S-SSW"), 31.0, 1.02, 5, True),
+    ("Birkenkopf", mask("SW-W"), 19.6, 0.92, -8, False),
+    ("Mühlberg", mask("SSW"), 23.3, 0.78, 10, False),
+    ("Rehwiese", mask("WSW"), 28.8, 0.88, 4, False),
+    ("Hirschsprung", mask("SW"), 34.5, 0.97, -10, False),
+    ("Eulenstein", mask("N", "S"), 15.7, 0.83, 0, False),
 ]
-COMPASS = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
 
 
 def cell(site, base_dir, base_speed, wx_code, missing=False):
-    """Limit check of one site and hour: mean wind, gust and launch sector."""
-    name, launch, half, km, factor, offset, old = site
+    """Limit check of one site and hour: mean wind, gust and launch sectors."""
+    name, directions, km, factor, offset, old = site
     if missing:
         return {"state": "missing"}
     direction = (base_dir + offset) % 360
     speed = round(base_speed * factor)
     gust = round(base_speed * factor * 1.4 + 4)
-    off = abs((direction - launch + 180) % 360 - 180)
-    ok = MIN_WIND <= speed <= MAX_WIND and gust <= MAX_GUST and off <= half
+    ok = MIN_WIND <= speed <= MAX_WIND and gust <= MAX_GUST and matches_wind(directions, direction)
     return {"state": "ok" if ok else "out", "from": direction, "speed": speed, "gust": gust, "wx": wx_code}
 
 
 def today_cells(site):
     cells = []
     for hour in range(9, 20):
-        base_dir = 185 + 8 * (hour - 9)
+        base_dir = 178 + 7 * (hour - 9)                       # S in the morning, WSW in the evening
         base_speed = 10 + 11 * math.sin(math.pi * (hour - 8) / 12)
-        wx = 80 if hour in (15, 16) and site[3] > 8 else 95 if hour == 17 and site[3] > 20 else 2
-        cells.append(cell(site, base_dir, base_speed, wx, missing=site[0] == "Westgrat" and hour == 16))
+        wx = 80 if hour in (15, 16) and site[2] > 8 else 95 if hour == 17 and site[2] > 20 else 2
+        cells.append(cell(site, base_dir, base_speed, wx, missing=site[0] == "Kammweg" and hour == 16))
     return cells
 
 
 TWO_DAYS = [  # per time: base direction, base speed, station weather code
-    [(215, 12, 2), (230, 18, 1), (245, 20, 2), (255, 14, 3)],          # tomorrow
-    [(235, 15, 3), (255, 22, 61), (270, 27, 80), (285, 19, 3)],        # day after
+    [(185, 12, 2), (200, 18, 1), (222, 20, 2), (243, 14, 3)],          # tomorrow
+    [(205, 15, 3), (226, 21, 61), (250, 24, 80), (272, 18, 3)],        # day after
 ]
 
 
@@ -274,9 +356,9 @@ def two_day_cells(site):
     cells = []
     for day, times in enumerate(TWO_DAYS):
         for i, (base_dir, base_speed, code) in enumerate(times):
-            wx = 61 if day == 1 and i in (1, 2) and site[3] > 6 else 2
+            wx = 61 if day == 1 and i in (1, 2) and site[2] > 6 else 2
             cells.append(cell(site, base_dir, base_speed, wx,
-                              missing=site[0] == "Almwiese West" and day == 1 and i == 3))
+                              missing=site[0] == "Kammweg" and day == 1 and i == 3))
     return cells
 
 
@@ -287,11 +369,21 @@ def flyable_rows(sites, cells_of):
         count = sum(c["state"] == "ok" for c in cells)
         if count:
             rows.append((site, cells, count))
-    rows.sort(key=lambda row: (-row[2], row[0][3]))            # longest flyable first, then nearest
+    rows.sort(key=lambda row: (-row[2], row[0][2]))            # longest flyable first, then nearest
     return rows
 
 
 # ------------------------------------------------------------ shared drawing
+LEGEND = [
+    "Kreis, Nord oben: schwarz = Startrichtungen laut Geländedaten (je Sektor 22,5°), fetter Ring = Rundumstart",
+    "Pfeil außen = Wind: steht dort, woher er kommt, Spitze zeigt wohin er weht | "
+    "23/30 = Wind in Startplatzhöhe / Bodenböe, km/h",
+    "- außerhalb der Grenzwerte | ? keine Daten |     Regen,    Gewitter laut Ortsprognose des Geländes | "
+    "* ältere Prognose",
+]
+TABLE_B = 425                                          # bottom of the table frame
+
+
 def header(heading, sub, page_label, line3):
     end = title(12, 34, heading, 18)
     if sub:
@@ -306,11 +398,14 @@ def header(heading, sub, page_label, line3):
     d.rectangle((0, 42, W - 1, 43), fill=BLACK)
 
 
-def footer(lines):
-    for i, text in enumerate(lines):
-        small(12, 441 + 11 * i, text)
+def footer():
+    for i, text in enumerate(LEGEND):
+        assert len(text) <= 130, (len(text), text)             # 6 px per character, 780 px
+        small(10, TABLE_B + 5 + 11 * i, text)
+    rain_mark(10 + 6 * LEGEND[2].index("    Regen") + 4, TABLE_B + 29)
+    thunder_mark(10 + 6 * LEGEND[2].index("   Gewitter") + 2, TABLE_B + 26)
     d.line((0, 463, W - 1, 463), fill=BLACK, width=1)
-    small(12, 469, "BEISPIELDATEN | Modellprognose ICON-D2/EU (Open-Meteo) mit Grenzwertprüfung | "
+    small(10, 469, "BEISPIELDATEN | Modellprognose ICON-D2/EU (Open-Meteo) mit Grenzwertprüfung | "
           "keine Flugfreigabe, keine Flugwetterberatung")
 
 
@@ -324,7 +419,18 @@ def dotted_v(x, y0, y1, step=4):
         dot(x, y)
 
 
-def draw_cell(x0, y0, cw, row_h, site, c, with_gust):
+def value(cx, baseline, c, gust_scale):
+    """'23/30': wind at launch height bold, ground gust after the slash."""
+    speed, gust = str(c["speed"]), f"/{c['gust']}"
+    if gust_scale == 2:                                        # wide column: all in the title font
+        title(cx, baseline, speed + gust, 12, align="c")
+        return
+    width = title_width(speed) + 6 * len(gust)
+    end = title(cx - width // 2, baseline, speed, 12)
+    small(end, baseline - 7, gust)
+
+
+def draw_cell(x0, y0, cw, row_h, site, c):
     cx, cy = x0 + cw // 2, y0 + row_h // 2
     if c["state"] == "missing":
         small(cx, cy - 8, "?", 2, align="c")
@@ -332,51 +438,58 @@ def draw_cell(x0, y0, cw, row_h, site, c, with_gust):
     if c["state"] == "out":
         d.line((cx - 4, cy, cx + 4, cy), fill=BLACK, width=1)
         return
-    text = f"{c['speed']}/{c['gust']}" if with_gust else str(c["speed"])
+    wide = cw >= 70
     if row_h >= 46:                                            # symbol above, value below
-        r = max(8, min(13, int((row_h - 25) / 3.1)))
-        box = 3.1 * r + 2
-        top = y0 + (row_h - box - 19) / 2
-        launch_symbol(cx, round(top + box / 2), site[1], c["from"], r)
-        title(cx, round(top + box + 19), text, 12, align="c")
+        r = next(r for r in range(13, 5, -1) if 2 * compass_extent(r) <= row_h - 27)
+        box = 2 * compass_extent(r)
+        top = y0 + (row_h - box - 23) // 2
+        site_compass(cx, top + box // 2, r, site[1], c["from"])
+        value(cx, top + box + 22, c, 2 if wide else 1)
+        mark = (x0 + cw - 13, y0 + 4)
     else:                                                      # symbol left, value right
-        launch_symbol(x0 + 13, cy, site[1], c["from"], 7)
-        if with_gust:
-            end = small(x0 + 26, cy - 8, str(c["speed"]), 2)
+        r = next(r for r in (8, 7, 6) if row_h >= 2 * compass_extent(r) + 2 or r == 6)
+        site_compass(x0 + 2 + compass_extent(r), cy, r, site[1], c["from"])
+        if wide:                                               # one line: 18/30
+            end = small(x0 + 5 + 2 * compass_extent(r), cy - 8, str(c["speed"]), 2)
             small(end, cy, f"/{c['gust']}")
-        else:
-            small(x0 + cw - 3, cy - 8, text, 2, align="r")
+            mark = (x0 + cw - 13, y0 + 3)
+        else:                                                  # two lines: 18 over /30
+            small(x0 + cw - 2, cy - 13, str(c["speed"]), 2, align="r")
+            small(x0 + cw - 2, cy + 5, f"/{c['gust']}", align="r")
+            mark = (x0 + 3, y0 + 2)
     if c["wx"] >= 95:
-        thunder_mark(x0 + cw - 11, y0 + 3)
+        thunder_mark(mark[0] + 2, mark[1] - 2)
     elif c["wx"] >= 51:
-        rain_mark(x0 + cw - 13, y0 + 4)
+        rain_mark(*mark)
 
 
-def draw_rows(rows, top, bottom, name_r, x0, cw, columns, with_gust, day_split=None):
+def draw_rows(rows, top, bottom, name_r, x0, cw, columns, unit_text, day_split=None):
     row_h = min(72, (bottom - top) // len(rows))
     for i, (site, cells, count) in enumerate(rows):
         y0 = top + i * row_h
         cy = y0 + row_h // 2
         if i:
             dotted_h(10, x0 + columns * cw, y0, 3)
-        name = site[0] + (" *" if site[6] else "")
-        sector = COMPASS[round(site[1] / 22.5) % 16]
+        name = site[0] + (" *" if site[5] else "")
+        span = f"{count} h" if unit_text == "h" else f"{count} von {len(cells)}"
         if row_h >= 40:
-            span = f"{count} von {len(cells)}" if with_gust else f"{count} h"
             fit_title(12, cy - 1, name, name_r - 14)
-            small(12, cy + 5, f"Start {sector} | {span} | {site[3]:.1f} km".replace(".", ","))
-        else:
-            tag = f"{count}/{len(cells)}" if with_gust else f"{count}h"
-            if title_width(name) <= name_r - 24 - 6 * len(tag):
+            sub = f"Start {directions_text(site[1])} | {span} | {site[2]:.1f} km".replace(".", ",")
+            if 6 * len(sub) > name_r - 14:                     # too long: the distance goes first
+                sub = f"Start {directions_text(site[1])} | {span}"
+            small(12, cy + 5, sub)
+        else:                                                  # dense: hours only where they fit
+            tag = f"{count}h" if unit_text == "h" else f"{count}/{len(cells)}"
+            if title_width(name) <= name_r - 20 - 6 * len(tag):
                 small(name_r - 2, cy - 4, tag, align="r")
             fit_title(12, cy + 8, name, name_r - 14)
         for col, c in enumerate(cells):
-            draw_cell(x0 + col * cw, y0, cw, row_h, site, c, with_gust)
+            draw_cell(x0 + col * cw, y0, cw, row_h, site, c)
     end = top + len(rows) * row_h
     for col in range(columns + 1):
         x = x0 + col * cw
         if day_split and col == day_split:
-            d.line((x, top - 60, x, end), fill=BLACK, width=2)
+            d.line((x, top - 62, x, end), fill=BLACK, width=2)
         else:
             dotted_v(x, top, end, 3)
     return end
@@ -390,15 +503,15 @@ def save(stem):
 
 
 # ------------------------------------------------------------ page 1: today
-def page_today(sites, stem, page_label):
+def page_today(sites, stem, page_label, max_rows=10):
     new_page()
     rows = flyable_rows(sites, today_cells)
-    shown, rest = rows[:MAX_ROWS], len(rows) - min(len(rows), MAX_ROWS)
+    shown, rest = rows[:max_rows], len(rows) - min(len(rows), max_rows)
     header("Fluggelände heute", "So 12.07.", page_label,
            f"Stand 12.07. 06:00 | {len(shown)} von {len(rows)} fliegbar" +
            (f" | {rest} auf Folgeseite" if rest else ""))
-    name_r, x0, cw = 198, 202, 53
-    d.rounded_rectangle((6, 48, 793, 436), radius=8, outline=BLACK, width=1)
+    name_r, x0, cw = 192, 196, 54
+    d.rounded_rectangle((6, 48, 793, TABLE_B), radius=8, outline=BLACK, width=1)
     small(12, 56, "Wetter am")
     small(12, 66, "Stationsstandort")
     small(12, 76, "(nicht je Gelände)")
@@ -409,29 +522,21 @@ def page_today(sites, stem, page_label):
         weather_icon(cx + (6 if code == 0 else 0), 68, code)
         title(cx, 107, f"{9 + col:02d}", 12, align="c")
     d.line((7, 112, 792, 112), fill=BLACK, width=1)
-    draw_rows(shown, 114, 434, name_r, x0, cw, 11, with_gust=False)
-    launch_symbol(20, 445, 225, 225, 5)
-    footer([
-        "     Halbkreis = Startrichtung des Geländes | Pfeil = Wind (Strömungsrichtung, Nord oben) | "
-        "Zahl = Wind km/h in Startplatzhöhe",
-        "- außerhalb der Grenzwerte | ? keine Daten |     Regen /    Gewitter laut Ortsprognose des Geländes | "
-        "* ältere Prognose",
-    ])
-    rain_mark(12 + 6 * 46, 453)
-    thunder_mark(12 + 6 * 57 + 2, 451)
+    draw_rows(shown, 114, TABLE_B - 2, name_r, x0, cw, 11, "h")
+    footer()
     save(stem)
 
 
 # ------------------------------------------------------------ page 2: two days
-def page_two_days(sites, stem, page_label):
+def page_two_days(sites, stem, page_label, max_rows=10):
     new_page()
     rows = flyable_rows(sites, two_day_cells)
-    shown, rest = rows[:MAX_ROWS], len(rows) - min(len(rows), MAX_ROWS)
+    shown, rest = rows[:max_rows], len(rows) - min(len(rows), max_rows)
     header("Fluggelände 2 Tage", "", page_label,
            f"Stand 12.07. 06:00 | {len(shown)} von {len(rows)} möglich" +
            (f" | {rest} auf Folgeseite" if rest else ""))
     name_r, x0, cw = 190, 194, 74
-    d.rounded_rectangle((6, 48, 793, 436), radius=8, outline=BLACK, width=1)
+    d.rounded_rectangle((6, 48, 793, TABLE_B), radius=8, outline=BLACK, width=1)
     for day, label in enumerate(("MORGEN · Mo 13.07.", "ÜBERMORGEN Di 14.07.")):
         left = x0 + day * 4 * cw
         d.rectangle((left + 2, 50, left + 4 * cw - 2, 70), fill=BLACK)
@@ -445,16 +550,35 @@ def page_two_days(sites, stem, page_label):
     small(12, 98, "(nicht je Gelände)")
     small(12, 119, "Uhr, Ortszeit")
     d.line((7, 133, 792, 133), fill=BLACK, width=1)
-    draw_rows(shown, 135, 434, name_r, x0, cw, 8, with_gust=True, day_split=4)
-    launch_symbol(20, 445, 225, 225, 5)
-    footer([
-        "     Halbkreis = Startrichtung | Pfeil = Wind (Strömungsrichtung, Nord oben) | "
-        "18/30 = Wind in Startplatzhöhe / Bodenböe, km/h",
-        "- außerhalb der Grenzwerte | ? keine Daten |     Regen /    Gewitter laut Ortsprognose des Geländes | "
-        "* ältere Prognose",
-    ])
-    rain_mark(12 + 6 * 46, 453)
-    thunder_mark(12 + 6 * 57 + 2, 451)
+    draw_rows(shown, 135, TABLE_B - 2, name_r, x0, cw, 8, "x", day_split=4)
+    footer()
+    save(stem)
+
+
+# ------------------------------------------------------------ symbol sheet
+def page_symbols(stem):
+    """Explanation sheet, not a device page: the launch symbol for typical masks."""
+    new_page()
+    header("Startrichtungs-Symbol", "", "Erläuterung", "kein Displayinhalt, nur zur Abstimmung")
+    examples = [mask("S"), mask("SSW"), mask("SW"), mask("S-SW"), mask("SO-SW"),
+                mask("WSW-WNW"), mask("S", "W"), mask("O", "W"), mask("alle"), 0]
+    wind = 200
+    small(12, 52, f"Alle Beispiele mit demselben Wind aus {wind}° (Sektor {SECTORS[wind_sector(wind)]}). "
+          "Schwarz = Startsektoren des Geländes, je 22,5° um die Himmelsrichtung.")
+    small(12, 64, "Der Pfeil steht außen auf der Seite, aus der der Wind kommt; seine Spitze zeigt zur Mitte "
+          "(Strömungsrichtung). Nord ist oben.")
+    for i, directions in enumerate(examples):
+        cx, cy = 80 + (i % 5) * 160, 146 + (i // 5) * 186
+        site_compass(cx, cy, 44, directions, wind)
+        for letter, (dx, dy) in {"N": (-3, -56), "W": (-56, -4), "O": (50, -4)}.items():
+            small(cx + dx, cy + dy, letter)
+        title(cx, cy + 92, directions_text(directions), 12, align="c")
+        fits = matches_wind(directions, wind)
+        small(cx, cy + 98, "Richtung passt" if fits else
+              "keine Richtungsangabe" if not directions else "Richtung passt nicht", align="c")
+    d.line((0, 463, W - 1, 463), fill=BLACK, width=1)
+    small(10, 469, "BEISPIELDATEN | Sektoren und Pfeil wie in der bestehenden Geländeübersicht der Firmware "
+          "(siteCompass) | keine Flugfreigabe")
     save(stem)
 
 
@@ -463,3 +587,4 @@ if __name__ == "__main__":
     page_today(SITES + MORE_SITES, "fluggelaende-heute-entwurf-viele", "Seite 2/8")
     page_two_days(SITES, "fluggelaende-2tage-entwurf", "Seite 3/6")
     page_two_days(SITES + MORE_SITES, "fluggelaende-2tage-entwurf-viele", "Seite 4/8")
+    page_symbols("fluggelaende-symbole-entwurf")
