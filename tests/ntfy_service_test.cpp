@@ -388,6 +388,48 @@ void testFlows() {
     }
     assert(server.posts() == 1 && !responder.watching());
   }
+  // Every other final refusal counts the same way.
+  {
+    Server server;
+    server.postScript.assign(20, reply(404));
+    Station station;
+    station.show(server.clock, true);
+    NtfyResponder responder;
+    responder.run(server, station, TARGET, command(NoticeCommand::FavoritesInform));
+    server.clock += 5000;
+    station.show(server.clock, true);
+    responder.run(server, station, TARGET, {});
+    assert(server.posts() == 1 && !responder.watching());
+    assert(station.lastStatus == "Favoriten: ntfy-Server lehnt das Senden ab (HTTP 404)");
+  }
+  // The rate limit and server errors are no refusal: waited for, and the
+  // answer is tried again with the next poll.
+  for (int status : {429, 503}) {
+    Server server;
+    server.postScript.assign(50, reply(status));
+    Station station;
+    station.show(server.clock, true);
+    NtfyResponder responder;
+    responder.run(server, station, TARGET, command(NoticeCommand::FavoritesInform));
+    const int first = server.posts();
+    assert(first == (status == 429 ? NTFY_RATE_LIMIT_RETRIES+1 : 4) && server.waited > 0);
+    assert(!responder.watching());
+    assert(station.lastStatus == "Favoriten-Nachricht nicht gesendet, wird wiederholt");
+    server.postScript.clear();
+    server.clock += 5000;
+    station.show(server.clock, true);
+    responder.run(server, station, TARGET, {});
+    assert(server.posts() == first+1 && responder.watching());
+  }
+  // The status of a later part is the one reported.
+  {
+    Server server;
+    server.postScript = {reply(200), reply(403)};
+    const std::vector<std::string> big(3, std::string(NTFY_MESSAGE_BYTES - 200, 'x'));
+    int http = 0;
+    assert(ntfySendBlocks(server, TARGET, "T", big, true, &http) == NtfySend::Failed);
+    assert(http == 403 && server.posts() == 2);
+  }
   // Refused while the watch runs: that message is lost and said so; the watch
   // stays on and the next occasion is tried once.
   {
