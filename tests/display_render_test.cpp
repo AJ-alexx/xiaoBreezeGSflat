@@ -1001,7 +1001,7 @@ static void checkSitesRender(const char* examples) {
   const auto symbol = [&](const Pixels& pixels, int r, int column) {
     Pixels only{};
     for (int y = base(r)-51; y < base(r)-21; ++y)
-      for (int x = X0+column*CW+1; x < X0+column*CW+30; ++x) {
+      for (int x = X0+column*CW+1; x < X0+column*CW+27; ++x) {
         const int at = y*100 + x/8;
         only[at] |= pixels[at] & (0x80 >> (x%8));
       }
@@ -1012,7 +1012,7 @@ static void checkSitesRender(const char* examples) {
     Pixels a = symbol(pixels, r, from), b = symbol(pixels, r, to);
     int same = 0, total = 0;
     for (int y = base(r)-51; y < base(r)-21; ++y)
-      for (int dx = 1; dx < 30; ++dx) {
+      for (int dx = 1; dx < 27; ++dx) {
         const int xa = X0+from*CW+dx, xb = X0+to*CW+dx;
         const bool pa = a[y*100+xa/8] & (0x80 >> (xa%8)), pb = b[y*100+xb/8] & (0x80 >> (xb%8));
         ++total;
@@ -1182,6 +1182,171 @@ static void checkSiteListRender(const char* examples) {
   }
 }
 
+// Sector circles and wind wedges of the list pages: true 16-sector geometry,
+// the wedge at the reported bearing, everything inside its own cell.
+static void checkSiteCompassGeometry(const char* examples) {
+  flat::Snapshot frame;
+  strcpy(frame.station, "BEISPIEL");
+  frame.config.widgets.forecast = false;
+  frame.config.widgets.hiddenPages = flat::HIDE_CLOUDS;
+  frame.enabledGroups = flat::GROUP_SITES;
+  flat::SitesView& view = frame.sites;
+  view.enabled = view.stationValid = view.limitsConfigured = view.forecastAvailable = true;
+  view.minWind = 8; view.maxWind = 25; view.maxGust = 35;
+  strcpy(view.days[0].date, "2026-12-13");
+  strcpy(view.days[1].date, "2026-12-14");
+  strcpy(view.days[2].date, "2026-12-15");
+  const auto dark = [](const Pixels& pixels, int x, int y) {
+    return x >= 0 && x < 800 && y >= 0 && y < 480 && !(pixels[y*100+x/8] & (0x80 >> (x%8)));
+  };
+  const auto show = [&](flat::SitesPageKind kind) {
+    frame.manualPage = 0;
+    for (int i = 0, pages = flat::displayPage(frame).pages; i < pages; ++i) {
+      frame.manualPage = i;
+      const auto page = flat::displayPage(frame);
+      if (page.kind == flat::DisplayPageKind::Sites &&
+          flat::sitesPagePosition(view, page.sites).kind == kind) return image(frame);
+    }
+    assert(false);
+    return Pixels();
+  };
+  const auto bearing = [](double dx, double dy) {  // degrees clockwise from north
+    double degrees = atan2(dx, -dy)*180/3.14159265358979323846;
+    return degrees < 0 ? degrees+360 : degrees;
+  };
+  const auto apart = [](double a, double b) {
+    const double d = fabs(a-b);
+    return d > 180 ? 360-d : d;
+  };
+  // Ring and wedge are centred together in a box beside the weather symbol.
+  struct Layout { flat::SitesPageKind kind; int x0, cw, columns, top, r, wedge; double boxX, boxY; int symbolRight; };
+  // Today: 11 columns of 58 px, ring radius 7. Ahead: 8 columns of 76 px, radius 11.
+  const Layout layouts[] = {{flat::SitesPageKind::Today, 154, 58, 11, 75, 7, 5, 47, 15, 35},
+                            {flat::SitesPageKind::Ahead, 178, 76, 8, 97, 11, 7, 56, 16.5, 39}};
+  for (const Layout& layout : layouts) {
+    flat::SitePlan& plan = layout.kind == flat::SitesPageKind::Today ? view.today : view.ahead;
+    // Row 1: one launch sector per column. Row 2: a wind bearing per column
+    // on an all-round site, in steps that are no multiple of a sector.
+    for (int pass = 0; pass < 2; ++pass) {
+      plan = flat::SitePlan();
+      plan.count = 2;
+      strcpy(plan.rows[0].name, "Sektoren");
+      strcpy(plan.rows[1].name, "Wind");
+      const int offset = pass*layout.columns;
+      for (int column = 0; column < layout.columns; ++column) {
+        for (int r = 0; r < 2; ++r) {
+          flat::SitePlanCell& cell = plan.rows[r].cells[column];
+          cell.weatherCode = 3;
+          cell.speed = 15; cell.gust = 20;
+          cell.flags = flat::SITE_CELL_WIND | flat::SITE_CELL_GUST | flat::SITE_CELL_FLYABLE;
+        }
+        plan.rows[1].cells[column].direction = uint16_t(((column+offset)*37) % 360);
+        plan.rows[0].cells[column].direction = 0;
+      }
+      plan.rows[1].directions = 0xFFFF;
+      plan.rows[0].flyable = plan.rows[1].flyable = uint8_t(layout.columns);
+      const int rowHeight = std::min(64, (423-layout.top)/2);
+      for (int sector = 0; sector < (pass ? 1 : 16); ++sector) {
+        plan.rows[0].directions = uint16_t(1u << sector);
+        // The wind of the sector row comes from that sector's centre.
+        for (int column = 0; column < layout.columns; ++column)
+          plan.rows[0].cells[column].direction = uint16_t(lround(sector*22.5));
+        const Pixels page = show(layout.kind);
+        if (examples && !pass && sector == 9) {
+          std::ofstream output(std::string(examples)+(layout.r == 7 ? "/kompass-zellen-heute.pbm" :
+                               "/kompass-zellen-vorausschau.pbm"), std::ios::binary);
+          output << "P4\n800 480\n";
+          for (uint8_t byte : page) output.put(static_cast<char>(~byte));
+          assert(output.good());
+        }
+        for (int r = 0; r < 2; ++r) {
+          const int y0 = layout.top + r*rowHeight, top = y0 + (rowHeight-54)/2;
+          for (int column = 0; column < layout.columns; ++column) {
+            const int x0 = layout.x0 + column*layout.cw;
+            const int extent = layout.r + 1 + layout.wedge;
+            const flat::SitePlanCell& cell = plan.rows[r].cells[column];
+            const double wind = cell.direction*3.14159265358979323846/180;
+            const double give = (layout.wedge+1)/2.0;
+            const int cx = int(lround(x0 + layout.boxX - give*sin(wind)));
+            const int cy = int(lround(top + layout.boxY + give*cos(wind)));
+            // The ring: its radius on all four axes, two pixels strong.
+            for (const auto& axis : {std::make_pair(1, 0), std::make_pair(-1, 0),
+                                     std::make_pair(0, 1), std::make_pair(0, -1)}) {
+              assert(dark(page, cx+axis.first*layout.r, cy+axis.second*layout.r));
+              assert(dark(page, cx+axis.first*(layout.r-1), cy+axis.second*(layout.r-1)));
+            }
+            // Everything of the compass stays in its cell, clear of the
+            // separators, of the value below and of the weather symbol.
+            double sumX = 0, sumY = 0, sectorX = 0, sectorY = 0;
+            int wedgePixels = 0, sectorPixels = 0;
+            for (int y = cy-extent-3; y <= cy+extent+3; ++y) {
+              for (int x = cx-extent-3; x <= cx+extent+3; ++x) {
+                if (!dark(page, x, y)) continue;
+                const double distance = hypot(x-cx, y-cy);
+                if (distance > layout.r+0.8 && distance <= extent+1.5 && x > x0+layout.symbolRight &&
+                    x < x0+layout.cw) {
+                  // Outside the ring only the wedge is drawn.
+                  if (y > y0 && y < top+33) { sumX += x-cx; sumY += y-cy; ++wedgePixels; }
+                } else if (distance >= 3 && distance <= layout.r-2.2) {
+                  sectorX += x-cx; sectorY += y-cy; ++sectorPixels;
+                }
+              }
+            }
+            // The whole compass lies within half the box of its centre: right
+            // of the weather symbol, left of the column border, above the value.
+            const double half = (2*layout.r+2+layout.wedge)/2.0;
+            assert(x0+layout.boxX-half > x0+layout.symbolRight && x0+layout.boxX+half < x0+layout.cw);
+            assert(top+layout.boxY-half >= y0 && top+layout.boxY+half < top+33);
+            for (int y = y0+1; y < top+33; ++y)
+              for (int x = x0+layout.symbolRight+1; x < x0+layout.cw; ++x)
+                assert(!dark(page, x, y) || (fabs(x-(x0+layout.boxX)) <= half+1 &&
+                                             fabs(y-(top+layout.boxY)) <= half+1));  // one pixel of rounding
+            if (r == 1) {
+              // All-round site: a bold ring, and the wedge at the reported bearing.
+              assert(wedgePixels >= 12);
+              assert(apart(bearing(sumX, sumY), cell.direction) < 16);
+              // Solid along its axis, from just outside the rim to its base.
+              const double a = cell.direction*3.14159265358979323846/180;
+              for (int reach = layout.r+3; reach < layout.r+layout.wedge; ++reach)
+                assert(dark(page, cx+int(lround(reach*sin(a))), cy-int(lround(reach*cos(a)))));
+            } else if (!pass) {
+              // One sector of 22.5 degrees: filled around its centre bearing
+              // and nowhere on the opposite side.
+              assert(sectorPixels >= (layout.r == 7 ? 1 : 6));
+              assert(apart(bearing(sectorX, sectorY), sector*22.5) < 9);
+              const double a = (sector*22.5+180)*3.14159265358979323846/180;
+              const int reach = layout.r-3;
+              assert(!dark(page, cx+int(lround(reach*sin(a))), cy-int(lround(reach*cos(a)))));
+            }
+          }
+        }
+        // The dotted separators carry nothing but their dots: no compass,
+        // symbol or value crosses a column border.
+        for (int column = 1; column < layout.columns; ++column) {
+          const int x = layout.x0 + column*layout.cw;
+          if (layout.kind == flat::SitesPageKind::Ahead && column == 4) continue;  // solid day border
+          for (int y = layout.top+1; y < layout.top + 2*rowHeight; ++y)
+            if (y != layout.top+rowHeight)  // the dotted line between the rows
+              assert(dark(page, x, y) == ((y-layout.top) % 3 == 0));
+        }
+      }
+    }
+    // Beside the largest weather symbols (thunderstorm, snow, fog) too: the
+    // symbol alone, in a cell outside the limits, leaves the ring area free.
+    for (const int code : {0, 2, 3, 45, 61, 71, 95}) {
+      plan.rows[0].cells[0].weatherCode = int8_t(code);
+      plan.rows[0].cells[0].flags = flat::SITE_CELL_WIND | flat::SITE_CELL_GUST;
+      const Pixels page = show(layout.kind);
+      const int rowHeight = std::min(64, (423-layout.top)/2);
+      const int top = layout.top + (rowHeight-54)/2;
+      // Nothing of the symbol right of its edge, where the compass box begins.
+      for (int y = layout.top+1; y < top+33; ++y)
+        for (int x = layout.x0+layout.symbolRight+1; x < layout.x0+layout.cw; ++x)
+          assert(!dark(page, x, y));
+    }
+  }
+}
+
 static void checkSiteHourlyRender(const char* examples) {
   flat::Snapshot frame;
   strcpy(frame.station, "BEISPIEL");
@@ -1241,6 +1406,51 @@ static void checkSiteHourlyRender(const char* examples) {
   assert(ink(original, 543, 57, 99, 22) > 100);
   assert(shows(original, 78, 449, 1, "0"));
   assert(shows(original, 54, 438, 1, "400 m"));
+  {
+    // The legend samples show how each curve is drawn: all 3 px thick, the
+    // ground wind solid, the four height winds told apart by their rhythm.
+    // Runs of ink and gaps along the middle of the 34 px sample.
+    const auto dark = [&](int x, int y) { return ink(original, x, y, 1, 1) == 1; };
+    const auto rhythm = [&](int slot) {
+      const int x = 20+slot*768/6;
+      std::string runs;
+      int length = 0;
+      bool on = true;
+      for (int px = x; px <= x+34; ++px) {
+        const bool now = dark(px, 69);
+        // Thickness: every inked column is 3 px high, no more.
+        if (now) assert(dark(px, 68) && dark(px, 70) && !dark(px, 66) && !dark(px, 72));
+        if (now == on) { ++length; continue; }
+        runs += std::to_string(length) + (on ? "+" : "-");
+        on = now;
+        length = 1;
+      }
+      return runs;
+    };
+    // (the legend's ground sample carries the hour dot, checked on the curve below)
+    const std::string dots = rhythm(2), shortDash = rhythm(3), longDash = rhythm(4), dashDot = rhythm(5);
+    assert(dots.rfind("3+4-3+4-3+4-", 0) == 0);       // 500 m: square dots of 3 px, 4 px apart
+    assert(shortDash.rfind("11+4-11+", 0) == 0);      // 1000 m: short dashes
+    assert(longDash.rfind("22+5-", 0) == 0);          // 1500 m: long dashes
+    assert(dashDot.rfind("15+3-5+3-", 0) == 0);       // 2000 m: dash, dot
+    assert(dots != shortDash && shortDash != longDash && longDash != dashDot && dots != dashDot);
+    // The curves themselves: the ground wind is a solid band 3 px high with
+    // a dot of 9 px at every hour; the 500 m curve is clearly dotted.
+    const auto xAt = [](int hour) { return 92+29+hour*58; };
+    const auto column = [&](int x) {  // inked pixels of the diagram column
+      int count = 0;
+      for (int y = 128; y < 241; ++y) count += dark(x, y);
+      return count;
+    };
+    for (int hour = 0; hour < flat::SITE_FORECAST_HOURS-1; ++hour)
+      for (int x = xAt(hour)+6; x < xAt(hour+1)-5; ++x)
+        assert(column(x) >= 3);  // never interrupted between two hours
+    // Without the 500 m level the dotted curve and its legend entry are gone.
+    detail.elevationM = 600;
+    const Pixels higher = image(frame);
+    detail.elevationM = 400;
+    assert(ink(original, 92, 128, 696, 112) > ink(higher, 92, 128, 696, 112) + 250);
+  }
   {
     // One weather symbol per hour column, between the legend and the curves.
     const auto cell = [](int hour) { return 92+hour*58; };
@@ -1351,6 +1561,7 @@ int main(int argc, char** argv) {
   checkSitesRender(argc > 1 ? argv[1] : nullptr);
   checkRoseRender(argc > 1 ? argv[1] : nullptr);
   checkSiteListRender(argc > 1 ? argv[1] : nullptr);
+  checkSiteCompassGeometry(argc > 1 ? argv[1] : nullptr);
   checkPageBackground();
   checkReceptionHeaders();
   {

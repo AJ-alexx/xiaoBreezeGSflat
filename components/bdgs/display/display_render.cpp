@@ -1244,13 +1244,12 @@ static void fitTitle(Adafruit_GFX& g, int x, int baseline, const char* raw, int 
   g.print(encoded);
 }
 
-// North-up compass of the allowed launch sectors with the forecast wind as an
-// external arrow: the shaft sits fully outside the ring on the side the wind
-// comes FROM and its head ends at the rim pointing towards the centre - the
-// airflow direction. The bold filled sector is the launch direction itself.
-// The ring radius scales with the row density; the arrow scales with it.
-static int siteCompassArrow(int r) { return r >= 13 ? 9 : r >= 9 ? 7 : 5; }
-static int siteCompassExtent(int r) { return r + siteCompassArrow(r); }
+// North-up compass of the allowed launch sectors with the forecast wind as a
+// solid wedge outside the ring: it sits on the side the wind comes FROM and
+// its tip ends at the rim pointing towards the centre - the airflow
+// direction. The bold filled sectors are the launch directions themselves,
+// each of the 16 sectors 22.5 degrees wide. The wedge scales with the ring.
+static int siteCompassArrow(int r) { return r >= 13 ? 9 : r >= 11 ? 7 : 5; }
 
 static void siteCompass(Adafruit_GFX& g, int cx, int cy, int r, uint16_t directions,
                         const SitesSlot& slot) {
@@ -1269,10 +1268,12 @@ static void siteCompass(Adafruit_GFX& g, int cx, int cy, int r, uint16_t directi
       }
     }
     g.drawCircle(cx, cy, r, BLACK);
+    // A second ring so the circle itself reads clearly beside the sectors.
+    if (r >= 7) g.drawCircle(cx, cy, r-1, BLACK);
   }
   // Fixed geographic orientation, no marker: north is always up, south down.
   if (!slot.valid || slot.state == SlotState::Missing) return;
-  // Wind arrow outside the ring at the exact meteorological FROM bearing.
+  // Wind wedge outside the ring at the exact meteorological FROM bearing.
   const int arrow = siteCompassArrow(r);
   const double a = double(slot.direction) * RAD;
   const double ux = sin(a), uy = -cos(a);
@@ -1280,12 +1281,9 @@ static void siteCompass(Adafruit_GFX& g, int cx, int cy, int r, uint16_t directi
     return Point(cx + int(lround(radius * ux - side * uy)),
                  cy + int(lround(radius * uy + side * ux)));
   };
-  const Point outer = at(r + arrow, 0), tip = at(r + 1, 0);
-  g.drawLine(outer.x, outer.y, tip.x, tip.y, BLACK);
-  const int barb = std::max(2, arrow / 3);
-  const Point barbL = at(r + 1 + std::max(3, arrow - 4), -barb);
-  const Point barbR = at(r + 1 + std::max(3, arrow - 4), barb);
-  g.fillTriangle(tip.x, tip.y, barbL.x, barbL.y, barbR.x, barbR.y, BLACK);
+  const double half = arrow * 0.6;
+  const Point tip = at(r + 1, 0), left = at(r + 1 + arrow, -half), right = at(r + 1 + arrow, half);
+  g.fillTriangle(tip.x, tip.y, left.x, left.y, right.x, right.y, BLACK);
 }
 
 // German weekday and month of a forecast date "YYYY-MM-DD" for the day header,
@@ -1321,15 +1319,33 @@ static void centredTitle(Adafruit_GFX& g, int cx, int baseline, const char* raw,
   g.print(encoded);
 }
 
+// Curve styles of the wind diagram. 0 is the thin solid line of the gust
+// band; the others are drawn 3 px wide so they stand out on the panel and
+// stay apart from each other by their rhythm alone:
+//   5 ground wind  solid
+//   1 500 m        dots: 3 x 3 px, 4 px apart
+//   2 1000 m       short dashes: 9 on, 6 off
+//   4 1500 m       long dashes: 20 on, 7 off
+//   3 2000 m       dash-dot: 13 on, 5 off, 3 on, 5 off
+static bool forecastLineInk(int style, int phase) {
+  switch (style) {
+    case 1: return phase % 7 == 0;
+    case 2: return phase % 15 < 9;
+    case 4: return phase % 27 < 20;
+    case 3: { const int at = phase % 26; return at < 13 || (at >= 18 && at < 21); }
+    default: return true;
+  }
+}
+
 static void forecastLine(Adafruit_GFX& g, Point from, Point to, int style, int& phase) {
   const int dx = abs(to.x-from.x), sx = from.x < to.x ? 1 : -1;
   const int dy = -abs(to.y-from.y), sy = from.y < to.y ? 1 : -1;
   int error = dx+dy;
   for (;;) {
-    const int pattern = phase++ % (style == 1 ? 5 : style == 2 ? 12 : style == 4 ? 20 : 16);
-    const bool ink = style == 0 || (style == 1 ? pattern == 0 :
-        style == 2 ? pattern < 7 : style == 4 ? pattern < 14 : pattern < 7 || pattern == 11);
-    if (ink) g.drawPixel(from.x, from.y, BLACK);
+    if (forecastLineInk(style, phase++)) {
+      if (style) g.fillRect(from.x-1, from.y-1, 3, 3, BLACK);
+      else g.drawPixel(from.x, from.y, BLACK);
+    }
     if (from.x == to.x && from.y == to.y) break;
     const int twice = 2*error;
     if (twice >= dy) { error += dy; from.x += sx; }
@@ -1460,7 +1476,8 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
     centredTitle(g, xAt(hour), 267, line, BLACK);
   }
   int windHours = 0;
-  const int styles[] = {0, 1, 2, 4, 3};
+  // Ground wind, gust band edge, then 500 / 1000 / 1500 / 2000 m.
+  const int lineStyles[] = {5, 0, 1, 2, 4, 3};
   for (int series = 0; series < FORECAST_PROFILE_LEVELS+2; ++series) {
     if (series >= 2 && (detail.elevationM == SITE_ELEVATION_UNKNOWN ||
         FORECAST_PROFILE_HEIGHTS[series-2] <= detail.elevationM)) continue;
@@ -1473,9 +1490,9 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
       if (!wind.valid) { previous = false; phase = 0; continue; }
       const float value = series == 1 ? wind.gust : wind.speed;
       const Point point(xAt(hour), yAt(value));
-      if (previous) forecastLine(g, last, point, series < 2 ? 0 : styles[series-1], phase);
+      if (previous) forecastLine(g, last, point, lineStyles[series], phase);
       else g.drawPixel(point.x, point.y, BLACK);
-      if (!series) { ++windHours; g.fillCircle(point.x, point.y, 2, BLACK); }
+      if (!series) { ++windHours; g.fillCircle(point.x, point.y, 4, BLACK); }
       last = point;
       previous = true;
     }
@@ -1496,16 +1513,18 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
         FORECAST_PROFILE_HEIGHTS[series-2] <= detail.elevationM)) continue;
     const int x = 20+(legend++)*768/legendCount;
     int phase = 0;
+    // Samples long enough to show the rhythm of each line once or more.
+    constexpr int SAMPLE = 34;
     if (series == 1) {
-      g.drawRect(x, 61, 28, 16, BLACK);
+      g.drawRect(x, 61, SAMPLE, 16, BLACK);
       for (int y = 62; y < 77; ++y)
-        for (int px = x+1; px < x+27; ++px)
+        for (int px = x+1; px < x+SAMPLE-1; ++px)
           if (!(px%4) && !(y%4)) g.drawPixel(px, y, BLACK);
     } else {
-      forecastLine(g, Point(x, 69), Point(x+27, 69), series ? styles[series-1] : 0, phase);
-      if (!series) g.fillCircle(x+13, 69, 2, BLACK);
+      forecastLine(g, Point(x+1, 69), Point(x+SAMPLE-1, 69), lineStyles[series], phase);
+      if (!series) g.fillCircle(x+SAMPLE/2, 69, 4, BLACK);
     }
-    fitTitle(g, x+33, 76, legends[series], 768/legendCount-36);
+    fitTitle(g, x+SAMPLE+4, 76, legends[series], 768/legendCount-SAMPLE-5);
   }
   g.drawRoundRect(6, 280, 788, 180, 6, BLACK);
   constexpr int directionTop = 299, zeroY = 453;
@@ -1595,11 +1614,15 @@ static void smallTextRight(Adafruit_GFX& g, int right, int y, const char* raw) {
 constexpr int SITE_CELL_HEIGHT = 54;
 static void sitePlanCell(Adafruit_GFX& g, int x0, int y0, int cw, int rowHeight,
                          uint16_t directions, const SitePlanCell& cell) {
+  // The sector circle with its wind wedge takes all the room the weather
+  // symbol leaves beside it: a box of 21 px in the hourly columns (ring 15 px
+  // across) and of 31 px in the wider ones (ring 23 px).
   const bool wide = cw >= 70;
-  const int r = wide ? 7 : 6;
+  const int r = wide ? 11 : 7;
   const int top = y0 + (rowHeight - SITE_CELL_HEIGHT)/2;
   const int line = top + 15, base = top + SITE_CELL_HEIGHT - 3, cx = x0 + cw/2;
   const int iconX = x0 + (wide ? 21 : 17);
+  const double boxX = x0 + (wide ? 56 : 47), boxY = top + (wide ? 16.5 : 15);
   if (cell.weatherCode < 0) smallText(g, iconX-5, line-7, "?", 2);
   else forecastIcon(g, iconX + (cell.weatherCode == 0 ? 6 : 0), line, cell.weatherCode, 3,
                     cell.flags & SITE_CELL_NIGHT);
@@ -1617,8 +1640,14 @@ static void sitePlanCell(Adafruit_GFX& g, int x0, int y0, int cw, int rowHeight,
   slot.valid = true;
   slot.state = SlotState::Eligible;
   slot.direction = cell.direction;
-  siteCompass(g, x0 + cw - 2 - siteCompassExtent(r), line, r, directions, slot);
   g.fillRect(x0+3, base-15, cw-5, 17, WHITE);  // clear of a thunderbolt
+  // Ring and wedge together are centred in the box: the ring gives way by
+  // half the wedge, away from the wind, so nothing reaches the weather
+  // symbol on the left or the column border on the right.
+  const double bearing = double(cell.direction) * 3.14159265358979323846 / 180.0;
+  const double give = (siteCompassArrow(r) + 1) / 2.0;
+  siteCompass(g, int(lround(boxX - give * sin(bearing))), int(lround(boxY + give * cos(bearing))),
+              r, directions, slot);
   char speed[8], gustText[8], both[16];
   snprintf(speed, sizeof(speed), "%u", unsigned(cell.speed));
   snprintf(gustText, sizeof(gustText), "/%u", unsigned(cell.gust));
