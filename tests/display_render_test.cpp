@@ -133,8 +133,8 @@ static void checkReceptionHeaders() {
     if (flat::displayPage(frame).kind == flat::DisplayPageKind::Widgets)
       assert(sameArea(empty, both, 0, 54, 800, 410));
     if (flat::displayPage(frame).kind == flat::DisplayPageKind::Clock) {
-      assert(sameArea(empty, both, 0, 0, 440, 480));
-      assert(sameArea(empty, both, 440, 140, 360, 340));
+      // The notes stand above the dial; clock, digital time and date are untouched.
+      assert(sameArea(empty, both, 0, 30, 800, 450));
     }
   }
   frame.manualPage = 0;
@@ -156,7 +156,7 @@ static void checkReceptionHeaders() {
   const Pixels notice = image(frame);
   frame.targetCount = frame.ognCount = 1;
   const Pixels receivedNotice = image(frame);
-  assert(!sameArea(notice, receivedNotice, 300, 0, 500, 60));
+  assert(!sameArea(notice, receivedNotice, 0, 0, 300, 30));
   assert(sameArea(notice, receivedNotice, 0, 61, 800, 419));
   checkBackground(frame);
 }
@@ -377,6 +377,231 @@ static void checkGroupLabels(const char* examples) {
 }
 
 // Invented fixture flights; nothing here is a DHV-XC value.
+// The reception notes stand in one row at the top left of every page that
+// is not itself a radar or OGN page, the group images included.
+static void checkReceptionRowEverywhere(const char* examples) {
+  flat::Snapshot frame;
+  strcpy(frame.station, "BEISPIEL");
+  strcpy(frame.updated, "BEISPIEL");
+  frame.now = 1800000000;
+  frame.config.widgets.slots[0].station = 47800;
+  frame.config.widgets.clock = true;
+  frame.config.ogn[0].enabled = frame.config.ogn[1].enabled = true;
+  strcpy(frame.config.ogn[0].callsign, "FLRABC123");
+  strcpy(frame.config.ogn[1].callsign, "FLRABC124");
+  strcpy(frame.config.favorites[0].match, "FLARM:ABC123");
+  strcpy(frame.config.favorites[0].label, "Alex");
+  strcpy(frame.config.favorites[1].match, "FLARM:ABC124");
+  strcpy(frame.config.favorites[1].label, "Ben");
+  frame.sites.enabled = frame.sites.stationValid = frame.sites.limitsConfigured = true;
+  frame.sites.minWind = 8; frame.sites.maxWind = 25; frame.sites.maxGust = 35;
+  strcpy(frame.sites.days[0].date, "2026-12-13");
+  strcpy(frame.sites.days[1].date, "2026-12-14");
+  strcpy(frame.sites.days[2].date, "2026-12-15");
+  for (flat::SitePlan* plan : {&frame.sites.today, &frame.sites.ahead}) {
+    plan->count = 1;
+    strcpy(plan->rows[0].name, "Kammweg");
+    plan->rows[0].directions = 0x0700;
+  }
+  frame.sites.today.rows[0].hourly = 0;
+  frame.sites.hourlyCount = 1;
+  strcpy(frame.sites.hourly[0].forecast.date, "2026-12-13");
+  frame.sites.hourly[0].elevationM = 400;
+  frame.sites.listCount = 1;
+  strcpy(frame.sites.list[0].name, "Kammweg");
+  frame.sites.list[0].directions = 0x0700;
+  frame.dhv.pages[0] = 1;
+  const auto receive = [&](int radar, int ogn) {
+    frame.targetCount = radar;
+    for (int i = 0; i < radar; ++i) {
+      strcpy(frame.targets[i].id, "ABCDE0");
+      frame.targets[i].id[5] = char('0'+i);
+    }
+    frame.ognCount = ogn;
+    for (int i = 0; i < ogn; ++i) {
+      frame.ogn[i].available = true;
+      frame.ogn[i].timestamp = frame.now;
+      frame.ognOrder[i] = i;
+    }
+  };
+  // What the row looks like on white paper, as every white page draws it.
+  const auto expectedRow = [](int x, int y, int radar, const char* names) {
+    Pixels expected;
+    PanelCanvas panel(expected.data());
+    panel.fillScreen(0xFFFF);
+    panel.cp437(true);
+    int at = x;
+    const auto badge = [&](const char* source, const char* value) {
+      const int width = int(strlen(source))*12+10;
+      panel.fillRoundRect(at, y, width, 20, 3, 0x0000);
+      panel.setTextSize(2); panel.setTextColor(0xFFFF); panel.setCursor(at+5, y+2); panel.print(source);
+      panel.setTextSize(1); panel.setTextColor(0x0000); panel.setCursor(at+width+8, y+6); panel.print(value);
+      at += width+8+int(strlen(value))*6+14;
+    };
+    char count[24];
+    snprintf(count, sizeof(count), "%d Piloten", radar);
+    if (radar) badge("RADAR", count);
+    if (names[0]) badge("OGN", names);
+    return std::make_pair(expected, at-14-x);
+  };
+  int seen = 0;
+  bool kinds[32] = {};
+  receive(0, 0);
+  frame.manualPage = 0;
+  const int pages = flat::displayPage(frame).pages;
+  for (int index = 0; index < pages; ++index) {
+    receive(0, 0);
+    frame.manualPage = index;
+    const auto page = flat::displayPage(frame);
+    const flat::DisplayPageKind kind = page.kind;
+    if (flat::displayGroup(kind)) continue;  // images are composed in the panel task, below
+    kinds[int(kind)] = true;
+    const flat::SitesPagePosition position = kind == flat::DisplayPageKind::Sites ?
+        flat::sitesPagePosition(frame.sites, page.sites) : flat::SitesPagePosition();
+    const Pixels quiet = image(frame);
+    // The same page with reception: radar and OGN pages lead the manual
+    // order then, so the page is looked up again.
+    receive(3, 2);
+    bool found = false;
+    for (int i = 0, count = (frame.manualPage = 0, flat::displayPage(frame).pages); i < count; ++i) {
+      frame.manualPage = i;
+      const auto candidate = flat::displayPage(frame);
+      if (candidate.kind == kind && candidate.sites == page.sites && candidate.dhv == page.dhv &&
+          candidate.forecastView == page.forecastView) { found = true; break; }
+    }
+    assert(found);
+    const Pixels both = image(frame);
+    const bool banner = kind != flat::DisplayPageKind::Sites && kind != flat::DisplayPageKind::Clock;
+    const int x = banner ? 16 : 12, y = banner ? 5 : 3;
+    const auto expected = expectedRow(x, y, 3, "Alex, Ben");
+    assert(expected.second > 200 && x+expected.second < 500);
+    if (banner) {
+      // White on the black banner: the row inverted, at the very top left.
+      Pixels inverted = both;
+      for (auto& byte : inverted) byte = uint8_t(~byte);
+      assert(sameArea(inverted, expected.first, x, y, expected.second, 20));
+      // The heading stands below the row, the station and state lines right
+      // of it stay where they are without reception.
+      assert(ink(inverted, 16, 32, 480, 16) > 150);
+      // (the page number in the first line differs: reception adds pages)
+      assert(sameArea(both, quiet, 520, 26, 280, 28) && ink(inverted, 520, 8, 280, 14) > 100);
+    } else {
+      assert(sameArea(both, expected.first, x, y, expected.second, 20));
+      // Nothing else of the page is covered: the right-hand block and
+      // everything below the header are unchanged.
+      assert(sameArea(both, quiet, 0, 46, 800, 434));
+      if (kind == flat::DisplayPageKind::Sites) {
+        assert(sameArea(both, quiet, 520, 15, 280, 31) && ink(both, 600, 3, 190, 10) > 60);
+        assert(ink(both, 12, 25, 480, 16) > 150);  // heading below the row
+      }
+    }
+    // One source alone starts at the same place.
+    receive(0, 2);
+    for (int i = 0, count = (frame.manualPage = 0, flat::displayPage(frame).pages); i < count; ++i) {
+      frame.manualPage = i;
+      const auto candidate = flat::displayPage(frame);
+      if (candidate.kind == kind && candidate.sites == page.sites && candidate.dhv == page.dhv &&
+          candidate.forecastView == page.forecastView) break;
+    }
+    Pixels ognOnly = image(frame);
+    if (banner) for (auto& byte : ognOnly) byte = uint8_t(~byte);
+    const auto ognExpected = expectedRow(x, y, 0, "Alex, Ben");
+    assert(sameArea(ognOnly, ognExpected.first, x, y, ognExpected.second, 20));
+    ++seen;
+    if (examples) {
+      const char* name = kind == flat::DisplayPageKind::Widgets ? "wetterstation" :
+          kind == flat::DisplayPageKind::Forecast ? "wetterbericht" :
+          kind == flat::DisplayPageKind::Clouds ? "wolken" :
+          kind == flat::DisplayPageKind::Rose ? "windrose" :
+          kind == flat::DisplayPageKind::SiteList ? "gelaendeliste" :
+          kind == flat::DisplayPageKind::Dhv ? "dhv-xc" :
+          kind == flat::DisplayPageKind::Clock ? "uhr" :
+          position.kind == flat::SitesPageKind::Today ? "heute" :
+          position.kind == flat::SitesPageKind::Ahead ? "vorausschau" : "diagramm";
+      std::ofstream output(std::string(examples)+"/empfang-"+name+".pbm", std::ios::binary);
+      output << "P4\n800 480\n";
+      for (uint8_t byte : both) output.put(static_cast<char>(~byte));
+      assert(output.good());
+    }
+  }
+  // Every page kind of the rotation was looked at.
+  for (const auto kind : {flat::DisplayPageKind::Widgets, flat::DisplayPageKind::Forecast,
+                          flat::DisplayPageKind::Clouds, flat::DisplayPageKind::Sites,
+                          flat::DisplayPageKind::Rose, flat::DisplayPageKind::SiteList,
+                          flat::DisplayPageKind::Dhv, flat::DisplayPageKind::Clock})
+    assert(kinds[int(kind)]);
+  assert(seen >= 10);  // three launch-site pages among them
+
+  // The station overview and a message carry the row too.
+  receive(3, 2);
+  frame.manualPage = -1;
+  frame.statusPage = true;
+  Pixels overview = image(frame);
+  for (auto& byte : overview) byte = uint8_t(~byte);
+  const auto expected = expectedRow(16, 5, 3, "Alex, Ben");
+  assert(sameArea(overview, expected.first, 16, 5, expected.second, 20));
+  frame.statusPage = false;
+  frame.notice.visible = true;
+  strcpy(frame.notice.text, "Testnachricht");
+  const Pixels notice = image(frame);
+  const auto noticeRow = expectedRow(12, 3, 3, "Alex, Ben");
+  assert(sameArea(notice, noticeRow.first, 12, 3, noticeRow.second, 20));
+  receive(0, 0);
+  const Pixels plain = image(frame);
+  assert(sameArea(notice, plain, 0, 61, 800, 419));  // the message itself is untouched
+  assert(ink(notice, 24, 28, 200, 30) > 400);        // its title below the row
+  frame.notice.visible = false;
+
+  // Group images: the same row on a white plate at the top left; the photo
+  // around it, the caption bar and a hint keep their place.
+  const struct { uint8_t group; const uint8_t* photo; const char* name; } images[] = {
+      {flat::GROUP_RECEPTION, kReceptionActiveImage, "empfang"},
+      {flat::GROUP_STATIONS, kWeatherStationsIntroImage, "wetterstationen"},
+      {flat::GROUP_WEATHER, kWeatherIntroImage, "wetterbericht"},
+      {flat::GROUP_SITES, kLaunchSitesNoMatchImage, "fluggelaende"},
+      {flat::GROUP_COMPASS, kCompassIntroImage, "kompass"},
+      {flat::GROUP_DHV, kDhvXcIntroImage, "dhv-xc"}};
+  flat::ReceptionHeader header;
+  header.radarCount = 3;
+  strcpy(header.ognNames, "Alex, Ben");
+  const auto plateRow = expectedRow(12, 6, 3, "Alex, Ben");
+  for (const auto& entry : images) {
+    for (const bool closed : {false, true}) {
+      Pixels photo;
+      memcpy(photo.data(), entry.photo, photo.size());
+      Pixels without = photo, with = photo, quiet = photo;
+      PanelCanvas a(without.data()), b(with.data()), c(quiet.data());
+      const char* note = entry.group == flat::GROUP_SITES ? "Keine Prognosedaten" : nullptr;
+      flat::renderGroupLabel(a, entry.group, closed, note);
+      flat::renderGroupLabel(b, entry.group, closed, note, &header);
+      const flat::ReceptionHeader none;
+      flat::renderGroupLabel(c, entry.group, closed, note, &none);
+      assert(quiet == without);  // no reception: the image as before
+      assert(sameArea(with, plateRow.first, 12, 6, plateRow.second, 20));
+      // Only the plate differs: everything right of and below it is the same.
+      const int plate = 12+plateRow.second+11;
+      assert(sameArea(with, without, plate, 0, 800-plate, 480));
+      assert(sameArea(with, without, 0, 32, 800, 448));
+      if (examples && !closed) {
+        std::ofstream output(std::string(examples)+"/empfang-gruppenbild-"+entry.name+".pbm",
+                             std::ios::binary);
+        output << "P4\n800 480\n";
+        for (uint8_t byte : with) output.put(static_cast<char>(~byte));
+        assert(output.good());
+      }
+    }
+  }
+  // Many favourites: the names are cut, the row stays one line on the plate.
+  strcpy(header.ognNames, "Alexander, Benjamin, Charlotte, Dominik, Elisabeth, Friedrich, Gabriele, "
+                          "Heinrich, Isabella, Johannes, Katharina, Leonhard, Magdalena");
+  Pixels photo, wide;
+  memcpy(photo.data(), kWeatherIntroImage, photo.size());
+  wide = photo;
+  PanelCanvas panel(wide.data());
+  flat::renderGroupLabel(panel, flat::GROUP_WEATHER, false, nullptr, &header);
+  assert(sameArea(wide, photo, 0, 32, 800, 388) && !sameArea(wide, photo, 0, 0, 800, 32));
+}
+
 // The hint on the launch-sites image and the page shown when every group and
 // the clock are switched off.
 static void checkGroupNoteAndIdleCloud(const char* examples) {
@@ -1119,6 +1344,7 @@ static void checkSiteHourlyRender(const char* examples) {
 int main(int argc, char** argv) {
   checkSiteHourlyRender(argc > 1 ? argv[1] : nullptr);
   checkGroupLabels(argc > 1 ? argv[1] : nullptr);
+  checkReceptionRowEverywhere(argc > 1 ? argv[1] : nullptr);
   checkGroupNoteAndIdleCloud(argc > 1 ? argv[1] : nullptr);
   checkRefreshSignature();
   checkDhvPages(argc > 1 ? argv[1] : nullptr);

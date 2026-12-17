@@ -82,15 +82,40 @@ static void receptionBadge(Adafruit_GFX& g, int x, int y, int width,
   fitText(g, x+badgeWidth+8, y+6, value, width-badgeWidth-8, 1, ink);
 }
 
-static void specialReceptionHeader(Adafruit_GFX& g, const ReceptionHeader& header, int x) {
-  if (header.ognNames[0])
-    receptionBadge(g, x, 8, 784-x, "OGN", header.ognNames, false);
+static bool receiving(const ReceptionHeader& header) {
+  return header.radarCount || header.ognNames[0];
+}
+
+// The reception notes of every page that is not itself a radar or OGN page:
+// RADAR with the number of pilots, then OGN with the favourites heard, side
+// by side in one row of 20 px from (x, y). Returns the width used. What is
+// reported is decided by receptionHeader(); this only places it.
+constexpr int RECEPTION_ROW_HEIGHT = 20;
+static int receptionRow(Adafruit_GFX& g, const ReceptionHeader& header, int x, int y, int width,
+                        bool dark) {
+  int used = 0;
   if (header.radarCount) {
     char count[24];
     snprintf(count, sizeof(count), "%d Piloten", header.radarCount);
-    receptionBadge(g, x, 34, 784-x, "RADAR", count, false);
+    const int needed = 5*12+10+8+int(strlen(count))*6;
+    receptionBadge(g, x, y, std::min(width, needed), "RADAR", count, dark);
+    used = std::min(width, needed);
   }
+  if (header.ognNames[0]) {
+    const int gap = used ? 14 : 0;
+    const int room = width-used-gap;
+    // The badge and at least three letters of a name, or nothing.
+    if (room >= 3*12+10+8+18) {
+      const int needed = 3*12+10+8+int(strlen(header.ognNames))*6;
+      receptionBadge(g, x+used+gap, y, std::min(room, needed), "OGN", header.ognNames, dark);
+      used += gap+std::min(room, needed);
+    }
+  }
+  return used;
 }
+
+// Top left of the white pages, which have no banner.
+constexpr int RECEPTION_X = 12, RECEPTION_Y = 3;
 
 static void ageText(char* out, size_t size, uint32_t ageMs) {
   if (ageMs < 60000) snprintf(out, size, "vor %lus", static_cast<unsigned long>(ageMs / 1000));
@@ -637,8 +662,12 @@ static void extraForecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
   cloudDashboard(g, day);
 }
 
-static void noticePage(Adafruit_GFX& g, const Notice& notice) {
-  titleText(g, 24, 42, "Nachricht", 18);
+static void noticePage(Adafruit_GFX& g, const Notice& notice, const ReceptionHeader& reception) {
+  // With reception notes in the top row the title sits just above the rule.
+  if (receiving(reception)) {
+    receptionRow(g, reception, RECEPTION_X, RECEPTION_Y, 776, false);
+    titleText(g, 24, 55, "Nachricht", 18);
+  } else titleText(g, 24, 42, "Nachricht", 18);
   g.drawFastHLine(16, 60, 768, BLACK);
   char converted[NTFY_TEXT_BYTES+1];
   panelText(converted, sizeof(converted), notice.text, PanelEncoding::Fixed);
@@ -1335,14 +1364,20 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
   const SiteForecastDay& data = detail.forecast;
   char line[160], date[64], elevation[24] = "Hoehe unbekannt";
   sitesDayDate(data.date, date, sizeof(date));
-  fitTitle(g, 13, 34, row.name, 260, BLACK, &FlatSansBold18pt);
-  const int subtitleX = g.getCursorX()+10;
   snprintf(line, sizeof(line), "%.2s %.2s.%.2s. \u00b7 Wind 09-20 Uhr",
            date, data.date+8, data.date+5);
-  fitTitle(g, subtitleX, 34, line,
-           (reception.radarCount || reception.ognNames[0] ? 445 : 525)-subtitleX);
-  if (reception.radarCount || reception.ognNames[0]) specialReceptionHeader(g, reception, 460);
-  else {
+  if (receiving(reception)) {
+    // The reception notes take the top row; name and date move below them.
+    receptionRow(g, reception, RECEPTION_X, RECEPTION_Y, 515-RECEPTION_X, false);
+    char heading[sizeof(row.name)+sizeof(line)+4];
+    snprintf(heading, sizeof(heading), "%s | %s", row.name, line);
+    fitText(g, 13, 25, heading, 512, 2);
+  } else {
+    fitTitle(g, 13, 34, row.name, 260, BLACK, &FlatSansBold18pt);
+    const int subtitleX = g.getCursorX()+10;
+    fitTitle(g, subtitleX, 34, line, 525-subtitleX);
+  }
+  {
     snprintf(line, sizeof(line), "%s | Seite %d/%d", snapshot.station, page.index+1, page.pages);
     fitText(g, 535, 5, line, 251);
     if (detail.elevationM != SITE_ELEVATION_UNKNOWN)
@@ -1602,22 +1637,21 @@ static void sitesPlanHeader(Adafruit_GFX& g, const Snapshot& snapshot, const Wid
                             const char* status) {
   const SitesView& view = snapshot.sites;
   char line[120];
-  const bool receiving = reception.radarCount || reception.ognNames[0];
   snprintf(line, sizeof(line), "Grenzwerte: Wind %.0f-%.0f, B\u00f6e bis %.0f km/h",
            double(view.minWind), double(view.maxWind), double(view.maxGust));
   // The heading keeps clear of the block on the right.
-  const int room = receiving ? 448 :
-      788 - 6*int(std::max(strlen(line), strlen(status))) - 14;
-  if (12 + titleWidth(g, heading, &FlatSansBold18pt) <= room) titleText(g, 12, 34, heading, 18);
-  else fitTitle(g, 12, 32, heading, room - 12);
-  if (receiving) {
-    specialReceptionHeader(g, reception, 460);
-  } else {
-    smallTextRight(g, 788, 18, line);
-    smallTextRight(g, 788, 30, status);
-    snprintf(line, sizeof(line), "%s | Seite %d/%d", snapshot.station, page.index+1, page.pages);
-    smallTextRight(g, 788, 5, line);
-  }
+  const int room = 788 - 6*int(std::max(strlen(line), strlen(status))) - 14;
+  if (receiving(reception)) {
+    // The reception notes take the top row; the heading moves below them.
+    receptionRow(g, reception, RECEPTION_X, RECEPTION_Y, room-RECEPTION_X, false);
+    fitText(g, 12, 25, heading, room-12, 2);
+  } else if (12 + titleWidth(g, heading, &FlatSansBold18pt) <= room) {
+    titleText(g, 12, 34, heading, 18);
+  } else fitTitle(g, 12, 32, heading, room - 12);
+  smallTextRight(g, 788, 18, line);
+  smallTextRight(g, 788, 30, status);
+  snprintf(line, sizeof(line), "%s | Seite %d/%d", snapshot.station, page.index+1, page.pages);
+  smallTextRight(g, 788, 5, line);
   g.fillRect(0, 42, 800, 2, BLACK);
 }
 
@@ -1897,7 +1931,21 @@ static void sitesListPage(Adafruit_GFX& g, const SitesView& view, int part) {
   }
 }
 
-void renderGroupLabel(Adafruit_GFX& g, uint8_t group, bool closed, const char* note) {
+void renderGroupLabel(Adafruit_GFX& g, uint8_t group, bool closed, const char* note,
+                      const ReceptionHeader* reception) {
+  if (reception && receiving(*reception)) {
+    // The same row as on every page, top left, on a white plate so it reads
+    // on any photo. Measured first, then drawn on the plate.
+    struct Measure : Adafruit_GFX {
+      Measure() : Adafruit_GFX(800, 480) {}
+      void drawPixel(int16_t, int16_t, uint16_t) override {}
+    } measure;
+    const int used = receptionRow(measure, *reception, RECEPTION_X, RECEPTION_Y+3, 760, false);
+    g.fillRect(0, 0, RECEPTION_X+used+10, RECEPTION_Y+RECEPTION_ROW_HEIGHT+8, WHITE);
+    g.drawFastHLine(0, RECEPTION_Y+RECEPTION_ROW_HEIGHT+8, RECEPTION_X+used+10, BLACK);
+    g.drawFastVLine(RECEPTION_X+used+10, 0, RECEPTION_Y+RECEPTION_ROW_HEIGHT+9, BLACK);
+    receptionRow(g, *reception, RECEPTION_X, RECEPTION_Y+3, 760, false);
+  }
   // A closed group is unmistakable: its bar is inverted.
   const uint16_t ink = closed ? WHITE : BLACK, paper = closed ? BLACK : WHITE;
   g.setTextWrap(false);
@@ -1953,8 +2001,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   g.setTextWrap(false);
   g.fillScreen(WHITE);
   if (snapshot.notice.visible) {
-    noticePage(g, snapshot.notice);
-    specialReceptionHeader(g, reception, 300);
+    noticePage(g, snapshot.notice, reception);
     return;
   }
   if (page.kind == DisplayPageKind::Empty && !(snapshot.enabledGroups & GROUP_ALL)) {
@@ -1963,7 +2010,8 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   }
   if (page.kind == DisplayPageKind::Clock) {
     clockPage(g, snapshot);
-    specialReceptionHeader(g, reception, 460);
+    // Above the dial, which begins at y = 35.
+    receptionRow(g, reception, RECEPTION_X, RECEPTION_Y, 776, false);
     return;
   }
   if (page.kind == DisplayPageKind::Sites) {
@@ -1988,12 +2036,12 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   int16_t left, top;
   uint16_t width, height;
   g.getTextBounds(heading, 0, 0, &left, &top, &width, &height);
-  if (reception.radarCount || reception.ognNames[0])
-    fitText(g, 16, 6, rawHeading, 488, 2, WHITE);
-  else if (width <= 480) titleText(g, 16, 34, rawHeading, 12, WHITE);
+  if (receiving(reception)) {
+    // Reception notes in the top row, left; the heading below them.
+    receptionRow(g, reception, 16, 5, 494, true);
+    fitText(g, 16, 32, rawHeading, 488, 2, WHITE);
+  } else if (width <= 480) titleText(g, 16, 34, rawHeading, 12, WHITE);
   else smallText(g, 16, 18, rawHeading, 2, WHITE);
-  if (reception.ognNames[0])
-    receptionBadge(g, 16, 29, 488, "OGN", reception.ognNames, true);
   char line[80];
   char station[16];
   panelText(station, sizeof(station), snapshot.station, PanelEncoding::Fixed);
@@ -2008,10 +2056,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
            rose ? "Startrichtungen" :
            page.kind == DisplayPageKind::SiteList ? "Kompass Fluggebiete" :
            forecast || extra ? "Ortszeit" : "NORD OBEN");
-  if (reception.radarCount) {
-    snprintf(line, sizeof(line), "%d Piloten", reception.radarCount);
-    receptionBadge(g, 526, 29, 258, "RADAR", line, true);
-  } else smallText(g, 526, 33, line, 1, WHITE);
+  smallText(g, 526, 33, line, 1, WHITE);
   if (radarPage) {
     radar(g, snapshot, layout);
     pilotList(g, snapshot, layout);

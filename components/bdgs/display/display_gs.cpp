@@ -363,7 +363,9 @@ static void runPanel(void*) {
       const char* note = pageKind == flat::DisplayPageKind::SitesIntro &&
           flat::sitesTodayNoForecast(frame.sites) ? "Keine Prognosedaten" : nullptr;
       const int imageVariant = (variant ? 1 : 0) | (groupClosed ? 2 : 0) | (note ? 4 : 0);
-      if (imageOnPanel == pageKind && imageVariantOnPanel == imageVariant) {
+      // The image itself is unchanged; only the reception notes on it may be.
+      const bool sameImage = imageOnPanel == pageKind && imageVariantOnPanel == imageVariant;
+      if (sameImage && !headerChanged) {
         sitesTimer.presented(frame, millis());
         navigation.presented(frame);
         continue;
@@ -385,8 +387,9 @@ static void runPanel(void*) {
             (variant ? PACKED_IMAGE(kLaunchSitesNoMatchImage) :
                        PACKED_IMAGE(kLaunchSitesIntroImage));
         unpackImage(pixels, image);
-        flat::renderGroupLabel(panel, pageGroup, groupClosed, note);
-        shown = flat_epaper_present(pixels, true);
+        flat::renderGroupLabel(panel, pageGroup, groupClosed, note, &header);
+        // A change of the reception notes alone needs no full refresh.
+        shown = flat_epaper_present(pixels, !sameImage);
       }
       esp_pm_lock_release(awake);
       faulted = !shown;
@@ -397,6 +400,7 @@ static void runPanel(void*) {
       }
       imageOnPanel = pageKind;
       imageVariantOnPanel = imageVariant;
+      lastHeader = header;
       sitesTimer.presented(frame, millis());
       navigation.presented(frame);
       background = flat::DisplayBackgroundState();
