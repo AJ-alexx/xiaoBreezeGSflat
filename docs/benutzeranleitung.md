@@ -213,8 +213,15 @@ Alpha (6 km, Start S-SSW)
   **Hinweise**. Die Abfrage lädt selbst nichts nach; nach einem Neustart
   müssen die Ortsprognosen erst geladen sein.
 - Lange Antworten kommen als mehrere Nachrichten **Teil 1/3, 2/3 …**,
-  geteilt zwischen den Geländen. Ab zehn Teilen nennt die letzte Nachricht,
-  wie viele Abschnitte nicht mehr gesendet wurden.
+  geteilt zwischen den Geländen, **vollständig und in Reihenfolge** – es
+  gibt keine Obergrenze für die Zahl der Teile. Zwischen den Teilen wartet
+  die Station eine Sekunde; meldet der ntfy-Server sein Sendelimit, wartet
+  sie je 30 Sekunden und setzt dann fort. Kann ein Teil trotz
+  Wiederholungen nicht zugestellt werden, endet die Antwort dort mit dem
+  Hinweis **Antwort abgebrochen: Teil n von m …** (sofern der Server noch
+  antwortet); es folgt nie ein späterer Teil mit einer Lücke davor.
+  Während eine lange Antwort läuft, werden neue ntfy-Befehle und
+  Favoritenmeldungen erst danach bearbeitet.
 
 ### Favoriten per ntfy beobachten
 
@@ -245,10 +252,13 @@ https://www.openstreetmap.org/?mlat=47.12345&mlon=11.54321#map=15/47.12345/11.54
   **Zustand nicht gemeldet**. Ohne gemeldete Höhe steht **Höhe nicht
   gemeldet**.
 - **Danach** kommt eine Nachricht, wenn ein Favorit auftaucht oder sein
-  Zustand wechselt. Ein neuer Zustand muss 30 Sekunden anhalten, bevor er
-  gemeldet wird; weitere Wechsel desselben Favoriten folgen frühestens
-  nach fünf Minuten (Hilferufe sofort). Positionsänderungen allein lösen
-  nichts aus.
+  gemeldeter Zustand wechselt – jeder Wechsel, ohne Wartezeit (die Station
+  wertet etwa alle 5 bis 15 Sekunden aus). Wechselt ein Gerät seinen
+  Zustand mehrfach kurz hintereinander, kommen entsprechend mehrere
+  Nachrichten. „Zustand nicht gemeldet“ gilt nicht als Wechsel.
+  Positionsänderungen allein lösen nichts aus.
+- Erreicht eine Favoritenmeldung den Server nicht, wird sie beim nächsten
+  Abruf mit den dann aktuellen Daten erneut erzeugt.
 - Wer **weniger als 30 Minuten** nicht empfangen wurde und mit demselben
   Zustand wieder auftaucht, wird nicht erneut gemeldet. Ab 30 Minuten ohne
   Empfang wird er wieder gemeldet; ein anderer Zustand auch nach kürzerer
@@ -266,15 +276,30 @@ https://www.openstreetmap.org/?mlat=47.12345&mlon=11.54321#map=15/47.12345/11.54
   Ausschalten von ntfy oder dem Speichern der ntfy-Einstellungen. Sie
   braucht ein eingeschaltetes Display.
 
-**Standorte nur in ein geschütztes Thema.** Vor jeder Nachricht mit
-Standorten fragt die Station den ntfy-Server ohne Token, ob das Thema
-ohne Anmeldung lesbar ist, und wiederholt das alle 15 Minuten:
+**Standorte nur in ein geschütztes Thema.** Bevor die Station Standorte
+sendet, stellt sie dem ntfy-Server drei Fragen und wiederholt das alle
+15 Minuten:
 
-| Antwort des Servers | Folge |
+1. ohne Token: darf jemand ohne Anmeldung das Thema lesen
+   (`…/<Thema>/auth`)?
+2. ohne Token: liefert der eigentliche Leseweg der Abonnenten Daten
+   (`…/<Thema>/json`)?
+3. mit dem gespeicherten Token: wird der Token für dieses Thema
+   akzeptiert?
+
+| Ergebnis | Folge |
 |---|---|
-| Lesen nur mit Anmeldung **und** ein Token ist an der Station gespeichert | Standorte werden gesendet |
-| Thema ist ohne Anmeldung lesbar | Ablehnung ohne Standort, Beobachtung aus – auch wenn ein Token eingetragen ist |
-| Prüfung nicht möglich (Server nicht erreichbar, kein Token, unklare Antwort) | Auf den Befehl folgt eine Ablehnung; eine laufende Beobachtung pausiert, bis die Prüfung wieder gelingt |
+| Beide Fragen ohne Token werden abgewiesen (401/403) **und** der Token wird mit der ntfy-Antwort `success` akzeptiert | Standorte werden gesendet |
+| Eine der Fragen ohne Token wird beantwortet (2xx) | Thema gilt als offen: Ablehnung ohne Standort, Beobachtung aus – auch wenn ein Token eingetragen ist |
+| Alles andere: keine Antwort, Umleitung, 404, 429, Serverfehler, unerwartete Antwort, Token abgewiesen, kein Token gespeichert | Nicht nachgewiesen: auf den Befehl folgt eine Ablehnung ohne Standort; eine laufende Beobachtung pausiert und fragt jede Minute neu |
+
+Eine einzelne Abweisung genügt also nicht. Trotzdem ist das ein Nachweis
+gegenüber dem Server und **keine Garantie**: Die Station sieht nicht,
+welche angemeldeten Nutzer du zum Lesen berechtigt hast, und nicht, ob
+ein vorgeschalteter Proxy andere Wege öffnet. Ob jemand ohne Anmeldung
+in das Thema **schreiben** darf, lässt sich nicht prüfen, ohne eine
+Nachricht zu senden; das betrifft die Steuerung (siehe „Zugriff
+schuetzen“), nicht das Mitlesen der Standorte.
 
 Bei ntfy.sh heißt das: das Thema **reservieren** und Lesen wie Schreiben
 auf angemeldete Nutzer beschränken; auf einem eigenen Server den Zugriff

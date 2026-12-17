@@ -160,8 +160,12 @@ void NtfyResponder::run(NtfyIo& io, NtfyData& data, const NtfyTarget& target,
     if (result == NtfySend::Failed) data.status("Fluggelaende-Antwort unvollstaendig gesendet");
   }
   if (!io.active()) return;
-  if (favorites_.protectionCheckDue(io.nowMs()))
-    favorites_.protectionResult(probeTopicProtection(io, target), io.nowMs());
+  if (favorites_.protectionCheckDue(io.nowMs())) {
+    const TopicProtection protection = probeTopicProtection(io, target);
+    favorites_.protectionResult(protection, io.nowMs());
+    if (protection == TopicProtection::Unverified && favorites_.watching())
+      data.status("Favoriten pausiert: Themenschutz nicht nachweisbar");
+  }
   if (!io.active()) return;
   static FavoriteSightings seen;  // one ntfy task
   data.sightings(seen);

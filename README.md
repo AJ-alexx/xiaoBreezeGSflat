@@ -110,28 +110,45 @@ ntfy abfragen“ und „Favoriten per ntfy beobachten“.
   jetzt per Funk oder OGN sichtbaren Favoriten (Name, gemeldeter Zustand,
   Höhe, Quelle, Stand, Position, OpenStreetMap-Link als Text) und
   Beobachtung (`favorite_watch.cpp`): Meldung beim Auftauchen, nach
-  ≥ 30 min ohne Empfang erneut, bei Zustandswechsel nach 30 s Bestätigung;
-  weitere Wechsel desselben Favoriten frühestens nach 5 min (Hilferufe
-  sofort). Ein Favorit = ein Favoritenfeld: verknüpft wird nur über dessen
+  ≥ 30 min ohne Empfang erneut und bei jedem gemeldeten Zustandswechsel
+  sofort, ohne Bestätigungs- oder Sperrzeit. Eine nicht zugestellte
+  Meldung wird beim nächsten Abruf neu erzeugt. Ein Favorit = ein Favoritenfeld: verknüpft wird nur über dessen
   Adressliste und OGN-Rufzeichen, nie über Namen oder Nähe.
-- **Standortschutz:** Vor Nachrichten mit Standorten fragt die Station
-  `GET <Server>/<Thema>/auth` **ohne Token**. Nur bei 401/403 und
-  gespeichertem Token wird gesendet; bei 200 (ohne Anmeldung lesbar) oder
-  unklarem Ergebnis nicht. Wiederholung alle 15 Minuten. Die Station kann
-  nicht prüfen, welche angemeldeten Nutzer lesen dürfen.
+- **Standortschutz** (`ntfy_service.cpp`, `probeTopicProtection`): Vor
+  Nachrichten mit Standorten drei Abfragen – ohne Token
+  `GET <Server>/<Thema>/auth` und `GET <Server>/<Thema>/json?poll=1`, mit
+  Token `GET <Server>/<Thema>/auth`. Gesendet wird nur, wenn beide
+  anonymen Abfragen mit 401/403 abgewiesen werden **und** der Token mit
+  200 und `{"success":true}` akzeptiert wird. Ein anonymes 2xx = offen
+  (Ablehnung, Beobachtung aus); alles andere (kein HTTP, 3xx, 404, 429,
+  5xx, fremder Inhalt, kein Token) = nicht nachgewiesen (Ablehnung bzw.
+  Pause). Umleitungen werden nicht verfolgt, das Zertifikat wird geprüft.
+  Wiederholung alle 15 Minuten. Grenzen: Die Station sieht weder, welche
+  angemeldeten Nutzer lesen dürfen, noch Proxy-Regeln; anonyme
+  Schreibrechte sind ohne Testnachricht nicht prüfbar.
 - **Transport:** Antworten bis 3600 Bytes je Nachricht (ntfy-Grenze
-  4096), längere als „Teil n/m“ an Abschnittsgrenzen, höchstens zehn
-  Teile mit Hinweis auf Ausgelassenes. Jede Nachricht einzeln über den
-  Netz-Task, damit Pilotenweiterleitung dazwischen an die Reihe kommt.
+  4096), längere vollständig als „Teil n/m“ an Abschnittsgrenzen, ohne
+  Obergrenze der Teilzahl. Gegendruck: 1 s zwischen Teilen, bei HTTP 429
+  bis zu zehnmal 30 s warten, bei Netz-/Serverfehlern drei Wiederholungen
+  (3/10/30 s), andere Ablehnungen sofort Abbruch mit Hinweis. Jede Anfrage
+  einzeln über den Netz-Task, damit Pilotenweiterleitung dazwischen an die
+  Reihe kommt. Die Antwort wird vor dem Senden vollständig im PSRAM
+  aufgebaut (schlimmster Fall 144 Gelände, rund 150 KB); unter 768 KB
+  freiem PSRAM wird stattdessen „nicht verfügbar“ gemeldet.
   Eigene Antworten tragen weiter das Tag `breezegs-reply` und werden nie
   als Befehl gelesen. Befehle, die älter als 15 Minuten ankommen, werden
   nicht mehr ausgeführt. Die Beobachtung liegt nur im RAM.
 - `Hilfe` erklärt alle Befehle; `Stopp` beendet weiterhin nur die
   Display-Nachricht.
 - Tests: `tests/sites_report_test.cpp`, `tests/favorite_watch_test.cpp`,
-  `tests/ntfy_model_test.cpp`, `tests/test_ntfy_model.py`. Nicht per
-  Host-Test abgedeckt: HTTPS-Abruf der Schutzprüfung, Versand und die
-  Übergabe der Empfangsdaten aus `display_gs.cpp` (nur Firmware-Build).
+  `tests/ntfy_service_test.cpp` (simulierter ntfy-Server: Schutzprüfung
+  über alle Statusklassen, Versand mit Gegendruck, vollständige lange
+  Antwort, Befehlsabläufe inklusive unsicherer Themen ohne jede
+  Standortangabe), `tests/ntfy_model_test.cpp`, `tests/test_ntfy_model.py`.
+  Nicht per Host-Test abgedeckt, nur mitgebaut: die dünne ESP-Schicht in
+  `bd_ntfy.cpp` (echter HTTPS-Aufruf) und die Übergabe der Empfangsdaten
+  aus `display_gs.cpp`. Gegen einen echten ntfy-Server wurde nichts
+  gesendet.
 
 ## flat.42, Nachtrag 3: Jetzt aktualisieren per Doppelklick auf der Stationsübersicht
 

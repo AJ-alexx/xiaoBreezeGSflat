@@ -203,10 +203,11 @@ const char* topicProtectionRefusal(TopicProtection protection) {
         "lesbar, jeder mit dem Themennamen k\xC3\xB6nnte mitlesen. Ein Token an der Station "
         "\xC3\xA4ndert daran nichts. Bitte das Thema am ntfy-Server reservieren bzw. das Lesen "
         "nur angemeldeten Nutzern erlauben, einen Token mit Lese- und Schreibrecht an der "
-        "Station eintragen und den Befehl erneut senden. Die Beobachtung ist ausgeschaltet.";
+        "Station eintragen und den Befehl erneut senden. Es wurde kein Standort gesendet. "
+        "Die Beobachtung ist ausgeschaltet.";
   return "Favoriten-Standorte werden nicht gesendet: Die Station konnte nicht nachweisen, dass "
-      "dieses ntfy-Thema nur mit Anmeldung lesbar ist (Pr\xC3\xBC" "fung nicht m\xC3\xB6glich, "
-      "Server ohne Zugriffspr\xC3\xBC" "fung oder kein Token gespeichert). "
+      "dieses ntfy-Thema nur mit Anmeldung lesbar ist (Server nicht erreichbar oder unklare "
+      "Antwort, Token fehlt oder wird abgewiesen). Es wurde kein Standort gesendet. "
       "Die Beobachtung ist ausgeschaltet.";
 }
 

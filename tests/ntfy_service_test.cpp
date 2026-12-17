@@ -476,6 +476,7 @@ void testFlows() {
     station.show(server.clock, true);
     responder.run(server, station, TARGET, {});
     assert(server.posts() == 1 && responder.watching() && !leaksPosition(server));
+    assert(station.lastStatus == "Favoriten pausiert: Themenschutz nicht nachweisbar");
     server.anonymousAuth = reply(403);
     server.clock += FAVORITE_PROTECTION_RETRY_MS;
     station.show(server.clock, true);
