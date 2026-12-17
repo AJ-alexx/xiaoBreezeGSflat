@@ -9,6 +9,10 @@
 #include <time.h>
 #include "bd_state.h"
 #include "bd_net.h"
+#include "bd_web.h"
+#include "sites.h"
+#include "display_model.h"
+#include "esp_heap_caps.h"
 #include "ota_gs.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
@@ -34,6 +38,15 @@ uint32_t revision = 1;
 char connection[100] = "ntfy startet";
 char replyState[100] = {};
 constexpr const char* REPLY_TAG = "breezegs-reply";
+// Latest favourite sightings from the display publisher.
+flat::FavoriteSightings sightings;
+portMUX_TYPE sightingsMux = portMUX_INITIALIZER_UNLOCKED;
+// A report or favourite command waits at most this long for its answer.
+constexpr int64_t COMMAND_MAX_AGE_SECONDS = 900;
+struct Command {
+  flat::NoticeCommand command;
+  int64_t sent;
+};
 
 uint64_t clockMs() { return static_cast<uint64_t>(esp_timer_get_time())/1000; }
 
@@ -75,10 +88,11 @@ esp_http_client_handle_t clientFor(const Config& settings, const std::string& ur
   return client;
 }
 
-bool publish(const Config& settings, const std::string& message) {
+bool publish(const Config& settings, const std::string& message,
+             const char* title = "Bodenstation: Antwort") {
   JsonDocument response;
   response["topic"] = settings.topic;
-  response["title"] = "Bodenstation: Antwort";
+  response["title"] = title;
   response["message"] = message;
   response["tags"].to<JsonArray>().add(REPLY_TAG);
   std::string body;
@@ -113,6 +127,23 @@ bool publish(const Config& settings, const std::string& message) {
   return false;
 }
 
+// Asks the server, without the stored token, whether anybody may read the
+// topic. Only the HTTP status is used; see flat::topicProtection().
+flat::TopicProtection checkProtection(const Config& settings) {
+  const std::string url = std::string(settings.server)+"/"+settings.topic+"/auth";
+  Config anonymous = settings;
+  anonymous.token[0] = '\0';
+  auto client = clientFor(anonymous, url);
+  int http = 0;
+  if (client) {
+    if (esp_http_client_open(client, 0) == ESP_OK && esp_http_client_fetch_headers(client) >= 0)
+      http = esp_http_client_get_status_code(client);
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+  }
+  return flat::topicProtection(http, settings.token[0] != '\0');
+}
+
 bool validId(const char* id) {
   if (!id || !*id || strlen(id) > 64) return false;
   for (const unsigned char* p = reinterpret_cast<const unsigned char*>(id); *p; ++p)
@@ -122,7 +153,7 @@ bool validId(const char* id) {
 
 void event(uint32_t generation, const std::string& line,
            time_t baseline, std::string& cursor, std::string (&recent)[32], unsigned& index,
-           std::vector<std::string>& replies) {
+           std::vector<std::string>& replies, std::vector<Command>& commands) {
   JsonDocument document;
   if (deserializeJson(document, line) || !document.is<JsonObject>()) {
     ESP_LOGW("ntfy", "Invalid ntfy event");
@@ -153,6 +184,12 @@ void event(uint32_t generation, const std::string& line,
     replies.push_back(parsed.error);
     return;
   }
+  if (parsed.command != flat::NoticeCommand::Message &&
+      parsed.command != flat::NoticeCommand::Stop) {
+    // Answered by the ntfy task after this poll; the display stays as it is.
+    commands.push_back({parsed.command, sent});
+    return;
+  }
   const uint64_t ageMs = static_cast<uint64_t>(std::max<int64_t>(0, time(nullptr)-sent))*1000;
   if (parsed.command == flat::NoticeCommand::Message && ageMs >= parsed.durationMs) {
     replies.emplace_back("Nachricht ist bereits abgelaufen und wird nicht angezeigt.");
@@ -175,7 +212,8 @@ void event(uint32_t generation, const std::string& line,
 }
 
 bool poll(const Config& settings, uint32_t generation, time_t baseline,
-          std::string& cursor, std::string (&recent)[32], unsigned& index) {
+          std::string& cursor, std::string (&recent)[32], unsigned& index,
+          std::vector<Command>& commands) {
   const std::string since = cursor.empty() ? std::to_string(baseline) : cursor;
   const std::string url = std::string(settings.server)+"/"+settings.topic+"/json?poll=1&since="+since;
   auto client = clientFor(settings, url);
@@ -193,19 +231,20 @@ bool poll(const Config& settings, uint32_t generation, time_t baseline,
     const uint64_t started = clockMs();
     do {
       count = esp_http_client_read(client, buffer, sizeof(buffer));
-      for (int i = 0; i < count && replies.size() < 8; ++i) {
+      for (int i = 0; i < count && replies.size()+commands.size() < 8; ++i) {
         if (buffer[i] == '\n') {
           if (!oversized && !line.empty())
-            event(generation, line, baseline, cursor, recent, index, replies);
+            event(generation, line, baseline, cursor, recent, index, replies, commands);
           line.clear();
           oversized = false;
         } else if (line.size() < 8192) line += buffer[i];
         else { oversized = tooLarge = true; }
       }
-    } while (count > 0 && replies.size() < 8 && current(generation) && clockMs()-started < 30000);
+    } while (count > 0 && replies.size()+commands.size() < 8 && current(generation) &&
+             clockMs()-started < 30000);
     if (!oversized && !line.empty() && current(generation))
-      event(generation, line, baseline, cursor, recent, index, replies);
-    ok = count >= 0 && (replies.size() >= 8 ||
+      event(generation, line, baseline, cursor, recent, index, replies, commands);
+    ok = count >= 0 && (replies.size()+commands.size() >= 8 ||
         esp_http_client_is_complete_data_received(client)) && !tooLarge;
     if (!ok) {
       status(tooLarge ? "ntfy-Ereignis zu gross" : "ntfy-Abruf unvollstaendig");
@@ -227,17 +266,64 @@ bool poll(const Config& settings, uint32_t generation, time_t baseline,
   return ok;
 }
 
+// One message per net-task turn, so pilot forwarding and other fetches get
+// their turn between the parts of a long answer.
+bool send(const Config& settings, uint32_t generation, const std::vector<std::string>& blocks,
+          const char* title) {
+  const std::vector<std::string> parts = flat::ntfyParts(blocks);
+  bool all = true;
+  for (const std::string& part : parts) {
+    if (!current(generation)) return false;
+    bool sent = false;
+    for (int attempt = 0; attempt < 2 && !sent && current(generation); ++attempt) {
+      if (attempt) vTaskDelay(pdMS_TO_TICKS(3000));
+      bd_net_run([&]() { if (!ota_gs_busy()) sent = publish(settings, part, title); });
+    }
+    if (!sent) {
+      // Never continue a numbered answer with a gap in it.
+      status("Antwort unvollstaendig gesendet (Netzwerk)", true);
+      all = false;
+      break;
+    }
+  }
+  return all;
+}
+
+void sitesCommand(const Config& settings, uint32_t generation, int day) {
+  std::vector<std::string> blocks;
+  if (heap_caps_get_free_size(MALLOC_CAP_DEFAULT) < 256*1024) {
+    blocks.emplace_back("Fluggel\xC3\xA4nde: Zu wenig freier Speicher f\xC3\xBCr die Auswertung. "
+                        "Bitte sp\xC3\xA4ter erneut senden.");
+  } else {
+    settings_lock();
+    const double latitude = ::settings.latitude, longitude = ::settings.longitude;
+    settings_unlock();
+    const bool stationValid = isRequiredSetupComplete() &&
+        flat::validPosition(latitude, longitude);
+    if (!sitesReportBlocks(latitude, longitude, stationValid, day, blocks)) {
+      blocks.clear();
+      blocks.emplace_back("Fluggel\xC3\xA4nde: Die Gel\xC3\xA4ndedaten sind gerade nicht verf\xC3\xBCgbar. "
+                          "Bitte sp\xC3\xA4ter erneut senden.");
+    }
+  }
+  send(settings, generation, blocks, day ? "Bodenstation: Fluggel\xC3\xA4nde morgen"
+                                         : "Bodenstation: Fluggel\xC3\xA4nde heute");
+}
+
 void runNtfy(void*) {
   uint32_t generation = 0;
   std::string cursor, recent[32];
   unsigned index = 0;
   time_t baseline = 0;
+  static flat::FavoriteNotifier favorites;
+  static flat::FavoriteSightings seen;
   for (;;) {
     Config settings;
     xSemaphoreTake(mutex, portMAX_DELAY);
     settings = config;
     const uint32_t value = revision;
     xSemaphoreGive(mutex);
+    if (!settings.enabled || value != generation) favorites.reset();
     if (!settings.enabled) status("ntfy ausgeschaltet");
     else if (!wifiConnected) status("ntfy wartet auf WLAN");
     else if (time(nullptr) < 1700000000) status("ntfy wartet auf Uhrzeit");
@@ -247,16 +333,53 @@ void runNtfy(void*) {
         baseline = time(nullptr);
         cursor.clear();
         for (auto& id : recent) id.clear();
+        // Saving the ntfy settings ends the favourite watch: the topic may be another one.
+        favorites.reset();
       }
       bool ok = false;
+      std::vector<Command> commands;
       const bool ran = bd_net_run([&]() {
         if (ota_gs_busy()) {
           status("ntfy wartet auf Sensor-Update");
           return;
         }
-        ok = poll(settings, generation, baseline, cursor, recent, index);
+        ok = poll(settings, generation, baseline, cursor, recent, index, commands);
       });
       if (!ran) status("ntfy: Netzwerk beschaeftigt");
+      // Each kind of command is answered once per poll, however often it came.
+      bool today = false, tomorrow = false;
+      for (const Command& command : commands) {
+        if (!current(generation)) break;
+        if (time(nullptr)-command.sent > COMMAND_MAX_AGE_SECONDS) {
+          send(settings, generation, {"Befehl ist \xC3\xA4lter als 15 Minuten und wird nicht mehr "
+                                      "ausgef\xC3\xBChrt. Bitte erneut senden."},
+               "Bodenstation: Antwort");
+          continue;
+        }
+        if (command.command == flat::NoticeCommand::SitesToday) today = true;
+        else if (command.command == flat::NoticeCommand::SitesTomorrow) tomorrow = true;
+        else if (command.command == flat::NoticeCommand::FavoritesInform) favorites.inform();
+        else if (command.command == flat::NoticeCommand::FavoritesStop) {
+          std::vector<std::string> answer;
+          favorites.stop(answer);
+          send(settings, generation, answer, "Bodenstation: Favoriten");
+        }
+      }
+      if (today && current(generation)) sitesCommand(settings, generation, 0);
+      if (tomorrow && current(generation)) sitesCommand(settings, generation, 1);
+      if (current(generation) && favorites.protectionCheckDue(clockMs())) {
+        flat::TopicProtection protection = flat::TopicProtection::Unverified;
+        bd_net_run([&]() { if (!ota_gs_busy()) protection = checkProtection(settings); });
+        favorites.protectionResult(protection, clockMs());
+      }
+      if (current(generation)) {
+        portENTER_CRITICAL(&sightingsMux);
+        seen = sightings;
+        portEXIT_CRITICAL(&sightingsMux);
+        std::vector<std::string> messages;
+        favorites.step(seen, clockMs(), messages);
+        if (!messages.empty()) send(settings, generation, messages, "Bodenstation: Favoriten");
+      }
       for (int i = 0; i < (ok ? 5 : 15) && current(generation); ++i)
         vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
@@ -288,7 +411,7 @@ void ntfyBegin(bool resetSettings) {
     else ESP_LOGE("ntfy", "Invalid stored configuration; ntfy remains disabled");
   }
   storage.end();
-  if (xTaskCreate(runNtfy, "ntfy", 8192, nullptr, 1, nullptr) != pdPASS) {
+  if (xTaskCreate(runNtfy, "ntfy", 10240, nullptr, 1, nullptr) != pdPASS) {
     status("ntfy-Task konnte nicht gestartet werden");
     ESP_LOGE("ntfy", "Cannot start task");
   } else ready = true;
@@ -363,4 +486,10 @@ void ntfyReadNotice(flat::Notice& output) {
   output = notice;
   output.visible = flat::noticeVisible(notice, clockMs());
   xSemaphoreGive(mutex);
+}
+
+void ntfyFavoriteSightings(const flat::FavoriteSightings& latest) {
+  portENTER_CRITICAL(&sightingsMux);
+  sightings = latest;
+  portEXIT_CRITICAL(&sightingsMux);
 }

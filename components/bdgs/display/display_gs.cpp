@@ -30,6 +30,7 @@
 #include "widget_svg.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_pm.h"
 #include "esp_sleep.h"
 #include "driver/gpio.h"
@@ -1090,6 +1091,13 @@ void displayTick() {
   }
   dhvRead(snapshot.dhv);
   flat::mergeDisplayTargets(snapshot);
+  {
+    // For "Informiere Favoriten": before the target-type filter, so a
+    // favourite the radar page hides is still reported.
+    static flat::FavoriteSightings sightings;  // guarded by panelPublishMutex
+    flat::collectFavoriteSightings(snapshot, uint64_t(esp_timer_get_time())/1000, sightings);
+    ntfyFavoriteSightings(sightings);
+  }
   flat::filterDisplayTargets(snapshot);
   for (int i = 0; i < snapshot.targetCount; ++i)
     trails.update(snapshot.targets[i], now-snapshot.targets[i].ageMs, now);

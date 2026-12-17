@@ -39,6 +39,8 @@ idf_component_register(
         "display/sites.cpp"
         "display/sites_db.cpp"
         "display/sites_model.cpp"
+        "display/sites_report.cpp"
+        "display/favorite_watch.cpp"
         "display/display_render.cpp"
         "display/panel_text.cpp"
         "display/forecast.cpp"

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <ArduinoJson.h>
+#include <string>
+#include <vector>
 #include "sites_model.h"
 
 // Launch-site watch list ("Fluggelände"): settings, persistence and the
@@ -26,6 +28,11 @@ void sitesRequestRefresh();
 void sitesCancelRefresh();
 // Site forecasts of the request that have not been started yet.
 int sitesRefreshPending();
+// Text blocks for the ntfy commands "Fluggelände heute" (day 0) and
+// "Fluggelände morgen" (day 1), from the stored per-site forecasts. Fetches
+// nothing. False when the service is busy or not available.
+bool sitesReportBlocks(double latitude, double longitude, bool stationValid, int day,
+                       std::vector<std::string>& blocks);
 void sitesReadSettings(JsonDocument& response);
 void sitesReadStatus(JsonDocument& response);
 bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize);

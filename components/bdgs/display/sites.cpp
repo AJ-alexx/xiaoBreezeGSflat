@@ -1,4 +1,5 @@
 #include "sites.h"
+#include "sites_report.h"
 
 #include <Preferences.h>
 #include <algorithm>
@@ -497,6 +498,15 @@ int sitesRefreshPending() {
   for (const auto& entry : state->forecasts) pending += entry.id && entry.refresh;
   xSemaphoreGive(mutex);
   return pending;
+}
+
+bool sitesReportBlocks(double latitude, double longitude, bool stationValid, int day,
+                       std::vector<std::string>& blocks) {
+  if (!state || xSemaphoreTake(mutex, pdMS_TO_TICKS(2000)) != pdTRUE) return false;
+  flat::sitesReport(state->selection, stationValid, latitude, longitude, state->forecasts,
+                    flat::SITES_MAX_ACTIVE, time(nullptr), day, blocks);
+  xSemaphoreGive(mutex);
+  return true;
 }
 
 void sitesReadStatus(JsonDocument& response) {

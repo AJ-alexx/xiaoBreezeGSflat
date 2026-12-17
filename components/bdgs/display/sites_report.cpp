@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -33,7 +34,7 @@ struct tm localDate(int64_t stamp, int32_t utcOffset) {
 }
 
 std::string offsetText(int32_t utcOffset) {
-  const int minutes = abs(utcOffset) / 60;
+  const int minutes = int((utcOffset < 0 ? -int64_t(utcOffset) : int64_t(utcOffset)) / 60);
   if (minutes % 60) return format("UTC%c%d:%02d", utcOffset < 0 ? '-' : '+', minutes/60, minutes%60);
   return format("UTC%c%d", utcOffset < 0 ? '-' : '+', minutes/60);
 }

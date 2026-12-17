@@ -270,6 +270,8 @@ class SitesTest(unittest.TestCase):
                 str(ROOT / "tests/sites_runtime_test.cpp"),
                 str(DISPLAY / "sites.cpp"),
                 str(DISPLAY / "sites_model.cpp"),
+                str(DISPLAY / "sites_report.cpp"),
+                str(DISPLAY / "forecast_model.cpp"),
                 str(DISPLAY / "sites_db.cpp"),
                 "-o", str(binary),
             ], check=True)

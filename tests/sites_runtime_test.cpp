@@ -1231,6 +1231,14 @@ int main() {
   checkLegacyUserDbUpgrade();
   checkDeleteAndImport();
   checkFullBackupRoundtrip();
+  {
+    // The ntfy report reads the same stored selection and forecasts and always answers.
+    std::vector<std::string> blocks;
+    assert(sitesReportBlocks(47.0, 11.0, true, 0, blocks) && !blocks.empty());
+    assert(blocks[0].find("Fluggel\xC3\xA4nde heute") == 0);
+    assert(sitesReportBlocks(47.0, 11.0, false, 1, blocks) && blocks.size() == 1);
+    assert(blocks[0].find("Stationskoordinaten fehlen") != std::string::npos);
+  }
   // Bounded PSRAM state (selection + user overlay + the cached full view with
   // every match and its hourly data travelling in it), including 144 local
   // timelines. All request scratch must be returned.

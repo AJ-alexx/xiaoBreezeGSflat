@@ -12,6 +12,33 @@ int main() {
   assert(parsed.durationMs == 5400000 && parsed.text == "Alles Gute. Noch ein Satz!");
   assert(parseNotice("Stopp").command == NoticeCommand::Stop);
   assert(parseNotice(" HILFE\n").command == NoticeCommand::Help);
+  // Report and favourite commands; the old ones keep their meaning.
+  assert(parseNotice("Fluggel\xC3\xA4nde heute").command == NoticeCommand::SitesToday);
+  assert(parseNotice(" FLUGGEL\xC3\x84NDE   Heute\n").command == NoticeCommand::SitesToday);
+  assert(parseNotice("fluggelaende morgen").command == NoticeCommand::SitesTomorrow);
+  assert(parseNotice("Informiere Favoriten").command == NoticeCommand::FavoritesInform);
+  assert(parseNotice("favoriten STOPP").command == NoticeCommand::FavoritesStop);
+  assert(parseNotice("Favoriten stop").command == NoticeCommand::FavoritesStop);
+  // "Favoriten stopp" is not the display's "Stopp" and the other way round.
+  assert(parseNotice("Stopp").command == NoticeCommand::Stop);
+  for (const char* invalid : {"Fluggel\xC3\xA4nde", "Fluggel\xC3\xA4nde gestern", "Favoriten",
+       "Informiere", "Stopp Favoriten", "Fluggel\xC3\xA4nde heute bitte"})
+    assert(parseNotice(invalid).command == NoticeCommand::Invalid);
+  // The station's own answers are no commands, whatever they quote.
+  assert(parseNotice(ntfyHelp()).command == NoticeCommand::Invalid);
+  assert(parseNotice(topicProtectionRefusal(TopicProtection::Public)).command ==
+         NoticeCommand::Invalid);
+  // The help names every command and fits one ntfy message.
+  const std::string help = ntfyHelp();
+  for (const char* command : {"2.wechsel.", "1,5.dauer.", "Stopp\n", "Hilfe\n",
+       "Fluggel\xC3\xA4nde heute\n", "Fluggel\xC3\xA4nde morgen\n", "Informiere Favoriten\n",
+       "Favoriten stopp\n", "keine Flugfreigabe", "30 Minuten"})
+    assert(help.find(command) != std::string::npos);
+  assert(help.size() <= NTFY_MESSAGE_BYTES);
+  assert(ntfyParts({help}).size() == 1 && ntfyParts({help})[0] == help);
+  assert(!*topicProtectionRefusal(TopicProtection::Protected));
+  assert(*topicProtectionRefusal(TopicProtection::Unverified) &&
+         *topicProtectionRefusal(TopicProtection::Unknown));
   for (const char* invalid : {"0.dauer.Text", "-2.dauer.Text", "1.5.dauer.Text",
        "2.unbekannt.Text", "2.wechsel.", "18446744073709551616.dauer.Text",
        "184467440737095.dauer.Text", "2,.dauer.Text", "1,,5.dauer.Text",
