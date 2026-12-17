@@ -266,7 +266,8 @@ std::vector<std::string> favoriteStatusBlocks(const FavoriteSightings& sightings
     if (sighting.configured && sighting.visible)
       blocks.push_back(favoriteText(sighting, sightings.capturedAt));
   blocks.push_back("Beobachtung eingeschaltet: Nachricht, wenn ein Favorit auftaucht oder sein "
-                   "Zustand wechselt. \"Favoriten stopp\" schaltet sie aus.");
+                   "Zustand wechselt. \"Favoriten stopp\" schaltet sie aus.\n"
+                   "Hinweis: Wer dieses ntfy-Thema lesen kann, sieht diese Standorte.");
   return blocks;
 }
 
@@ -286,7 +287,10 @@ std::vector<std::string> favoriteEventBlocks(const FavoriteSightings& sightings,
 
 void FavoriteNotifier::reset() { *this = FavoriteNotifier(); }
 
-void FavoriteNotifier::inform() { informPending_ = true; }
+void FavoriteNotifier::inform(uint64_t nowMs) {
+  informPending_ = true;
+  informMs_ = nowMs;
+}
 
 void FavoriteNotifier::stop(std::vector<std::string>& messages) {
   messages.push_back(watching_ || informPending_
@@ -296,31 +300,20 @@ void FavoriteNotifier::stop(std::vector<std::string>& messages) {
   watch_.reset();
 }
 
-bool FavoriteNotifier::protectionFresh(uint64_t nowMs) const {
-  return checked_ && nowMs >= checkedMs_ && nowMs - checkedMs_ < FAVORITE_PROTECTION_VALID_MS;
-}
-
-bool FavoriteNotifier::protectionCheckDue(uint64_t nowMs) const {
-  if (!watching_ && !informPending_) return false;
-  if (!checked_ || nowMs < checkedMs_) return true;
-  // A command is answered at once; a running watch asks again when the last
-  // answer has expired, and after a check without result once a minute.
-  if (informPending_) return nowMs - checkedMs_ >= 5000 || protection_ != TopicProtection::Protected;
-  return nowMs - checkedMs_ >= (protection_ == TopicProtection::Protected
-      ? FAVORITE_PROTECTION_VALID_MS : FAVORITE_PROTECTION_RETRY_MS);
-}
-
-void FavoriteNotifier::protectionResult(TopicProtection protection, uint64_t nowMs) {
-  protection_ = protection;
-  checked_ = true;
-  checkedMs_ = nowMs;
-}
-
 void FavoriteNotifier::delivered(bool sent) {
   if (!sent && undo_) {
     watch_ = before_.watch;
     watching_ = before_.watching;
     informPending_ = before_.informPending;
+  }
+  undo_ = false;
+}
+
+void FavoriteNotifier::refused() {
+  if (undo_ && before_.informPending) {
+    watch_ = before_.watch;
+    watching_ = before_.watching;
+    informPending_ = false;
   }
   undo_ = false;
 }
@@ -333,16 +326,11 @@ void FavoriteNotifier::step(const FavoriteSightings& sightings, uint64_t nowMs,
   before_.watching = watching_;
   before_.informPending = informPending_;
   undo_ = true;
-  if (!protectionFresh(nowMs)) return;  // the caller asks the server first
-  if (protection_ != TopicProtection::Protected) {
-    // An unprotected topic ends the watch; a check without a result only
-    // pauses a running watch, but never answers a command with positions.
-    if (informPending_ || protection_ == TopicProtection::Public) {
-      messages.push_back(topicProtectionRefusal(protection_));
-      watching_ = informPending_ = false;
-      watch_.reset();
-    }
-    return;
+  if (informPending_ && (nowMs < informMs_ || nowMs - informMs_ > FAVORITE_INFORM_MAX_AGE_MS)) {
+    // Could not be answered for a quarter of an hour: not answered later by surprise.
+    informPending_ = false;
+    before_.informPending = false;
+    if (!watching_) { undo_ = false; return; }
   }
   if (informPending_) {
     informPending_ = false;

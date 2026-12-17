@@ -23,10 +23,8 @@ constexpr uint8_t FAVORITE_STATE_UNKNOWN = 0, FAVORITE_STATE_FLYING = 1,
 constexpr uint8_t FAVORITE_SOURCE_OGN = 8;  // bits 0-2: FANET, FLARM, ADS-L radio
 constexpr uint64_t FAVORITE_REPEAT_MS = 30*60*1000;   // unseen this long: announced again
 constexpr uint64_t FAVORITE_DATA_MAX_AGE_MS = 60*1000;
-// The topic's read protection is asked again after this time, and after a
-// check without a result not before the retry time.
-constexpr uint64_t FAVORITE_PROTECTION_VALID_MS = 15*60*1000;
-constexpr uint64_t FAVORITE_PROTECTION_RETRY_MS = 60*1000;
+// "Informiere Favoriten" that could not be answered for this long is dropped.
+constexpr uint64_t FAVORITE_INFORM_MAX_AGE_MS = 15*60*1000;
 
 struct FavoriteSighting {
   bool configured = false;  // the slot names somebody
@@ -91,23 +89,25 @@ std::vector<std::string> favoriteEventBlocks(const FavoriteSightings& sightings,
                                              const FavoriteEvent* events, int count);
 
 // What the ntfy task does with the two favourite commands. Positions leave
-// the station only while the server has just confirmed that the topic cannot
-// be read without a login; every other outcome sends a refusal or nothing.
+// the station only after "Informiere Favoriten" was received: as its answer
+// and, until "Favoriten stopp", a restart or saved ntfy settings, as watch
+// messages. They go to the configured topic as it is; the station does not
+// check who can read that topic.
 class FavoriteNotifier {
  public:
   void reset();                 // ntfy settings changed or switched off
-  void inform();                // "Informiere Favoriten" received
+  void inform(uint64_t nowMs);  // "Informiere Favoriten" received
   void stop(std::vector<std::string>& messages);  // "Favoriten stopp" received
   bool watching() const { return watching_; }
-  // True when the caller has to ask the server now and pass the answer on.
-  bool protectionCheckDue(uint64_t nowMs) const;
-  void protectionResult(TopicProtection protection, uint64_t nowMs);
   // Text blocks to send now; empty most of the time. The caller reports
   // with delivered() whether they reached the server: after a failure the
   // same occasion produces its message again, from the data of that time.
   void step(const FavoriteSightings& sightings, uint64_t nowMs,
             std::vector<std::string>& messages);
   void delivered(bool sent);
+  // The server refused the message (no permission): repeating does not help.
+  // An unanswered command does not start the watch; a watch message is lost.
+  void refused();
  private:
   struct State {
     FavoriteWatch watch;
@@ -115,11 +115,9 @@ class FavoriteNotifier {
   };
   State before_;
   bool undo_ = false;
-  bool protectionFresh(uint64_t nowMs) const;
   FavoriteWatch watch_;
-  bool watching_ = false, informPending_ = false, checked_ = false;
-  TopicProtection protection_ = TopicProtection::Unknown;
-  uint64_t checkedMs_ = 0;
+  bool watching_ = false, informPending_ = false;
+  uint64_t informMs_ = 0;
 };
 
 }  // namespace flat

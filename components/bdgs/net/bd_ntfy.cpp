@@ -284,9 +284,6 @@ bool poll(const Config& settings, uint32_t generation, time_t baseline,
 class Io : public flat::NtfyIo {
  public:
   Io(const Config& settings, uint32_t generation) : settings_(settings), generation_(generation) {}
-  flat::HttpReply get(const std::string& url, const std::string& token) override {
-    return run(url, token, nullptr);
-  }
   flat::HttpReply post(const std::string& url, const std::string& token,
                        const std::string& json) override {
     return run(url, token, &json);

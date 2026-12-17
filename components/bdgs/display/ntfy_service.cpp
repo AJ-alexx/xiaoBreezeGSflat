@@ -6,9 +6,6 @@
 namespace flat {
 namespace {
 
-bool refused(const HttpReply& reply) {
-  return reply.transport && (reply.status == 401 || reply.status == 403);
-}
 bool accepted(const HttpReply& reply) {
   return reply.transport && reply.status >= 200 && reply.status < 300;
 }
@@ -31,34 +28,6 @@ void appendJsonString(std::string& output, const std::string& text) {
 }
 
 }  // namespace
-
-TopicProtection classifyTopicProtection(const HttpReply& anonymousAuth,
-                                        const HttpReply& anonymousRead,
-                                        const HttpReply& tokenAuth, bool tokenSet) {
-  // Readable by anybody as soon as one anonymous request is answered with data.
-  if (accepted(anonymousAuth) || accepted(anonymousRead)) return TopicProtection::Public;
-  if (!tokenSet || !refused(anonymousAuth) || !refused(anonymousRead)) return TopicProtection::Unverified;
-  if (!tokenAuth.transport || tokenAuth.status != 200) return TopicProtection::Unverified;
-  std::string compact;
-  for (const char c : tokenAuth.body)
-    if (c != ' ' && c != '\t' && c != '\r' && c != '\n') compact += c;
-  return compact.find("\"success\":true") != std::string::npos ? TopicProtection::Protected
-                                                                 : TopicProtection::Unverified;
-}
-
-TopicProtection probeTopicProtection(NtfyIo& io, const NtfyTarget& target) {
-  const std::string topic = target.server + "/" + target.topic;
-  const HttpReply anonymousAuth = io.get(topic + "/auth", "");
-  if (accepted(anonymousAuth)) return TopicProtection::Public;
-  char since[32];
-  snprintf(since, sizeof(since), "%lld", static_cast<long long>(io.epoch()));
-  const HttpReply anonymousRead = io.get(topic + "/json?poll=1&since=" + since, "");
-  if (accepted(anonymousRead)) return TopicProtection::Public;
-  if (target.token.empty() || !refused(anonymousAuth) || !refused(anonymousRead))
-    return TopicProtection::Unverified;
-  const HttpReply tokenAuth = io.get(topic + "/auth", target.token);
-  return classifyTopicProtection(anonymousAuth, anonymousRead, tokenAuth, true);
-}
 
 std::string ntfyPublishBody(const std::string& topic, const std::string& title,
                             const std::string& message) {
@@ -101,12 +70,14 @@ NtfySend ntfyPublish(NtfyIo& io, const NtfyTarget& target, const std::string& ti
 }
 
 NtfySend ntfySendBlocks(NtfyIo& io, const NtfyTarget& target, const std::string& title,
-                        const std::vector<std::string>& blocks, bool positions) {
+                        const std::vector<std::string>& blocks, bool positions,
+                        int* httpStatus) {
   const std::vector<std::string> parts = ntfyParts(blocks);
   for (size_t i = 0; i < parts.size(); ++i) {
     if (i) io.wait(NTFY_PART_PAUSE_MS);
     int http = 0;
     const NtfySend result = ntfyPublish(io, target, title, parts[i], &http);
+    if (httpStatus) *httpStatus = http;
     if (result == NtfySend::Sent) continue;
     // After the first delivered part the reader is told that the rest is
     // missing. Never for favourite positions: they are produced again.
@@ -130,7 +101,7 @@ void NtfyResponder::run(NtfyIo& io, NtfyData& data, const NtfyTarget& target,
     switch (command.command) {
       case NoticeCommand::SitesToday: today = true; break;
       case NoticeCommand::SitesTomorrow: tomorrow = true; break;
-      case NoticeCommand::FavoritesInform: favorites_.inform(); break;
+      case NoticeCommand::FavoritesInform: favorites_.inform(io.nowMs()); break;
       case NoticeCommand::FavoritesStop: {
         std::vector<std::string> answer;
         favorites_.stop(answer);
@@ -160,19 +131,23 @@ void NtfyResponder::run(NtfyIo& io, NtfyData& data, const NtfyTarget& target,
     if (result == NtfySend::Failed) data.status("Fluggelaende-Antwort unvollstaendig gesendet");
   }
   if (!io.active()) return;
-  if (favorites_.protectionCheckDue(io.nowMs())) {
-    const TopicProtection protection = probeTopicProtection(io, target);
-    favorites_.protectionResult(protection, io.nowMs());
-    if (protection == TopicProtection::Unverified && favorites_.watching())
-      data.status("Favoriten pausiert: Themenschutz nicht nachweisbar");
-  }
-  if (!io.active()) return;
   static FavoriteSightings seen;  // one ntfy task
   data.sightings(seen);
   std::vector<std::string> messages;
   favorites_.step(seen, io.nowMs(), messages);
   if (messages.empty()) { favorites_.delivered(true); return; }
-  const NtfySend result = ntfySendBlocks(io, target, "Bodenstation: Favoriten", messages, true);
+  int http = 0;
+  const NtfySend result =
+      ntfySendBlocks(io, target, "Bodenstation: Favoriten", messages, true, &http);
+  if (result == NtfySend::Failed && http >= 400 && http < 500 && http != 429) {
+    // The server's access control decides: no permission, nothing is sent
+    // and nothing is tried again and again.
+    favorites_.refused();
+    char text[96];
+    snprintf(text, sizeof(text), "Favoriten: ntfy-Server lehnt das Senden ab (HTTP %d)", http);
+    data.status(text);
+    return;
+  }
   favorites_.delivered(result == NtfySend::Sent);
   if (result == NtfySend::Failed)
     data.status("Favoriten-Nachricht nicht gesendet, wird wiederholt");

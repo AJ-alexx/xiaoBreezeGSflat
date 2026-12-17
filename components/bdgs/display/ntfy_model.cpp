@@ -181,34 +181,13 @@ const char* ntfyHelp() {
       "Kartenlink, Quelle und Stand und schaltet die Beobachtung ein: danach kommt eine Nachricht, "
       "wenn ein Favorit auftaucht oder sein Zustand wechselt. Wer nach weniger als 30 Minuten "
       "mit gleichem Zustand wieder auftaucht, wird nicht erneut gemeldet. "
-      "Standorte werden nur gesendet, wenn das ntfy-Thema nicht ohne Anmeldung lesbar ist.\n"
+      "Achtung: Wer dieses ntfy-Thema lesen kann, sieht die Standorte; die Station pr\xC3\xBC" "ft "
+      "nicht, wer das ist.\n"
       "Favoriten stopp\n"
       "Schaltet nur die Favoriten-Beobachtung aus. Auch ein Neustart oder das Speichern der "
       "ntfy-Einstellungen beendet sie.\n\n"
       "Hilfe\n"
       "Diese Anleitung.";
-}
-
-TopicProtection topicProtection(int anonymousHttpStatus, bool tokenSet) {
-  if (anonymousHttpStatus == 200) return TopicProtection::Public;
-  if ((anonymousHttpStatus == 401 || anonymousHttpStatus == 403) && tokenSet)
-    return TopicProtection::Protected;
-  return TopicProtection::Unverified;
-}
-
-const char* topicProtectionRefusal(TopicProtection protection) {
-  if (protection == TopicProtection::Protected) return "";
-  if (protection == TopicProtection::Public)
-    return "Favoriten-Standorte werden nicht gesendet: Dieses ntfy-Thema ist ohne Anmeldung "
-        "lesbar, jeder mit dem Themennamen k\xC3\xB6nnte mitlesen. Ein Token an der Station "
-        "\xC3\xA4ndert daran nichts. Bitte das Thema am ntfy-Server reservieren bzw. das Lesen "
-        "nur angemeldeten Nutzern erlauben, einen Token mit Lese- und Schreibrecht an der "
-        "Station eintragen und den Befehl erneut senden. Es wurde kein Standort gesendet. "
-        "Die Beobachtung ist ausgeschaltet.";
-  return "Favoriten-Standorte werden nicht gesendet: Die Station konnte nicht nachweisen, dass "
-      "dieses ntfy-Thema nur mit Anmeldung lesbar ist (Server nicht erreichbar oder unklare "
-      "Antwort, Token fehlt oder wird abgewiesen). Es wurde kein Standort gesendet. "
-      "Die Beobachtung ist ausgeschaltet.";
 }
 
 std::vector<std::string> ntfyParts(const std::vector<std::string>& blocks, size_t limit) {

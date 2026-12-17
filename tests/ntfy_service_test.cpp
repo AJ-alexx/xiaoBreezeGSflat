@@ -1,5 +1,7 @@
-// Host test for the ntfy service: topic protection check, publishing with
-// backpressure and the complete command flows, against a simulated server.
+// Host test for the ntfy service: publishing with backpressure and the
+// complete command flows, against a simulated server. The station sends to
+// the configured topic as it is, with or without a token; only the server's
+// answer decides whether a message is accepted.
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -22,25 +24,17 @@ HttpReply reply(int status, const char* body = "") {
   return value;
 }
 const HttpReply NONE = reply(0);
-const char* OK_BODY = "{\"success\":true}\n";
 
 // A scripted ntfy server. Records every request.
 struct Server : NtfyIo {
   struct Request { std::string method, url, token, body; };
   std::vector<Request> requests;
-  HttpReply anonymousAuth = reply(403), anonymousRead = reply(403), tokenAuth = reply(200, OK_BODY);
   std::vector<HttpReply> postScript;  // answers of the next posts; afterwards 200
   uint64_t clock = 100000;
   uint64_t waited = 0;
   bool alive = true;
   int cancelAfterPosts = -1;
 
-  HttpReply get(const std::string& url, const std::string& token) override {
-    requests.push_back({"GET", url, token, ""});
-    const bool auth = url.size() >= 5 && url.compare(url.size()-5, 5, "/auth") == 0;
-    if (!token.empty()) return auth ? tokenAuth : reply(200, "");
-    return auth ? anonymousAuth : anonymousRead;
-  }
   HttpReply post(const std::string& url, const std::string& token, const std::string& json) override {
     requests.push_back({"POST", url, token, json});
     if (cancelAfterPosts >= 0 && posts() > cancelAfterPosts) alive = false;
@@ -59,7 +53,6 @@ struct Server : NtfyIo {
     for (const Request& request : requests) count += request.method == "POST";
     return count;
   }
-  int gets() const { return int(requests.size()) - posts(); }
   std::string posted() const {
     std::string all;
     for (const Request& request : requests) if (request.method == "POST") all += request.body + "\n";
@@ -100,85 +93,6 @@ std::vector<NtfyCommand> command(NoticeCommand kind, int64_t sent = EPOCH + 100)
   value.command = kind;
   value.sent = sent;
   return {value};
-}
-
-// Which answers of the server count as "nobody reads this without a login".
-void testClassification() {
-  const HttpReply good = reply(200, OK_BODY);
-  assert(classifyTopicProtection(reply(403), reply(403), good, true) == TopicProtection::Protected);
-  assert(classifyTopicProtection(reply(401), reply(403), good, true) == TopicProtection::Protected);
-  assert(classifyTopicProtection(reply(403), reply(401), reply(200, "{ \"success\" : true }"), true) ==
-         TopicProtection::Protected);
-  // Any anonymous 2xx on either route: public, whatever else is answered.
-  for (int status : {200, 201, 204, 299}) {
-    assert(classifyTopicProtection(reply(status), reply(403), good, true) == TopicProtection::Public);
-    assert(classifyTopicProtection(reply(403), reply(status), good, true) == TopicProtection::Public);
-    assert(classifyTopicProtection(reply(status), NONE, NONE, false) == TopicProtection::Public);
-  }
-  // A refusal of one route alone proves nothing.
-  for (int other : {0, 100, 300, 301, 302, 307, 308, 400, 404, 405, 408, 409, 410, 418, 429,
-                    451, 500, 502, 503, 504, 599}) {
-    assert(classifyTopicProtection(reply(403), reply(other), good, true) == TopicProtection::Unverified);
-    assert(classifyTopicProtection(reply(other), reply(403), good, true) == TopicProtection::Unverified);
-    assert(classifyTopicProtection(reply(other), reply(other), good, true) == TopicProtection::Unverified);
-    // The token must be accepted by the same access control.
-    assert(classifyTopicProtection(reply(403), reply(403), reply(other, OK_BODY), true) ==
-           TopicProtection::Unverified);
-  }
-  assert(classifyTopicProtection(reply(403), reply(403), reply(401), true) == TopicProtection::Unverified);
-  assert(classifyTopicProtection(reply(403), reply(403), reply(403), true) == TopicProtection::Unverified);
-  // 200 for the token without ntfy's answer (proxy page, empty, malformed, "false").
-  for (const char* body : {"", "<html>Login</html>", "{\"success\":false}", "{\"success\":tru",
-                           "success", "{}", "true"})
-    assert(classifyTopicProtection(reply(403), reply(403), reply(200, body), true) ==
-           TopicProtection::Unverified);
-  assert(classifyTopicProtection(reply(403), reply(403), reply(204, OK_BODY), true) ==
-         TopicProtection::Unverified);
-  // Without a stored token nothing is ever protected.
-  assert(classifyTopicProtection(reply(403), reply(403), good, false) == TopicProtection::Unverified);
-  // No answer at all.
-  assert(classifyTopicProtection(NONE, NONE, NONE, true) == TopicProtection::Unverified);
-  assert(classifyTopicProtection(reply(403), reply(403), NONE, true) == TopicProtection::Unverified);
-}
-
-void testProbe() {
-  Server server;
-  assert(probeTopicProtection(server, TARGET) == TopicProtection::Protected);
-  assert(server.requests.size() == 3);
-  // The two anonymous requests carry no token and ask the auth and the read route.
-  assert(server.requests[0].url == "https://ntfy.example/mein-thema/auth" && server.requests[0].token.empty());
-  assert(server.requests[1].url.find("https://ntfy.example/mein-thema/json?poll=1&since=17000") == 0);
-  assert(server.requests[1].token.empty());
-  assert(server.requests[2].url == "https://ntfy.example/mein-thema/auth" &&
-         server.requests[2].token == "tk_secret");
-
-  // Open topic: found with the first request, the token is never sent for it.
-  Server open;
-  open.anonymousAuth = open.anonymousRead = reply(200, OK_BODY);
-  assert(probeTopicProtection(open, TARGET) == TopicProtection::Public && open.requests.size() == 1);
-  // The auth route is blocked by something, the read route is open: public.
-  Server proxied;
-  proxied.anonymousRead = reply(200, "");
-  assert(probeTopicProtection(proxied, TARGET) == TopicProtection::Public);
-  // Network failure, proxy errors, redirects, rate limit.
-  for (int status : {0, 301, 302, 404, 429, 500, 502, 503}) {
-    Server broken;
-    broken.anonymousAuth = reply(status);
-    assert(probeTopicProtection(broken, TARGET) == TopicProtection::Unverified);
-    Server half;
-    half.anonymousRead = reply(status);
-    assert(probeTopicProtection(half, TARGET) == TopicProtection::Unverified);
-    assert(half.requests.size() == 2);  // the token is not sent after an unclear answer
-    Server token;
-    token.tokenAuth = reply(status, OK_BODY);
-    assert(probeTopicProtection(token, TARGET) == TopicProtection::Unverified);
-  }
-  // No token stored: never protected, and nothing but anonymous requests.
-  Server noToken;
-  NtfyTarget bare = TARGET;
-  bare.token.clear();
-  assert(probeTopicProtection(noToken, bare) == TopicProtection::Unverified);
-  for (const Server::Request& request : noToken.requests) assert(request.token.empty());
 }
 
 void testPublish() {
@@ -313,10 +227,9 @@ bool leaksPosition(const Server& server) {
 }
 
 void testFlows() {
-  // Launch-site report: sent whatever the topic's protection is, no probe needed.
+  // Launch-site report: one POST per answer, nothing else is asked.
   {
     Server server;
-    server.anonymousAuth = server.anonymousRead = reply(200, OK_BODY);
     Station station;
     station.today = {"Fluggel\xC3\xA4nde heute, 15.11.2023", "Alpha\n09\xE2\x80\x93" "10 Uhr"};
     station.tomorrow = {"Fluggel\xC3\xA4nde morgen, 16.11.2023"};
@@ -325,7 +238,7 @@ void testFlows() {
     commands.push_back(commands[0]);  // sent twice: answered once
     commands.push_back(command(NoticeCommand::SitesTomorrow)[0]);
     responder.run(server, station, TARGET, commands);
-    assert(server.posts() == 2 && server.gets() == 0);
+    assert(server.requests.size() == 2);
     assert(has(server.requests[0].body, "\"title\":\"Bodenstation: Fluggel\xC3\xA4nde heute\""));
     assert(has(message(server.requests[0]), "Alpha\n09"));
     assert(has(server.requests[1].body, "Fluggel\xC3\xA4nde morgen, 16.11.2023"));
@@ -345,31 +258,41 @@ void testFlows() {
     assert(late.posts() == 1 && has(message(late.requests[0]), "\xC3\xA4lter als 15 Minuten"));
     Server lateFavorites;
     responder.run(lateFavorites, station, TARGET, command(NoticeCommand::FavoritesInform, EPOCH - 1000));
-    assert(lateFavorites.posts() == 1 && lateFavorites.gets() == 0 && !responder.watching());
+    assert(lateFavorites.posts() == 1 && !responder.watching() && !leaksPosition(lateFavorites));
   }
 
-  // "Informiere Favoriten" on a protected topic: state, then events, then stop.
+  // "Informiere Favoriten" with a token: state, then events, then stop.
   {
     Server server;
     Station station;
     station.show(server.clock, true);
     NtfyResponder responder;
+    // Off until the command comes: favourites in view are not reported.
+    assert(!responder.watching());
+    responder.run(server, station, TARGET, {});
+    server.clock += 5000;
+    station.show(server.clock, true, FAVORITE_STATE_WALKING);
+    responder.run(server, station, TARGET, {});
+    assert(server.requests.empty() && !responder.watching());
+    station.show(server.clock, true);
     responder.run(server, station, TARGET, command(NoticeCommand::FavoritesInform));
-    assert(server.gets() == 3 && server.posts() == 1 && responder.watching());
-    std::string text = message(server.requests[3]);
+    assert(server.requests.size() == 1 && responder.watching());
+    assert(server.requests[0].token == "tk_secret");
+    std::string text = message(server.requests[0]);
     assert(has(text, "ist 1 von 1") && has(text, "Anna: fliegend") && has(text, "Position 47.12345, 11.54321"));
     assert(has(text, "https://www.openstreetmap.org/?mlat=47.12345&mlon=11.54321"));
-    assert(has(server.requests[3].body, "\"title\":\"Bodenstation: Favoriten\""));
+    assert(has(text, "Wer dieses ntfy-Thema lesen kann, sieht diese Standorte"));
+    assert(has(server.requests[0].body, "\"title\":\"Bodenstation: Favoriten\""));
     // The link is text: the station itself asked the ntfy server only.
     for (const Server::Request& request : server.requests)
       assert(request.url.find("https://ntfy.example/") == 0);
-    // Polls without news: nothing is sent, the protection is not asked again yet.
+    // Polls without news: no request at all.
     for (int i = 0; i < 20; ++i) {
       server.clock += 5000;
       station.show(server.clock, true);
       responder.run(server, station, TARGET, {});
     }
-    assert(server.requests.size() == 4);
+    assert(server.requests.size() == 1);
     // State change: one message, immediately.
     server.clock += 5000;
     station.show(server.clock, true, FAVORITE_STATE_WALKING);
@@ -377,12 +300,12 @@ void testFlows() {
     assert(server.posts() == 2);
     text = message(server.requests.back());
     assert(has(text, "Zustand ge\xC3\xA4ndert (vorher: fliegend)") && has(text, "Anna: zu Fu\xC3\x9F"));
-    // Gone for 29 minutes, back with the same state: silence (protection re-checked meanwhile).
+    // Gone for 29 minutes, back with the same state: silence.
     const uint64_t lastSeen = server.clock;
     server.clock += 29*60000;
     station.show(server.clock, true, FAVORITE_STATE_WALKING);
     responder.run(server, station, TARGET, {});
-    assert(server.posts() == 2 && server.gets() == 6);
+    assert(server.requests.size() == 2);
     // Gone for 30 minutes: announced again.
     server.clock += 30*60000;
     station.show(server.clock, true, FAVORITE_STATE_WALKING);
@@ -410,78 +333,105 @@ void testFlows() {
     assert(server.requests.size() == quiet);
   }
 
-  // Unsafe topics: never a position, never a name.
-  struct Unsafe { HttpReply anonymousAuth, anonymousRead, tokenAuth; bool token; const char* text; };
-  const Unsafe unsafe[] = {
-      {reply(200, OK_BODY), reply(200), reply(200, OK_BODY), true, "ohne Anmeldung lesbar"},
-      {reply(403), reply(200), reply(200, OK_BODY), true, "ohne Anmeldung lesbar"},  // read route open
-      {reply(200, OK_BODY), reply(200), reply(200, OK_BODY), false, "ohne Anmeldung lesbar"},
-      {reply(403), reply(403), reply(200, OK_BODY), false, "konnte nicht nachweisen"},  // no token
-      {NONE, NONE, NONE, true, "konnte nicht nachweisen"},                               // network
-      {reply(403), reply(404), reply(200, OK_BODY), true, "konnte nicht nachweisen"},
-      {reply(502), reply(502), reply(502), true, "konnte nicht nachweisen"},             // proxy
-      {reply(302), reply(302), reply(302), true, "konnte nicht nachweisen"},
-      {reply(403), reply(403), reply(200, "<html>"), true, "konnte nicht nachweisen"},
-      {reply(403), reply(403), reply(403), true, "konnte nicht nachweisen"},             // token refused
-      {reply(429), reply(429), reply(429), true, "konnte nicht nachweisen"},
-  };
-  for (const Unsafe& entry : unsafe) {
+  // A public topic without a token (released by the user): the same answers
+  // and watch messages, sent without an Authorization header. The station
+  // asks the server nothing about who may read.
+  {
     Server server;
-    server.anonymousAuth = entry.anonymousAuth;
-    server.anonymousRead = entry.anonymousRead;
-    server.tokenAuth = entry.tokenAuth;
-    NtfyTarget target = TARGET;
-    if (!entry.token) target.token.clear();
+    NtfyTarget open = TARGET;
+    open.token.clear();
+    Station station;
+    station.today = {"Fluggel\xC3\xA4nde heute, 15.11.2023", "Alpha\n09\xE2\x80\x93" "10 Uhr"};
+    station.show(server.clock, true);
+    NtfyResponder responder;
+    std::vector<NtfyCommand> commands = command(NoticeCommand::SitesToday);
+    commands.push_back(command(NoticeCommand::FavoritesInform)[0]);
+    responder.run(server, station, open, commands);
+    assert(server.requests.size() == 2 && responder.watching());
+    assert(has(message(server.requests[0]), "Alpha\n09"));
+    assert(has(message(server.requests[1]), "Position 47.12345, 11.54321"));
+    assert(has(message(server.requests[1]), "Wer dieses ntfy-Thema lesen kann, sieht diese Standorte"));
+    server.clock += 5000;
+    station.show(server.clock, true, FAVORITE_STATE_WALKING);
+    responder.run(server, station, open, {});
+    assert(server.requests.size() == 3 && has(message(server.requests[2]), "Zustand ge\xC3\xA4ndert"));
+    for (const Server::Request& request : server.requests)
+      assert(request.method == "POST" && request.token.empty() && request.url == "https://ntfy.example/");
+    responder.run(server, station, open, command(NoticeCommand::FavoritesStop, server.epoch()));
+    assert(!responder.watching() && server.requests.size() == 4);
+    server.clock += 40*60000;
+    station.show(server.clock, true, FAVORITE_STATE_GROUND);
+    responder.run(server, station, open, {});
+    assert(server.requests.size() == 4);
+  }
+
+  // The server refuses to accept the answer (no write permission): one
+  // attempt, shown in the status, the watch does not start and nothing is
+  // tried again without a new command.
+  for (int status : {401, 403}) {
+    Server server;
+    server.postScript.assign(20, reply(status));
+    NtfyTarget open = TARGET;
+    open.token.clear();
     Station station;
     station.show(server.clock, true);
     NtfyResponder responder;
-    responder.run(server, station, target, command(NoticeCommand::FavoritesInform));
-    assert(server.posts() == 1 && has(message(server.requests.back()), entry.text));
-    assert(!leaksPosition(server) && !responder.watching());
+    responder.run(server, station, open, command(NoticeCommand::FavoritesInform));
+    assert(server.posts() == 1 && !responder.watching());
+    char expected[96];
+    snprintf(expected, sizeof(expected), "Favoriten: ntfy-Server lehnt das Senden ab (HTTP %d)", status);
+    assert(station.lastStatus == expected);
     for (int i = 0; i < 5; ++i) {
       server.clock += 5000;
       station.show(server.clock, true, FAVORITE_STATE_WALKING);
-      responder.run(server, station, target, {});
+      responder.run(server, station, open, {});
     }
-    assert(server.posts() == 1 && !leaksPosition(server));
+    assert(server.posts() == 1 && !responder.watching());
   }
-
-  // A protected topic that is opened while the watch runs: refusal, watch off, no position.
+  // Refused while the watch runs: that message is lost and said so; the watch
+  // stays on and the next occasion is tried once.
   {
     Server server;
     Station station;
-    station.show(server.clock, false);
+    station.show(server.clock, true);
     NtfyResponder responder;
     responder.run(server, station, TARGET, command(NoticeCommand::FavoritesInform));
-    assert(responder.watching() && server.posts() == 1 && !leaksPosition(server));
-    server.anonymousAuth = server.anonymousRead = reply(200, OK_BODY);
-    server.clock += FAVORITE_PROTECTION_VALID_MS;
-    station.show(server.clock, true);
+    server.postScript = {reply(403)};
+    server.clock += 5000;
+    station.show(server.clock, true, FAVORITE_STATE_WALKING);
     responder.run(server, station, TARGET, {});
-    assert(server.posts() == 2 && has(message(server.requests.back()), "ohne Anmeldung lesbar"));
-    assert(!leaksPosition(server) && !responder.watching());
+    assert(server.posts() == 2 && responder.watching());
+    assert(station.lastStatus == "Favoriten: ntfy-Server lehnt das Senden ab (HTTP 403)");
+    server.clock += 5000;
+    station.show(server.clock, true, FAVORITE_STATE_WALKING);
+    responder.run(server, station, TARGET, {});
+    assert(server.posts() == 2);
+    server.clock += 5000;
+    station.show(server.clock, true, FAVORITE_STATE_GROUND);
+    responder.run(server, station, TARGET, {});
+    assert(server.posts() == 3 && has(message(server.requests.back()), "vorher: zu Fu\xC3\x9F"));
   }
-  // The check fails while the watch runs: it pauses and continues once the check works again.
+  // The server is not reachable for the answer: repeated with later polls,
+  // but a command older than a quarter of an hour is dropped, not answered
+  // by surprise, and the watch stays off.
   {
     Server server;
+    server.postScript.assign(8, NONE);
     Station station;
-    station.show(server.clock, false);
+    station.show(server.clock, true);
     NtfyResponder responder;
     responder.run(server, station, TARGET, command(NoticeCommand::FavoritesInform));
-    server.anonymousAuth = NONE;
-    server.clock += FAVORITE_PROTECTION_VALID_MS;
-    station.show(server.clock, true);
-    responder.run(server, station, TARGET, {});
+    assert(!responder.watching() && station.lastStatus == "Favoriten-Nachricht nicht gesendet, wird wiederholt");
     server.clock += 5000;
     station.show(server.clock, true);
     responder.run(server, station, TARGET, {});
-    assert(server.posts() == 1 && responder.watching() && !leaksPosition(server));
-    assert(station.lastStatus == "Favoriten pausiert: Themenschutz nicht nachweisbar");
-    server.anonymousAuth = reply(403);
-    server.clock += FAVORITE_PROTECTION_RETRY_MS;
+    assert(!responder.watching());
+    const int tried = server.posts();
+    server.postScript.clear();
+    server.clock += FAVORITE_INFORM_MAX_AGE_MS + 1000;
     station.show(server.clock, true);
     responder.run(server, station, TARGET, {});
-    assert(server.posts() == 2 && has(message(server.requests.back()), "Favorit sichtbar\nAnna: fliegend"));
+    assert(server.posts() == tried && !responder.watching());
   }
   // Saving the ntfy settings ends the watch.
   {
@@ -500,8 +450,6 @@ void testFlows() {
 }  // namespace
 
 int main() {
-  testClassification();
-  testProbe();
   testPublish();
   testCompleteLongAnswer();
   testFlows();

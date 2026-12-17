@@ -33,7 +33,6 @@ class NtfyIo {
  public:
   virtual ~NtfyIo() {}
   // An empty token sends no Authorization header.
-  virtual HttpReply get(const std::string& url, const std::string& token) = 0;
   virtual HttpReply post(const std::string& url, const std::string& token,
                          const std::string& json) = 0;
   virtual uint64_t nowMs() = 0;
@@ -42,25 +41,6 @@ class NtfyIo {
   // False once the ntfy settings changed or ntfy was switched off.
   virtual bool active() = 0;
 };
-
-// Asks the server whether the topic can be read without a login:
-//   1. GET <server>/<topic>/auth without credentials,
-//   2. GET <server>/<topic>/json?poll=1&since=<now> without credentials (the
-//      route subscribers really read),
-//   3. GET <server>/<topic>/auth with the stored token.
-// Protected needs all of: both anonymous requests refused with 401 or 403,
-// and the token accepted with 200 and {"success":true}. The third request
-// shows that the refusals come from ntfy's access control and not from
-// something that refuses every request. Any anonymous 2xx is Public. Every
-// other outcome - no answer, redirect, 404, 429, 5xx, unexpected body, no
-// token stored - is Unverified.
-//
-// This is evidence, not proof: the station cannot see which logged-in users
-// may read the topic, nor rules of a proxy in front of the server.
-TopicProtection probeTopicProtection(NtfyIo& io, const NtfyTarget& target);
-TopicProtection classifyTopicProtection(const HttpReply& anonymousAuth,
-                                        const HttpReply& anonymousRead,
-                                        const HttpReply& tokenAuth, bool tokenSet);
 
 // JSON body of one published message, tagged as the station's own answer.
 std::string ntfyPublishBody(const std::string& topic, const std::string& title,
@@ -74,8 +54,10 @@ NtfySend ntfyPublish(NtfyIo& io, const NtfyTarget& target, const std::string& ti
 // All blocks, as numbered parts when needed, in order and complete. When a
 // part cannot be delivered the answer stops there (no gap in the numbering)
 // and, if the server still answers, a short notice says so.
+// `httpStatus` receives the status of the last attempt (0 = no HTTP answer).
 NtfySend ntfySendBlocks(NtfyIo& io, const NtfyTarget& target, const std::string& title,
-                        const std::vector<std::string>& blocks, bool positions = false);
+                        const std::vector<std::string>& blocks, bool positions = false,
+                        int* httpStatus = nullptr);
 
 struct NtfyCommand {
   NoticeCommand command = NoticeCommand::Invalid;

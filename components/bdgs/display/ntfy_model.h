@@ -16,8 +16,6 @@ enum class NoticeCommand {
   SitesToday, SitesTomorrow,       // "Fluggelände heute" / "Fluggelände morgen"
   FavoritesInform, FavoritesStop,  // "Informiere Favoriten" / "Favoriten stopp"
 };
-// Who may read the topic, asked from the ntfy server without credentials.
-enum class TopicProtection { Unknown, Protected, Public, Unverified };
 
 struct ParsedNotice {
   NoticeCommand command = NoticeCommand::Invalid;
@@ -40,13 +38,6 @@ std::vector<std::string> noticeLines(const char* text, size_t columns);
 bool validNtfyServer(const char* server);
 bool validNtfyTopic(const char* topic);
 const char* ntfyHelp();
-// Result of GET <server>/<topic>/auth sent without credentials: ntfy answers
-// 200 when anybody may read the topic and 401/403 when reading needs a
-// login. Anything else proves nothing and counts as not verified. A stored
-// token is required as well, because only then the station itself reads a
-// topic that is closed to anonymous readers.
-TopicProtection topicProtection(int anonymousHttpStatus, bool tokenSet);
-const char* topicProtectionRefusal(TopicProtection protection);
 // Packs text blocks into messages of at most `limit` bytes without cutting a
 // block or a UTF-8 character; several messages are numbered "Teil n/m".
 // Every byte of every block is in the result: there is no upper number of

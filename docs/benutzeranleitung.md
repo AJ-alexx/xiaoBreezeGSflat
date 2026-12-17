@@ -276,37 +276,38 @@ https://www.openstreetmap.org/?mlat=47.12345&mlon=11.54321#map=15/47.12345/11.54
   Ausschalten von ntfy oder dem Speichern der ntfy-Einstellungen. Sie
   braucht ein eingeschaltetes Display.
 
-**Standorte nur in ein geschütztes Thema.** Bevor die Station Standorte
-sendet, stellt sie dem ntfy-Server drei Fragen und wiederholt das alle
-15 Minuten:
+**Wer die Standorte sieht.** Die Station sendet die Antwort und die
+Beobachtungsmeldungen in das eingestellte Thema, so wie es ist – mit dem
+gespeicherten Token oder, wenn keiner eingetragen ist, ohne Anmeldung.
+Sie prüft **nicht**, wer das Thema lesen oder beschreiben darf. Das gilt
+auch für öffentliche Themen, die jeder ohne Anmeldung lesen und
+beschreiben kann:
 
-1. ohne Token: darf jemand ohne Anmeldung das Thema lesen
-   (`…/<Thema>/auth`)?
-2. ohne Token: liefert der eigentliche Leseweg der Abonnenten Daten
-   (`…/<Thema>/json`)?
-3. mit dem gespeicherten Token: wird der Token für dieses Thema
-   akzeptiert?
+- **Jeder, der den Themennamen kennt und das Thema lesen darf, sieht die
+  Standorte und Namen deiner Favoriten.**
+- **Jeder, der in das Thema schreiben darf, kann `Informiere Favoriten`
+  senden** und damit die Standortmeldungen einschalten (ebenso
+  `Favoriten stopp`, `Fluggelände heute/morgen` und die Textbefehle).
 
-| Ergebnis | Folge |
+Wenn du das nicht willst, schütze das Thema am ntfy-Server (bei ntfy.sh
+das Thema reservieren und Lesen wie Schreiben auf angemeldete Nutzer
+beschränken; auf einem eigenen Server den Zugriff für *everyone*
+verweigern) und trage an der Station einen Token mit Lese- und
+Schreibrecht ein. Ob das Thema geschützt ist, entscheidet allein der
+Server; die Station zeigt dazu nichts an und stuft kein Thema als
+„sicher“ ein.
+
+| Lage | Verhalten |
 |---|---|
-| Beide Fragen ohne Token werden abgewiesen (401/403) **und** der Token wird mit der ntfy-Antwort `success` akzeptiert | Standorte werden gesendet |
-| Eine der Fragen ohne Token wird beantwortet (2xx) | Thema gilt als offen: Ablehnung ohne Standort, Beobachtung aus – auch wenn ein Token eingetragen ist |
-| Alles andere: keine Antwort, Umleitung, 404, 429, Serverfehler, unerwartete Antwort, Token abgewiesen, kein Token gespeichert | Nicht nachgewiesen: auf den Befehl folgt eine Ablehnung ohne Standort; eine laufende Beobachtung pausiert und fragt jede Minute neu |
+| Nach Neustart, nach dem Speichern der ntfy-Einstellungen oder ohne Befehl | Beobachtung **aus**; es wird kein Standort gesendet |
+| `Informiere Favoriten` empfangen | Antwort mit Standorten, Beobachtung **ein** |
+| `Favoriten stopp` empfangen | Beobachtung **aus** |
+| Der Server lehnt das Senden ab (HTTP 4xx außer 429, z. B. 401/403 ohne Schreibrecht) | Kein weiterer Versuch für diese Nachricht; Statuszeile „Favoriten: ntfy-Server lehnt das Senden ab (HTTP …)“. Wurde so schon die Antwort auf den Befehl abgelehnt, bleibt die Beobachtung aus |
+| Server nicht erreichbar, Serverfehler oder Nachrichtenlimit (429) | Wiederholung mit Wartezeiten; die Antwort auf den Befehl wird höchstens 15 Minuten lang nachgeholt, danach verfällt der Befehl |
 
-Eine einzelne Abweisung genügt also nicht. Trotzdem ist das ein Nachweis
-gegenüber dem Server und **keine Garantie**: Die Station sieht nicht,
-welche angemeldeten Nutzer du zum Lesen berechtigt hast, und nicht, ob
-ein vorgeschalteter Proxy andere Wege öffnet. Ob jemand ohne Anmeldung
-in das Thema **schreiben** darf, lässt sich nicht prüfen, ohne eine
-Nachricht zu senden; das betrifft die Steuerung (siehe „Zugriff
-schuetzen“), nicht das Mitlesen der Standorte.
-
-Bei ntfy.sh heißt das: das Thema **reservieren** und Lesen wie Schreiben
-auf angemeldete Nutzer beschränken; auf einem eigenen Server den Zugriff
-für *everyone* verweigern. Die Station kann nicht sehen, **welche**
-angemeldeten Nutzer du zum Lesen berechtigt hast – das bleibt deine
-Entscheidung. `Fluggelände heute/morgen` enthalten keine Personendaten
-und werden ohne diese Prüfung beantwortet.
+Die Verbindung zum Server bleibt HTTPS mit Zertifikatsprüfung;
+Umleitungen werden nicht verfolgt. Zugriffsregeln des Servers werden
+nicht umgangen.
 
 ### Dauer, Schrift und Unterbrechungen
 

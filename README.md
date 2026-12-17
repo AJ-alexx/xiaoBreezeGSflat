@@ -114,18 +114,21 @@ ntfy abfragen“ und „Favoriten per ntfy beobachten“.
   sofort, ohne Bestätigungs- oder Sperrzeit. Eine nicht zugestellte
   Meldung wird beim nächsten Abruf neu erzeugt. Ein Favorit = ein Favoritenfeld: verknüpft wird nur über dessen
   Adressliste und OGN-Rufzeichen, nie über Namen oder Nähe.
-- **Standortschutz** (`ntfy_service.cpp`, `probeTopicProtection`): Vor
-  Nachrichten mit Standorten drei Abfragen – ohne Token
-  `GET <Server>/<Thema>/auth` und `GET <Server>/<Thema>/json?poll=1`, mit
-  Token `GET <Server>/<Thema>/auth`. Gesendet wird nur, wenn beide
-  anonymen Abfragen mit 401/403 abgewiesen werden **und** der Token mit
-  200 und `{"success":true}` akzeptiert wird. Ein anonymes 2xx = offen
-  (Ablehnung, Beobachtung aus); alles andere (kein HTTP, 3xx, 404, 429,
-  5xx, fremder Inhalt, kein Token) = nicht nachgewiesen (Ablehnung bzw.
-  Pause). Umleitungen werden nicht verfolgt, das Zertifikat wird geprüft.
-  Wiederholung alle 15 Minuten. Grenzen: Die Station sieht weder, welche
-  angemeldeten Nutzer lesen dürfen, noch Proxy-Regeln; anonyme
-  Schreibrechte sind ohne Testnachricht nicht prüfbar.
+- **Öffentliche Themen (Nutzerentscheidung):** Die frühere Schutzprüfung
+  (`probeTopicProtection`, anonyme `/auth`- und `/json`-Abfragen) ist
+  entfernt. Alle Befehle arbeiten mit dem Thema, wie es eingestellt ist –
+  mit Token oder ohne, auch wenn es anonym lesbar und beschreibbar ist.
+  Die Station prüft nicht, wer lesen oder schreiben darf, und bezeichnet
+  kein Thema als geschützt: Wer das Thema lesen kann, sieht Namen und
+  Standorte der Favoriten; wer schreiben kann, kann die Befehle senden.
+  Hilfe, Antwort auf `Informiere Favoriten`, Weboberfläche und Anleitung
+  sagen das. Die Beobachtung ist nach Neustart, nach dem Speichern der
+  ntfy-Einstellungen und ohne Befehl immer aus; nur `Informiere Favoriten`
+  schaltet sie ein, `Favoriten stopp` aus. Lehnt der Server das Senden ab
+  (4xx außer 429), wird nicht wiederholt und der Status zeigt den
+  HTTP-Code; eine so abgelehnte Befehlsantwort startet keine Beobachtung.
+  Ein nicht beantwortbarer Befehl verfällt nach 15 Minuten. HTTPS mit
+  Zertifikatsprüfung und ohne Umleitungen bleibt unverändert.
 - **Transport:** Antworten bis 3600 Bytes je Nachricht (ntfy-Grenze
   4096), längere vollständig als „Teil n/m“ an Abschnittsgrenzen, ohne
   Obergrenze der Teilzahl. Gegendruck: 1 s zwischen Teilen, bei HTTP 429
@@ -141,10 +144,9 @@ ntfy abfragen“ und „Favoriten per ntfy beobachten“.
 - `Hilfe` erklärt alle Befehle; `Stopp` beendet weiterhin nur die
   Display-Nachricht.
 - Tests: `tests/sites_report_test.cpp`, `tests/favorite_watch_test.cpp`,
-  `tests/ntfy_service_test.cpp` (simulierter ntfy-Server: Schutzprüfung
-  über alle Statusklassen, Versand mit Gegendruck, vollständige lange
-  Antwort, Befehlsabläufe inklusive unsicherer Themen ohne jede
-  Standortangabe), `tests/ntfy_model_test.cpp`, `tests/test_ntfy_model.py`.
+  `tests/ntfy_service_test.cpp` (simulierter ntfy-Server: Versand mit
+  Gegendruck, vollständige lange Antwort, Befehlsabläufe mit und ohne
+  Token, Beobachtung ohne Befehl aus, Ablehnung durch den Server), `tests/ntfy_model_test.cpp`, `tests/test_ntfy_model.py`.
   Nicht per Host-Test abgedeckt, nur mitgebaut: die dünne ESP-Schicht in
   `bd_ntfy.cpp` (echter HTTPS-Aufruf) und die Übergabe der Empfangsdaten
   aus `display_gs.cpp`. Gegen einen echten ntfy-Server wurde nichts

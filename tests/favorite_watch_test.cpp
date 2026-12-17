@@ -1,5 +1,5 @@
 // Host test for "Informiere Favoriten" / "Favoriten stopp": who counts as one
-// favourite, when a message is due and that positions need a protected topic.
+// favourite, when a message is due and that the watch is off until asked for.
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -238,66 +238,36 @@ void testWatch() {
   assert(watch.evaluate(seen(t, true, FAVORITE_STATE_FLYING), t, events) == 0);
 }
 
-// Positions are sent only while the server confirmed that the topic needs a login.
+// Off until "Informiere Favoriten", on until "Favoriten stopp" or reset();
+// the notifier does not ask who can read the topic.
 void testNotifier() {
-  assert(topicProtection(200, true) == TopicProtection::Public);
-  assert(topicProtection(200, false) == TopicProtection::Public);
-  assert(topicProtection(401, true) == TopicProtection::Protected);
-  assert(topicProtection(403, true) == TopicProtection::Protected);
-  // A closed topic without a stored token and every unclear answer prove nothing.
-  for (int http : {0, 301, 404, 429, 500, 503})
-    assert(topicProtection(http, true) == TopicProtection::Unverified);
-  assert(topicProtection(403, false) == TopicProtection::Unverified);
-
   FavoriteNotifier notifier;
   std::vector<std::string> out;
   uint64_t t = 5*MIN;
-  // Nothing asked: no server check, no message.
-  assert(!notifier.protectionCheckDue(t));
-  notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
-  assert(out.empty() && !notifier.watching());
-
-  // Public topic: refusal without any position, watch stays off.
-  notifier.inform();
-  assert(notifier.protectionCheckDue(t));
-  notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
-  assert(out.empty());  // waits for the server's answer
-  notifier.protectionResult(TopicProtection::Public, t);
-  notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
-  assert(out.size() == 1 && has(out[0], "ohne Anmeldung lesbar") && !has(out[0], "Position"));
-  assert(!has(out[0], "Anna") && !notifier.watching() && !notifier.protectionCheckDue(t));
-  out.clear();
-  t += 1000;
-  notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
-  assert(out.empty());
-
-  // The check failed (server unreachable, no token): refusal as well.
-  notifier.inform();
-  assert(notifier.protectionCheckDue(t));
-  notifier.protectionResult(TopicProtection::Unverified, t);
-  notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
-  assert(out.size() == 1 && has(out[0], "konnte nicht nachweisen") && !has(out[0], "Anna"));
+  // Off by default: nothing is sent, whoever is visible and whatever changes.
   assert(!notifier.watching());
-  out.clear();
+  for (uint8_t state : {FAVORITE_STATE_FLYING, FAVORITE_STATE_WALKING, FAVORITE_STATE_GROUND}) {
+    t += 10000;
+    notifier.step(seen(t, true, state), t, out);
+    notifier.delivered(true);
+    assert(out.empty() && !notifier.watching());
+  }
 
-  // Protected topic: current state, then the watch runs.
-  t += 10000;
-  notifier.inform();
-  assert(notifier.protectionCheckDue(t));
-  notifier.protectionResult(TopicProtection::Protected, t);
+  // The command: current state with the reader notice, then the watch runs.
+  notifier.inform(t);
+  assert(!notifier.watching());  // on only once the answer is produced
   notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
+  notifier.delivered(true);
   assert(out.size() == 3 && has(out[1], "Anna: fliegend") && has(out[1], "openstreetmap.org"));
   assert(has(out[2], "Beobachtung eingeschaltet") && notifier.watching());
+  assert(has(out[2], "Wer dieses ntfy-Thema lesen kann, sieht diese Standorte"));
   out.clear();
   t += 10000;
-  assert(!notifier.protectionCheckDue(t));
   notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
   assert(out.empty());
 
-  // Sending the command again lists the state again (fresh check first).
-  notifier.inform();
-  assert(notifier.protectionCheckDue(t));
-  notifier.protectionResult(TopicProtection::Protected, t);
+  // Sending the command again lists the state again.
+  notifier.inform(t);
   notifier.step(seen(t, false, 0), t, out);
   assert(out.size() == 2 && has(out[0], "keiner der 1") && notifier.watching());
   out.clear();
@@ -306,38 +276,21 @@ void testNotifier() {
   assert(out.size() == 1 && has(out[0], "Favorit sichtbar\nAnna: am Boden"));
   out.clear();
 
-  // After 15 minutes the protection is asked again; without an answer nothing is sent.
-  t += FAVORITE_PROTECTION_VALID_MS;
-  assert(notifier.protectionCheckDue(t));
-  FavoriteSightings changed = seen(t, true, FAVORITE_STATE_FLYING);
-  changed.slots[0].identity = 9;  // would be announced at once
-  notifier.step(changed, t, out);
+  // The 30-minute rule is unchanged: 29 minutes away is silent, 30 is announced.
+  t += 10000;
+  notifier.step(seen(t, true, FAVORITE_STATE_GROUND), t, out);
+  t += 29*MIN;
+  notifier.step(seen(t, true, FAVORITE_STATE_GROUND), t, out);
   assert(out.empty());
-  notifier.protectionResult(TopicProtection::Unverified, t);
-  notifier.step(changed, t, out);
-  assert(out.empty() && notifier.watching());
-  assert(!notifier.protectionCheckDue(t + 59000) && notifier.protectionCheckDue(t + 60000));
-  // Protected again: the held-back announcement goes out.
-  t += 60000;
-  notifier.protectionResult(TopicProtection::Protected, t);
-  changed.capturedMs = t;
-  notifier.step(changed, t, out);
+  t += 30*MIN;
+  notifier.step(seen(t, true, FAVORITE_STATE_GROUND), t, out);
   assert(out.size() == 1 && has(out[0], "Favorit sichtbar"));
   out.clear();
-  // The topic was opened to everybody meanwhile: one refusal, watch off, no position.
-  t += FAVORITE_PROTECTION_VALID_MS;
-  assert(notifier.protectionCheckDue(t));
-  notifier.protectionResult(TopicProtection::Public, t);
-  changed.capturedMs = t;
-  changed.slots[0].identity = 10;
-  notifier.step(changed, t, out);
-  assert(out.size() == 1 && has(out[0], "ohne Anmeldung lesbar") && !has(out[0], "openstreetmap"));
-  assert(!notifier.watching());
+  notifier.stop(out);
   out.clear();
 
   // A message that did not reach the server is produced again; a delivered one is not.
-  notifier.inform();
-  notifier.protectionResult(TopicProtection::Protected, t);
+  notifier.inform(t);
   notifier.step(seen(t, false, 0), t, out);
   notifier.delivered(false);
   assert(out.size() == 2 && !notifier.watching());
@@ -363,9 +316,56 @@ void testNotifier() {
   notifier.stop(out);
   out.clear();
 
+  // The server refuses the answer to the command: the watch does not start
+  // and the command is not repeated behind the user's back.
+  notifier.inform(t);
+  notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
+  notifier.refused();
+  assert(out.size() == 3 && !notifier.watching());
+  out.clear();
+  for (int i = 0; i < 5; ++i) {
+    t += 10000;
+    notifier.step(seen(t, true, FAVORITE_STATE_WALKING), t, out);
+    notifier.delivered(true);
+  }
+  assert(out.empty() && !notifier.watching());
+  // A refused watch message is lost; the watch itself stays as the user set it.
+  notifier.inform(t);
+  notifier.step(seen(t, false, 0), t, out);
+  notifier.delivered(true);
+  out.clear();
+  t += 10000;
+  notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
+  notifier.refused();
+  assert(out.size() == 1 && notifier.watching());
+  out.clear();
+  t += 10000;
+  notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
+  notifier.delivered(true);
+  assert(out.empty());
+  notifier.stop(out);
+  out.clear();
+
+  // A command that could not be answered for 15 minutes is dropped, not
+  // answered by surprise later.
+  notifier.inform(t);
+  for (int i = 0; i < 3; ++i) {
+    notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
+    notifier.delivered(false);
+    assert(out.size() == 3 && !notifier.watching());
+    out.clear();
+    t += 5*MIN;
+  }
+  t += 1;
+  notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
+  notifier.delivered(true);
+  assert(out.empty() && !notifier.watching());
+  t += 10000;
+  notifier.step(seen(t, true, FAVORITE_STATE_GROUND), t, out);
+  assert(out.empty() && !notifier.watching());
+
   // "Favoriten stopp" ends the watch only.
-  notifier.inform();
-  notifier.protectionResult(TopicProtection::Protected, t);
+  notifier.inform(t);
   notifier.step(seen(t, false, 0), t, out);
   assert(notifier.watching());
   out.clear();
@@ -374,20 +374,40 @@ void testNotifier() {
   out.clear();
   t += 10000;
   notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
-  assert(out.empty() && !notifier.protectionCheckDue(t));
+  assert(out.empty());
   notifier.stop(out);
   assert(has(out[0], "war nicht eingeschaltet"));
   out.clear();
+  // Stop also cancels a command that is not answered yet.
+  notifier.inform(t);
+  notifier.stop(out);
+  out.clear();
+  notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
+  assert(out.empty() && !notifier.watching());
 
   // No current reception data (display off): said so, watch stays off.
-  notifier.inform();
-  notifier.protectionResult(TopicProtection::Protected, t);
+  notifier.inform(t);
   notifier.step(FavoriteSightings(), t, out);
   assert(out.size() == 1 && has(out[0], "keine aktuellen Empfangsdaten") && !notifier.watching());
-  // Saving the ntfy settings ends everything.
-  notifier.inform();
+  out.clear();
+  // Restart or saved ntfy settings (reset): off again, also a pending command
+  // and a running watch; nothing switches it on but a new command.
+  notifier.inform(t);
   notifier.reset();
-  assert(!notifier.watching() && !notifier.protectionCheckDue(t));
+  notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
+  assert(out.empty() && !notifier.watching());
+  notifier.inform(t);
+  notifier.step(seen(t, false, 0), t, out);
+  notifier.delivered(true);
+  assert(notifier.watching());
+  out.clear();
+  notifier.reset();
+  for (int i = 0; i < 5; ++i) {
+    t += 10000;
+    notifier.step(seen(t, true, i % 2 ? FAVORITE_STATE_FLYING : FAVORITE_STATE_GROUND), t, out);
+    notifier.delivered(true);
+  }
+  assert(out.empty() && !notifier.watching());
 }
 }  // namespace
 

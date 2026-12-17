@@ -36,7 +36,7 @@ class NtfyModelTest(unittest.TestCase):
                 "sites_report.cpp", "sites_model.cpp", "forecast_model.cpp", "ntfy_model.cpp",
             ], "c++17")
 
-    def test_favorite_identity_watch_and_topic_protection(self):
+    def test_favorite_identity_and_watch(self):
         with tempfile.TemporaryDirectory() as directory:
             self.build(directory, "favorite_watch_test", [
                 "favorite_watch.cpp", "ntfy_model.cpp", "display_model.cpp",
@@ -44,7 +44,7 @@ class NtfyModelTest(unittest.TestCase):
                 "sites_db.cpp",
             ])
 
-    def test_service_protection_publishing_and_command_flows(self):
+    def test_service_publishing_and_command_flows(self):
         with tempfile.TemporaryDirectory() as directory:
             self.build(directory, "ntfy_service_test", [
                 "ntfy_service.cpp", "favorite_watch.cpp", "ntfy_model.cpp", "display_model.cpp",
@@ -63,7 +63,7 @@ class NtfyModelTest(unittest.TestCase):
         event = source[source.index("void event("):source.index("bool poll(")]
         self.assertLess(event.index("commands.push_back"), event.index("++notice.revision;"))
         # Report and favourite answers leave only through the tested service;
-        # the transport neither formats positions nor decides about protection.
+        # the transport neither formats positions nor asks who may read the topic.
         self.assertEqual(source.count("responder.run("), 1)
         for forbidden in ("favoriteStatusBlocks", "favoriteText", "openstreetmap",
                           "topicProtection(", "FavoriteNotifier", "/auth"):

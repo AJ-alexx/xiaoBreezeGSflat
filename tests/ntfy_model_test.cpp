@@ -26,8 +26,6 @@ int main() {
     assert(parseNotice(invalid).command == NoticeCommand::Invalid);
   // The station's own answers are no commands, whatever they quote.
   assert(parseNotice(ntfyHelp()).command == NoticeCommand::Invalid);
-  assert(parseNotice(topicProtectionRefusal(TopicProtection::Public)).command ==
-         NoticeCommand::Invalid);
   // The help names every command and fits one ntfy message.
   const std::string help = ntfyHelp();
   for (const char* command : {"2.wechsel.", "1,5.dauer.", "Stopp\n", "Hilfe\n",
@@ -36,9 +34,9 @@ int main() {
     assert(help.find(command) != std::string::npos);
   assert(help.size() <= NTFY_MESSAGE_BYTES);
   assert(ntfyParts({help}).size() == 1 && ntfyParts({help})[0] == help);
-  assert(!*topicProtectionRefusal(TopicProtection::Protected));
-  assert(*topicProtectionRefusal(TopicProtection::Unverified) &&
-         *topicProtectionRefusal(TopicProtection::Unknown));
+  // The help says who sees the positions and that the watch is off after a restart.
+  assert(help.find("Wer dieses ntfy-Thema lesen kann, sieht die Standorte") != std::string::npos);
+  assert(help.find("Auch ein Neustart oder das Speichern") != std::string::npos);
   for (const char* invalid : {"0.dauer.Text", "-2.dauer.Text", "1.5.dauer.Text",
        "2.unbekannt.Text", "2.wechsel.", "18446744073709551616.dauer.Text",
        "184467440737095.dauer.Text", "2,.dauer.Text", "1,,5.dauer.Text",
