@@ -995,7 +995,7 @@ static void checkSitesRender(const char* examples) {
   assert(shows(today, X0+8*CW+CW/2-5, base(0)-13, 2, "?"));
   assert(valueInk(today, 0, 6) != 9 && valueInk(today, 0, 8) != 9);
   // Missing weather code: a question mark in place of the symbol.
-  assert(shows(today, X0+7*CW+17-5, base(0)-51+15-7, 2, "?"));
+  assert(shows(today, X0+7*CW+14-5, base(0)-51+15-7, 2, "?"));
   // Each cell shows its own site's and hour's symbol: rain differs from clouds,
   // the clear night from the cloudy day.
   const auto symbol = [&](const Pixels& pixels, int r, int column) {
@@ -1037,6 +1037,38 @@ static void checkSitesRender(const char* examples) {
                                    "unbekannt, nur nach Wind bewertet"));
     // The table itself shows what the model decided; drawing does not change.
     assert(sameArea(rain, today, 0, 46, 800, 400));
+  }
+  if (examples) {
+    // A full page for the manual: six sites with different launch sectors,
+    // sun, clouds, rain, snow and a thunderstorm, winds from all around.
+    flat::Snapshot sample = frame;
+    flat::SitePlan& plan = sample.sites.today;
+    plan = flat::SitePlan();
+    const struct { const char* name; uint16_t directions; float km; int from; } sites[] = {
+        {"Kammweg", 0x0700, 3.4f, 200},      // S, SSW, SW
+        {"Almwiese", 0x7000, 7.9f, 280},     // W, WNW, NW
+        {"Sonnenhang", 0x0003, 12.6f, 10},   // N, NNO
+        {"Nordkante", 0xC001, 18.2f, 340},   // NW, NNW, N
+        {"Ostrampe", 0x001C, 24.0f, 70},     // NO, ONO, O
+        {"Rundkopf", 0xFFFF, 31.5f, 150}};   // all round
+    const int codes[11] = {0, 1, 2, 3, 3, 61, 80, 3, 71, 95, 2};
+    for (int r = 0; r < 6; ++r) {
+      flat::SitePlanRow& target = plan.rows[plan.count++];
+      strcpy(target.name, sites[r].name);
+      target.directions = sites[r].directions;
+      target.km = sites[r].km;
+      for (int hour = 0; hour < 11; ++hour) {
+        const bool fits = hour >= r && hour < r+6-(r%2);
+        target.cells[hour] = cell(codes[(hour+r) % 11], 12+hour+r, 20+hour+r,
+                                  (sites[r].from + (hour-r)*6 + 360) % 360, fits);
+        target.flyable += fits;
+      }
+    }
+    plan.rows[2].cells[9].weatherCode = -1;
+    plan.rows[4].cells[2].flags = 0;
+    plan.rows[5].cells[10].flags |= flat::SITE_CELL_NIGHT;
+    sample.manualPage = frame.manualPage;
+    save("heute-sechs-gelaende.pbm", image(sample));
   }
   // One page: the heading has no part count; with a seventh site it gets one.
   const Pixels heading = today;
@@ -1233,8 +1265,9 @@ static void checkSiteCompassGeometry(const char* examples) {
   };
   // Ring and wedge are centred together in a box beside the weather symbol.
   struct Layout { flat::SitesPageKind kind; int x0, cw, columns, top, r, wedge; double boxX, boxY; int symbolRight; };
-  // Today: 11 columns of 58 px, ring radius 7. Ahead: 8 columns of 76 px, radius 11.
-  const Layout layouts[] = {{flat::SitesPageKind::Today, 154, 58, 11, 75, 7, 5, 47, 15, 35},
+  // Today: 11 columns of 58 px, ring radius 9 beside the smaller weather
+  // symbol. Ahead: 8 columns of 76 px, radius 11.
+  const Layout layouts[] = {{flat::SitesPageKind::Today, 154, 58, 11, 75, 9, 5, 44, 15, 30},
                             {flat::SitesPageKind::Ahead, 178, 76, 8, 97, 11, 7, 56, 16.5, 39}};
   for (const Layout& layout : layouts) {
     flat::SitePlan& plan = layout.kind == flat::SitesPageKind::Today ? view.today : view.ahead;
@@ -1266,7 +1299,7 @@ static void checkSiteCompassGeometry(const char* examples) {
           plan.rows[0].cells[column].direction = uint16_t(lround(sector*22.5));
         const Pixels page = show(layout.kind);
         if (examples && !pass && sector == 9) {
-          std::ofstream output(std::string(examples)+(layout.r == 7 ? "/kompass-zellen-heute.pbm" :
+          std::ofstream output(std::string(examples)+(layout.r == 9 ? "/kompass-zellen-heute.pbm" :
                                "/kompass-zellen-vorausschau.pbm"), std::ios::binary);
           output << "P4\n800 480\n";
           for (uint8_t byte : page) output.put(static_cast<char>(~byte));
@@ -1325,7 +1358,7 @@ static void checkSiteCompassGeometry(const char* examples) {
             } else if (!pass) {
               // One sector of 22.5 degrees: filled around its centre bearing
               // and nowhere on the opposite side.
-              assert(sectorPixels >= (layout.r == 7 ? 1 : 6));
+              assert(sectorPixels >= (layout.r == 9 ? 3 : 6));
               assert(apart(bearing(sectorX, sectorY), sector*22.5) < 9);
               const double a = (sector*22.5+180)*3.14159265358979323846/180;
               const int reach = layout.r-3;

@@ -447,7 +447,7 @@ static void weatherDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
   smallText(g, 680, 450, pageLabel);
 }
 
-static void forecastIcon(Adafruit_GFX& g, int x, int y, int code, int divisor = 1,
+static void forecastIcon(Adafruit_GFX& g, int x, int y, int code, double divisor = 1,
                          bool night = false) {
   const auto p = [divisor](int value) { return static_cast<int>(lround(double(value)/divisor)); };
   const auto line = [&](int x1, int y1, int x2, int y2) {
@@ -1614,17 +1614,19 @@ static void smallTextRight(Adafruit_GFX& g, int right, int y, const char* raw) {
 constexpr int SITE_CELL_HEIGHT = 54;
 static void sitePlanCell(Adafruit_GFX& g, int x0, int y0, int cw, int rowHeight,
                          uint16_t directions, const SitePlanCell& cell) {
-  // The sector circle with its wind wedge takes all the room the weather
-  // symbol leaves beside it: a box of 21 px in the hourly columns (ring 15 px
-  // across) and of 31 px in the wider ones (ring 23 px).
+  // In the hourly columns the weather symbol is drawn a little smaller
+  // (28 instead of 33 px wide) so that the sector circle with its wind wedge
+  // gets a box of 25 px beside it (ring 19 px across); the wider columns of
+  // the two-day page keep the symbol size and have a box of 31 px (ring 23 px).
   const bool wide = cw >= 70;
-  const int r = wide ? 11 : 7;
+  const int r = wide ? 11 : 9;
+  const double symbol = wide ? 3 : 3.5;
   const int top = y0 + (rowHeight - SITE_CELL_HEIGHT)/2;
   const int line = top + 15, base = top + SITE_CELL_HEIGHT - 3, cx = x0 + cw/2;
-  const int iconX = x0 + (wide ? 21 : 17);
-  const double boxX = x0 + (wide ? 56 : 47), boxY = top + (wide ? 16.5 : 15);
+  const int iconX = x0 + (wide ? 21 : 14);
+  const double boxX = x0 + (wide ? 56 : 44), boxY = top + (wide ? 16.5 : 15);
   if (cell.weatherCode < 0) smallText(g, iconX-5, line-7, "?", 2);
-  else forecastIcon(g, iconX + (cell.weatherCode == 0 ? 6 : 0), line, cell.weatherCode, 3,
+  else forecastIcon(g, iconX + (cell.weatherCode == 0 ? 5 : 0), line, cell.weatherCode, symbol,
                     cell.flags & SITE_CELL_NIGHT);
   const bool wind = cell.flags & SITE_CELL_WIND, gust = cell.flags & SITE_CELL_GUST;
   if (!wind || !gust) {
