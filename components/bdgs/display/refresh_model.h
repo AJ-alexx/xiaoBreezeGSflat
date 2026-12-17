@@ -64,22 +64,35 @@ class RefreshRequest {
 
 // One short line for the station overview; empty before the first request.
 inline void refreshStatusText(const RefreshStatus& status, char* output, size_t size) {
+  if (!size) return;
   output[0] = '\0';
-  const auto names = [](uint8_t sources, char* text, size_t capacity) {
-    snprintf(text, capacity, "%s%s%s%s", sources & REFRESH_WEATHER ? " Wetter" : "",
-             sources & REFRESH_SITES ? " Gelaende" : "",
-             sources & REFRESH_WIDGETS ? " Widgets" : "", sources & REFRESH_DHV ? " DHV-XC" : "");
+  // Appends and cuts off at the end of the line instead of formatting with a fixed width.
+  const auto add = [&](const char* text) {
+    size_t used = strlen(output);
+    while (*text && used + 1 < size) output[used++] = *text++;
+    output[used] = '\0';
   };
-  char pending[40], blocked[40];
-  names(status.pending, pending, sizeof(pending));
-  names(status.blocked, blocked, sizeof(blocked));
+  const auto names = [&](uint8_t sources) {
+    if (sources & REFRESH_WEATHER) add(" Wetter");
+    if (sources & REFRESH_SITES) add(" Gelaende");
+    if (sources & REFRESH_WIDGETS) add(" Widgets");
+    if (sources & REFRESH_DHV) add(" DHV-XC");
+  };
   if (status.note == RefreshNote::NoWifi) {
-    snprintf(output, size, "nicht moeglich: kein WLAN / keine Uhrzeit");
-  } else if (status.note == RefreshNote::Running) {
-    snprintf(output, size, "angefordert, laeuft:%s%s%s", pending,
-             status.blocked ? " | gesperrt:" : "", blocked);
+    add("nicht moeglich: kein WLAN / keine Uhrzeit");
+    return;
+  }
+  if (status.note == RefreshNote::Running) {
+    add("angefordert, laeuft:");
+    names(status.pending);
   } else if (status.note == RefreshNote::Finished) {
-    snprintf(output, size, "Abrufe ausgefuehrt%s%s", status.blocked ? " | gesperrt:" : "", blocked);
+    add("Abrufe ausgefuehrt");
+  } else {
+    return;
+  }
+  if (status.blocked) {
+    add(" | gesperrt:");
+    names(status.blocked);
   }
 }
 

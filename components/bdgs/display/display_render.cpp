@@ -767,7 +767,7 @@ static void statusDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
   // What the button does on this page, always visible, and behind it what
   // became of the last "Jetzt aktualisieren". One inverted line between the
   // values and the footer.
-  char refresh[72];
+  char refresh[96];
   refreshStatusText(status.refresh, refresh, sizeof(refresh));
   snprintf(line, sizeof(line), "Doppelklick: Jetzt aktualisieren | Einfachklick: verlassen%s%s",
            refresh[0] ? " | " : "", refresh);
