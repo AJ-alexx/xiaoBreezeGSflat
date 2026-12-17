@@ -19,6 +19,13 @@ bool sitesNextForecast(double latitude, double longitude, bool stationValid,
                        uint32_t nowMs, SiteForecastRequest& request);
 void sitesFinishForecast(const SiteForecastRequest& request, const flat::Forecast* forecast,
                          uint32_t retryMs, const flat::SiteForecastTimeline* timeline = nullptr);
+// "Jetzt aktualisieren": every stored site forecast is due again at once;
+// they are still fetched one by one through sitesNextForecast().
+void sitesRequestRefresh();
+// Takes the request back, for the hour the weather service is rate-limited.
+void sitesCancelRefresh();
+// Site forecasts of the request that have not been started yet.
+int sitesRefreshPending();
 void sitesReadSettings(JsonDocument& response);
 void sitesReadStatus(JsonDocument& response);
 bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize);

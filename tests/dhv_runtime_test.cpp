@@ -737,6 +737,83 @@ int main() {
   dhvUnlock();
   freeInternal = 100000;
 
+  {
+    // "Jetzt aktualisieren": the club lists and the general list are due at
+    // once, each fetched exactly once, however often it was asked.
+    assert(save(both));
+    answers.push_back(list(flights("2026-07-27", 2, 31000, 50), 2));
+    answers.push_back(list(flights("2026-07-27", 2, 32000, 50), 2));
+    dhvTick();
+    dhvTick();
+    clockMs += 1000;
+    const size_t before = requested.size();
+    dhvTick();
+    dhvTick();
+    dhvGeneralTick();
+    assert(requested.size() == before && !dhvRefreshPending());  // nothing due
+    assert(dhvRequestRefresh() && dhvRequestRefresh() && dhvRefreshPending());
+    assert(requested.size() == before);  // the request itself fetches nothing
+    answers.push_back(list(flights("2026-07-27", 3, 31000, 50), 3));
+    answers.push_back(list(flights("2026-07-27", 3, 32000, 50), 3));
+    answers.push_back(list(flights("2026-07-27", 4, 33000, 50), 4));
+    dhvTick();
+    dhvTick();
+    assert(dhvRefreshPending());  // the general list is still open
+    dhvGeneralTick();
+    assert(requested.size() == before + 3 && !dhvRefreshPending());
+    dhvTick();
+    dhvTick();
+    dhvGeneralTick();
+    assert(requested.size() == before + 3);  // and not a second time
+    // A busy network is retried within seconds; the request stays open.
+    assert(dhvRequestRefresh());
+    runNetwork = false;
+    dhvGeneralTick();
+    assert(dhvRefreshPending());
+    runNetwork = true;
+    clockMs += flat::DHV_BUSY_MS;
+    answers.push_back(list(flights("2026-07-27", 4, 33000, 50), 4));
+    dhvGeneralTick();
+    answers.push_back(list(flights("2026-07-27", 3, 31000, 50), 3));
+    answers.push_back(list(flights("2026-07-27", 3, 32000, 50), 3));
+    dhvTick();
+    dhvTick();
+    assert(!dhvRefreshPending());
+    // "Too many requests" (HTTP 429): that list waits out its five minutes.
+    // A request within them leaves it alone and says so; the others refresh.
+    clockMs += flat::DHV_REFRESH_MS;
+    Answer limited;
+    limited.http = 429;
+    limited.body = "{}";
+    answers.push_back(limited);
+    dhvGeneralTick();
+    shown = locked();
+    assert(strstr(shown.dhv.clubs[flat::DHV_GENERAL].error, "zu viele Anfragen"));
+    dhvUnlock();
+    const size_t limitedAt = requested.size();
+    assert(!dhvRequestRefresh());        // blocked: reported, not hidden
+    dhvGeneralTick();
+    assert(requested.size() == limitedAt);  // the limited list was not asked
+    answers.push_back(list(flights("2026-07-27", 3, 31000, 50), 3));
+    answers.push_back(list(flights("2026-07-27", 3, 32000, 50), 3));
+    dhvTick();
+    dhvTick();
+    assert(requested.size() == limitedAt + 2 && !dhvRefreshPending());
+    // After its retry time the list loads by itself and can be asked again.
+    clockMs += flat::DHV_RETRY_MS;
+    answers.push_back(list(flights("2026-07-26", 13, 21000, 100), 13));
+    dhvGeneralTick();
+    assert(requested.size() == limitedAt + 3);
+    assert(dhvRequestRefresh());
+    answers.push_back(list(flights("2026-07-27", 3, 31000, 50), 3));
+    answers.push_back(list(flights("2026-07-27", 3, 32000, 50), 3));
+    answers.push_back(list(flights("2026-07-26", 13, 21000, 100), 13));
+    dhvTick();
+    dhvTick();
+    dhvGeneralTick();
+    assert(!dhvRefreshPending());
+    clockMs += flat::DHV_REFRESH_MS;
+  }
   // An incorrectly ordered large result is rejected; the old list is marked stale.
   clockMs += flat::DHV_BUSY_MS;
   answers.push_back(list(flights("2026-07-24", 7, 22000, 50) + "," +

@@ -185,6 +185,7 @@ struct SiteForecast {
   uint32_t attemptedMs = 0, retryMs = 0;
   bool attempted = false;
   bool failed = false;  // the latest finished fetch did not deliver a forecast
+  bool refresh = false;  // asked to fetch again now ("Jetzt aktualisieren"), not started yet
 };
 
 // Today and two-day pages: one row per site whose own forecast has at least

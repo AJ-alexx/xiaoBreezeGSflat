@@ -608,6 +608,39 @@ void checkForecastRetention() {
   assert(view.forecastOld == 1 && view.forecastFallback == 1);
   assert(status("1 geladen, 1 nicht aktuell") && status("1 letzter Abruf ohne Ergebnis"));
 
+  {
+    // "Jetzt aktualisieren": both sites are due at once, nearest first, each
+    // exactly once; their stored forecasts stay in use meanwhile.
+    assert(sitesRefreshPending() == 0);
+    sitesRequestRefresh();
+    sitesRequestRefresh();  // asked twice: still one fetch per site
+    assert(sitesRefreshPending() == 2);
+    sitesRead(view, LAT, LON, true, station);
+    assert(row(siteA) && row(siteA)->winds[0].speed == 15);
+    SiteForecastRequest again, other, nothing;
+    assert(sitesNextForecast(LAT, LON, true, 2000, again) && again.id == siteA.id);
+    assert(sitesRefreshPending() == 1);
+    assert(sitesNextForecast(LAT, LON, true, 2000, other) && other.id == siteB.id);
+    assert(sitesRefreshPending() == 0);
+    assert(!sitesNextForecast(LAT, LON, true, 2000, nothing));
+    // The outcome is recorded as for every fetch: A fails and keeps its old
+    // forecast, B stays without one.
+    sitesFinishForecast(again, nullptr, 300000);
+    sitesFinishForecast(other, nullptr, 300000);
+    sitesRead(view, LAT, LON, true, station);
+    assert(row(siteA) && row(siteA)->localOld && row(siteA)->winds[0].speed == 15);
+    // Taken back (the weather service is rate-limited): nothing stays open.
+    sitesRequestRefresh();
+    sitesCancelRefresh();
+    assert(sitesRefreshPending() == 0);
+    // Restore the times the following checks build on.
+    assert(sitesNextForecast(LAT, LON, true, 1000, again) && again.id == siteA.id);
+    sitesFinishForecast(again, &oldA, flat::FORECAST_REFRESH_MS, &timelineA);
+    assert(sitesNextForecast(LAT, LON, true, 1000, other) && other.id == siteB.id);
+    sitesFinishForecast(other, nullptr, 300000);
+    assert(!sitesNextForecast(LAT, LON, true, 1000, nothing));
+    sitesRead(view, LAT, LON, true, station);
+  }
   // B is retried on its own after five minutes; A is not asked again yet.
   assert(!sitesNextForecast(LAT, LON, true, 300999, none));
   assert(sitesNextForecast(LAT, LON, true, 301000, second) && second.id == siteB.id);

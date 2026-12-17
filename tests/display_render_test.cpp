@@ -1675,6 +1675,74 @@ int main(int argc, char** argv) {
       assert(connected[i] == static_cast<uint8_t>(~dark[i]));
     }
     snapshot.config.background = flat::DisplayBackground::White;
+    {
+      // What the button does on this page stands on it permanently: one
+      // inverted line between the values and the footer.
+      Pixels inverted = connected;
+      for (auto& byte : inverted) byte = uint8_t(~byte);
+      const char* hint = "Doppelklick: Jetzt aktualisieren | Einfachklick: verlassen";
+      assert(shows(inverted, 16, 449, 1, hint));
+      // The bar is its own: black between the last value row and the footer rule.
+      assert(ink(connected, 8, 444, 784, 4) == 784*4 && ink(connected, 8, 458, 784, 3) == 784*3);
+      assert(ink(connected, 0, 440, 800, 4) == 0 && ink(connected, 0, 461, 800, 3) == 0);
+      // Without a request nothing follows the hint.
+      assert(ink(inverted, 16+int(strlen(hint))*6, 449, 400, 8) == 0);
+      // The footer names the same gestures.
+      assert(shows(connected, 14, 470, 1, "1x verlassen | 2x aktualisieren | 3x Automatik"));
+      // A request and what became of it follow the hint; the values above
+      // and the footer stay as they are.
+      const struct { flat::RefreshNote note; uint8_t pending, blocked; const char* text; } states[] = {
+          {flat::RefreshNote::Running, flat::REFRESH_WEATHER | flat::REFRESH_SITES |
+               flat::REFRESH_WIDGETS | flat::REFRESH_DHV, 0,
+           " | angefordert, laeuft: Wetter Gelaende Widgets DHV-XC"},
+          {flat::RefreshNote::Running, flat::REFRESH_WIDGETS, flat::REFRESH_WEATHER | flat::REFRESH_SITES,
+           " | angefordert, laeuft: Widgets | gesperrt: Wetter Gelaende"},
+          {flat::RefreshNote::Finished, 0, 0, " | Abrufe ausgefuehrt"},
+          {flat::RefreshNote::Finished, 0, flat::REFRESH_DHV, " | Abrufe ausgefuehrt | gesperrt: DHV-XC"},
+          {flat::RefreshNote::NoWifi, 0, 0, " | nicht moeglich: kein WLAN / keine Uhrzeit"}};
+      for (const auto& state : states) {
+        snapshot.status.refresh.note = state.note;
+        snapshot.status.refresh.pending = state.pending;
+        snapshot.status.refresh.blocked = state.blocked;
+        Pixels page = image(snapshot);
+        assert(sameArea(page, connected, 0, 0, 800, 444) && sameArea(page, connected, 0, 461, 800, 19));
+        for (auto& byte : page) byte = uint8_t(~byte);
+        assert(shows(page, 16, 449, 1, hint));
+        assert(shows(page, 16+int(strlen(hint))*6, 449, 1, state.text));
+        assert(16+int(strlen(hint)+strlen(state.text))*6 <= 784);
+      }
+      // The longest possible line is cut with "..." inside the bar, never drawn past it.
+      snapshot.status.refresh.note = flat::RefreshNote::Running;
+      snapshot.status.refresh.pending = snapshot.status.refresh.blocked = 15;
+      Pixels longest = image(snapshot);
+      assert(sameArea(longest, connected, 0, 0, 800, 444) && sameArea(longest, connected, 0, 461, 800, 19));
+      assert(ink(longest, 0, 444, 8, 17) == 0 && ink(longest, 792, 444, 8, 17) == 0);
+      for (auto& byte : longest) byte = uint8_t(~byte);
+      assert(shows(longest, 16, 449, 1, hint));
+      snapshot.status.refresh = flat::RefreshStatus();
+      // With radar and OGN notes in the banner the hint keeps its place and
+      // the notes theirs.
+      flat::Snapshot receiving = snapshot;
+      receiving.targetCount = 2;
+      strcpy(receiving.targets[0].id, "ABCDE0");
+      strcpy(receiving.targets[1].id, "ABCDE1");
+      const Pixels noted = image(receiving);
+      assert(!sameArea(noted, connected, 0, 0, 520, 54));
+      assert(sameArea(noted, connected, 0, 444, 800, 36));
+      // No other page carries the hint.
+      flat::Snapshot other = snapshot;
+      other.statusPage = false;
+      other.config.widgets.clock = true;
+      other.config.widgets.slots[0].station = 47800;
+      other.manualPage = 0;
+      for (int i = 0, pages = flat::displayPage(other).pages; i < pages; ++i) {
+        other.manualPage = i;
+        if (flat::displayGroup(flat::displayPage(other).kind)) continue;
+        Pixels page = image(other);
+        for (auto& byte : page) byte = uint8_t(~byte);
+        assert(!shows(page, 16, 449, 1, hint));
+      }
+    }
     snapshot.status.wifiConnected = false;
     assert(image(snapshot) != connected);
     snapshot.status.wifiConnected = true;

@@ -29,6 +29,7 @@ struct CachedWidget {
   uint8_t* pixels = nullptr;
   uint32_t receivedMs = 0, attemptedMs = 0, retryMs = 0;
   bool attempted = false, loading = false;
+  bool refresh = false;  // asked to fetch again now, not started yet
   char error[96] = {};
 };
 CachedWidget cache[flat::MAX_WIDGETS];
@@ -138,6 +139,7 @@ void runWidgets(void*) {
         item.error[0] = '\0';
         item.loading = false;
         if (!sameStation) item.attempted = false;
+        if (!wanted) item.refresh = false;
         item.key = requested;
       }
       const bool fetch = wanted && enabled && wifiConnected && time(nullptr) > 1700000000 &&
@@ -146,6 +148,7 @@ void runWidgets(void*) {
         item.loading = true;
         item.attempted = true;
         item.attemptedMs = now;
+        item.refresh = false;
       }
       xSemaphoreGive(mutex);
       if (!fetch) continue;
@@ -194,6 +197,26 @@ void runWidgets(void*) {
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
 }
+}
+
+void widgetsRequestRefresh() {
+  if (!mutex) return;
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  for (CachedWidget& item : cache) {
+    if (!item.key.station) continue;
+    // Due at once; the worker still loads one widget per pass.
+    item.attempted = false;
+    item.refresh = true;
+  }
+  xSemaphoreGive(mutex);
+}
+
+bool widgetsRefreshPending() {
+  if (!mutex || xSemaphoreTake(mutex, pdMS_TO_TICKS(50)) != pdTRUE) return false;
+  bool pending = false;
+  for (const CachedWidget& item : cache) pending = pending || (item.key.station && item.refresh);
+  xSemaphoreGive(mutex);
+  return pending;
 }
 
 void widgetsBegin() {

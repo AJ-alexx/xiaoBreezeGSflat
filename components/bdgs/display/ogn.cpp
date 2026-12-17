@@ -1,5 +1,6 @@
 #include "ogn.h"
 
+#include <atomic>
 #include <Arduino.h>
 #include <WiFiClient.h>
 #include <errno.h>
@@ -50,6 +51,9 @@ void ognRead(flat::OgnPosition* positions, char* text, size_t capacity,
   portEXIT_CRITICAL(&mux);
 }
 
+static std::atomic<bool> reconnectNow{false};
+void ognRequestReconnect() { reconnectNow = true; }
+
 bool ognTick(bool networkReady) {
   static WiFiClient client;
   static flat::OgnFavorite active[flat::OGN_FAVORITES];
@@ -95,8 +99,9 @@ bool ognTick(bool networkReady) {
     pending = used = 0;
     dropping = loggedIn = false;
   };
+  const bool reconnect = reconnectNow.exchange(false);
   if (!client.connected()) {
-    if (attempted && now-lastAttempt < 60000) return true;
+    if (attempted && !reconnect && now-lastAttempt < 60000) return true;
     lastAttempt = now;
     attempted = true;
     if (!flat::ognLogin(active, outgoing, sizeof(outgoing))) {

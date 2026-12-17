@@ -40,6 +40,8 @@ struct Slot {
   int64_t fetched = 0;
   uint32_t attemptedMs = 0, retryMs = 0, generation = 0;
   bool attempted = false, loading = false;
+  bool refresh = false;  // asked to fetch again now ("Jetzt aktualisieren"), not finished yet
+  bool limited = false;  // the last answer was HTTP 429: wait out the retry time
   char error[96] = {};
 };
 struct DhvState {
@@ -121,7 +123,7 @@ const char* statusMeaning(int http) {
 }
 
 bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, size_t size,
-              bool general, bool& deferred) {
+              bool general, bool& deferred, bool* throttled = nullptr) {
   if (general && generalMustWait(error, size, false)) {
     deferred = true;
     return false;
@@ -205,7 +207,10 @@ bool download(const char* url, uint8_t*& body, size_t& bodySize, char* error, si
     return false;
   }
   if (step == Redirect) failure = "Weiterleitung nicht moeglich";
-  else if (http != 200) failure = statusMeaning(http);
+  else if (http != 200) {
+    failure = statusMeaning(http);
+    if (http == 429 && throttled) *throttled = true;
+  }
   else if (length > int64_t(flat::DHV_BODY_LIMIT)) failure = "Antwort groesser als 128 KiB";
   else {
     // Content-Length 0 also stands for a chunked answer of unknown size.
@@ -264,6 +269,7 @@ struct NetRequest {
   size_t errorSize;
   bool general;
   bool deferred;
+  bool throttled;
 };
 
 // Runs in the net task, which owns the stack for TLS.
@@ -272,7 +278,8 @@ void dhvNetRequest(void* context) {
   if (ota_gs_busy() || otaUploadInProgress)
     snprintf(request.error, request.errorSize, "DHV-XC wartet auf OTA-Ende");
   else request.fetched = download(request.url, request.body, request.length,
-                                  request.error, request.errorSize, request.general, request.deferred);
+                                  request.error, request.errorSize, request.general, request.deferred,
+                                  &request.throttled);
 }
 
 struct Usage {
@@ -282,7 +289,7 @@ struct Usage {
 
 // One complete list for one club, or nothing: never a partly loaded flying day.
 bool refresh(const char* id, flat::DhvClub& list, bool& busy, Usage& usage, char* error,
-             size_t size, bool general = false) {
+             size_t size, bool general = false, bool* throttled = nullptr) {
   const int64_t began = esp_timer_get_time();
   int start = 0;
   for (int requests = 1; start >= 0; ++requests) {
@@ -296,13 +303,14 @@ bool refresh(const char* id, flat::DhvClub& list, bool& busy, Usage& usage, char
       snprintf(error, size, "DHV-XC: Anfrage ungueltig");
       return false;
     }
-    NetRequest request = {url, nullptr, 0, false, error, size, general, false};
+    NetRequest request = {url, nullptr, 0, false, error, size, general, false, false};
     // Waits for the net task to take the request; once started, until it has finished.
     if (!bd_net_call(dhvNetRequest, &request, NET_START_WAIT_MS)) {
       busy = true;
       snprintf(error, size, "DHV-XC: Netzwerk beschaeftigt, neuer Versuch folgt");
     }
     if (request.deferred) busy = true;
+    if (request.throttled && throttled) *throttled = true;
     usage.requests = requests;
     usage.largestAnswer = std::max(usage.largestAnswer, request.length);
     flat::DhvBatch batch;
@@ -422,7 +430,7 @@ static void dhvTickList(bool general) {
   }
 
   char error[96] = {};
-  bool ok = false, busy = false;
+  bool ok = false, busy = false, throttled = false;
   Usage usage;
   // What this refresh costs is measured where it happens, without a buffer of its own.
   constexpr uint32_t internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
@@ -433,7 +441,7 @@ static void dhvTickList(bool general) {
   void* memory = psram(sizeof(flat::DhvClub));
   flat::DhvClub* list = memory ? new(memory) flat::DhvClub() : nullptr;
   if (!list) snprintf(error, sizeof(error), "Kein PSRAM fuer DHV-XC-Flugliste");
-  else ok = refresh(id, *list, busy, usage, error, sizeof(error), general);
+  else ok = refresh(id, *list, busy, usage, error, sizeof(error), general, &throttled);
   // The spacing under live reception counts from the end of the refresh.
   if (general) flat::fetchPacer().finished(millis());
 
@@ -442,6 +450,9 @@ static void dhvTickList(bool general) {
   if (slot.generation == generation) {
     slot.loading = false;
     slot.retryMs = ok ? flat::DHV_REFRESH_MS : busy ? flat::DHV_BUSY_MS : flat::DHV_RETRY_MS;
+    slot.limited = throttled;
+    // A busy network is retried within seconds: the request stays open.
+    if (!busy) slot.refresh = false;
     if (ok) {
       slot.list = *list;
       slot.loaded = true;
@@ -462,6 +473,38 @@ static void dhvTickList(bool general) {
            unsigned(heap_caps_get_minimum_free_size(internal)),
            unsigned(heap_caps_get_largest_free_block(internal)), psramBefore,
            unsigned(heap_caps_get_minimum_free_size(external)));
+}
+
+bool dhvRequestRefresh() {
+  if (!state) return true;
+  bool blocked = false;
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  const uint32_t now = millis();
+  const auto ask = [&](Slot& slot) {
+    // After "too many requests" the list waits out its retry time.
+    if (slot.limited && slot.attempted && now-slot.attemptedMs < slot.retryMs) {
+      blocked = true;
+      return;
+    }
+    slot.refresh = true;
+    // "Not attempted yet" makes the list due; one that is loading right now
+    // finishes first and is the refresh.
+    if (!slot.loading) slot.attempted = false;
+  };
+  for (int i = 0; i < flat::DHV_CLUBS; ++i)
+    if (state->config.clubs[i].id[0]) ask(state->slots[i]);
+  ask(state->general);
+  xSemaphoreGive(mutex);
+  return !blocked;
+}
+
+bool dhvRefreshPending() {
+  if (!state || xSemaphoreTake(mutex, pdMS_TO_TICKS(50)) != pdTRUE) return false;
+  bool pending = state->general.refresh;
+  for (int i = 0; i < flat::DHV_CLUBS; ++i)
+    pending = pending || (state->config.clubs[i].id[0] && state->slots[i].refresh);
+  xSemaphoreGive(mutex);
+  return pending;
 }
 
 void dhvTick() { dhvTickList(false); }

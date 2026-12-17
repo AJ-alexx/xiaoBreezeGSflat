@@ -281,6 +281,7 @@ static void runPanel(void*) {
   flat::DisplayBackgroundState background;
   flat::PageNavigation navigation;
   navigation.setClosedGroups(storedClosedGroups);
+  flat::RefreshRequest refresh;
   flat::SitesPageTimer sitesTimer;
   flat::DisplayPageKind imageOnPanel = flat::DisplayPageKind::Empty;
   int imageVariantOnPanel = 0;
@@ -335,6 +336,25 @@ static void runPanel(void*) {
       buttonChanged = true;
     }
     if (!buttonChanged) navigation.apply(frame);
+    // "Jetzt aktualisieren": only marks the sources as due. They fetch in
+    // their own tasks with all their guards; nothing is fetched from here.
+    const auto refreshPending = []() {
+      return uint8_t((forecastRefreshPending() ? flat::REFRESH_WEATHER : 0) |
+                     (sitesRefreshPending() ? flat::REFRESH_SITES : 0) |
+                     (widgetsRefreshPending() ? flat::REFRESH_WIDGETS : 0) |
+                     (dhvRefreshPending() ? flat::REFRESH_DHV : 0));
+    };
+    if (navigation.takeRefreshRequest() &&
+        refresh.request(frame.status.wifiConnected && frame.now > 1700000000, refreshPending())) {
+      uint8_t blocked = 0;
+      if (!forecastRequestRefresh()) blocked |= flat::REFRESH_WEATHER | flat::REFRESH_SITES;
+      widgetsRequestRefresh();
+      if (!dhvRequestRefresh()) blocked |= flat::REFRESH_DHV;
+      ognRequestReconnect();
+      refresh.triggered(blocked);
+      ESP_LOGI("epaper", "Refresh of the online data requested (blocked sources 0x%X)", blocked);
+    }
+    frame.status.refresh = refresh.status(refreshPending());
     if (navigation.closedGroups() != storedClosedGroups) {
       storedClosedGroups = navigation.closedGroups();
       Preferences storage;

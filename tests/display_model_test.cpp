@@ -741,8 +741,13 @@ static void checkStatusPage() {
   navigation.apply(frame, PageButtonAction::Status);
   navigation.presented(frame);
   assert(displayPage(frame).kind == DisplayPageKind::Status);
-  navigation.apply(frame, PageButtonAction::Previous);
-  assert(!frame.statusPage && displayGroup(displayPage(frame).kind) == GROUP_DHV);
+  // The double click on the overview asks for "Jetzt aktualisieren" and
+  // stays (checkStatusRefresh); the single click leaves it, forwards.
+  assert(navigation.apply(frame, PageButtonAction::Previous));
+  assert(frame.statusPage && displayPage(frame).kind == DisplayPageKind::Status);
+  assert(navigation.takeRefreshRequest());
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(!frame.statusPage && displayPage(frame).kind != DisplayPageKind::Status);
   navigation.presented(frame);
   // The triple click leaves it for the automatic rotation.
   navigation.apply(frame, PageButtonAction::Status);
@@ -1545,6 +1550,161 @@ static void checkCloseWhilePaging() {
          displayPage(view).kind == DisplayPageKind::StationsIntro);
 }
 
+// "Jetzt aktualisieren": the double click on the station overview, and only
+// there.
+static void checkStatusRefresh() {
+  Snapshot frame;
+  frame.now = 1800000000;
+  configureOgn(frame);
+  frame.config.widgets.slots[0].station = 47800;
+  frame.config.widgets.clock = true;
+  frame.sites.enabled = true;
+  frame.sites.today.count = 1;
+  frame.sites.listCount = 1;
+  frame.dhv.pages[0] = 1;
+  PageNavigation navigation;
+  navigation.apply(frame);
+  navigation.presented(frame);
+  // On no page of the rotation and on no group image does a double click
+  // ask for anything: it pages back as before. Nor do the other gestures.
+  for (int i = 0, pages = (navigation.apply(frame, PageButtonAction::Next), displayPage(frame).pages);
+       i < 2*pages; ++i) {
+    navigation.presented(frame);
+    const int before = frame.manualPage;
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(!navigation.takeRefreshRequest() && frame.manualPage != before && !frame.statusPage);
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Next);
+    navigation.apply(frame, PageButtonAction::Next);
+    assert(!navigation.takeRefreshRequest());
+  }
+  for (const auto action : {PageButtonAction::AllPages, PageButtonAction::Automatic,
+                            PageButtonAction::Next, PageButtonAction::None}) {
+    navigation.apply(frame, action);
+    navigation.presented(frame);
+    assert(!navigation.takeRefreshRequest());
+  }
+  // Ten seconds: the overview. The press itself asks for nothing.
+  navigation.apply(frame, PageButtonAction::Status);
+  assert(frame.statusPage && !navigation.takeRefreshRequest());
+  // A double click before the panel shows the overview is still meant for
+  // the page it shows: it pages back, as before, and asks for nothing.
+  navigation.apply(frame, PageButtonAction::Previous);
+  assert(!frame.statusPage && !navigation.takeRefreshRequest());
+  navigation.apply(frame, PageButtonAction::Status);
+  navigation.presented(frame);
+  assert(displayPage(frame).kind == DisplayPageKind::Status);
+  // The double click on the shown overview: one request, the page stays.
+  assert(navigation.apply(frame, PageButtonAction::Previous));
+  assert(frame.statusPage && displayPage(frame).kind == DisplayPageKind::Status);
+  assert(navigation.takeRefreshRequest() && !navigation.takeRefreshRequest());
+  // Nothing else of the navigation moved.
+  assert(!navigation.closedGroups());
+  navigation.presented(frame);
+  // Long presses on the overview keep their meaning and ask for nothing.
+  navigation.apply(frame, PageButtonAction::Status);
+  assert(frame.statusPage && !navigation.takeRefreshRequest());
+  navigation.apply(frame, PageButtonAction::AllPages);
+  assert(!navigation.takeRefreshRequest() && !navigation.closedGroups());
+  navigation.apply(frame, PageButtonAction::Status);
+  navigation.presented(frame);
+  // A message has priority: the double click does nothing while it shows,
+  // and the long press confirms it without asking for a refresh.
+  frame.notice.visible = true;
+  frame.notice.revision = 9;
+  assert(navigation.apply(frame, PageButtonAction::Previous));
+  assert(!navigation.takeRefreshRequest() && frame.notice.visible);
+  assert(navigation.apply(frame, PageButtonAction::AllPages));
+  assert(!frame.notice.visible && !navigation.takeRefreshRequest());
+  frame.notice.visible = false;
+  navigation.apply(frame);
+  navigation.presented(frame);
+  // Something else covering the page: no request.
+  navigation.apply(frame, PageButtonAction::Previous, false);
+  assert(!navigation.takeRefreshRequest());
+  navigation.apply(frame, PageButtonAction::Status);
+  navigation.presented(frame);
+  // The single click leaves the overview and asks for nothing; the triple
+  // click leaves it for the automatic rotation.
+  navigation.apply(frame, PageButtonAction::Next);
+  assert(!frame.statusPage && !navigation.takeRefreshRequest());
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::Status);
+  navigation.presented(frame);
+  navigation.apply(frame, PageButtonAction::Automatic);
+  assert(!frame.statusPage && frame.manualPage < 0 && !navigation.takeRefreshRequest());
+
+  // The button itself: two clicks give exactly one double click, a single
+  // click and a triple click none.
+  {
+    PageButton button;
+    int doubles = 0, others = 0;
+    const auto run = [&](std::initializer_list<int> presses) {
+      uint32_t at = 1000;
+      for (const int length : presses) {
+        for (uint32_t t = at; t <= at+uint32_t(length); t += 10)
+          others += button.poll(true, t) != PageButtonAction::None;
+        at += uint32_t(length);
+        for (uint32_t t = at; t <= at+150; t += 10) {
+          const auto action = button.poll(false, t);
+          doubles += action == PageButtonAction::Previous;
+          others += action != PageButtonAction::None && action != PageButtonAction::Previous;
+        }
+        at += 150;
+      }
+      for (uint32_t t = at; t <= at+1200; t += 10) {
+        const auto action = button.poll(false, t);
+        doubles += action == PageButtonAction::Previous;
+        others += action != PageButtonAction::None && action != PageButtonAction::Previous;
+      }
+    };
+    run({80, 80});
+    assert(doubles == 1 && others == 0);
+    run({80});
+    assert(doubles == 1 && others == 1);   // Next
+    run({80, 80, 80});
+    assert(doubles == 1 && others == 2);   // Automatic
+  }
+
+  // One request at a time, refused without WLAN, never claimed as done
+  // while a source has not fetched.
+  RefreshRequest refresh;
+  char text[72];
+  assert(refresh.status(0).note == RefreshNote::None);
+  refreshStatusText(refresh.status(0), text, sizeof(text));
+  assert(!text[0]);
+  assert(!refresh.request(false, 0));
+  assert(refresh.status(0).note == RefreshNote::NoWifi);
+  refreshStatusText(refresh.status(0), text, sizeof(text));
+  assert(strstr(text, "kein WLAN"));
+  assert(refresh.request(true, 0));
+  refresh.triggered(0);
+  const uint8_t all = REFRESH_WEATHER | REFRESH_SITES | REFRESH_WIDGETS | REFRESH_DHV;
+  assert(refresh.status(all).note == RefreshNote::Running && refresh.status(all).pending == all);
+  refreshStatusText(refresh.status(all), text, sizeof(text));
+  assert(!strcmp(text, "angefordert, laeuft: Wetter Gelaende Widgets DHV-XC"));
+  // Further double clicks while it runs: nothing new, also without WLAN.
+  assert(!refresh.request(true, all) && !refresh.request(true, REFRESH_SITES));
+  assert(!refresh.request(false, REFRESH_SITES));
+  assert(refresh.status(REFRESH_SITES).note == RefreshNote::Running);
+  refreshStatusText(refresh.status(REFRESH_SITES), text, sizeof(text));
+  assert(!strcmp(text, "angefordert, laeuft: Gelaende"));
+  // All attempts made: finished - which says nothing about their success.
+  assert(refresh.status(0).note == RefreshNote::Finished);
+  refreshStatusText(refresh.status(0), text, sizeof(text));
+  assert(!strcmp(text, "Abrufe ausgefuehrt"));
+  // Then the next request is taken; rate-limited sources are named.
+  assert(refresh.request(true, 0));
+  refresh.triggered(REFRESH_WEATHER | REFRESH_SITES | REFRESH_DHV);
+  refreshStatusText(refresh.status(REFRESH_WIDGETS), text, sizeof(text));
+  assert(!strcmp(text, "angefordert, laeuft: Widgets | gesperrt: Wetter Gelaende DHV-XC"));
+  refreshStatusText(refresh.status(0), text, sizeof(text));
+  assert(!strcmp(text, "Abrufe ausgefuehrt | gesperrt: Wetter Gelaende DHV-XC"));
+  // With the permanent hint in front the longest line still fits 128 characters.
+  assert(strlen("Doppelklick: Jetzt aktualisieren | Einfachklick: verlassen | ") +
+         strlen("angefordert, laeuft: Wetter Gelaende Widgets DHV-XC | gesperrt: Wetter Gelaende DHV-XC") <= 148);
+}
+
 static void checkSitesPages() {
   // The launch-sites page follows the weather pages (forecast, then clouds).
   Snapshot frame;
@@ -2019,6 +2179,7 @@ int main() {
   checkIndependentPages();
   checkGroupSwitches();
   checkCloseWhilePaging();
+  checkStatusRefresh();
   checkSitesPageTimer();
   {
     Snapshot frame;

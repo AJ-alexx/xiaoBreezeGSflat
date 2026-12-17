@@ -294,6 +294,13 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action, bool ima
   if (action == PageButtonAction::Status) {
     status_ = true;
     action = PageButtonAction::None;
+  } else if (action == PageButtonAction::Previous && status_ && imageVisible &&
+             shownKind_ == DisplayPageKind::Status) {
+    // Double click on the station overview itself: "Jetzt aktualisieren".
+    // The overview stays; a single click leaves it as before.
+    refreshAsked_ = true;
+    action = PageButtonAction::None;
+    consumed = true;
   } else if (action == PageButtonAction::Next || action == PageButtonAction::Previous ||
              action == PageButtonAction::Automatic) {
     // Paging on leaves the overview; only another 10 s press returns to it.

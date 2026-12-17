@@ -9,6 +9,7 @@
 #include "map_model.h"
 #include "dhv_model.h"
 #include "sites_model.h"
+#include "refresh_model.h"
 
 namespace flat {
 
@@ -115,6 +116,8 @@ struct ReceptionSignal {
 };
 
 struct StationStatus {
+  // "Jetzt aktualisieren" (double click on the overview): what was asked for.
+  RefreshStatus refresh;
   char wifiSsid[64] = {}, wifiIp[16] = {}, apSsid[64] = {}, apIp[16] = {};
   char firmware[32] = {}, updateBranch[8] = {}, ntfy[96] = {};
   bool wifiConnected = false, apActive = false;
@@ -191,8 +194,17 @@ class PageNavigation {
   void presented(const Snapshot& snapshot);
   uint8_t closedGroups() const { return closed_; }
   void setClosedGroups(uint8_t groups) { closed_ = groups & GROUP_ALL; }
+  // A double click on the station overview the panel shows asks for
+  // "Jetzt aktualisieren". True once per such double click; the overview
+  // stays. On every other page the double click pages back as before.
+  bool takeRefreshRequest() {
+    const bool asked = refreshAsked_;
+    refreshAsked_ = false;
+    return asked;
+  }
  private:
   uint8_t closed_ = 0;
+  bool refreshAsked_ = false;
   bool status_ = false;  // station overview shown until the next paging
   DisplayPageKind shownKind_ = DisplayPageKind::Empty;
   int page_ = -1;

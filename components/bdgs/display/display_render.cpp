@@ -763,7 +763,16 @@ static void statusDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
   char line[160], protocols[32];
   const auto row = [&](int x, int y) { fitText(g, x, y, line, 368); };
   const auto onOff = [](bool enabled) { return enabled ? "ein" : "aus"; };
-  g.drawFastVLine(400, 70, 380, BLACK);
+  g.drawFastVLine(400, 70, 370, BLACK);
+  // What the button does on this page, always visible, and behind it what
+  // became of the last "Jetzt aktualisieren". One inverted line between the
+  // values and the footer.
+  char refresh[72];
+  refreshStatusText(status.refresh, refresh, sizeof(refresh));
+  snprintf(line, sizeof(line), "Doppelklick: Jetzt aktualisieren | Einfachklick: verlassen%s%s",
+           refresh[0] ? " | " : "", refresh);
+  g.fillRect(8, 444, 784, 17, BLACK);
+  fitText(g, 16, 449, line, 768, 1, WHITE);
   titleText(g, 16, 91, "WLAN / Verbindung");
   if (status.wifiConnected && status.wifiRssi < 0)
     snprintf(line, sizeof(line), "Verbunden | %d dBm | %s", status.wifiRssi,
@@ -2122,7 +2131,7 @@ void renderDisplay(Adafruit_GFX& g, const Snapshot& snapshot, const Layout& layo
   }
   g.drawFastHLine(0, 464, 800, BLACK);
   smallText(g, 14, 470, page.kind == DisplayPageKind::Status ?
-      "1x vor | 2x zurueck | 3x Automatik | 3s alle Seiten/Gruppe | 10s diese Seite | Signal = letztes Paket, kein Reichweitentest" :
+      "1x verlassen | 2x aktualisieren | 3x Automatik | 3s alle Seiten | 10s diese Seite | Signal = letztes Paket, kein Reichweitentest" :
       page.kind == DisplayPageKind::Ogn ||
       (radarPage && radarAuxIsOgn(snapshot)) ?
       "OGN: letzte gemeldete Hoehe MSL, kein AGL | Ablauf 3min | Kein Kollisionswarner" :

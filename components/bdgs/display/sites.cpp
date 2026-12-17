@@ -433,6 +433,7 @@ bool sitesNextForecast(double latitude, double longitude, bool stationValid,
       cached->elevationM = site.elevationM;
     }
     if (cached->attempted && nowMs - cached->attemptedMs < cached->retryMs) continue;
+    cached->refresh = false;
     cached->attempted = true;
     cached->attemptedMs = nowMs;
     cached->retryMs = 300000;
@@ -468,6 +469,34 @@ void sitesFinishForecast(const SiteForecastRequest& request, const flat::Forecas
     break;
   }
   xSemaphoreGive(mutex);
+}
+
+void sitesRequestRefresh() {
+  if (!state) return;
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  for (auto& entry : state->forecasts) {
+    if (!entry.id) continue;
+    // "Not attempted yet" is what makes a site due; its forecast stays in
+    // use until the new one has loaded.
+    entry.attempted = false;
+    entry.refresh = true;
+  }
+  xSemaphoreGive(mutex);
+}
+
+void sitesCancelRefresh() {
+  if (!state) return;
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  for (auto& entry : state->forecasts) entry.refresh = false;
+  xSemaphoreGive(mutex);
+}
+
+int sitesRefreshPending() {
+  if (!state || xSemaphoreTake(mutex, pdMS_TO_TICKS(50)) != pdTRUE) return 0;
+  int pending = 0;
+  for (const auto& entry : state->forecasts) pending += entry.id && entry.refresh;
+  xSemaphoreGive(mutex);
+  return pending;
 }
 
 void sitesReadStatus(JsonDocument& response) {

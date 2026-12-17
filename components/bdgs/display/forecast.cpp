@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include <atomic>
 #include <math.h>
 #include <new>
 #include <stdio.h>
@@ -29,6 +30,20 @@ flat::SiteForecastTimeline* siteTimeline;
 double cacheLat = 1000, cacheLon = 1000;
 // Why the latest launch-site forecast did not load; empty after a success.
 char siteNote[112];
+// The weather service answered "too many requests": no weather request of
+// any kind for one hour. "Jetzt aktualisieren" never shortens this.
+std::atomic<bool> rateLimited{false};
+std::atomic<uint32_t> rateLimitAt{0};
+// "Jetzt aktualisieren": the station forecast is due now; `refreshOpen`
+// until an attempt for it has really been made.
+std::atomic<bool> stationRefresh{false}, refreshOpen{false};
+
+void weatherThrottled() {
+  rateLimited = true;
+  rateLimitAt = millis();
+  stationRefresh = refreshOpen = false;
+  sitesCancelRefresh();
+}
 constexpr size_t MAX_BODY = flat::FORECAST_BODY_LIMIT;
 // One request, from connecting to the last byte.
 constexpr int64_t REQUEST_BUDGET_US = 30000000;
@@ -152,8 +167,6 @@ void runForecast(void*) {
   bool wasOnline = false;
   uint32_t lastSiteAttempt = 0;
   uint32_t sitePollInterval = 3000;
-  uint32_t rateLimitAt = 0;
-  bool rateLimited = false;
   for (;;) {
     settings_lock();
     const double lat = settings.latitude, lon = settings.longitude;
@@ -169,7 +182,8 @@ void runForecast(void*) {
     // sites in every pass, so a due one gets the next free slot.
     const bool spaced = flat::fetchPacer().startWait(fetchLoad(), now) == flat::FetchWait::Tracking;
     if (!rateLimited && enabled && ready && online && !spaced &&
-        (changed || !wasOnline || now - lastAttempt >= interval)) {
+        (changed || !wasOnline || now - lastAttempt >= interval || stationRefresh)) {
+      stationRefresh = false;
       requestedLat = lat;
       requestedLon = lon;
       lastAttempt = now;
@@ -197,7 +211,10 @@ void runForecast(void*) {
         else snprintf(cache.error, sizeof(cache.error), "%s", error);
       }
       xSemaphoreGive(mutex);
-      if (throttled) { rateLimited = true; rateLimitAt = millis(); }
+      // A deferred attempt (RAM, update) comes again in 15 s and still
+      // counts as the one asked for.
+      if (!deferred) refreshOpen = false;
+      if (throttled) weatherThrottled();
       interval = ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 15000 : 300000;
       if (ok) ESP_LOGI("forecast", "Updated ICON weather/clouds at %.6f, %.6f", lat, lon);
       else ESP_LOGE("forecast", "%s", error);
@@ -218,7 +235,7 @@ void runForecast(void*) {
                           siteTimeline);
           });
           if (!ran) snprintf(error, sizeof(error), "Gelaendewetter: Netzwerk beschaeftigt");
-          if (throttled) { rateLimited = true; rateLimitAt = millis(); }
+          if (throttled) weatherThrottled();
           sitesFinishForecast(request, ok ? &next : nullptr,
                               ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 15000 : 300000,
                               ok ? siteTimeline : nullptr);
@@ -254,6 +271,17 @@ void forecastBegin() {
     }
   }
 }
+
+bool forecastRequestRefresh() {
+  // Within the hour after "too many requests" nothing is asked for.
+  if (!mutex || rateLimited) return false;
+  refreshOpen = true;
+  stationRefresh = true;
+  sitesRequestRefresh();
+  return true;
+}
+
+bool forecastRefreshPending() { return refreshOpen; }
 
 void forecastSiteNote(char* output, size_t size) {
   output[0] = '\0';

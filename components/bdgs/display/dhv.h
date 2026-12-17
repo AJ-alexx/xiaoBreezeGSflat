@@ -8,6 +8,11 @@
 void dhvBegin(bool resetSettings);
 void dhvTick();
 void dhvGeneralTick();
+// "Jetzt aktualisieren": every configured club list and the general list are
+// due now. False if a list was left alone because DHV-XC answered "too many
+// requests" (HTTP 429) and its retry time has not passed.
+bool dhvRequestRefresh();
+bool dhvRefreshPending();
 // Page counts for the next display snapshot.
 void dhvRead(flat::DhvView& view);
 // Flight lists for rendering; they stay valid until dhvUnlock().

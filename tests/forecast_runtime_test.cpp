@@ -52,11 +52,14 @@ static void mockFree(void* pointer) {
 }
 static int64_t esp_timer_get_time() { return clockUs; }
 static int pdMS_TO_TICKS(int n) { return n; }
+static int refreshAt;              // task second at which "Jetzt aktualisieren" is asked, twice
+static void (*refreshHook)();
 static int receptionPeriod;  // task seconds per half cycle of on/off reception; 0 = unchanged
 static int taskSeconds;
 static void vTaskDelay(int) {
   if (receptionPeriod) tracking = (++taskSeconds / receptionPeriod) % 2 == 0;
   clockMs += delayAdvance;
+  if (refreshAt && delayRemaining == refreshAt && refreshHook) { refreshHook(); refreshHook(); }
   if (delayRemaining && !--delayRemaining) throw 1;
 }
 static SemaphoreHandle_t xSemaphoreCreateMutex() { return &sem; }
@@ -73,6 +76,9 @@ struct SiteForecastRequest {
   int32_t latE6 = 0, lonE6 = 0;
   int16_t elevationM = INT16_MIN;
 };
+static int siteRefreshRequests, siteRefreshCancels;
+static void sitesRequestRefresh() { ++siteRefreshRequests; }
+static void sitesCancelRefresh() { ++siteRefreshCancels; }
 static bool sitesNextForecast(double, double, bool, uint32_t, SiteForecastRequest& request) {
   if (sitesAsked >= sitesPending) return false;
   request.id = uint32_t(++sitesAsked);
@@ -147,6 +153,7 @@ bool parseForecast(char*, size_t, int64_t, Forecast& result, char*, size_t,
 #undef free
 
 int main() {
+  refreshHook = []() { forecastRequestRefresh(); };
   flat::Forecast forecast;
   char error[112];
   bool deferred = false, throttled = false;
@@ -221,6 +228,7 @@ int main() {
   delayRemaining = 5;
   try { runForecast(nullptr); } catch (int) {}
   assert(connections - before == 2);  // first 429, then retry after one hour
+  clockMs += 3600000;  // the hour after the second 429 passes
 
   // The whole task with pilots received without a break, as on a station at
   // a flying site: the station forecast and all twenty watched sites load,
@@ -274,5 +282,58 @@ int main() {
   try { runForecast(nullptr); } catch (int) {}
   forecastSiteNote(note, sizeof(note));
   assert(sitesLoaded == 21 && !note[0]);
+
+  // "Jetzt aktualisieren". Every start of the task loads the station
+  // forecast once; after that it is due again in three hours.
+  tracking = false;
+  taskRun = true;
+  sitesPending = sitesAsked;
+  delayAdvance = 1000;
+  const auto run = [&](int seconds, int askAt) {
+    const int from = connections;
+    delayRemaining = seconds;
+    refreshAt = askAt;
+    try { runForecast(nullptr); } catch (int) {}
+    refreshAt = 0;
+    return connections - from;
+  };
+  assert(run(60, 0) == 1 && !forecastRefreshPending());
+  // A double click, and a second one before the first has been served: one
+  // additional fetch, not two. The request itself fetches nothing.
+  siteRefreshRequests = 0;
+  assert(run(60, 40) == 2 && !forecastRefreshPending());
+  assert(siteRefreshRequests == 2);  // the sites were marked as due each time
+  // Without WLAN the request waits; the next fetch then serves it once.
+  wifiConnected = false;
+  assert(run(60, 40) == 0 && forecastRefreshPending());
+  wifiConnected = true;
+  assert(run(60, 0) == 1 && !forecastRefreshPending());
+  // With too little internal RAM it waits as well and stays open.
+  assert(forecastRequestRefresh());
+  freeInternal = flat::FETCH_INTERNAL_FLOOR - 1;
+  assert(run(60, 0) == 0 && forecastRefreshPending());
+  freeInternal = flat::FETCH_INTERNAL_FLOOR;
+  assert(run(60, 0) == 1 && !forecastRefreshPending());
+  // Under live reception it keeps the spacing like every weather fetch.
+  tracking = true;
+  flat::fetchPacer().finished(clockMs);
+  const uint32_t asked = clockMs;
+  assert(forecastRequestRefresh());
+  assert(run(60, 0) == 1 && clockMs - asked >= flat::FETCH_TRACKING_SPACING_MS);
+  tracking = false;
+  // "Too many requests": the hour of silence holds. A request within it is
+  // refused, marks nothing and takes back what was marked.
+  httpStatus = 429;
+  siteRefreshRequests = siteRefreshCancels = 0;
+  assert(forecastRequestRefresh() && siteRefreshRequests == 1);
+  assert(run(60, 0) == 1 && siteRefreshCancels == 1 && !forecastRefreshPending());
+  httpStatus = 200;
+  assert(!forecastRequestRefresh() && !forecastRefreshPending() && siteRefreshRequests == 1);
+  assert(run(600, 300) == 0 && !forecastRefreshPending());   // asked again within the hour
+  assert(siteRefreshRequests == 1);
+  // After the hour it works again.
+  clockMs += 3600000;
+  assert(run(60, 0) == 1 && forecastRequestRefresh());
+  assert(run(60, 0) == 1 && !forecastRefreshPending());
   return 0;
 }
