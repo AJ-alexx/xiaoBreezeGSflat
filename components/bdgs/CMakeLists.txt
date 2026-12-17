@@ -41,6 +41,7 @@ idf_component_register(
         "display/sites_model.cpp"
         "display/sites_report.cpp"
         "display/favorite_watch.cpp"
+        "display/ntfy_service.cpp"
         "display/display_render.cpp"
         "display/panel_text.cpp"
         "display/forecast.cpp"

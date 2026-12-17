@@ -255,11 +255,11 @@ void testParts() {
   }
   assert(count == 60);
 
-  // The part limit is announced instead of dropping text silently.
-  std::vector<std::string> many(40, std::string(200, 'x'));
-  parts = ntfyParts(many, 400, 3);
-  assert(parts.size() == 3 && has(parts[2], "Nicht gesendet: 37 weitere Abschnitte"));
-  for (const std::string& part : parts) assert(part.size() <= 400);
+  // There is no upper number of parts: everything arrives.
+  std::vector<std::string> many(400, std::string(200, 'x'));
+  parts = ntfyParts(many, 400);
+  assert(parts.size() == 400 && parts[399].compare(0, 13, "Teil 400/400\n") == 0);
+  for (const std::string& part : parts) assert(part.size() <= 400 && part.size() >= 200);
   assert(ntfyParts({}).empty());
 }
 }  // namespace

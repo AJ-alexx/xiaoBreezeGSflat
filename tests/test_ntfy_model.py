@@ -44,25 +44,37 @@ class NtfyModelTest(unittest.TestCase):
                 "sites_db.cpp",
             ])
 
-    def test_transport_keeps_loop_guard_and_checks_the_topic_without_token(self):
+    def test_service_protection_publishing_and_command_flows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.build(directory, "ntfy_service_test", [
+                "ntfy_service.cpp", "favorite_watch.cpp", "ntfy_model.cpp", "display_model.cpp",
+                "forecast_model.cpp", "widget_model.cpp", "ogn_model.cpp", "sites_model.cpp",
+                "sites_db.cpp",
+            ])
+
+    def test_transport_keeps_loop_guard_and_leaves_decisions_to_the_service(self):
         source = (ROOT / "components/bdgs/net/bd_ntfy.cpp").read_text()
         # Own answers carry the tag and tagged messages are skipped before parsing.
+        self.assertIn("constexpr const char* REPLY_TAG = flat::NTFY_REPLY_TAG;", source)
         self.assertIn('response["tags"].to<JsonArray>().add(REPLY_TAG);', source)
         guard = source.index("if (strcmp(tag | \"\", REPLY_TAG) == 0) return;")
         self.assertLess(guard, source.index("flat::parseNotice("))
-        # The protection check drops the token and uses the auth endpoint.
-        check = source[source.index("flat::TopicProtection checkProtection"):]
-        check = check[:check.index("\n}\n")]
-        self.assertIn('"/auth"', check)
-        self.assertIn("anonymous.token[0] = '\\0';", check)
-        self.assertIn("clientFor(anonymous, url)", check)
-        self.assertNotIn("clientFor(settings", check)
-        # Favourite texts leave only through the notifier, which needs the check.
-        self.assertEqual(source.count("favorites.step("), 1)
-        self.assertNotIn("favoriteStatusBlocks", source)
-        self.assertNotIn("favoriteText", source)
-        # No map or geocoding request: the link is text only.
-        self.assertNotIn("openstreetmap", source)
         # The new commands never touch the shown notice.
         event = source[source.index("void event("):source.index("bool poll(")]
         self.assertLess(event.index("commands.push_back"), event.index("++notice.revision;"))
+        # Report and favourite answers leave only through the tested service;
+        # the transport neither formats positions nor decides about protection.
+        self.assertEqual(source.count("responder.run("), 1)
+        for forbidden in ("favoriteStatusBlocks", "favoriteText", "openstreetmap",
+                          "topicProtection(", "FavoriteNotifier", "/auth"):
+            self.assertNotIn(forbidden, source)
+        # The request helper sends exactly the token it is given (empty = none),
+        # never follows redirects and verifies the server certificate.
+        request = source[source.index("flat::HttpReply request("):source.index("bool validId(")]
+        self.assertIn("strlcpy(access.token, token.c_str(), sizeof(access.token));", request)
+        self.assertIn("clientFor(access, url)", request)
+        self.assertNotIn("clientFor(settings", request)
+        client = source[source.index("esp_http_client_handle_t clientFor("):source.index("bool publish(")]
+        self.assertIn("options.disable_auto_redirect = true;", client)
+        self.assertIn("options.crt_bundle_attach = esp_crt_bundle_attach;", client)
+        self.assertIn("if (client && settings.token[0])", client)

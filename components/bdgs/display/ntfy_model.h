@@ -11,7 +11,6 @@ constexpr uint64_t NTFY_ALTERNATE_MS = 15000;
 // ntfy accepts 4096 bytes per message and turns longer texts into an
 // attachment; replies stay below that and are split into numbered parts.
 constexpr size_t NTFY_MESSAGE_BYTES = 3600;
-constexpr size_t NTFY_REPORT_PARTS = 10;
 enum class NoticeCommand {
   Message, Stop, Help, Invalid,
   SitesToday, SitesTomorrow,       // "Fluggelände heute" / "Fluggelände morgen"
@@ -49,11 +48,10 @@ const char* ntfyHelp();
 TopicProtection topicProtection(int anonymousHttpStatus, bool tokenSet);
 const char* topicProtectionRefusal(TopicProtection protection);
 // Packs text blocks into messages of at most `limit` bytes without cutting a
-// block or a UTF-8 character; several messages are numbered "Teil n/m". At
-// most `maxParts` messages: what does not fit is counted in a final line
-// instead of being dropped silently.
+// block or a UTF-8 character; several messages are numbered "Teil n/m".
+// Every byte of every block is in the result: there is no upper number of
+// parts. A block longer than one message continues at a line break.
 std::vector<std::string> ntfyParts(const std::vector<std::string>& blocks,
-                                   size_t limit = NTFY_MESSAGE_BYTES,
-                                   size_t maxParts = NTFY_REPORT_PARTS);
+                                   size_t limit = NTFY_MESSAGE_BYTES);
 
 }

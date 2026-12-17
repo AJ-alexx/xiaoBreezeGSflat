@@ -210,37 +210,27 @@ const char* topicProtectionRefusal(TopicProtection protection) {
       "Die Beobachtung ist ausgeschaltet.";
 }
 
-std::vector<std::string> ntfyParts(const std::vector<std::string>& blocks, size_t limit,
-                                   size_t maxParts) {
+std::vector<std::string> ntfyParts(const std::vector<std::string>& blocks, size_t limit) {
   std::vector<std::string> parts;
-  if (limit < 200 || !maxParts) return parts;
-  // Room for the "Teil n/m" line and for the note about omitted blocks.
-  const size_t room = limit-48-96 > 0 ? limit-48-96 : 1;
-  size_t omitted = 0;
+  if (limit < 64) return parts;
+  const size_t room = limit-32;  // the "Teil n/m" line
   for (size_t i = 0; i < blocks.size(); ++i) {
     std::string block = blocks[i];
-    if (block.empty()) continue;
-    for (;;) {
-      const bool fits = !parts.empty() && parts.back().size()+2+block.size() <= room;
-      if (fits) { parts.back() += "\n\n"+block; break; }
-      if (parts.size() >= maxParts) { ++omitted; break; }
+    while (!block.empty()) {
+      if (!parts.empty() && parts.back().size()+2+block.size() <= room) {
+        parts.back() += "\n\n"+block;
+        break;
+      }
       if (block.size() <= room) { parts.push_back(block); break; }
       // A single block longer than one message continues in the next one.
       size_t cut = utf8Cut(block, room);
       const size_t line = block.rfind('\n', cut);
       if (line != std::string::npos && line > 0) cut = line;
+      if (!cut) cut = room;  // unreachable with valid UTF-8; never loop forever
       parts.push_back(block.substr(0, cut));
       block.erase(0, cut);
       if (!block.empty() && block[0] == '\n') block.erase(0, 1);
-      if (block.empty()) break;
     }
-  }
-  if (omitted) {
-    char note[96];
-    snprintf(note, sizeof(note), "\n\nNicht gesendet: %u weitere Abschnitte (Nachrichtenlimit).",
-             static_cast<unsigned>(omitted));
-    std::string& last = parts.back();
-    last += note;
   }
   if (parts.size() > 1) {
     for (size_t i = 0; i < parts.size(); ++i) {

@@ -4,6 +4,7 @@
 #include <WString.h>
 #include "ntfy_model.h"
 #include "favorite_watch.h"
+#include "ntfy_service.h"
 
 void ntfyBegin(bool resetSettings);
 void ntfyReadSettings(JsonDocument& response, bool includeSecret = false);
