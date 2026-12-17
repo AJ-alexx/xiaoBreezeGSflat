@@ -188,6 +188,44 @@ void checkSelectionPersistenceAndInfo() {
   assert(info[2]["id"].as<uint32_t>() == farId && info[2]["favorite"] == true);
   assert(info[2]["km"].as<double>() > 100);
 
+  // "Regen beruecksichtigen": off until switched on, also on a device set up
+  // before the option existed (no key in NVS, whatever the old blob holds).
+  assert(settings["sitesConsiderRain"] == false);
+  {
+    assert(nvsStore.count("rain"));
+    nvsStore.erase("rain");
+    std::string& blob = nvsStore["config"];
+    assert(blob.size() == sizeof(flat::SitesSelection));
+    // The byte the option occupies in memory was undefined padding on disk.
+    blob[offsetof(flat::SitesSelection, considerRain)] = char(0xA5);
+    sitesBegin(false);
+    JsonDocument old;
+    sitesReadSettings(old);
+    assert(old["sitesConsiderRain"] == false && old["sitesChecked"].size() == 2);
+    // Switched on: stored, and it survives a restart.
+    request["sitesConsiderRain"] = true;
+    assert(save(request, error, sizeof(error)));
+    sitesBegin(false);
+    JsonDocument on;
+    sitesReadSettings(on);
+    assert(on["sitesConsiderRain"] == true && on["sitesChecked"].size() == 2);
+    // A request without the field (an older backup) keeps the choice ...
+    request.remove("sitesConsiderRain");
+    assert(save(request, error, sizeof(error)));
+    JsonDocument kept;
+    sitesReadSettings(kept);
+    assert(kept["sitesConsiderRain"] == true);
+    // ... anything but on/off is refused, and off is stored like on.
+    request["sitesConsiderRain"] = "ja";
+    assert(!save(request, error, sizeof(error)) && strstr(error, "Regen"));
+    request["sitesConsiderRain"] = false;
+    assert(save(request, error, sizeof(error)));
+    sitesBegin(false);
+    JsonDocument off;
+    sitesReadSettings(off);
+    assert(off["sitesConsiderRain"] == false);
+    request.remove("sitesConsiderRain");
+  }
   // Height-wind diagram switches: off for every site until ticked. This is
   // also the state of a device set up before the switch existed.
   assert(settings["sitesDiagrams"].size() == 0);

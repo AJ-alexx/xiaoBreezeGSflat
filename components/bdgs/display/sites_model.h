@@ -122,6 +122,10 @@ struct SitesSelection {
   uint32_t checked[SITES_MAX_CHECKED] = {};    // watched while within the radius
   uint32_t favorites[SITES_MAX_FAVORITES] = {};  // watched at any distance
   uint8_t hiddenKinds = 0;  // appended in version 2; zero keeps both kinds visible
+  // "Regen berücksichtigen": an hour with forecast rain or snow at the site is
+  // not flyable. Lives in former tail padding, whose stored content is not
+  // defined: the value is kept under its own NVS key and set after loading.
+  bool considerRain = false;
 };
 static_assert(sizeof(SitesSelection) == 28 + 4*SITES_MAX_CHECKED + 4*SITES_MAX_FAVORITES,
               "Keep the stored launch-site settings layout.");
@@ -144,6 +148,7 @@ enum class SlotState : uint8_t {
   WindHigh,        // mean wind above the configured maximum
   GustMissing,     // no gust value delivered: never treated as zero
   GustHigh,        // gust above the configured maximum
+  Precipitation,   // rain or snow forecast for the hour, with the option switched on
   Eligible,
 };
 
@@ -265,6 +270,7 @@ struct SitesView {
   uint16_t radiusKm = SITES_RADIUS_DEFAULT;
   uint8_t hiddenKinds = 0;
   float minWind = 0, maxWind = 0, maxGust = 0;
+  bool considerRain = false;      // rain or snow at the site rules an hour out
   uint16_t watched = 0;           // checked within radius + favorites
   uint16_t unknownDirection = 0;  // of these without source launch directions
   uint16_t forecastMissing = 0;   // sites without a usable or complete local forecast
@@ -315,7 +321,11 @@ bool validSiteLimits(float minWind, float maxWind, float maxGust);
 SlotState siteSlotState(const ForecastWind& wind, const SitesSelection& selection);
 // Limit check of one site and hour. `state` judges wind and gust like
 // siteSlotState(); `direction` says whether the wind comes from one of the
-// site's launch sectors. Missing data is never flyable.
+// site's launch sectors. Missing wind data is never flyable. With
+// SitesSelection::considerRain an hour that passes the wind check and whose
+// own weather code reports rain or snow becomes Precipitation; an hour
+// without a delivered weather code is judged by the wind alone - its
+// weather stays unknown and is shown as such.
 struct SiteHourCheck {
   SlotState state = SlotState::Missing;
   bool direction = false;

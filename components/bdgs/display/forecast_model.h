@@ -74,6 +74,15 @@ struct Forecast {
   char error[112] = "Warte auf WLAN, Uhrzeit und Stationskoordinaten";
 };
 bool knownWeatherCode(int code);
+// WMO weather codes that report rain or snow for the hour: drizzle (51-57),
+// rain (61-67), snow (71-77), rain and snow showers (80-86) and
+// thunderstorms (95-99), which by definition come with precipitation.
+// Clear, cloudy and fog codes do not; a code that was not delivered (-1) is
+// unknown and never counts as dry or as wet.
+inline bool precipitationWeatherCode(int code) {
+  return (code >= 51 && code <= 67) || (code >= 71 && code <= 77) ||
+      (code >= 80 && code <= 86) || (code >= 95 && code <= 99);
+}
 const ForecastHour& preferredForecastHour(const ForecastHour& d2, const ForecastHour& eu);
 void addForecastHour(ForecastDay& day, const ForecastHour& d2, const ForecastHour& eu,
                      int localHour = -1);

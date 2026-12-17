@@ -328,6 +328,8 @@ void sitesBegin(bool resetSettings) {
         created->selection = saved;
       else ESP_LOGE("sites", "Invalid stored configuration; defaults active (nothing watched)");
     }
+    // Its own key; absent on every device set up before the option existed.
+    created->selection.considerRain = storage.getUChar("rain", 0) == 1;
     // Absent on every device set up before this switch existed: no diagram
     // page until the user ticks a site.
     if (storage.isKey("diagrams")) {
@@ -521,6 +523,7 @@ void sitesReadSettings(JsonDocument& response) {
   response["sitesMinWind"] = config.minWind;
   response["sitesMaxWind"] = config.maxWind;
   response["sitesMaxGust"] = config.maxGust;
+  response["sitesConsiderRain"] = config.considerRain;
   JsonArray checked = response["sitesChecked"].to<JsonArray>();
   for (int i = 0; i < config.checkedCount; ++i) checked.add(config.checked[i]);
   JsonArray favorites = response["sitesFavorites"].to<JsonArray>();
@@ -581,6 +584,10 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
   if ((!showSlope.isUnbound() && !showSlope.is<bool>()) ||
       (!showTowing.isUnbound() && !showTowing.is<bool>()))
     return fail("Fluggelaende: Gelaendearten muessen an/aus sein.");
+  // "Regen beruecksichtigen"; a request without it (older backup) keeps the choice.
+  const JsonVariantConst considerRain = request["sitesConsiderRain"];
+  if (!considerRain.isUnbound() && !considerRain.is<bool>())
+    return fail("Fluggelaende: Regen beruecksichtigen muss an/aus sein.");
   const JsonVariantConst radius = request["sitesRadius"];
   if (!radius.is<int>() || radius.as<int>() < flat::SITES_RADIUS_MIN ||
       radius.as<int>() > flat::SITES_RADIUS_MAX)
@@ -635,6 +642,8 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
     next.maxWind = state->selection.maxWind;
     next.maxGust = state->selection.maxGust;
   }
+  next.considerRain = considerRain.isUnbound() ? state->selection.considerRain
+                                               : considerRain.as<bool>();
   if (diagramList.isNull()) nextDiagrams = state->diagrams;
   // A switch belongs to a watched site; it goes with the site.
   uint16_t kept = 0;
@@ -649,6 +658,7 @@ bool sitesSaveSettings(JsonVariantConst request, char* error, size_t errorSize) 
   Preferences storage;
   const bool opened = storage.begin("flat_sites", false);
   const bool saved = opened &&
+      storage.putUChar("rain", next.considerRain ? 1 : 0) == 1 &&
       storage.putBytes("diagrams", &nextDiagrams, sizeof(nextDiagrams)) == sizeof(nextDiagrams) &&
       storage.putBytes("config", &next, sizeof(next)) == sizeof(next);
   if (opened) storage.end();

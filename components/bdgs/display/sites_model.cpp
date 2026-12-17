@@ -264,6 +264,8 @@ SiteHourCheck siteHourCheck(const SiteForecastHour& hour, uint16_t directions,
   check.state = siteSlotState(hour.launch, selection);
   check.direction = check.state != SlotState::Missing &&
       siteMatchesWind(directions, hour.launch.direction);
+  if (selection.considerRain && check.state == SlotState::Eligible &&
+      precipitationWeatherCode(hour.weatherCode)) check.state = SlotState::Precipitation;
   return check;
 }
 
@@ -519,6 +521,7 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
   view.minWind = selection.minWind;
   view.maxWind = selection.maxWind;
   view.maxGust = selection.maxGust;
+  view.considerRain = selection.considerRain;
   for (int day = 0; day < 3; ++day) {
     if (station.days[day].date[0]) {
       memcpy(view.days[day].date, station.days[day].date, sizeof(view.days[day].date));

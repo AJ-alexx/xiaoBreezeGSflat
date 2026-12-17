@@ -297,8 +297,8 @@ async function main() {
   // Loading, editing and saving the kind checkboxes uses the same state as
   // the backup path; a status refresh must not overwrite unsaved changes.
   connected = false;  // UI-only exercise without triggering selected-site downloads
-  for (const id of ['sitesEnabled','sitesShowSlope','sitesShowTowing']) $(id).type = 'checkbox';
-  const siteConfig = {sitesEnabled:true,sitesShowSlope:true,sitesShowTowing:false,
+  for (const id of ['sitesEnabled','sitesShowSlope','sitesShowTowing','sitesConsiderRain']) $(id).type = 'checkbox';
+  const siteConfig = {sitesEnabled:true,sitesShowSlope:true,sitesShowTowing:false,sitesConsiderRain:false,
     sitesRadius:30,sitesLimitsConfigured:false,sitesChecked:[],sitesFavorites:[]};
   onSitesConfig(siteConfig, false);
   assert.equal($('sitesShowSlope').checked, true);
@@ -334,7 +334,7 @@ async function main() {
   // Example club IDs only; no club is built into the firmware.
   Object.assign(c, {dhvClub1:'12852',dhvLabel1:'Mein Verein',dhvClub2:'-77',dhvLabel2:''});
   // Example site IDs only; no selection is built into the firmware.
-  Object.assign(c, {sitesEnabled:true,sitesShowSlope:true,sitesShowTowing:false,
+  Object.assign(c, {sitesEnabled:true,sitesShowSlope:true,sitesShowTowing:false,sitesConsiderRain:true,
     sitesRadius:300,sitesLimitsConfigured:true,
     sitesMinWind:5,sitesMaxWind:25,sitesMaxGust:40,
     sitesChecked:[305419896],sitesFavorites:[19088743,2309737967],sitesDiagrams:[19088743]});
@@ -350,6 +350,7 @@ async function main() {
   assert.deepEqual(backup.sitesChecked, [305419896]);
   assert.deepEqual(backup.sitesFavorites, [19088743,2309737967]);
   assert.deepEqual(backup.sitesDiagrams, [19088743]);  // diagram switches travel in the backup
+  assert.equal(backup.sitesConsiderRain, true);         // and "Regen berücksichtigen"
   assert.equal(backup.sitesShowSlope, true);
   assert.equal(backup.sitesShowTowing, false);
   assert(!('dhvClub3' in backup));
@@ -474,6 +475,15 @@ async function main() {
   assert.equal(server.sitesRadius,50);
   assert.deepEqual(server.sitesChecked,[7]);
   assert.deepEqual(server.sitesFavorites,[19088743,2309737967]);
+  // A backup from before "Regen berücksichtigen" keeps the stored choice ...
+  assert.equal(server.sitesConsiderRain,true);
+  // ... one that carries it sets it, and nothing but on/off is accepted.
+  await restoreBackup({sitesConsiderRain:false});
+  assert.equal(server.sitesConsiderRain,false);
+  assert.deepEqual(server.sitesChecked,[7]);
+  await assert.rejects(restoreBackup({sitesConsiderRain:'ja'}),/sitesConsiderRain/);
+  await restoreBackup({sitesConsiderRain:true});
+  assert.equal(server.sitesConsiderRain,true);
   // A backup without the diagram switches keeps the stored ones.
   assert.deepEqual(server.sitesDiagrams,[19088743]);
   await restoreBackup({sitesDiagrams:[]});

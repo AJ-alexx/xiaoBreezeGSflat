@@ -1867,7 +1867,9 @@ function setupComplete(name, lat, lon) {
 // nearby database sites plus name-searched favorites beyond the radius. Only
 // real database entries (stable IDs) can be saved - no free-text sites.
 const SITES_KIND_FIELDS = ['sitesShowSlope', 'sitesShowTowing'];
-const SITES_SCALAR_FIELDS = ['sitesEnabled', ...SITES_KIND_FIELDS, 'sitesRadius', 'sitesMinWind', 'sitesMaxWind', 'sitesMaxGust'];
+// Checkboxes saved with the launch sites: the two kinds and "Regen berücksichtigen".
+const SITES_SWITCH_FIELDS = [...SITES_KIND_FIELDS, 'sitesConsiderRain'];
+const SITES_SCALAR_FIELDS = ['sitesEnabled', ...SITES_SWITCH_FIELDS, 'sitesRadius', 'sitesMinWind', 'sitesMaxWind', 'sitesMaxGust'];
 const SITES_BACKUP_FIELDS = [...SITES_SCALAR_FIELDS, 'sitesLimitsConfigured', 'sitesChecked', 'sitesFavorites'];
 // Height-wind diagram switch per watched site. Optional in backups: one made
 // before the switch existed restores without touching the stored switches.
@@ -1927,7 +1929,7 @@ function sitesDirty() {
   if (!sitesHasConfig()) return false;
   const c = state.config;
   if (readField('sitesEnabled') !== c.sitesEnabled) return true;
-  if (SITES_KIND_FIELDS.some(field => readField(field) !== c[field])) return true;
+  if (SITES_SWITCH_FIELDS.some(field => readField(field) !== c[field])) return true;
   if ((readField('sitesRadius') ?? NaN) !== c.sitesRadius) return true;
   for (const field of ['sitesMinWind', 'sitesMaxWind', 'sitesMaxGust']) {
     const expected = sitesLimitFromConfig(field);
@@ -1942,7 +1944,10 @@ function sitesPayload(source) {
   const data = { cmd: 'save_sites' };
   const read = f => (source ? source[f] : readField(f));
   data.sitesEnabled = !!read('sitesEnabled');
-  for (const field of SITES_KIND_FIELDS) data[field] = read(field);
+  for (const field of SITES_SWITCH_FIELDS) data[field] = read(field);
+  if (typeof data.sitesConsiderRain !== 'boolean') {
+    throw new Error('Fluggelände: Regen berücksichtigen muss ein oder aus sein.');
+  }
   const radius = Number(read('sitesRadius'));
   if (!Number.isInteger(radius) || radius < 5 || radius > 300) {
     throw new Error('Fluggelände: Umkreis als ganze Zahl von 5 bis 300 km angeben.');
@@ -2095,7 +2100,7 @@ function onSitesConfig(data, keepEdits) {
   (data.sitesFavoritesInfo || []).forEach(sitesRemember);
   if (data.sitesEnabled !== undefined && !keepEdits) {
     writeField('sitesEnabled', data.sitesEnabled);
-    for (const field of SITES_KIND_FIELDS) writeField(field, data[field]);
+    for (const field of SITES_SWITCH_FIELDS) writeField(field, data[field]);
     writeField('sitesRadius', data.sitesRadius);
     for (const field of ['sitesMinWind', 'sitesMaxWind', 'sitesMaxGust']) {
       $(field).value = data.sitesLimitsConfigured ? data[field] : '';

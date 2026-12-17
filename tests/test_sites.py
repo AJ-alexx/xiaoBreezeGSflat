@@ -69,6 +69,13 @@ struct Preferences {
         nvsStore[key] = std::string(static_cast<const char*>(data), size);
         return size;
     }
+    uint8_t getUChar(const char* key, uint8_t fallback) {
+        return nvsStore.count(key) && nvsStore[key].size() == 1 ? uint8_t(nvsStore[key][0]) : fallback;
+    }
+    size_t putUChar(const char* key, uint8_t value) {
+        nvsStore[key] = std::string(1, char(value));
+        return 1;
+    }
 };
 """
 

@@ -1025,6 +1025,19 @@ static void checkSitesRender(const char* examples) {
   assert(!shifted(today, 1, 9, 10));                              // thunderstorm at 19 h
   // The all-round site draws a ring, the S-SW site filled sectors.
   assert(compassInk(today, 1, 9) != compassInk(today, 0, 0));
+  {
+    // "Regen ber\u00fccksichtigen" is named on the page: in the limits line and
+    // in the legend, which also says what a missing weather code means then.
+    view.considerRain = true;
+    const Pixels rain = image(frame);
+    view.considerRain = false;
+    assert(shows(rain, 788-6*57, 18, 1, "Grenzwerte: Wind 8-25, B\x94""e bis 35 km/h, ohne Regen/Schnee"));
+    assert(shows(today, 788-6*38, 18, 1, "Grenzwerte: Wind 8-25, B\x94""e bis 35 km/h"));
+    assert(shows(rain, 10, 452, 1, "- au\xe1""erhalb der Grenzwerte oder Regen/Schnee | ? keine Daten: Wetter "
+                                   "unbekannt, nur nach Wind bewertet"));
+    // The table itself shows what the model decided; drawing does not change.
+    assert(sameArea(rain, today, 0, 46, 800, 400));
+  }
   // One page: the heading has no part count; with a seventh site it gets one.
   const Pixels heading = today;
   for (int i = 2; i < 7; ++i) {

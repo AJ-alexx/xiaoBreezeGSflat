@@ -1666,8 +1666,9 @@ static void sitesPlanHeader(Adafruit_GFX& g, const Snapshot& snapshot, const Wid
                             const char* status) {
   const SitesView& view = snapshot.sites;
   char line[120];
-  snprintf(line, sizeof(line), "Grenzwerte: Wind %.0f-%.0f, B\u00f6e bis %.0f km/h",
-           double(view.minWind), double(view.maxWind), double(view.maxGust));
+  snprintf(line, sizeof(line), "Grenzwerte: Wind %.0f-%.0f, B\u00f6e bis %.0f km/h%s",
+           double(view.minWind), double(view.maxWind), double(view.maxGust),
+           view.considerRain ? ", ohne Regen/Schnee" : "");
   // The heading keeps clear of the block on the right.
   const int room = 788 - 6*int(std::max(strlen(line), strlen(status))) - 14;
   if (receiving(reception)) {
@@ -1685,14 +1686,16 @@ static void sitesPlanHeader(Adafruit_GFX& g, const Snapshot& snapshot, const Wid
 }
 
 constexpr int SITES_PLAN_BOTTOM = 425;  // bottom of the table frame
-static void sitesPlanFooter(Adafruit_GFX& g) {
+static void sitesPlanFooter(Adafruit_GFX& g, bool considerRain) {
   smallText(g, 10, SITES_PLAN_BOTTOM+5,
       "Wettersymbol = Ortsprognose des jeweiligen Gel\u00e4ndes | Kreis, Nord oben: schwarz = "
       "Startrichtungen, Ring = Rundumstart");
   smallText(g, 10, SITES_PLAN_BOTTOM+16,
       "Pfeil au\u00dfen = Wind: steht dort, woher er kommt, Spitze zeigt wohin er weht | "
       "23/30 = Wind in Startplatzh\u00f6he / Bodenb\u00f6e, km/h");
-  smallText(g, 10, SITES_PLAN_BOTTOM+27,
+  smallText(g, 10, SITES_PLAN_BOTTOM+27, considerRain ?
+      "- au\u00dferhalb der Grenzwerte oder Regen/Schnee | ? keine Daten: Wetter unbekannt, nur nach "
+      "Wind bewertet | * \u00e4ltere Prognose" :
       "- au\u00dferhalb der Grenzwerte | ? keine Daten (Wetter bzw. Wind) | * \u00e4ltere Prognose");
   g.drawFastHLine(0, 463, 800, BLACK);
   smallText(g, 10, 469, "Modellprognose (Open-Meteo) mit Grenzwertpr\u00fcfung | "
@@ -1777,7 +1780,7 @@ static void sitesTodayPage(Adafruit_GFX& g, const Snapshot& snapshot, const Widg
   }
   g.drawFastHLine(7, 73, 786, BLACK);
   sitesPlanRows(g, view.today, part, 75, NAME_RIGHT, X0, CW, SITES_TODAY_HOURS, true, 0);
-  sitesPlanFooter(g);
+  sitesPlanFooter(g, view.considerRain);
 }
 
 static void sitesAheadPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage& page,
@@ -1808,7 +1811,7 @@ static void sitesAheadPage(Adafruit_GFX& g, const Snapshot& snapshot, const Widg
   g.drawFastHLine(7, 95, 786, BLACK);
   sitesPlanRows(g, view.ahead, part, 97, NAME_RIGHT, X0, CW, SITES_AHEAD_CELLS, false,
                 SITES_AHEAD_TIMES);
-  sitesPlanFooter(g);
+  sitesPlanFooter(g, view.considerRain);
 }
 
 static void sitesPage(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage& page,

@@ -2,6 +2,7 @@
 // wind limits and the 3-day matching behind "Windprognose & Fluggelände".
 // Uses its own small database instead of the generated sites_db.cpp so the
 // expectations stay readable.
+#include <initializer_list>
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -714,6 +715,131 @@ void testSitePlans() {
   }
 }
 
+// "Regen beruecksichtigen": with the switch an hour with rain or snow at the
+// site is not flyable; without it only the wind counts, as before.
+void testConsiderRain() {
+  // The weather codes of the service: what counts as rain or snow.
+  for (const int code : {51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77,
+                         80, 81, 82, 85, 86, 95, 96, 99})
+    assert(precipitationWeatherCode(code));
+  for (const int code : {-1, 0, 1, 2, 3, 45, 48}) assert(!precipitationWeatherCode(code));
+
+  SitesSelection selection = limits_10_30_40();
+  SiteForecastHour hour;
+  hour.launch = wind(0, 20, 25);
+  const uint16_t north = 0x0001;
+  for (const bool consider : {false, true}) {
+    selection.considerRain = consider;
+    // Dry and fitting wind: flyable either way.
+    for (const int code : {0, 2, 3, 45}) {
+      hour.weatherCode = int8_t(code);
+      assert(siteHourCheck(hour, north, selection).flyable());
+    }
+    // Rain, drizzle, snow, showers, thunderstorm: ruled out only with the switch.
+    for (const int code : {51, 61, 66, 71, 77, 80, 85, 95, 99}) {
+      hour.weatherCode = int8_t(code);
+      const SiteHourCheck check = siteHourCheck(hour, north, selection);
+      assert(check.flyable() == !consider);
+      assert(check.state == (consider ? SlotState::Precipitation : SlotState::Eligible));
+      assert(check.direction);  // the wind itself was judged and fits
+    }
+    // No weather code delivered: judged by the wind alone, also with the
+    // switch. The code stays unknown; nothing claims the hour is dry.
+    hour.weatherCode = -1;
+    assert(siteHourCheck(hour, north, selection).flyable());
+    assert(siteHourCheck(hour, north, selection).state == SlotState::Eligible);
+    // The wind rules stay first: too strong, wrong direction or missing
+    // wind is never flyable, whatever the weather code says.
+    hour.weatherCode = 0;
+    hour.launch = wind(0, 35, 38);
+    assert(siteHourCheck(hour, north, selection).state == SlotState::WindHigh);
+    hour.launch = wind(180, 20, 25);
+    assert(!siteHourCheck(hour, north, selection).flyable());
+    hour.launch = ForecastWind();
+    hour.weatherCode = 61;
+    assert(siteHourCheck(hour, north, selection).state == SlotState::Missing);
+    hour.launch = wind(0, 20, 25);
+  }
+
+  // The lists, their order, the group image and the diagram pages follow.
+  selection = limits_10_30_40();
+  selection.checked[0] = 1;
+  selection.checked[1] = 9;
+  selection.checkedCount = 2;
+  Forecast station = baseForecast();
+  SiteForecast local[2];
+  const int index[2] = {0, 4};
+  float fits[2];
+  for (int i = 0; i < 2; ++i) {
+    local[i].id = i ? 9 : 1;
+    local[i].latE6 = kSiteDb[index[i]].latE6;
+    local[i].lonE6 = kSiteDb[index[i]].lonE6;
+    local[i].forecast = baseForecast();
+    local[i].timeline.available = true;
+    for (int d = 0; d < 3; ++d) strcpy(local[i].timeline.days[d].date, station.days[d].date);
+    const EffectiveSite site = sitesEffectiveByIndex(sitesEffectiveIndexById(local[i].id));
+    int sector = 0;
+    while (!(site.directions & (1u << sector))) ++sector;
+    fits[i] = sector*22.5f;
+  }
+  const auto set = [&](int site, int day, int hour, int code) {
+    SiteForecastHour& target = local[site].timeline.days[day].hours[hour-9];
+    target.launch = wind(fits[site], 20, 25);
+    target.weatherCode = int8_t(code);
+  };
+  // The nearer site: wind fits 09-13 h, rain 10-12 h, snow at 13 h.
+  set(0, 0, 9, 2); set(0, 0, 10, 61); set(0, 0, 11, 80); set(0, 0, 12, 53); set(0, 0, 13, 73);
+  // The farther site: wind fits 09-11 h, dry, the code of 11 h missing.
+  set(1, 0, 9, 1); set(1, 0, 10, 3); set(1, 0, 11, -1);
+  // Tomorrow: both fit at 12 h, the nearer one in a thunderstorm.
+  set(0, 1, 12, 95); set(1, 1, 12, 0);
+  SitesDiagrams diagrams;
+  diagrams.ids[diagrams.count++] = 1;
+  diagrams.ids[diagrams.count++] = 9;
+  SitesView view;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010, &diagrams);
+  // Switch off: wind alone. Five hours lead three; both have a diagram page.
+  assert(!view.considerRain && view.today.count == 2 && view.todayChecked == 2);
+  assert(view.today.rows[0].flyable == 5 && view.today.rows[1].flyable == 3);
+  assert(view.today.rows[0].km < view.today.rows[1].km);
+  assert(view.hourlyCount == 2 && view.ahead.count == 2);
+  assert(!sitesTodayAssessedNoMatch(view));
+
+  selection.considerRain = true;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010, &diagrams);
+  assert(view.considerRain && view.today.count == 2 && view.todayChecked == 2);
+  // Now the dry site leads with three hours; the other keeps its one dry hour.
+  const SitePlanRow& dry = view.today.rows[0];
+  const SitePlanRow& wet = view.today.rows[1];
+  assert(dry.flyable == 3 && wet.flyable == 1 && dry.km > wet.km);
+  // Rain and snow hours: judged (wind delivered), not flyable, their own
+  // weather code still shown.
+  for (int cell = 1; cell <= 4; ++cell) {
+    assert(!wet.cells[cell].flyable() && (wet.cells[cell].flags & SITE_CELL_WIND));
+    assert(precipitationWeatherCode(wet.cells[cell].weatherCode));
+  }
+  assert(wet.cells[0].flyable() && wet.cells[0].weatherCode == 2);
+  // The hour without a weather code: flyable by wind, its code stays unknown.
+  assert(dry.cells[2].flyable() && dry.cells[2].weatherCode == -1);
+  // One dry hour is not enough for a diagram page; three are.
+  assert(view.hourlyCount == 1 && dry.hourly == 0 && wet.hourly < 0);
+  assert(sitesPageCount(view) == 1 + 1 + 1);
+  // Two days ahead: the thunderstorm rules the nearer site out.
+  assert(view.ahead.count == 1 && view.ahead.rows[0].km == dry.km);
+
+  // Rain at every fitting hour of both sites: nothing listed today; the
+  // sitting pilot, and no "no forecast data" hint - the day was checked.
+  for (int hour = 9; hour <= 11; ++hour) set(1, 0, hour, 63);
+  set(0, 0, 9, 61);
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010, &diagrams);
+  assert(view.today.count == 0 && view.hourlyCount == 0 && view.todayChecked == 2);
+  assert(sitesTodayAssessedNoMatch(view) && !sitesTodayNoForecast(view));
+  // Switched off again: the old result returns unchanged.
+  selection.considerRain = false;
+  sitesComputeLocal(view, selection, true, LAT, LON, station, local, 2, 1700000010, &diagrams);
+  assert(view.today.count == 2 && view.today.rows[0].flyable == 5 && view.hourlyCount == 2);
+}
+
 void testOldLocalForecasts() {
   SitesSelection selection = limits_10_30_40();
   selection.checked[0] = 1;  // launches N
@@ -841,6 +967,7 @@ int main() {
   testPages();
   testLocalForecasts();
   testSitePlans();
+  testConsiderRain();
   testOldLocalForecasts();
   printf("sites model tests passed\n");
   return 0;
