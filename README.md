@@ -403,7 +403,7 @@ Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
 Das eingecheckte USB-Image unter `firmware/usb/` meldet sich als
-`0.7.5-flat.42-testneobeta2` (Quellstand `643b3f1`). Der
+`0.7.5-flat.42-testneobeta2` (Quellstand `b755bef`). Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 
@@ -1144,10 +1144,11 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 Das fertig gebaute [USB-Testimage](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es wurde aus dem
-Arbeitszweig `copilot/hourly-weather-icons` gebaut (Quellstand `643b3f1`, mit den
-drei flat.42-Nachtraegen: Internetabrufe bei laufendem Empfang; Bedienung,
+Arbeitszweig `copilot/hourly-weather-icons` gebaut (Quellstand `b755bef`, mit den
+vier flat.42-Nachtraegen: Internetabrufe bei laufendem Empfang; Bedienung,
 Empfangshinweise, Diagramm und Regen beruecksichtigen; Jetzt aktualisieren
-per Doppelklick auf der Stationsuebersicht) und
+per Doppelklick auf der Stationsuebersicht; ntfy-Befehle fuer Fluggelaende
+und Favoriten) und
 meldet sich mit der Versionskennung `0.7.5-flat.42-testneobeta2`.
 Gegenueber flat.41 kommen hinzu (siehe Abschnitt flat.42 oben): die sechs
 Seitengruppen mit beschrifteten Gruppenbildern und Gruppenschaltern, die
@@ -1208,12 +1209,12 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Das Image wurde
-mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Lauf 50139798323,
-Quellstand `643b3f11b1d8f10185cb37cc681148b90eb6b394`); es ist 8.388.608
+mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Lauf 50162388850,
+Quellstand `b755bef4946339e46f3acac17795f52561df97c0`); es ist 8.388.608
 Bytes gross und hat SHA256
-`0a115b51ff997dd01b8467c10eaa2aa84e89f42608abcf90c90d1ef61cd96247`.
-Die Anwendung darin belegt 2.480.096 Bytes der 2.621.440 Bytes grossen
-App-Partition (141.344 Bytes frei).
+`041adce9c7827c2fae649b84c0eed18cc6e61c09a52db576f5b9dc9f2f1e9bf1`.
+Die Anwendung darin belegt 2.501.520 Bytes der 2.621.440 Bytes grossen
+App-Partition (119.920 Bytes frei).
 Firmware-Build und Host-Testlauf (Job `logic`) dieses Laufs waren
 erfolgreich. **Auf echter Hardware ist dieser Stand nicht geprueft:**
 Tasterzeiten, Gruppenbilder und Bildwechsel auf dem E-Paper,
