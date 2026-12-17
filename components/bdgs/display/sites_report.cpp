@@ -1,0 +1,240 @@
+#include "sites_report.h"
+
+#include <algorithm>
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+namespace flat {
+namespace {
+
+struct Entry {
+  int passing = 0;
+  std::string text;
+};
+
+std::string format(const char* pattern, ...) __attribute__((format(printf, 1, 2)));
+std::string format(const char* pattern, ...) {
+  char text[320];
+  va_list arguments;
+  va_start(arguments, pattern);
+  vsnprintf(text, sizeof(text), pattern, arguments);
+  va_end(arguments);
+  return text;
+}
+
+struct tm localDate(int64_t stamp, int32_t utcOffset) {
+  const time_t local = static_cast<time_t>(stamp + utcOffset);
+  struct tm date = {};
+  gmtime_r(&local, &date);
+  return date;
+}
+
+std::string offsetText(int32_t utcOffset) {
+  const int minutes = abs(utcOffset) / 60;
+  if (minutes % 60) return format("UTC%c%d:%02d", utcOffset < 0 ? '-' : '+', minutes/60, minutes%60);
+  return format("UTC%c%d", utcOffset < 0 ? '-' : '+', minutes/60);
+}
+
+void addName(std::string& list, int& count, const char* name) {
+  // Ten names a line, so a long list can continue in the next message.
+  if (count) list += count % 10 ? ", " : ",\n";
+  list += name;
+  ++count;
+}
+
+void addHour(std::string& list, int hour) {
+  if (!list.empty()) list += ", ";
+  list += format("%02d", hour);
+}
+
+const SiteForecast* forecastOf(const EffectiveSite& site, const SiteForecast* forecasts,
+                               int count) {
+  for (int i = 0; i < count; ++i)
+    if (forecasts[i].id == site.id && forecasts[i].latE6 == site.latE6 &&
+        forecasts[i].lonE6 == site.lonE6 && forecasts[i].elevationM == site.elevationM)
+      return &forecasts[i];
+  return nullptr;
+}
+
+}  // namespace
+
+const char* weatherSymbol(int code, bool night) {
+  if (code < 0 || !knownWeatherCode(code)) return "\xE2\x9D\x93";            // question mark
+  if (code >= 95) return "\xE2\x9B\x88\xEF\xB8\x8F";                         // thunderstorm
+  if ((code >= 71 && code <= 77) || code == 85 || code == 86) return "\xF0\x9F\x8C\xA8\xEF\xB8\x8F";
+  if (code >= 80) return "\xF0\x9F\x8C\xA6\xEF\xB8\x8F";                     // showers
+  if (code >= 51) return "\xF0\x9F\x8C\xA7\xEF\xB8\x8F";                     // rain, drizzle
+  if (code >= 45) return "\xF0\x9F\x8C\xAB\xEF\xB8\x8F";                     // fog
+  if (code == 3) return "\xE2\x98\x81\xEF\xB8\x8F";                          // overcast
+  if (night) return code == 2 ? "\xE2\x98\x81\xEF\xB8\x8F" : "\xF0\x9F\x8C\x99";  // cloud, moon
+  if (code == 2) return "\xE2\x9B\x85";                                      // sun behind cloud
+  if (code == 1) return "\xF0\x9F\x8C\xA4\xEF\xB8\x8F";                      // mostly sunny
+  return "\xE2\x98\x80\xEF\xB8\x8F";                                         // sun
+}
+
+const char* weatherWords(int code, bool night) {
+  if (code < 0 || !knownWeatherCode(code)) return "Wetter unbekannt";
+  if (night && code == 0) return "Klar";
+  if (night && code == 1) return "Meist klar";
+  return weatherText(code);
+}
+
+void sitesReport(const SitesSelection& selection, bool stationValid, double lat, double lon,
+                 const SiteForecast* forecasts, int forecastCount, int64_t now, int day,
+                 std::vector<std::string>& blocks) {
+  blocks.clear();
+  const bool today = day == 0;
+  const std::string title = today ? "Fluggel\xC3\xA4nde heute" : "Fluggel\xC3\xA4nde morgen";
+  const auto only = [&](const char* reason) { blocks.push_back(title + ": " + reason); };
+  if (now < 1700000000) return only("Die Station hat noch keine Uhrzeit.");
+  if (!selection.enabled)
+    return only("Die Fluggel\xC3\xA4nde-Seiten sind in den Einstellungen ausgeschaltet.");
+  if (!stationValid)
+    return only("Die Stationskoordinaten fehlen; ohne sie ist die Auswahl im Umkreis unbekannt.");
+  if (!selection.limitsConfigured ||
+      !validSiteLimits(selection.minWind, selection.maxWind, selection.maxGust))
+    return only("Es sind noch keine Windgrenzen eingestellt, deshalb wird kein Gel\xC3\xA4nde bewertet.");
+  std::vector<ActiveSite> active(SITES_MAX_ACTIVE);
+  const int count = sitesActive(selection, lat, lon, active.data(), SITES_MAX_ACTIVE);
+  if (!count) return only("Es ist kein Gel\xC3\xA4nde ausgew\xC3\xA4hlt.");
+
+  std::vector<Entry> entries;
+  std::string noForecast, noDay, noDirections, pastOnly;
+  int noForecastCount = 0, noDayCount = 0, noDirectionsCount = 0, pastOnlyCount = 0;
+  int hidden = 0, judged = 0, old = 0;
+  bool haveOffset = false, mixedOffsets = false;
+  int32_t offset = 0;
+  char shownDate[16] = "";
+  int firstHour = SITES_TODAY_FIRST_HOUR;
+  for (int i = 0; i < count; ++i) {
+    const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
+    if ((site.kind == SITE_SLOPE && (selection.hiddenKinds & SITE_HIDE_SLOPE)) ||
+        (site.kind == SITE_TOWING && (selection.hiddenKinds & SITE_HIDE_TOWING))) {
+      ++hidden;
+      continue;
+    }
+    if (!site.directions) { addName(noDirections, noDirectionsCount, site.name); continue; }
+    const SiteForecast* local = forecastOf(site, forecasts, forecastCount);
+    if (!local || !local->forecast.available || !local->timeline.available) {
+      addName(noForecast, noForecastCount, site.name);
+      continue;
+    }
+    const int32_t siteOffset = local->forecast.utcOffset;
+    if (haveOffset && siteOffset != offset) mixedOffsets = true;
+    if (!haveOffset) { offset = siteOffset; haveOffset = true; }
+    // The wanted calendar day and the running hour in the site's own time.
+    const struct tm nowLocal = localDate(now, siteOffset);
+    const struct tm wanted = localDate(now + (today ? 0 : 86400), siteOffset);
+    char date[11];
+    strftime(date, sizeof(date), "%Y-%m-%d", &wanted);
+    if (!shownDate[0]) strftime(shownDate, sizeof(shownDate), "%d.%m.%Y", &wanted);
+    const SiteForecastDay* hours = nullptr;
+    for (const SiteForecastDay& candidate : local->timeline.days)
+      if (!strcmp(candidate.date, date)) hours = &candidate;
+    if (!hours) { addName(noDay, noDayCount, site.name); continue; }
+    ++judged;
+    const int from = today ? std::max(SITES_TODAY_FIRST_HOUR, nowLocal.tm_hour)
+                           : SITES_TODAY_FIRST_HOUR;
+    if (today && judged == 1) firstHour = from;
+    Entry entry;
+    std::string lines, noWind, noGust;
+    int past = 0;
+    bool unknownWeather = false;
+    for (int h = 0; h < SITES_TODAY_HOURS; ++h) {
+      const int hour = SITES_TODAY_FIRST_HOUR + h;
+      const SiteForecastHour& value = hours->hours[hour - SITE_FORECAST_FIRST_HOUR];
+      const SiteHourCheck check = siteHourCheck(value, site.directions, selection);
+      if (hour < from) { past += check.flyable(); continue; }
+      if (check.state == SlotState::Missing) { addHour(noWind, hour); continue; }
+      if (check.state == SlotState::GustMissing) { addHour(noGust, hour); continue; }
+      if (!check.flyable()) continue;
+      ++entry.passing;
+      const bool known = value.weatherCode >= 0 && knownWeatherCode(value.weatherCode);
+      unknownWeather |= !known;
+      lines += format("\n%02d\xE2\x80\x93%02d Uhr %s %s \xC2\xB7 %s Wind %ld \xC2\xB7 B\xC3\xB6" "en %ld km/h",
+                      hour, hour+1, weatherSymbol(value.weatherCode, value.night),
+                      weatherWords(value.weatherCode, value.night),
+                      siteSectorName(siteWindSector(value.launch.direction)),
+                      lroundf(value.launch.speed), lroundf(value.launch.gust));
+    }
+    if (!entry.passing) {
+      if (past) addName(pastOnly, pastOnlyCount, site.name);
+      continue;
+    }
+    const int64_t fetched = local->forecast.fetchedAt;
+    const bool stale = now < fetched || now - fetched > FORECAST_VALID_SECONDS;
+    old += stale;
+    const struct tm fetchedLocal = localDate(fetched, siteOffset);
+    char fetchedText[24];
+    strftime(fetchedText, sizeof(fetchedText),
+             fetchedLocal.tm_yday == nowLocal.tm_yday && fetchedLocal.tm_year == nowLocal.tm_year
+                 ? "%H:%M Uhr" : "%d.%m. %H:%M Uhr", &fetchedLocal);
+    char directions[80];
+    siteDirectionsText(site.directions, directions, sizeof(directions));
+    entry.text = format("%s (%.0f km, Start %s)", site.name, active[i].km, directions);
+    entry.text += format("\n%d passende %s \xC2\xB7 Ortsprognose von %s%s", entry.passing,
+                         entry.passing == 1 ? "Stunde" : "Stunden", fetchedText,
+                         stale ? " \xE2\x9A\xA0\xEF\xB8\x8F \xC3\xA4lter als 3 h" : "");
+    entry.text += lines;
+    if (unknownWeather)
+      entry.text += selection.considerRain
+          ? "\n\xE2\x9D\x93 = kein Wetterwert geliefert; diese Stunde ist nur nach Wind bewertet."
+          : "\n\xE2\x9D\x93 = kein Wetterwert geliefert.";
+    if (!noWind.empty()) entry.text += "\nOhne Winddaten (nicht bewertet): " + noWind + " Uhr";
+    if (!noGust.empty()) entry.text += "\nOhne B\xC3\xB6" "enwert (nicht bewertet): " + noGust + " Uhr";
+    entries.push_back(entry);
+  }
+  // Most passing hours first; sites arrive nearest first and keep that order.
+  std::stable_sort(entries.begin(), entries.end(),
+                   [](const Entry& a, const Entry& b) { return a.passing > b.passing; });
+
+  std::string head = title;
+  if (shownDate[0]) head += std::string(", ") + shownDate;
+  head += format("\n%d von %d ausgew\xC3\xA4hlten Gel\xC3\xA4nden mit passenden Stunden.",
+                 int(entries.size()), count);
+  head += format("\nPassend = Wind %.0f\xE2\x80\x93%.0f km/h in Startplatzh\xC3\xB6he, "
+                 "Bodenb\xC3\xB6" "en bis %.0f km/h, Wind aus einer Startrichtung%s.",
+                 selection.minWind, selection.maxWind, selection.maxGust,
+                 selection.considerRain ? ", kein gemeldeter Regen oder Schnee" : "");
+  if (haveOffset)
+    head += std::string("\nZeiten in Ortszeit") +
+        (mixedOffsets ? " des jeweiligen Gel\xC3\xA4ndes" : " (" + offsetText(offset) + ")") + ".";
+  head += "\nBewertet wird 09 bis 20 Uhr; andere Stunden sind nicht verf\xC3\xBCgbar.";
+  if (today && firstHour > SITES_TODAY_FIRST_HOUR)
+    head += format(" Stunden vor %02d Uhr sind vorbei und nicht aufgef\xC3\xBChrt.", firstHour);
+  head += "\nDie Werte sind st\xC3\xBCndliche Modellwerte der Ortsprognose des Gel\xC3\xA4ndes zum "
+      "Beginn der genannten Stunde. Sie gelten nicht zugesichert f\xC3\xBCr die ganze Stunde und "
+      "sind keine Flugfreigabe.";
+  if (old)
+    head += format("\n\xE2\x9A\xA0\xEF\xB8\x8F %d Ortsprognose%s \xC3\xA4lter als 3 Stunden.",
+                   old, old == 1 ? " ist" : "n sind");
+  blocks.push_back(head);
+  for (const Entry& entry : entries) blocks.push_back(entry.text);
+
+  std::string rest;
+  const auto note = [&](const std::string& text) {
+    rest += rest.empty() ? "Hinweise:" : "";
+    rest += "\n" + text;
+  };
+  if (entries.empty() && judged)
+    note(today ? "Kein bewertetes Gel\xC3\xA4nde hat in den verbleibenden Stunden eine passende Stunde."
+               : "Kein bewertetes Gel\xC3\xA4nde hat eine passende Stunde.");
+  if (pastOnlyCount)
+    note(format("Nur in bereits vergangenen Stunden passend (%d):\n", pastOnlyCount) + pastOnly);
+  if (noForecastCount)
+    note(format("Ohne eigene Ortsprognose, nicht bewertet (%d):\n", noForecastCount) + noForecast);
+  if (noDayCount)
+    note(format("Ortsprognose enth\xC3\xA4lt diesen Tag nicht, nicht bewertet (%d):\n", noDayCount) +
+         noDay);
+  if (noDirectionsCount)
+    note(format("Ohne Startrichtungen in der Datenbank, nicht bewertet (%d):\n",
+                noDirectionsCount) + noDirections);
+  if (hidden)
+    note(format("%d Gel\xC3\xA4nde einer ausgeblendeten Gel\xC3\xA4ndeart nicht bewertet.", hidden));
+  if (!rest.empty()) blocks.push_back(rest);
+}
+
+}  // namespace flat
