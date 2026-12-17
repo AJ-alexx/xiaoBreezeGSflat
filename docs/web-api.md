@@ -120,6 +120,13 @@ and `showAdvertising` no longer exist. The firmware ignores them in requests
 and the web UI drops them from older backups. The advertising picture has
 been removed.
 
+`sitesConsiderRain` (boolean in `save_sites`, the `config` response and the
+settings backup; NVS key `rain` in `flat_sites`, absent = off): with it an
+hour is flyable only if the wind check passes and the site's own weather
+code for that hour is none of the WMO precipitation codes 51-67, 71-77,
+80-86 or 95-99. An hour without a delivered weather code is judged by the
+wind alone. A request without the field keeps the stored choice.
+
 `save_sites` and the settings backup carry `sitesDiagrams`: the IDs of the
 watched sites whose height-wind diagram page is switched on (subset of
 `sitesChecked` and `sitesFavorites`, stored as NVS blob `diagrams` in

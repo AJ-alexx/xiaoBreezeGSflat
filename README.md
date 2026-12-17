@@ -89,6 +89,35 @@ Nicht auf Hardware getestet. Einzelheiten zur Bedienung stehen in der
   sind unverändert. Nach dem Ändern eines Bildes `tools/pack_group_images.py`
   ausführen; `tests/test_packed_images.py` prüft die Übereinstimmung.
 
+## flat.42, Nachtrag 2: Bedienung, Empfangshinweise, Diagramm, Regen
+
+Nicht auf Hardware getestet. Einzelheiten in der
+[Benutzeranleitung](docs/benutzeranleitung.md).
+
+- **Gruppe beim Blättern schließen:** Beim manuellen Blättern schließt der
+  Druck von drei bis unter zehn Sekunden auf jeder Inhaltsseite deren Gruppe
+  (`displayContentGroup`), auch auf einer angeblätterten Radar- oder
+  OGN-Seite. In der Automatik fixiert er wie bisher nur die Ansicht; eine
+  automatisch gezeigte Radar-/OGN-Seite führt weiter zum Empfangsbild.
+  ntfy-Bestätigung, Zehn-Sekunden-Übersicht und Seiten ohne Gruppe (Uhr)
+  sind unverändert.
+- **Radar-/OGN-Hinweise** stehen auf allen Seiten und jetzt auch auf den
+  Gruppenbildern in einer Zeile oben links (`receptionRow`). Ändern sich nur
+  die Hinweise auf einem Gruppenbild, wird es per Teil-Refresh neu gezeichnet.
+  `receptionHeader()` ist unverändert.
+- **Höhenwind-Diagramm:** alle Kurven 3 px stark; 500 m aus quadratischen
+  Punkten, 1000 m kurze, 1500 m lange Striche, 2000 m Strichpunkt.
+- **Startsektor-Kreise:** doppelter Ring, Wind als gefüllter Keil. Heute-Seite
+  19 px Durchmesser (vorher 13) bei etwas kleineren Wettersymbolen (28 statt
+  33 px breit), Vorausschau 23 px (vorher 15). 16-Sektoren-Geometrie
+  unverändert.
+- **Regen berücksichtigen** (`sitesConsiderRain`, NVS-Schlüssel `rain` in
+  `flat_sites`, anfangs aus): Mit Haken ist eine Stunde nur fliegbar, wenn
+  der Wind passt und der Wettercode des Geländes keinen Regen oder Schnee
+  meldet (WMO 51–67, 71–77, 80–86, 95–99). Fehlt der Wettercode, zählt nur
+  der Wind, und das Symbol zeigt `?`. Wirkt auf beide Listen, ihre
+  Sortierung, das Gruppenbild und die Diagrammseiten.
+
 ## flat.42, Nachtrag: Internetabrufe bei laufendem Empfang
 
 Rückmeldung vom Gerät: Die Seiten und Gruppen arbeiten wie gewünscht, die

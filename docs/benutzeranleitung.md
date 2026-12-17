@@ -600,9 +600,19 @@ stattdessen diese Gruppe. Zeigt das Display eine Radar- oder OGN-Seite, die
 der Empfang von selbst eingeblendet hat, führt der lange Druck auf das
 Gruppenbild Empfang: dort schließt ein weiterer langer Druck die Gruppe,
 kurze Drücke blättern weiter (vorwärts zu den übrigen Seiten, rückwärts zu
-den Pilotenseiten). Auf einer Radar- oder
-OGN-Seite, zu der du selbst geblättert hast, gibt der lange Druck wie bisher
-nur alle Seiten frei. Der Befehl wirkt **beim Loslassen**, nicht mehr
+den Pilotenseiten).
+
+**Beim Blättern eine Gruppe schließen:** Blätterst du von Hand durch die
+Seiten, schließt derselbe lange Druck auf **jeder Seite einer Gruppe** diese
+Gruppe, nicht nur auf ihrem Gruppenbild. Das Display zeigt danach das
+Gruppenbild mit **Gruppe geschlossen**; dort öffnet ein weiterer langer
+Druck sie wieder. Das gilt für alle sechs Gruppen, auch für eine Radar- oder
+OGN-Seite, zu der du selbst geblättert hast (sie schließt die Gruppe
+Empfang). Es gilt nicht in der Automatik: Dort fixiert der erste lange Druck
+wie bisher nur die Ansicht und gibt alle Seiten frei; erst ein weiterer
+langer Druck auf der nun fixierten Seite schließt ihre Gruppe. Die Uhr und
+die Stationsübersicht gehören zu keiner Gruppe; dort schließt der lange
+Druck nichts. Der Befehl wirkt **beim Loslassen**, nicht mehr
 schon nach drei Sekunden, damit er sich nicht mit dem Zehn-Sekunden-Druck
 überschneidet. Zunaechst bleibt die aktuelle Ansicht fixiert; danach kannst
 du auch Widgets, Wetter und Uhr auswaehlen. Es wird nicht zusaetzlich
@@ -734,12 +744,22 @@ aller Seiten steht das Empfangsbild.
 
 ### Empfangshinweise in der Kopfzeile
 
-Auf Widget-, Wetter-, Stations- und Uhrseiten sowie ntfy-Nachrichten
-zeigt ein kontrastreiches **OGN**-Abzeichen die aktuell empfangenen
-Favoritennamen, beispielsweise **OGN** gefolgt von **Alex**. Ein getrenntes
-**RADAR**-Abzeichen zeigt die Anzahl der angezeigten Funkziele.
+Auf allen Seiten außer Radar und OGN-Favoriten, also auf Widget-, Wetter-,
+Fluggelände-, Kompass-, DHV-XC-, Stations- und Uhrseiten, auf
+ntfy-Nachrichten **und auf den Gruppenbildern**, stehen die
+Empfangshinweise **in einer Zeile ganz oben links nebeneinander**: zuerst
+das **RADAR**-Abzeichen mit der Anzahl der angezeigten Funkziele, daneben das
+**OGN**-Abzeichen mit den aktuell empfangenen Favoritennamen, beispielsweise
+**OGN** gefolgt von **Alex**. Der Seitentitel steht dann in kleinerer
+Schrift direkt darunter; Stationsname, Seitenzahl und Stand rechts bleiben
+sichtbar. Auf den Gruppenbildern steht die Zeile auf einem weißen Feld.
 Lange Namenslisten werden mit `...` gekuerzt; alle Favoriten stehen in der
 OGN-Ansicht. Die Hinweise werden auch auf fixierten Seiten aktualisiert.
+Was gemeldet wird, ist unverändert; geändert ist nur der Platz.
+
+![Empfangshinweise oben links auf der Seite Heute Fluggelände](images/empfang-heute.png)
+
+![Empfangshinweise oben links auf einem Gruppenbild](images/empfang-gruppenbild-fluggelaende.png)
 
 Auf dem **Radar** entfallen beide zusaetzlichen Hinweise. Auf der
 **OGN-Favoritenseite** entfaellt der OGN-Hinweis, der RADAR-Zaehler bleibt
@@ -998,11 +1018,17 @@ das nähere Gelände. Im Kopf stehen Geländename, Koordinaten, Startplatzhöhe,
 lokales Datum und Abrufzeit; die Daten stammen nicht vom Stationsstandort.
 Die Diagramme zeigen **09–20 Uhr Ortszeit**.
 
-Im oberen Diagramm stehen zwölf stündliche Werte von 09 bis 20 Uhr. Der
-tatsächliche 10-m-Bodenwind ist dünn durchgezogen, die Bodenböen bilden ein
+![Beispiel: Höhenwind-Diagramm eines Geländes mit den kräftigen Windkurven](images/fluggelaende-stunden.png)
+
+*Beispielwerte zur Darstellung.*
+
+Im oberen Diagramm stehen zwölf stündliche Werte von 09 bis 20 Uhr. Alle
+Windkurven sind drei Pixel stark gezeichnet. Der tatsächliche 10-m-Bodenwind
+ist durchgezogen mit einem dicken Punkt je Stunde, die Bodenböen bilden ein
 sehr helles, dünn umrandetes Band bis zum Grundwind. Die Höhenwindkurven
-liegen darüber: **500 m gepunktet, 1.000 m kurz gestrichelt, 1.500 m lang
-gestrichelt, 2.000 m Strichpunkt**. Alle vier Höhen gelten über Meeresspiegel,
+liegen darüber: **500 m aus dicken quadratischen Punkten, 1.000 m kurz
+gestrichelt, 1.500 m lang gestrichelt, 2.000 m Strichpunkt**; die Legende
+zeigt jedes Muster in derselben Stärke. Alle vier Höhen gelten über Meeresspiegel,
 nicht über dem Startplatz; jede verfügbare Schicht hat auch Richtungspfeile.
 Der Böenbereich wird mit 1/16 schwarzen Rasterpunkten dargestellt, damit
 kreuzende Linien sichtbar bleiben. Kein Tages-Höhenwind-Ersatz im Böenband.
@@ -1097,7 +1123,11 @@ Flugwetterbewertung und keine Flugfreigabe**.
 Uhr** Ortszeit, eine Spalte je Stunde, und je Zeile ein Gelände mit
 mindestens einer fliegbaren Stunde. „Fliegbar“ heißt hier nur: Wind in
 Startplatzhöhe und Böe liegen innerhalb deiner Windgrenzen **und** der Wind
-kommt aus einer zugelassenen Startrichtung des Geländes. Sortiert ist nach
+kommt aus einer zugelassenen Startrichtung des Geländes. Ist im WLAN-Menü
+**Regen berücksichtigen** angehakt, darf die Ortsprognose des Geländes für
+die Stunde außerdem **keinen Regen oder Schnee** melden (siehe unten). Das
+ist eine technische Auswahl nach deinen Grenzwerten, keine Aussage zur
+Flugsicherheit und keine Flugfreigabe. Sortiert ist nach
 der Zahl fliegbarer Stunden, die meisten zuerst; bei Gleichstand steht das
 nähere Gelände oben. Unter dem Namen stehen Startrichtungen, die Zahl
 fliegbarer Stunden und, wenn Platz ist, die Entfernung.
@@ -1110,11 +1140,16 @@ In jeder Zelle steht:
   Stationsstandort. Fehlt der Wettercode, steht dort `?`.
 - bei einer fliegbaren Stunde rechts der **Startsektor-Kreis** (Norden oben,
   echte 16 Sektoren; schwarz = zugelassene Startrichtungen, Ring =
-  Rundumstart) mit dem **Windpfeil außen** auf der Seite, aus der der Wind
-  kommt, und darunter `23/30`: **Wind in Startplatzhöhe / Bodenböe** in
-  km/h.
+  Rundumstart) mit dem **Windkeil außen**: ein gefülltes Dreieck auf der
+  Seite, aus der der Wind kommt, dessen Spitze zum Kreis zeigt. Darunter
+  steht `23/30`: **Wind in Startplatzhöhe / Bodenböe** in km/h. Damit der
+  Kreis gut erkennbar ist (19 Pixel Durchmesser, doppelter Ring), ist das
+  Wettersymbol auf dieser Seite etwas kleiner gezeichnet als im
+  Wetterbericht. Kreis und Keil sitzen gemeinsam mittig in ihrem Feld; der
+  Kreis rückt deshalb je nach Windrichtung um wenige Pixel.
 - `-`, wenn die Stunde geprüft wurde und außerhalb der Grenzwerte oder der
-  Startrichtungen liegt.
+  Startrichtungen liegt, oder wenn mit **Regen berücksichtigen** für diese
+  Stunde Regen oder Schnee gemeldet ist. Das Wettersymbol zeigt den Grund.
 - `?`, wenn Wind oder Böe für diese Stunde nicht geliefert wurden. Das ist
   keine Aussage über die Bedingungen.
 
@@ -1237,6 +1272,28 @@ Einstellbar ist alles im WLAN-Bereich **Display** in der eigenen Karte
   sondern "Windgrenzen einstellen" - es gibt keine eingebauten
   "sicheren" Werte. Stunden ohne Boeenwert oder mit Wind/Boeen ausserhalb
   der Grenzen werden nie als passend gewertet.
+- **Regen berücksichtigen** (Haken bei den Windgrenzen, anfangs aus):
+  - **Ohne Haken** gilt eine Stunde als fliegbar, wenn der Wind passt
+    (Windgrenzen, Böe, Startrichtung) – wie bisher.
+  - **Mit Haken** gilt sie nur als fliegbar, wenn der Wind passt **und** die
+    Ortsprognose dieses Geländes für diese Stunde keinen Regen oder Schnee
+    meldet. Als Regen oder Schnee zählen die Wettercodes für Niesel, Regen,
+    gefrierenden Regen, Schneefall, Regen- und Schneeschauer sowie Gewitter
+    (WMO-Codes 51–67, 71–77, 80–86, 95–99). Nebel und Bewölkung zählen
+    nicht.
+  - **Fehlt der Wettercode einer Stunde**, wird sie auch mit Haken **nur
+    nach dem Wind bewertet**. Das Wettersymbol zeigt dann `?`: Das Wetter
+    ist unbekannt, es wird nicht als trocken angenommen.
+  - Der Haken wirkt überall gleich: auf „Heute Fluggelände“ und
+    „Vorausschau Fluggelände“, auf deren Sortierung nach fliegbaren Stunden,
+    auf das Gruppenbild Fluggelände (startender oder sitzender Pilot) und
+    auf die Frage, ob ein Gelände seine Höhenwind-Diagrammseite bekommt
+    (mindestens zwei fliegbare Stunden). Auf den Seiten steht dann hinter
+    den Grenzwerten **ohne Regen/Schnee**.
+  - Er wird mit **Fluggelände speichern** dauerhaft gespeichert und ist Teil
+    der Einstellungssicherung. Nach dem Update ist er aus.
+  - Die Auswahl beruht auf Modellprognosen. Sie ist keine Flugwetterberatung
+    und keine Flugfreigabe.
 
 ### Gelaende bearbeiten, anlegen und loeschen
 
