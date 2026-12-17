@@ -183,7 +183,8 @@ class PageButton {
 
 class PageNavigation {
  public:
-  // A long press toggles the group whose image the panel shows; pass
+  // A long press toggles the group whose image the panel shows and, while
+  // paging by hand, closes the group of the content page it shows; pass
   // imageVisible = false while something else covers that page.
   bool apply(Snapshot& snapshot, PageButtonAction action = PageButtonAction::None,
              bool imageVisible = true);

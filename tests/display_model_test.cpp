@@ -104,7 +104,6 @@ static void checkReceptionNavigation() {
   navigation.apply(frame, PageButtonAction::Next);
   assert(makeLayout(frame, frame.sequence).page == 2);
   navigation.presented(frame);
-  navigation.apply(frame, PageButtonAction::AllPages);
   navigation.apply(frame, PageButtonAction::Next);
   assert(displayPage(frame).kind == DisplayPageKind::Ogn);
   navigation.apply(frame, PageButtonAction::Automatic);
@@ -227,6 +226,10 @@ static void checkDhvPages() {
   }
   // After releasing all pages each club page is reachable exactly once per round,
   // forwards and backwards, and a fresh snapshot does not move the selection.
+  // Released from the automatic reception view: paging by hand, the long
+  // press on a radar or OGN page closes the reception group instead.
+  navigation.apply(frame, PageButtonAction::Automatic);
+  navigation.presented(frame);
   navigation.apply(frame, PageButtonAction::AllPages);
   navigation.presented(frame);
   const int pages = displayPage(frame).pages;
@@ -484,10 +487,14 @@ static void checkGroups() {
   navigation.presented(frame);
   assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro && !navigation.closedGroups());
   show(DisplayPageKind::Widgets);
-  // On an ordinary page the long press still releases all pages.
-  assert(!navigation.apply(frame, PageButtonAction::AllPages));
+  // Paging within a group, the long press on one of its pages closes it:
+  // the closed group image follows, from where it can be opened again.
+  assert(navigation.apply(frame, PageButtonAction::AllPages));
+  assert(navigation.closedGroups() == GROUP_STATIONS &&
+         displayPage(frame).kind == DisplayPageKind::StationsIntro);
   navigation.presented(frame);
-  assert(!navigation.closedGroups() && displayPage(frame).kind == DisplayPageKind::Widgets);
+  assert(navigation.apply(frame, PageButtonAction::AllPages));
+  assert(!navigation.closedGroups() && displayPage(frame).kind == DisplayPageKind::StationsIntro);
   navigation.apply(frame, PageButtonAction::Automatic);
   navigation.presented(frame);
   for (const Group& group : groups) {
@@ -674,7 +681,9 @@ static void checkStatusPage() {
         navigation.presented(frame);
       }
     }
-    while (displayGroup(displayPage(frame).kind)) {  // not on a group image
+    // On a page outside every group (the clock): there the long press
+    // still only releases all pages.
+    while (displayGroup(displayPage(frame).kind) || displayContentGroup(displayPage(frame).kind)) {
       navigation.apply(frame, PageButtonAction::Next);
       navigation.presented(frame);
     }
@@ -1360,17 +1369,23 @@ static void checkReceptionLongPress() {
     assert(displayPage(frame).kind == pilots);
     navigation.apply(frame, PageButtonAction::Automatic);
     navigation.presented(frame);
-    // A pilot page the user paged to keeps the old long press: all pages
-    // released, the page stays.
+    // A pilot page the user paged to is a page of the reception group like
+    // any other: the long press closes the group and shows its closed image.
     navigation.apply(frame, PageButtonAction::Next);       // group image
     navigation.presented(frame);
     navigation.apply(frame, PageButtonAction::Next);       // pilots again, fixed
     assert(displayPage(frame).kind == pilots && frame.manualPage >= 0);
     navigation.presented(frame);
-    assert(!navigation.apply(frame, PageButtonAction::AllPages));
-    assert(displayPage(frame).kind == pilots && !navigation.closedGroups());
+    assert(navigation.apply(frame, PageButtonAction::AllPages));
+    assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro &&
+           navigation.closedGroups() == GROUP_RECEPTION && frame.manualPage >= 0);
+    // Closed, the reception shows no pilot page, by hand or automatically.
+    navigation.presented(frame);
+    navigation.apply(frame, PageButtonAction::Previous);
+    assert(displayPage(frame).kind != pilots);
     navigation.apply(frame, PageButtonAction::Automatic);
     navigation.presented(frame);
+    assert(displayPage(frame).kind != pilots && receptionImageActive(frame));
   }
   // Pages outside reception keep the old long press, also the group image
   // of the automatic reception round (it toggles the group as before).
@@ -1383,8 +1398,10 @@ static void checkReceptionLongPress() {
   navigation.apply(frame);
   assert(displayPage(frame).kind == DisplayPageKind::Widgets);
   navigation.presented(frame);
-  assert(!navigation.apply(frame, PageButtonAction::AllPages));  // releases all pages, splash follows
+  // In the automatic rotation the long press fixes the view as before.
+  assert(!navigation.apply(frame, PageButtonAction::AllPages));
   assert(displayPage(frame).kind == DisplayPageKind::Widgets && !navigation.closedGroups());
+  assert(frame.manualPage >= 0);
   navigation.apply(frame, PageButtonAction::Automatic);
   navigation.presented(frame);
   // Both sources: from the radar page and from the OGN page alike.
@@ -1405,6 +1422,127 @@ static void checkReceptionLongPress() {
   assert(displayPage(frame).kind == DisplayPageKind::Ogn);
   navigation.apply(frame, PageButtonAction::Previous);
   assert(displayPage(frame).kind == DisplayPageKind::Radar);
+}
+
+// Paging by hand within a group: a long press on any of its pages closes it.
+static void checkCloseWhilePaging() {
+  Snapshot frame;
+  frame.now = 1800000000;
+  configureOgn(frame);
+  receiveOgn(frame);
+  frame.targetCount = 1;
+  strcpy(frame.targets[0].id, "ABCDEF");
+  frame.config.widgets.slots[0].station = 47800;
+  frame.config.widgets.clock = true;
+  frame.sites.enabled = true;
+  frame.sites.today.count = 1;
+  frame.sites.listCount = 1;
+  frame.dhv.pages[0] = 1;
+  const struct {
+    DisplayPageKind page;
+    uint8_t group;
+    DisplayPageKind image;
+  } pages[] = {{DisplayPageKind::Radar, GROUP_RECEPTION, DisplayPageKind::ReceptionIntro},
+               {DisplayPageKind::Ogn, GROUP_RECEPTION, DisplayPageKind::ReceptionIntro},
+               {DisplayPageKind::Widgets, GROUP_STATIONS, DisplayPageKind::StationsIntro},
+               {DisplayPageKind::Forecast, GROUP_WEATHER, DisplayPageKind::WeatherIntro},
+               {DisplayPageKind::Clouds, GROUP_WEATHER, DisplayPageKind::WeatherIntro},
+               {DisplayPageKind::Sites, GROUP_SITES, DisplayPageKind::SitesIntro},
+               {DisplayPageKind::Rose, GROUP_COMPASS, DisplayPageKind::CompassIntro},
+               {DisplayPageKind::SiteList, GROUP_COMPASS, DisplayPageKind::CompassIntro},
+               {DisplayPageKind::Dhv, GROUP_DHV, DisplayPageKind::DhvIntro}};
+  for (const auto& entry : pages) {
+    assert(displayContentGroup(entry.page) == entry.group && !displayGroup(entry.page));
+    assert(displayGroupImage(entry.group) == entry.image && !displayContentGroup(entry.image));
+    PageNavigation navigation;
+    Snapshot view = frame;
+    navigation.apply(view);
+    navigation.presented(view);
+    // All pages are released from the automatic reception view; then page
+    // by hand to the page in question.
+    navigation.apply(view, PageButtonAction::AllPages);
+    navigation.presented(view);
+    assert(!navigation.closedGroups() && view.manualPage >= 0);
+    for (int i = 0; i < 40 && displayPage(view).kind != entry.page; ++i) {
+      navigation.apply(view, PageButtonAction::Next);
+      navigation.presented(view);
+    }
+    assert(displayPage(view).kind == entry.page);
+    const int total = displayPage(view).pages;
+    // A message on the display: the press confirms it and nothing else.
+    view.notice.visible = true;
+    view.notice.revision = 7;
+    assert(navigation.apply(view, PageButtonAction::AllPages));
+    assert(!navigation.closedGroups() && displayPage(view).kind == entry.page);
+    view.notice.visible = false;
+    navigation.apply(view);
+    navigation.presented(view);
+    // Something else covering the page: nothing closes.
+    navigation.apply(view, PageButtonAction::AllPages, false);
+    assert(!navigation.closedGroups() && displayPage(view).kind == entry.page);
+    // Ten seconds show the station overview; a long press there closes nothing.
+    navigation.apply(view, PageButtonAction::Status);
+    navigation.presented(view);
+    assert(displayPage(view).kind == DisplayPageKind::Status);
+    navigation.apply(view, PageButtonAction::AllPages);
+    assert(!navigation.closedGroups());
+    navigation.apply(view, PageButtonAction::Next);
+    navigation.apply(view, PageButtonAction::Previous);
+    assert(displayPage(view).kind == entry.page);
+    // The panel still shows the overview: the press is not for this page yet.
+    navigation.apply(view, PageButtonAction::AllPages);
+    assert(!navigation.closedGroups() && displayPage(view).kind == entry.page);
+    navigation.presented(view);
+    // The long press on the page itself: that group closes, no other one,
+    // and the display goes to its group image.
+    assert(navigation.apply(view, PageButtonAction::AllPages));
+    assert(navigation.closedGroups() == entry.group && view.closedGroups == entry.group);
+    assert(displayPage(view).kind == entry.image && view.manualPage >= 0);
+    assert(displayPage(view).pages < total);
+    navigation.presented(view);
+    // The closed group has no page left; the rest is reached as before.
+    for (int i = 0, count = displayPage(view).pages; i < count; ++i) {
+      navigation.apply(view, PageButtonAction::Next);
+      assert(displayContentGroup(displayPage(view).kind) != entry.group);
+      navigation.presented(view);
+    }
+    assert(displayPage(view).kind == entry.image);
+    // The same press on the image opens it again, as before.
+    assert(navigation.apply(view, PageButtonAction::AllPages));
+    assert(!navigation.closedGroups() && displayPage(view).kind == entry.image);
+    assert(displayPage(view).pages == total);
+  }
+
+  // Pages outside every group keep the plain long press.
+  for (const auto kind : {DisplayPageKind::Clock, DisplayPageKind::Status, DisplayPageKind::Empty})
+    assert(!displayContentGroup(kind) && !displayGroup(kind));
+  PageNavigation navigation;
+  Snapshot view = frame;
+  view.targetCount = view.ognCount = 0;
+  navigation.apply(view);
+  navigation.presented(view);
+  for (int i = 0; i < 40 && displayPage(view).kind != DisplayPageKind::Clock; ++i) {
+    navigation.apply(view, PageButtonAction::Next);
+    navigation.presented(view);
+  }
+  assert(displayPage(view).kind == DisplayPageKind::Clock);
+  assert(!navigation.apply(view, PageButtonAction::AllPages));
+  assert(!navigation.closedGroups() && displayPage(view).kind == DisplayPageKind::Clock);
+
+  // In the automatic rotation the first long press only fixes the page;
+  // paging by hand has begun with it, so the next one closes the group.
+  navigation.apply(view, PageButtonAction::Automatic);
+  view.elapsedMs = 2*30000;
+  navigation.apply(view);
+  navigation.presented(view);
+  assert(displayPage(view).kind == DisplayPageKind::Widgets && view.manualPage < 0);
+  assert(!navigation.apply(view, PageButtonAction::AllPages));
+  assert(!navigation.closedGroups() && displayPage(view).kind == DisplayPageKind::Widgets &&
+         view.manualPage >= 0);
+  navigation.presented(view);
+  assert(navigation.apply(view, PageButtonAction::AllPages));
+  assert(navigation.closedGroups() == GROUP_STATIONS &&
+         displayPage(view).kind == DisplayPageKind::StationsIntro);
 }
 
 static void checkSitesPages() {
@@ -1880,6 +2018,7 @@ int main() {
   checkSitesPages();
   checkIndependentPages();
   checkGroupSwitches();
+  checkCloseWhilePaging();
   checkSitesPageTimer();
   {
     Snapshot frame;
@@ -2415,8 +2554,10 @@ int main() {
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     navigation.apply(frame, PageButtonAction::Previous);
     assert(displayPage(frame).kind == DisplayPageKind::Ogn);
+    // All pages are released from the automatic reception view.
+    navigation.apply(frame, PageButtonAction::Automatic);
+    navigation.presented(frame);
     navigation.apply(frame, PageButtonAction::AllPages);
-    navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::ReceptionIntro);
     navigation.apply(frame, PageButtonAction::Next);
     assert(displayPage(frame).kind == DisplayPageKind::Clock);

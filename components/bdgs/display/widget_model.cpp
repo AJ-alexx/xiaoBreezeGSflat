@@ -62,6 +62,27 @@ uint8_t displayGroup(DisplayPageKind kind) {
       kind == DisplayPageKind::DhvIntro ? GROUP_DHV : 0;
 }
 
+uint8_t displayContentGroup(DisplayPageKind kind) {
+  switch (kind) {
+    case DisplayPageKind::Radar: case DisplayPageKind::Ogn: return GROUP_RECEPTION;
+    case DisplayPageKind::Widgets: return GROUP_STATIONS;
+    case DisplayPageKind::Forecast: case DisplayPageKind::Clouds: return GROUP_WEATHER;
+    case DisplayPageKind::Sites: return GROUP_SITES;
+    case DisplayPageKind::Rose: case DisplayPageKind::SiteList: return GROUP_COMPASS;
+    case DisplayPageKind::Dhv: return GROUP_DHV;
+    default: return 0;
+  }
+}
+
+DisplayPageKind displayGroupImage(uint8_t group) {
+  return group == GROUP_RECEPTION ? DisplayPageKind::ReceptionIntro :
+      group == GROUP_STATIONS ? DisplayPageKind::StationsIntro :
+      group == GROUP_WEATHER ? DisplayPageKind::WeatherIntro :
+      group == GROUP_SITES ? DisplayPageKind::SitesIntro :
+      group == GROUP_COMPASS ? DisplayPageKind::CompassIntro :
+      group == GROUP_DHV ? DisplayPageKind::DhvIntro : DisplayPageKind::Empty;
+}
+
 const char* displayGroupName(uint8_t group) {
   return group == GROUP_RECEPTION ? "Empfang" :
       group == GROUP_STATIONS ? "Wetterstationen" :

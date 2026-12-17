@@ -326,6 +326,23 @@ bool PageNavigation::apply(Snapshot& snapshot, PageButtonAction action, bool ima
     action = PageButtonAction::None;
     consumed = true;
   }
+  // Paging within a group, the long press on any of its pages closes that
+  // group: the display goes to the group image, which now reads "closed".
+  // Only while paging by hand and only for the page the panel really shows;
+  // in the automatic rotation the long press fixes the view as before.
+  const uint8_t contentGroup = displayContentGroup(shownKind_);
+  if (action == PageButtonAction::AllPages && imageVisible && contentGroup && !status_ &&
+      page_ >= 0 && !(closed_ & contentGroup) &&
+      manualDisplayPage(snapshot, page_).kind == shownKind_) {
+    closed_ |= contentGroup;
+    snapshot.closedGroups = closed_;
+    WidgetPage image;
+    image.kind = displayGroupImage(contentGroup);
+    page_ = manualPageIndex(snapshot, image);
+    if (contentGroup == GROUP_RECEPTION) manualReception_ = true;
+    action = PageButtonAction::None;
+    consumed = true;
+  }
   // A closed reception group shows no radar or OGN page, also not automatically.
   const int targetCount = receptionOpen(snapshot) ? snapshot.targetCount : 0;
   const int ognCount = receptionOpen(snapshot) ? snapshot.ognCount : 0;

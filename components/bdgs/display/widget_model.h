@@ -58,6 +58,11 @@ constexpr uint8_t GROUP_RECEPTION = 1, GROUP_STATIONS = 2, GROUP_WEATHER = 4,
     GROUP_SITES = 8, GROUP_DHV = 16, GROUP_COMPASS = 32, GROUP_ALL = 63;
 // The group whose image page this is; 0 for every other page.
 uint8_t displayGroup(DisplayPageKind kind);
+// The group this content page belongs to; 0 for image pages and for pages
+// outside every group (clock, station overview, empty page).
+uint8_t displayContentGroup(DisplayPageKind kind);
+// The image page of a group.
+DisplayPageKind displayGroupImage(uint8_t group);
 const char* displayGroupName(uint8_t group);
 struct WidgetPage {
   DisplayPageKind kind = DisplayPageKind::Empty;
