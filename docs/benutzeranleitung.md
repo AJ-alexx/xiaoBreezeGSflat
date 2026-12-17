@@ -773,10 +773,12 @@ ausschliesslich, indem du den Taster **mindestens zehn Sekunden** haeltst.
 Sie gehoert weder zum manuellen Umlauf noch zur Automatik und erscheint nie
 von selbst.
 
-- Sie bleibt stehen, bis du weiterblaetterst. Ein kurzer Druck oder ein
-  Doppelklick verlaesst sie und zeigt die naechste bzw. vorherige Seite
-  nach der Ansicht, die vor der Uebersicht zu sehen war; der Dreifachklick
-  schaltet auf die Automatik.
+- Sie bleibt stehen, bis du sie verlässt. Ein **Einfachklick verlässt** sie
+  und zeigt die nächste Seite nach der Ansicht, die vor der Übersicht zu
+  sehen war; der Dreifachklick schaltet auf die Automatik.
+- Ein **Doppelklick** auf dieser Seite heißt **Jetzt aktualisieren** (siehe
+  unten). Die Übersicht bleibt dabei stehen. Auf allen anderen Seiten
+  blättert der Doppelklick wie bisher zurück.
 - Danach kommst du **nicht** durch Blaettern zu ihr zurueck, sondern nur
   durch einen weiteren Zehn-Sekunden-Druck.
 - Sie ist auch bei laufendem Empfang und ohne konfigurierte Wetter-,
@@ -785,6 +787,52 @@ von selbst.
   Empfangsseite.
 - Eine sichtbare ntfy-Nachricht hat Vorrang: der lange Druck bestaetigt
   dann nur die Nachricht und zeigt die Uebersicht nicht.
+
+![Stationsübersicht mit dem Bedienhinweis in der dunklen Zeile unten](images/stationsuebersicht.png)
+
+**Jetzt aktualisieren (Doppelklick, nur auf dieser Seite).** In der dunklen
+Zeile unter den Werten steht dauerhaft **Doppelklick: Jetzt aktualisieren |
+Einfachklick: verlassen**. Der Doppelklick fordert an, dass die
+eingeschalteten Online-Daten jetzt statt zu ihrem nächsten regulären
+Zeitpunkt neu geladen werden:
+
+- der Wetterbericht für den Stationsstandort,
+- die Ortsprognosen aller beobachteten Fluggelände,
+- die Wetterstations-Widgets,
+- die DHV-XC-Listen (eingetragene Vereine und die allgemeine Liste).
+- Für die OGN-Favoriten gibt es nichts neu zu laden: Die Positionen kommen
+  laufend über eine Dauerverbindung. Sie bleibt unangetastet; nur wenn sie
+  gerade abgerissen ist, wird der Neuaufbau sofort statt nach der
+  60-Sekunden-Pause versucht.
+
+Was dabei gilt:
+
+- Der Doppelklick **fordert nur an**. Geladen wird wie sonst auch:
+  nacheinander, über dieselben Abläufe, mit denselben Schutzregeln (WLAN,
+  gültige Uhrzeit, genug freier Speicher, kein laufendes Update, Abstand
+  zwischen den Abrufen bei laufendem Funkempfang). Bei 20 Geländen und
+  Funkempfang kann das mehrere Minuten dauern. Funkempfang und
+  Weiterleitung behalten Vorrang.
+- Hinter dem Bedienhinweis steht, was aus der Anforderung geworden ist:
+  - **angefordert, laeuft: Wetter Gelaende Widgets DHV-XC** – diese Quellen
+    haben ihren Abruf noch nicht begonnen bzw. beendet.
+  - **Abrufe ausgefuehrt** – jede Quelle hat ihren Abruf versucht. Das heißt
+    **nicht**, dass jeder Abruf erfolgreich war; Fehler stehen wie immer auf
+    den jeweiligen Seiten und im WLAN-Menü.
+  - **gesperrt: …** – diese Quelle wurde nicht angefragt, weil der Dienst
+    zuvor „zu viele Anfragen“ gemeldet hat (HTTP 429). Die Wartezeit (eine
+    Stunde beim Wetter, fünf Minuten bei DHV-XC) wird durch den Doppelklick
+    nicht verkürzt.
+  - **nicht moeglich: kein WLAN / keine Uhrzeit** – es wurde nichts
+    angefordert.
+- **Eine Anforderung zur Zeit:** Solange eine Quelle der letzten Anforderung
+  noch aussteht, bewirkt ein weiterer Doppelklick nichts. Jede Quelle wird je
+  Anforderung höchstens einmal zusätzlich abgerufen.
+- Die Zeile wird mit der Seite alle paar Sekunden erneuert; nach dem
+  Verlassen der Übersicht laufen die Abrufe weiter.
+- Eine sichtbare ntfy-Nachricht hat Vorrang; solange sie angezeigt wird,
+  bewirkt der Doppelklick nichts. Langes Drücken (3 und 10 Sekunden) hat auf
+  der Übersicht seine bisherige Bedeutung.
 
 Die Seite zeigt WLAN-Name, Verbindungszustand, Signalstaerke und IP-Adresse
 sowie Name, Zustand und IP des Stations-AP. Dazu kommen Firmware und

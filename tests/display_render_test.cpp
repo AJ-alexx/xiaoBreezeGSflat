@@ -1711,6 +1711,19 @@ int main(int argc, char** argv) {
         assert(shows(page, 16+int(strlen(hint))*6, 449, 1, state.text));
         assert(16+int(strlen(hint)+strlen(state.text))*6 <= 784);
       }
+      if (argc > 1) {
+        // The overview as it looks while a request runs, for the manual.
+        snapshot.status.refresh.note = flat::RefreshNote::Running;
+        snapshot.status.refresh.pending = flat::REFRESH_SITES | flat::REFRESH_DHV;
+        snapshot.status.refresh.blocked = 0;
+        strcpy(snapshot.status.firmware, "0.7.5-flat.42");
+        const Pixels sample = image(snapshot);
+        snapshot.status.firmware[0] = '\0';
+        std::ofstream output(std::string(argv[1])+"/stationsuebersicht.pbm", std::ios::binary);
+        output << "P4\n800 480\n";
+        for (uint8_t byte : sample) output.put(static_cast<char>(~byte));
+        assert(output.good());
+      }
       // The longest possible line is cut with "..." inside the bar, never drawn past it.
       snapshot.status.refresh.note = flat::RefreshNote::Running;
       snapshot.status.refresh.pending = snapshot.status.refresh.blocked = 15;

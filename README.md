@@ -89,6 +89,36 @@ Nicht auf Hardware getestet. Einzelheiten zur Bedienung stehen in der
   sind unverändert. Nach dem Ändern eines Bildes `tools/pack_group_images.py`
   ausführen; `tests/test_packed_images.py` prüft die Übereinstimmung.
 
+## flat.42, Nachtrag 3: Jetzt aktualisieren per Doppelklick auf der Stationsübersicht
+
+Nicht auf Hardware getestet. Bedienung in der
+[Benutzeranleitung](docs/benutzeranleitung.md), Abschnitt Stationsübersicht.
+
+- Auf der Stationsübersicht (nur per Zehn-Sekunden-Druck erreichbar) – und
+  nur dort – fordert ein **Doppelklick** das sofortige Neuladen der
+  Online-Daten an; der Einfachklick verlässt die Seite. Die Seite trägt
+  dauerhaft die Zeile „Doppelklick: Jetzt aktualisieren | Einfachklick:
+  verlassen“, dahinter den Stand der Anforderung.
+- Die Anforderung markiert die Quellen nur als fällig
+  (`refresh_model.h`, `PageNavigation::takeRefreshRequest`): Stationsprognose
+  und Ortsprognosen (`forecastRequestRefresh`, `sitesRequestRefresh`),
+  Widgets (`widgetsRequestRefresh`), DHV-XC (`dhvRequestRefresh`). Abgerufen
+  wird weiter in den bestehenden Tasks, nacheinander im Netz-Task, mit allen
+  Schutzregeln; es gibt keinen zusätzlichen Task und keine parallelen Abrufe.
+  Als Auslöser dient der vorhandene Zustand „noch nicht versucht“; die
+  bisherigen Daten bleiben bis zum neuen Ergebnis in Gebrauch.
+- **Rate-Limits bleiben:** In der Stunde nach HTTP 429 des Wetterdienstes
+  wird nichts angefordert und bereits Markiertes zurückgenommen. Eine
+  DHV-XC-Liste, deren letzte Antwort 429 war, wartet ihre fünf Minuten ab.
+  Solche Quellen stehen als „gesperrt“ in der Zeile.
+- **OGN:** Die Dauerverbindung wird nicht unterbrochen; nur ein gerade
+  abgerissener Verbindungsaufbau wird sofort statt nach 60 s wiederholt
+  (`ognRequestReconnect`).
+- Eine Anforderung zur Zeit; ohne WLAN oder Uhrzeit wird nichts angefordert.
+- Nicht host-getestet: die Markierung der Widgets (`runWidgets` hat keinen
+  Host-Test) und der sofortige OGN-Neuaufbau; beide sind nur über den
+  Firmware-Build geprüft.
+
 ## flat.42, Nachtrag 2: Bedienung, Empfangshinweise, Diagramm, Regen
 
 Nicht auf Hardware getestet. Einzelheiten in der
