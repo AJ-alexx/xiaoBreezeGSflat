@@ -142,7 +142,7 @@ und Token muessen in der App und an der Station zusammenpassen.
 | `2.wechsel.Alles Gute Zum Geburtstag` | Zwei Stunden lang jeweils 15 Sekunden den Text, dann 15 Sekunden die aktuelle normale Ansicht zeigen |
 | `1,5.dauer.Dein Text` | Anderthalb Stunden ausschliesslich den Text zeigen |
 | `Stopp` | Die laufende Nachricht beenden und zur normalen Ansicht zurueckkehren |
-| `Hilfe` | Eine Befehlsanleitung ins Thema zuruecksenden; die laufende Anzeige bleibt unveraendert |
+| `Hilfe` | Eine Anleitung zu **allen** Befehlen (Text, Fluggelände, Favoriten) ins Thema zuruecksenden; die laufende Anzeige bleibt unveraendert |
 
 Die Zahl vor dem ersten Punkt ist die Dauer in Stunden. Dezimalstunden
 werden mit **Komma** geschrieben: `0,5` bedeutet 30 Minuten. Nach dem
@@ -159,6 +159,129 @@ Die Empfangsbestaetigung lautet **Nachricht erhalten, wird ausgefuehrt**.
 Bei **Stopp** bestaetigt die Station die Rueckkehr zur normalen Ansicht.
 Ungueltige Befehle werden mit einem Hinweis beantwortet. Eigene Antworten
 loesen keine weiteren Befehle aus.
+
+### Fluggelände per ntfy abfragen
+
+| Nachricht an das Thema | Antwort im Thema |
+|---|---|
+| `Fluggelände heute` | Die ausgewählten Gelände mit passenden Stunden von heute |
+| `Fluggelände morgen` | Dasselbe für morgen |
+
+Auch `Fluggelaende heute` wird verstanden. Die Anzeige auf dem Display
+bleibt unverändert. Beispiel einer Antwort (erfundene Werte):
+
+```
+Fluggelände heute, 15.11.2023
+2 von 6 ausgewählten Geländen mit passenden Stunden.
+Passend = Wind 10–30 km/h in Startplatzhöhe, Bodenböen bis 40 km/h, Wind aus einer Startrichtung.
+Zeiten in Ortszeit (UTC+1).
+Bewertet wird 09 bis 20 Uhr; andere Stunden sind nicht verfügbar.
+Die Werte sind stündliche Modellwerte ... keine Flugfreigabe.
+
+Alpha (6 km, Start S-SSW)
+3 passende Stunden · Ortsprognose von 07:50 Uhr
+09–10 Uhr ⛅ Wolkig · SSW Wind 15 · Böen 23 km/h
+10–11 Uhr 🌧️ Regen · S Wind 15 · Böen 23 km/h
+14–15 Uhr ❓ Wetter unbekannt · S Wind 12 · Böen 19 km/h
+```
+
+- **Passend** bedeutet dasselbe wie auf den Fluggelände-Seiten: Wind in
+  Startplatzhöhe und Bodenböe liegen in deinen Grenzen und der Wind kommt
+  aus einer Startrichtung des Geländes. Mit **Regen berücksichtigen**
+  fallen Stunden mit gemeldetem Regen oder Schnee heraus. Das ist eine
+  technische Auswahl, **keine Flugfreigabe**.
+- Es werden nur passende Stunden aufgeführt, je Stunde mit Wettersymbol
+  und -beschreibung, Windrichtung als 16-teilige Himmelsrichtung, Wind in
+  Startplatzhöhe und Bodenböe. Die Werte sind stündliche Modellwerte der
+  **Ortsprognose des jeweiligen Geländes**; sie gelten nicht zugesichert
+  für die ganze Stunde. Die Vorhersage der Station wird nie als Ersatz
+  für ein Gelände verwendet.
+- Reihenfolge wie auf dem Display: die meisten passenden Stunden zuerst,
+  bei Gleichstand das nähere Gelände.
+- Ausgewertet werden die Stunden **09 bis 20 Uhr**, andere Stunden liegen
+  der Station nicht vor. Heute bereits vergangene Stunden entfallen; das
+  steht dann in der Antwort.
+- Jedes Gelände nennt die Uhrzeit seiner Ortsprognose; ist sie älter als
+  drei Stunden, steht eine Warnung dabei. Die Zeiten gelten in der
+  Ortszeit des Geländes, die Zeitzone steht im Kopf.
+- **❓ Wetter unbekannt:** Für diese Stunde wurde kein Wetterwert
+  geliefert. Die Stunde ist dann nur nach Wind bewertet und wird nie als
+  trocken bezeichnet.
+- Stunden ohne Wind- oder Böenwert werden als nicht bewertet genannt.
+  Gelände ohne eigene Ortsprognose, ohne den gefragten Tag, ohne
+  Startrichtungen oder mit ausgeblendeter Geländeart stehen am Ende unter
+  **Hinweise**. Die Abfrage lädt selbst nichts nach; nach einem Neustart
+  müssen die Ortsprognosen erst geladen sein.
+- Lange Antworten kommen als mehrere Nachrichten **Teil 1/3, 2/3 …**,
+  geteilt zwischen den Geländen. Ab zehn Teilen nennt die letzte Nachricht,
+  wie viele Abschnitte nicht mehr gesendet wurden.
+
+### Favoriten per ntfy beobachten
+
+| Nachricht an das Thema | Wirkung |
+|---|---|
+| `Informiere Favoriten` | Nennt die jetzt empfangenen Favoriten und schaltet die Beobachtung ein; erneut gesendet, nennt sie den aktuellen Stand erneut |
+| `Favoriten stopp` | Schaltet nur die Beobachtung aus. Die Nachricht auf dem Display beendet weiterhin `Stopp` allein |
+
+Zu jedem jetzt sichtbaren Favoriten nennt die Station Name, Zustand,
+Höhe, Quelle, Uhrzeit und Alter der Meldung, die Position und einen
+OpenStreetMap-Link:
+
+```
+Anna: fliegend
+Höhe 1834 m · Quelle Funk (FANET, FLARM)
+Stand 14:03:12 Uhr, vor 8 s
+Position 47.12345, 11.54321
+https://www.openstreetmap.org/?mlat=47.12345&mlon=11.54321#map=15/47.12345/11.54321
+```
+
+- **Sichtbar** heißt: in den letzten drei Minuten per Funk (FANET, FLARM,
+  ADS-L) oder über OGN empfangen, wie auf dem Display. Ist keiner
+  sichtbar, sagt die Antwort genau das. Unsichtbare Favoriten werden nie
+  mit alten Daten genannt.
+- **Zustand** nur, wenn er gemeldet wurde: *fliegend*, *zu Fuß*, *am
+  Boden* (mit FANET-Zusatz wie *gut gelandet* oder *braucht eine
+  Mitfahrgelegenheit*). OGN meldet höchstens *am Boden*, sonst steht dort
+  **Zustand nicht gemeldet**. Ohne gemeldete Höhe steht **Höhe nicht
+  gemeldet**.
+- **Danach** kommt eine Nachricht, wenn ein Favorit auftaucht oder sein
+  Zustand wechselt. Ein neuer Zustand muss 30 Sekunden anhalten, bevor er
+  gemeldet wird; weitere Wechsel desselben Favoriten folgen frühestens
+  nach fünf Minuten (Hilferufe sofort). Positionsänderungen allein lösen
+  nichts aus.
+- Wer **weniger als 30 Minuten** nicht empfangen wurde und mit demselben
+  Zustand wieder auftaucht, wird nicht erneut gemeldet. Ab 30 Minuten ohne
+  Empfang wird er wieder gemeldet; ein anderer Zustand auch nach kürzerer
+  Pause.
+- **Eine Person, ein Favorit:** Zusammengeführt wird nur, was du im
+  selben Favoritenfeld verknüpft hast – die Adressliste (z. B.
+  `FANET:…,FLARM:…`) und das OGN-Rufzeichen dieses Feldes. Namen oder
+  Nähe führen nie zwei Geräte zusammen. Passen mehrere empfangene Geräte
+  auf einen Namens-Favoriten, wird das zuletzt empfangene genannt und
+  darauf hingewiesen. Empfängt die Station einen Favoriten selbst per
+  Funk, hat das Vorrang vor OGN.
+- Der Kartenlink ist nur Text. Die Station ruft keinen Karten- oder
+  Adressdienst auf.
+- Die Beobachtung endet mit `Favoriten stopp`, einem Neustart, dem
+  Ausschalten von ntfy oder dem Speichern der ntfy-Einstellungen. Sie
+  braucht ein eingeschaltetes Display.
+
+**Standorte nur in ein geschütztes Thema.** Vor jeder Nachricht mit
+Standorten fragt die Station den ntfy-Server ohne Token, ob das Thema
+ohne Anmeldung lesbar ist, und wiederholt das alle 15 Minuten:
+
+| Antwort des Servers | Folge |
+|---|---|
+| Lesen nur mit Anmeldung **und** ein Token ist an der Station gespeichert | Standorte werden gesendet |
+| Thema ist ohne Anmeldung lesbar | Ablehnung ohne Standort, Beobachtung aus – auch wenn ein Token eingetragen ist |
+| Prüfung nicht möglich (Server nicht erreichbar, kein Token, unklare Antwort) | Auf den Befehl folgt eine Ablehnung; eine laufende Beobachtung pausiert, bis die Prüfung wieder gelingt |
+
+Bei ntfy.sh heißt das: das Thema **reservieren** und Lesen wie Schreiben
+auf angemeldete Nutzer beschränken; auf einem eigenen Server den Zugriff
+für *everyone* verweigern. Die Station kann nicht sehen, **welche**
+angemeldeten Nutzer du zum Lesen berechtigt hast – das bleibt deine
+Entscheidung. `Fluggelände heute/morgen` enthalten keine Personendaten
+und werden ohne diese Prüfung beantwortet.
 
 ### Dauer, Schrift und Unterbrechungen
 

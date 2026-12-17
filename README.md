@@ -89,6 +89,50 @@ Nicht auf Hardware getestet. Einzelheiten zur Bedienung stehen in der
   sind unverändert. Nach dem Ändern eines Bildes `tools/pack_group_images.py`
   ausführen; `tests/test_packed_images.py` prüft die Übereinstimmung.
 
+## flat.42, Nachtrag 4: ntfy-Befehle für Fluggelände und Favoriten
+
+Nicht auf Hardware getestet. Bedienung in der
+[Benutzeranleitung](docs/benutzeranleitung.md), Abschnitte „Fluggelände per
+ntfy abfragen“ und „Favoriten per ntfy beobachten“.
+
+- **`Fluggelände heute` / `Fluggelände morgen`:** Antwort aus den
+  gespeicherten Ortsprognosen der ausgewählten Gelände (`sites_report.cpp`),
+  mit derselben Prüfung wie die Display-Seiten (`siteHourCheck`: Wind in
+  Startplatzhöhe, Bodenböe, Startsektor, optional Regen/Schnee). Nur
+  passende Stunden 09–20 Uhr, je Stunde Wettersymbol und -text,
+  16-teilige Windrichtung, Wind und Böe. Kopf mit Datum, Grenzen,
+  Zeitzone und dem Hinweis „Modellwerte, keine Flugfreigabe“; je Gelände
+  Abrufzeit der Ortsprognose mit Warnung ab 3 h. Fehlender Wettercode
+  = „❓ Wetter unbekannt“, nur nach Wind bewertet. Nicht bewertete
+  Gelände und Stunden werden benannt. Die Stationsvorhersage wird nicht
+  als Ersatz verwendet. Kein zusätzlicher Wetterabruf.
+- **`Informiere Favoriten` / `Favoriten stopp`:** aktueller Stand der
+  jetzt per Funk oder OGN sichtbaren Favoriten (Name, gemeldeter Zustand,
+  Höhe, Quelle, Stand, Position, OpenStreetMap-Link als Text) und
+  Beobachtung (`favorite_watch.cpp`): Meldung beim Auftauchen, nach
+  ≥ 30 min ohne Empfang erneut, bei Zustandswechsel nach 30 s Bestätigung;
+  weitere Wechsel desselben Favoriten frühestens nach 5 min (Hilferufe
+  sofort). Ein Favorit = ein Favoritenfeld: verknüpft wird nur über dessen
+  Adressliste und OGN-Rufzeichen, nie über Namen oder Nähe.
+- **Standortschutz:** Vor Nachrichten mit Standorten fragt die Station
+  `GET <Server>/<Thema>/auth` **ohne Token**. Nur bei 401/403 und
+  gespeichertem Token wird gesendet; bei 200 (ohne Anmeldung lesbar) oder
+  unklarem Ergebnis nicht. Wiederholung alle 15 Minuten. Die Station kann
+  nicht prüfen, welche angemeldeten Nutzer lesen dürfen.
+- **Transport:** Antworten bis 3600 Bytes je Nachricht (ntfy-Grenze
+  4096), längere als „Teil n/m“ an Abschnittsgrenzen, höchstens zehn
+  Teile mit Hinweis auf Ausgelassenes. Jede Nachricht einzeln über den
+  Netz-Task, damit Pilotenweiterleitung dazwischen an die Reihe kommt.
+  Eigene Antworten tragen weiter das Tag `breezegs-reply` und werden nie
+  als Befehl gelesen. Befehle, die älter als 15 Minuten ankommen, werden
+  nicht mehr ausgeführt. Die Beobachtung liegt nur im RAM.
+- `Hilfe` erklärt alle Befehle; `Stopp` beendet weiterhin nur die
+  Display-Nachricht.
+- Tests: `tests/sites_report_test.cpp`, `tests/favorite_watch_test.cpp`,
+  `tests/ntfy_model_test.cpp`, `tests/test_ntfy_model.py`. Nicht per
+  Host-Test abgedeckt: HTTPS-Abruf der Schutzprüfung, Versand und die
+  Übergabe der Empfangsdaten aus `display_gs.cpp` (nur Firmware-Build).
+
 ## flat.42, Nachtrag 3: Jetzt aktualisieren per Doppelklick auf der Stationsübersicht
 
 Nicht auf Hardware getestet. Bedienung in der
@@ -1689,6 +1733,8 @@ optionaler Zugriffstoken mit Lese-/Schreibberechtigung konfiguriert.
   Nachricht und aktuelle normale Ansicht im Wechsel.
 - `1,5.dauer.Dein Text`: ausschliesslich den Text fuer anderthalb Stunden.
 - `Stopp`: normale Anzeige fortsetzen. `Hilfe`: Befehlsanleitung anfordern.
+- `Fluggelände heute`, `Fluggelände morgen`, `Informiere Favoriten`,
+  `Favoriten stopp`: siehe flat.42, Nachtrag 4.
 
 Die Station bestaetigt Befehle im selben Thema; markierte Rueckmeldungen
 werden nicht erneut verarbeitet. Neue Texte ersetzen die vorherige Nachricht.
