@@ -144,7 +144,7 @@ int FavoriteWatch::evaluate(const FavoriteSightings& sightings, uint64_t nowMs,
       slot = Slot();
       slot.identity = sighting.identity;
     }
-    if (!sighting.configured || !sighting.visible) { slot.pending = false; continue; }
+    if (!sighting.configured || !sighting.visible) continue;
     const uint64_t seenMs = seenAt(sightings, sighting);
     if (!slot.announced ||
         (seenMs > slot.lastSeenMs && seenMs - slot.lastSeenMs >= FAVORITE_REPEAT_MS)) {
@@ -155,27 +155,14 @@ int FavoriteWatch::evaluate(const FavoriteSightings& sightings, uint64_t nowMs,
       event.to = sighting.state;
       slot.announced = true;
       slot.reported = sighting.state;
-      slot.pending = slot.changed = false;
     } else if (sighting.state != FAVORITE_STATE_UNKNOWN && sighting.state != slot.reported) {
-      if (!slot.pending || slot.candidate != sighting.state) {
-        slot.pending = true;
-        slot.candidate = sighting.state;
-        slot.pendingSinceMs = nowMs;
-      } else if (nowMs - slot.pendingSinceMs >= FAVORITE_CONFIRM_MS &&
-                 (!slot.changed || sighting.state >= FAVORITE_STATE_GROUND+12 ||
-                  nowMs - slot.changedMs >= FAVORITE_CHANGE_GAP_MS)) {
-        FavoriteEvent& event = events[count++];
-        event = FavoriteEvent();
-        event.slot = i;
-        event.from = slot.reported;
-        event.to = sighting.state;
-        slot.reported = sighting.state;
-        slot.pending = false;
-        slot.changed = true;
-        slot.changedMs = nowMs;
-      }
-    } else {
-      slot.pending = false;
+      // Every reported change counts, at once. "Not reported" is no state.
+      FavoriteEvent& event = events[count++];
+      event = FavoriteEvent();
+      event.slot = i;
+      event.from = slot.reported;
+      event.to = sighting.state;
+      slot.reported = sighting.state;
     }
     if (seenMs > slot.lastSeenMs) slot.lastSeenMs = seenMs;
   }
@@ -329,9 +316,23 @@ void FavoriteNotifier::protectionResult(TopicProtection protection, uint64_t now
   checkedMs_ = nowMs;
 }
 
+void FavoriteNotifier::delivered(bool sent) {
+  if (!sent && undo_) {
+    watch_ = before_.watch;
+    watching_ = before_.watching;
+    informPending_ = before_.informPending;
+  }
+  undo_ = false;
+}
+
 void FavoriteNotifier::step(const FavoriteSightings& sightings, uint64_t nowMs,
                             std::vector<std::string>& messages) {
+  undo_ = false;
   if (!watching_ && !informPending_) return;
+  before_.watch = watch_;
+  before_.watching = watching_;
+  before_.informPending = informPending_;
+  undo_ = true;
   if (!protectionFresh(nowMs)) return;  // the caller asks the server first
   if (protection_ != TopicProtection::Protected) {
     // An unprotected topic ends the watch; a check without a result only

@@ -22,12 +22,7 @@ constexpr uint8_t FAVORITE_STATE_UNKNOWN = 0, FAVORITE_STATE_FLYING = 1,
     FAVORITE_STATE_GROUND = 2, FAVORITE_STATE_WALKING = 3;
 constexpr uint8_t FAVORITE_SOURCE_OGN = 8;  // bits 0-2: FANET, FLARM, ADS-L radio
 constexpr uint64_t FAVORITE_REPEAT_MS = 30*60*1000;   // unseen this long: announced again
-constexpr uint64_t FAVORITE_CONFIRM_MS = 30*1000;     // a new state must last this long
 constexpr uint64_t FAVORITE_DATA_MAX_AGE_MS = 60*1000;
-// Further state changes of one favourite are at least this far apart, so a
-// state flickering at a take-off does not send a message every half minute.
-// Requests for help and distress calls are not held back.
-constexpr uint64_t FAVORITE_CHANGE_GAP_MS = 5*60*1000;
 // The topic's read protection is asked again after this time, and after a
 // check without a result not before the retry time.
 constexpr uint64_t FAVORITE_PROTECTION_VALID_MS = 15*60*1000;
@@ -65,10 +60,10 @@ struct FavoriteEvent {
 };
 
 // Decides when a favourite is worth a message: when it appears, when it
-// appears again after at least 30 minutes without any reception, and when a
-// reported state differs from the announced one for 30 seconds. Position
-// updates, a state that is no longer reported and a return with the
-// announced state within 30 minutes are silent.
+// appears again after at least 30 minutes without any reception, and as soon
+// as a reported state differs from the announced one. Position updates, a
+// state that is no longer reported and a return with the announced state
+// within 30 minutes are silent.
 class FavoriteWatch {
  public:
   void reset();
@@ -79,10 +74,9 @@ class FavoriteWatch {
  private:
   struct Slot {
     uint32_t identity = 0;
-    bool announced = false, pending = false;
-    uint64_t lastSeenMs = 0, pendingSinceMs = 0, changedMs = 0;
-    bool changed = false;
-    uint8_t reported = FAVORITE_STATE_UNKNOWN, candidate = FAVORITE_STATE_UNKNOWN;
+    bool announced = false;
+    uint64_t lastSeenMs = 0;
+    uint8_t reported = FAVORITE_STATE_UNKNOWN;
   };
   Slot slots_[FAVORITES];
 };
@@ -108,10 +102,19 @@ class FavoriteNotifier {
   // True when the caller has to ask the server now and pass the answer on.
   bool protectionCheckDue(uint64_t nowMs) const;
   void protectionResult(TopicProtection protection, uint64_t nowMs);
-  // Text blocks to send now; empty most of the time.
+  // Text blocks to send now; empty most of the time. The caller reports
+  // with delivered() whether they reached the server: after a failure the
+  // same occasion produces its message again, from the data of that time.
   void step(const FavoriteSightings& sightings, uint64_t nowMs,
             std::vector<std::string>& messages);
+  void delivered(bool sent);
  private:
+  struct State {
+    FavoriteWatch watch;
+    bool watching = false, informPending = false;
+  };
+  State before_;
+  bool undo_ = false;
   bool protectionFresh(uint64_t nowMs) const;
   FavoriteWatch watch_;
   bool watching_ = false, informPending_ = false, checked_ = false;

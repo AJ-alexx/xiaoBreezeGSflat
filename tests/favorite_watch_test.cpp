@@ -195,46 +195,32 @@ void testWatch() {
   const uint64_t base = again + 29*MIN;
   t = base + 30*MIN;
   assert(watch.evaluate(seen(t, true, FAVORITE_STATE_FLYING), t, events) == 1 && events[0].appeared);
-  // Back after a short gap with another state: reported once it lasted 30 s.
+  // Back after a short gap with another state: reported at once, exactly once.
   t += 5*MIN;
   assert(watch.evaluate(seen(t, false, 0), t, events) == 0);
   t += 5*MIN;
-  assert(watch.evaluate(seen(t, true, FAVORITE_STATE_WALKING), t, events) == 0);
-  t += 29000;
-  assert(watch.evaluate(seen(t, true, FAVORITE_STATE_WALKING), t, events) == 0);
-  t += 1000;
   assert(watch.evaluate(seen(t, true, FAVORITE_STATE_WALKING), t, events) == 1);
   assert(!events[0].appeared && events[0].from == FAVORITE_STATE_FLYING &&
          events[0].to == FAVORITE_STATE_WALKING);
   assert(watch.evaluate(seen(t, true, FAVORITE_STATE_WALKING), t, events) == 0);
-  // A single differing report is not a change.
+  // Every further reported change is a message, without any waiting time.
   t += 10000;
-  assert(watch.evaluate(seen(t, true, FAVORITE_STATE_FLYING), t, events) == 0);
-  t += 10000;
-  assert(watch.evaluate(seen(t, true, FAVORITE_STATE_WALKING), t, events) == 0);
-  t += 60000;
-  assert(watch.evaluate(seen(t, true, FAVORITE_STATE_WALKING), t, events) == 0);
-  // A state that is no longer reported (OGN instead of radio) is no change either.
-  for (int i = 0; i < 10; ++i) {
-    t += 30000;
-    assert(watch.evaluate(seen(t, true, FAVORITE_STATE_UNKNOWN), t, events) == 0);
-  }
-  // A real change shortly after the last one waits for the five-minute gap ...
-  const uint64_t changed = t - 10*30000 - 60000 - 20000;
-  t = changed + 2*MIN;
-  for (; t < changed + 5*MIN; t += 20000)
-    assert(watch.evaluate(seen(t, true, FAVORITE_STATE_FLYING), t, events) == 0);
   assert(watch.evaluate(seen(t, true, FAVORITE_STATE_FLYING), t, events) == 1);
   assert(events[0].from == FAVORITE_STATE_WALKING && events[0].to == FAVORITE_STATE_FLYING);
-  // ... but a request for medical help does not.
   t += 10000;
-  assert(watch.evaluate(seen(t, true, FAVORITE_STATE_GROUND+13), t, events) == 0);
-  t += 30000;
   assert(watch.evaluate(seen(t, true, FAVORITE_STATE_GROUND+13), t, events) == 1);
   std::vector<std::string> blocks =
       favoriteEventBlocks(seen(t, true, FAVORITE_STATE_GROUND+13), events, 1);
   assert(blocks.size() == 1 && has(blocks[0], "Zustand ge\xC3\xA4ndert (vorher: fliegend)"));
   assert(has(blocks[0], "Anna: am Boden, braucht medizinische Hilfe"));
+  // A state that is no longer reported (OGN instead of radio) is no change,
+  // and the reported state coming back afterwards is none either.
+  for (int i = 0; i < 10; ++i) {
+    t += 30000;
+    assert(watch.evaluate(seen(t, true, FAVORITE_STATE_UNKNOWN), t, events) == 0);
+  }
+  t += 10000;
+  assert(watch.evaluate(seen(t, true, FAVORITE_STATE_GROUND+13), t, events) == 0);
 
   // Editing the slot starts over: the new person is announced.
   FavoriteSightings other = seen(t, true, FAVORITE_STATE_FLYING);
@@ -347,6 +333,34 @@ void testNotifier() {
   notifier.step(changed, t, out);
   assert(out.size() == 1 && has(out[0], "ohne Anmeldung lesbar") && !has(out[0], "openstreetmap"));
   assert(!notifier.watching());
+  out.clear();
+
+  // A message that did not reach the server is produced again; a delivered one is not.
+  notifier.inform();
+  notifier.protectionResult(TopicProtection::Protected, t);
+  notifier.step(seen(t, false, 0), t, out);
+  notifier.delivered(false);
+  assert(out.size() == 2 && !notifier.watching());
+  out.clear();
+  notifier.step(seen(t, false, 0), t, out);
+  notifier.delivered(true);
+  assert(out.size() == 2 && notifier.watching());
+  out.clear();
+  t += 10000;
+  notifier.step(seen(t, true, FAVORITE_STATE_FLYING), t, out);
+  notifier.delivered(false);
+  assert(out.size() == 1 && has(out[0], "Favorit sichtbar"));
+  out.clear();
+  t += 10000;
+  notifier.step(seen(t, true, FAVORITE_STATE_GROUND), t, out);
+  notifier.delivered(true);
+  assert(out.size() == 1 && has(out[0], "Favorit sichtbar\nAnna: am Boden"));
+  out.clear();
+  t += 10000;
+  notifier.step(seen(t, true, FAVORITE_STATE_GROUND), t, out);
+  notifier.delivered(true);
+  assert(out.empty());
+  notifier.stop(out);
   out.clear();
 
   // "Favoriten stopp" ends the watch only.
