@@ -467,7 +467,7 @@ Bis zu 120 Gelände können gleichzeitig angehakt werden; ein Überschreiten
 wird sofort angezeigt. Favoriten bleiben unverändert.
 
 Das eingecheckte USB-Image unter `firmware/usb/` meldet sich als
-`0.7.5-flat.42-testneobeta2` (Quellstand `8325f67`). Der
+`0.7.5-flat.42-testneobeta2` (Quellstand `49f5374`). Der
 8-MiB-Komplettflash überschreibt alle Einstellungen im NVS; vorher über
 **Export configuration** sichern und danach wieder importieren.
 
@@ -1208,7 +1208,7 @@ Der Codeabgleich selbst loescht keine Einstellungen auf einem Geraet.
 
 Das fertig gebaute [USB-Testimage](firmware/usb/xiao-flat-all-in-one.bin)
 liegt direkt im Repository unter `firmware/usb/`. Es wurde aus dem
-Arbeitszweig `copilot/hourly-weather-icons` gebaut (Quellstand `8325f67`, mit den
+Arbeitszweig `copilot/hourly-weather-icons` gebaut (Quellstand `49f5374`, mit den
 vier flat.42-Nachtraegen: Internetabrufe bei laufendem Empfang; Bedienung,
 Empfangshinweise, Diagramm und Regen beruecksichtigen; Jetzt aktualisieren
 per Doppelklick auf der Stationsuebersicht; ntfy-Befehle fuer Fluggelaende
@@ -1273,12 +1273,12 @@ Die kompakten Widget-/Favoriten-Editoren
 des Ausgangsstands bleiben erhalten.
 Im GitHub-Dateifenster **Download raw file** verwenden; die passende
 [SHA256-Pruefsumme](firmware/usb/SHA256SUMS) liegt daneben. Das Image wurde
-mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Lauf 50184942985,
-Quellstand `8325f679dba05ee3220fd3db0b378f8d2d88d628`); es ist 8.388.608
+mit ESP-IDF 5.5.6 in GitHub Actions fuer ESP32-S3 gebaut (Lauf 50472239353,
+Quellstand `49f5374c5dc001fe47368cd8acc9dbac1cd5f0d6`); es ist 8.388.608
 Bytes gross und hat SHA256
-`e8afbb0c6cfeed9e0ebb0ecf1f55d90b896d36dce99200eb78854d7b1113c343`.
-Die Anwendung darin belegt 2.502.976 Bytes der 2.621.440 Bytes grossen
-App-Partition (118.464 Bytes frei).
+`3eb4e45a058e6ddf4a9aa666fc31f3a7b47837b25bfbd372fb06defc1bd168e4`.
+Die Anwendung darin belegt 2.505.136 Bytes der 2.621.440 Bytes grossen
+App-Partition (116.304 Bytes frei).
 Firmware-Build und Host-Testlauf (Job `logic`) dieses Laufs waren
 erfolgreich. **Auf echter Hardware ist dieser Stand nicht geprueft:**
 Tasterzeiten, Gruppenbilder und Bildwechsel auf dem E-Paper,
