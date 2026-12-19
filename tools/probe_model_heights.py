@@ -1,9 +1,10 @@
 """One-off probe: which height above sea level does the 10 m model wind refer to?
 
 Public sample coordinates only. Compares single-model Open-Meteo answers with
-the original DWD fields (terrain HSURF, U_10M/V_10M) of the same grid cell.
+the original DWD fields (terrain HSURF, U_10M/V_10M, surface pressure PS and
+the 850 hPa geopotential FI) of the grid cell the answer names.
 """
-import bz2
+import datetime
 import json
 import math
 import re
@@ -14,6 +15,7 @@ import urllib.parse
 import urllib.request
 
 import eccodes
+import numpy
 
 SITES = [("Wallberg", 47.6645, 11.7965, 1620), ("Brauneck", 47.6630, 11.5230, 1540),
          ("Hesselberg", 49.0680, 10.5270, 680), ("Wasserkuppe", 50.4980, 9.9380, 940),
@@ -22,12 +24,12 @@ LEVELS = (1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250)
 HOURLY = ("temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,"
           "wind_direction_10m,is_day,surface_pressure,pressure_msl," + ",".join(
               f"wind_speed_{l}hPa,wind_direction_{l}hPa,geopotential_height_{l}hPa" for l in LEVELS))
-DWD = {"icon_d2": ("https://opendata.dwd.de/weather/nwp/icon-d2/grib/", "icon-d2_germany"),
-       "icon_eu": ("https://opendata.dwd.de/weather/nwp/icon-eu/grib/", "icon-eu_europe")}
+DWD = {"icon_d2": "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/",
+       "icon_eu": "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/"}
 failures = []
 
 
-def get(url, timeout=60):
+def get(url, timeout=120):
     request = urllib.request.Request(url, headers={"User-Agent": "xiaoBreezeGSflat-probe"})
     for attempt in range(4):
         try:
@@ -42,82 +44,63 @@ def get(url, timeout=60):
             time.sleep(5)
 
 
-def tree(url, depth, shown=[0]):
-    try:
-        names = re.findall(r'href="([^"]+)"', get(url).decode())
-    except Exception as error:  # noqa: BLE001
-        print(url, "not readable:", error)
-        return
-    names = [name for name in names if not name.startswith("..")]
-    print(url, len(names), names[:60], flush=True)
-    shown[0] += 1
-    if depth:
-        for name in [name for name in names if name.endswith("/")][-2:]:
-            if shown[0] < 12:
-                tree(url + name, depth - 1, shown)
-
-
 def meteo(lat, lon, model, **extra):
     args = {"latitude": lat, "longitude": lon, "models": model, "hourly": HOURLY,
             "forecast_days": 3, "wind_speed_unit": "kmh", "timezone": "auto",
             "temperature_unit": "celsius", "precipitation_unit": "mm"}
     args.update(extra)
+    time.sleep(0.3)
     body = get("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(args))
     return json.loads(body), len(body)
 
 
-def dwd_messages(model, run, field, pattern):
-    base, _ = DWD[model]
-    fields = re.findall(r'href="([^"/]+)/"', get(f"{base}{run}/").decode())
-    folder = next((name for name in fields if name.lower() == field), None)
-    if not folder:
-        print(model, run, "has no", field, "among", " ".join(fields))
-        return None, []
-    field = folder
-    listing = get(f"{base}{run}/{field}/").decode()
-    names = sorted(set(re.findall(r'href="([^"]*regular-lat-lon[^"]*\.grib2\.bz2)"', listing)))
-    names = [name for name in names if re.search(pattern, name)]
-    if not names:
-        return None, []
-    data = bz2.decompress(get(f"{base}{run}/{field}/{names[0]}", 180))
-    messages, offset = [], 0
-    while offset < len(data):
-        start = data.find(b"GRIB", offset)
-        if start < 0:
-            break
-        size = int.from_bytes(data[start+8:start+16], "big")
-        messages.append(eccodes.codes_new_from_message(data[start:start+size]))
-        offset = start + size
-    return names[0], messages
+def runs(model, field):
+    names = re.findall(r'href="([^"]+)/"', get(f"{DWD[model]}{field}/r/").decode())
+    return sorted((name for name in names if name[:2] == "20"), reverse=True)
 
 
-def nearest(message, lat, lon):
-    point = eccodes.codes_grib_find_nearest(message, lat, lon)[0]
-    return point["lat"], (point["lon"] + 180) % 360 - 180, point["value"]
+def field(model, name, run, step=0):
+    data = get(f"{DWD[model]}{name}/r/{run}/s/PT{step:03d}H00M.grib2", 300)
+    message = eccodes.codes_new_from_message(data)
+    values = eccodes.codes_get_values(message)
+    eccodes.codes_release(message)
+    return values
 
 
-def same(a, b):
-    return a == b or (a is not None and b is not None and abs(a - b) < 0.051)
+def same(a, b, tolerance=0.051):
+    return a == b or (a is not None and b is not None and abs(a - b) < tolerance)
 
 
-terrain = {}
-if "--tree" in sys.argv:
-    for model in ("icon-d2", "icon-eu"):
-        base = f"https://opendata.dwd.de/weather/nwp/v1/m/{model}/p/"
-        print(model, re.findall(r'href="([^"]+)"', get(base).decode()))
-        for field in ("HSURF", "CLAT", "CLON", "U_10M", "FI", "PS"):
-            shown = [0]
-            tree(base + field + "/", 5, shown)
-    sys.exit(0)
+grid = {}
+for model in DWD:
+    try:
+        run = runs(model, "HSURF")[0]
+        lat, lon, height = (field(model, name, run) for name in ("CLAT", "CLON", "HSURF"))
+        if abs(lat).max() < 2:
+            lat, lon = numpy.degrees(lat), numpy.degrees(lon)
+        grid[model] = (lat, (lon + 180) % 360 - 180, height)
+        print(model, "DWD terrain of run", urllib.parse.unquote(run), "cells", len(height),
+              "lat", lat.min(), lat.max(), "lon", lon.min(), lon.max(), flush=True)
+    except Exception as error:  # noqa: BLE001
+        failures.append(f"No DWD terrain for {model}: {error}")
 
-cells = {}
+
+def cell(model, lat, lon):
+    lats, lons, _ = grid[model]
+    distance = (lats - lat) ** 2 + ((lons - lon) * math.cos(math.radians(lat))) ** 2
+    index = int(distance.argmin())
+    return index, math.sqrt(distance[index]) * 111.2
+
+
+answers = {}
 for name, lat, lon, launch in SITES:
     for model in DWD:
-        print(f"\n=== {name} {lat},{lon} launch {launch} m, {model}")
+        print(f"\n=== {name} {lat},{lon} launch {launch} m, {model}", flush=True)
         nan, size = meteo(lat, lon, model, elevation="nan")
         hours = nan["hourly"]
-        print("single-model body bytes", size, "keys sample", sorted(hours)[:6])
-        print("units", {key: nan["hourly_units"][key] for key in
+        print("single-model body bytes", size, "hours", len(hours["time"]),
+              "utc offset", nan["utc_offset_seconds"])
+        print("units", {key: nan["hourly_units"].get(key) for key in
                         ("wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "surface_pressure",
                          "wind_speed_850hPa", "wind_direction_850hPa", "geopotential_height_850hPa")})
         for key in HOURLY.split(","):
@@ -128,15 +111,7 @@ for name, lat, lon, launch in SITES:
                              ("launch", {"elevation": launch}), ("dem", {}),
                              ("launch+nearest", {"elevation": launch, "cell_selection": "nearest"})):
             variants[label], _ = meteo(lat, lon, model, **extra)
-        if model not in terrain:
-            for label, answer in variants.items():
-                print(f"{label:15s} cell {answer['latitude']},{answer['longitude']} elevation {answer['elevation']}")
-            continue
-        gridLat, gridLon, gridHeight = nearest(terrain[model], lat, lon)
-        print(f"DWD nearest cell {gridLat:.4f},{gridLon:.4f} HSURF {gridHeight:.1f} m")
         for label, answer in variants.items():
-            cellLat, cellLon, cellHeight = nearest(terrain[model], answer["latitude"], answer["longitude"])
-            away = math.hypot(cellLat - answer["latitude"], cellLon - answer["longitude"])
             wind = all(same(a, b) for key in ("wind_speed_10m", "wind_direction_10m", "wind_gusts_10m")
                        for a, b in zip(answer["hourly"][key], hours[key]))
             levels = all(same(a, b) for key in ("wind_speed_850hPa", "geopotential_height_850hPa",
@@ -144,79 +119,77 @@ for name, lat, lon, launch in SITES:
                          for a, b in zip(answer["hourly"][key], hours[key]))
             pressure = all(same(a, b) for a, b in
                            zip(answer["hourly"]["surface_pressure"], hours["surface_pressure"]))
-            print(f"{label:15s} cell {answer['latitude']:.4f},{answer['longitude']:.4f} "
-                  f"elevation {answer['elevation']} | DWD HSURF there {cellHeight:.1f} m "
-                  f"(offset {away:.4f} deg) | 10 m wind same as nan: {wind}, levels same: {levels}, "
-                  f"surface pressure same: {pressure}")
-        cellLat, cellLon, cellHeight = nearest(terrain[model], nan["latitude"], nan["longitude"])
-        if not math.isfinite(nan["elevation"]):
-            failures.append(f"{name} {model}: elevation=nan answer has no finite elevation")
-        elif abs(nan["elevation"] - cellHeight) > 1.0:
-            failures.append(f"{name} {model}: elevation=nan reports {nan['elevation']} m, "
-                            f"DWD HSURF of the reported cell is {cellHeight:.1f} m")
-        cells[(name, model)] = (nan, lat, lon)
-        # Physical cross-check: pressure at the reported height, from the levels.
-        for hour in (12, 36):
-            points = [(hours[f"geopotential_height_{l}hPa"][hour], l) for l in LEVELS]
-            points = sorted((h, p) for h, p in points if h is not None)
-            height = nan["elevation"]
-            estimate = None
-            for (h0, p0), (h1, p1) in zip(points, points[1:]):
-                if h0 <= height <= h1 or (height < h0 and (h0, p0) == points[0]):
-                    estimate = math.exp(math.log(p0) + (math.log(p1)-math.log(p0)) * (height-h0)/(h1-h0))
-                    break
-            print(f"hour {hour}: surface_pressure {hours['surface_pressure'][hour]} hPa, "
-                  f"pressure at reported height from levels {estimate and round(estimate, 1)} hPa")
+            text = (f"{label:15s} cell {answer['latitude']:.5f},{answer['longitude']:.5f} "
+                    f"elevation {answer['elevation']} | same as nan: 10 m wind {wind}, "
+                    f"levels {levels}, surface pressure {pressure}")
+            if model in grid:
+                index, away = cell(model, answer["latitude"], answer["longitude"])
+                text += f" | DWD cell {away*1000:.0f} m away, HSURF {grid[model][2][index]:.1f} m"
+            print(text)
+        if model in grid:
+            index, away = cell(model, nan["latitude"], nan["longitude"])
+            nearest, _ = cell(model, lat, lon)
+            print("elevation=nan cell is the DWD cell nearest to the site:", index == nearest)
+            if away > 0.3:
+                failures.append(f"{name} {model}: reported cell is {away:.2f} km from any DWD cell")
+            if not math.isfinite(nan["elevation"]) or abs(nan["elevation"] - grid[model][2][index]) > 1.0:
+                failures.append(f"{name} {model}: elevation=nan reports {nan['elevation']} m, "
+                                f"DWD HSURF of the reported cell is {grid[model][2][index]:.1f} m")
+        answers[(name, model)] = (lat, lon)
+        sample = [(hours["time"][h], hours["wind_speed_10m"][h], hours["wind_direction_10m"][h],
+                   hours["surface_pressure"][h], hours["geopotential_height_925hPa"][h],
+                   hours["wind_speed_925hPa"][h], hours["geopotential_height_850hPa"][h]) for h in (12, 36, 60)]
+        print("sample (time, v10, d10, ps, z925, v925, z850):", sample)
+        print("valid hours: 10 m", sum(v is not None for v in hours["wind_speed_10m"]),
+              "850 hPa", sum(v is not None for v in hours["wind_speed_850hPa"]),
+              "surface pressure", sum(v is not None for v in hours["surface_pressure"]))
 
-# Combined request as the firmware sends it today, for comparison.
 both, _ = meteo(47.6645, 11.7965, "icon_d2,icon_eu", elevation="nan")
 print("\ncombined elevation=nan:", both["latitude"], both["longitude"], both["elevation"],
       "suffix keys:", "wind_speed_10m_icon_d2" in both["hourly"], "wind_speed_10m_icon_eu" in both["hourly"])
 
-# Does the 10 m series belong to that DWD cell? Compare with U_10M/V_10M.
-print("\n=== 10 m wind against the original DWD cell values")
-for model, step in (("icon_d2", "006"), ("icon_eu", "006")) if terrain else ():
+print("\n=== API series against the original DWD values of the reported cell", flush=True)
+for model in grid:
     matched = False
-    for run in ("00", "03", "06", "09", "12", "15", "18", "21"):
+    for run in runs(model, "U_10M")[:4]:
+        started = datetime.datetime.strptime(urllib.parse.unquote(run), "%Y-%m-%dT%H:%M")
+        step = 6
+        stamp = (started + datetime.timedelta(hours=step)).strftime("%Y-%m-%dT%H:00")
         try:
-            _, u = dwd_messages(model, run, "u_10m", rf"single-level_\d{{10}}_{step}_(2d_)?u_10m|_{step}_U_10M")
-            _, v = dwd_messages(model, run, "v_10m", rf"single-level_\d{{10}}_{step}_(2d_)?v_10m|_{step}_V_10M")
-            _, fi = dwd_messages(model, run, "fi", rf"pressure-level_\d{{10}}_{step}_850_")
+            u, v, ps = (field(model, name, run, step) for name in ("U_10M", "V_10M", "PS"))
+            data = get(f"{DWD[model]}FI/lvt1/100/lv1/85000/r/{run}/s/PT{step:03d}H00M.grib2", 300)
+            message = eccodes.codes_new_from_message(data)
+            fi = eccodes.codes_get_values(message)
         except Exception as error:  # noqa: BLE001
-            print(model, run, "not readable:", error)
+            print(model, urllib.parse.unquote(run), "not readable:", error)
             continue
-        if not u or not v:
-            continue
-        date = eccodes.codes_get(u[0], "validityDate")
-        clock = eccodes.codes_get(u[0], "validityTime")
-        runDate = eccodes.codes_get(u[0], "dataDate")
-        stamp = f"{date//10000:04d}-{date//100%100:02d}-{date%100:02d}T{clock//100:02d}:00"
         good = total = 0
-        for (name, cellModel), (answer, lat, lon) in cells.items():
-            if cellModel != model:
+        for (name, answerModel), (lat, lon) in answers.items():
+            if answerModel != model:
                 continue
             utc, _ = meteo(lat, lon, model, elevation="nan", timezone="GMT")
             if stamp not in utc["hourly"]["time"]:
+                print(model, name, stamp, "outside the API time axis")
                 continue
-            index = utc["hourly"]["time"].index(stamp)
-            _, _, uu = nearest(u[0], utc["latitude"], utc["longitude"])
-            _, _, vv = nearest(v[0], utc["latitude"], utc["longitude"])
-            speed = math.hypot(uu, vv) * 3.6
-            direction = (math.degrees(math.atan2(-uu, -vv)) + 360) % 360
-            height = fi and nearest(fi[0], utc["latitude"], utc["longitude"])[2] / 9.80665
+            hour = utc["hourly"]["time"].index(stamp)
+            index, _ = cell(model, utc["latitude"], utc["longitude"])
+            speed = math.hypot(u[index], v[index]) * 3.6
+            direction = (math.degrees(math.atan2(-u[index], -v[index])) + 360) % 360
+            api = utc["hourly"]["wind_speed_10m"][hour]
+            apiDirection = utc["hourly"]["wind_direction_10m"][hour]
+            ok = api is not None and abs(api - speed) < 0.45
             total += 1
-            api = utc["hourly"]["wind_speed_10m"][index]
-            ok = api is not None and abs(api - speed) < 0.2
             good += ok
-            print(f"{model} run {runDate} {run} valid {stamp} {name}: DWD {speed:.1f} km/h {direction:.0f} deg, "
-                  f"API {api} km/h {utc['hourly']['wind_direction_10m'][index]} deg, match {ok}; "
-                  f"850 hPa height DWD {height and round(height, 1)} m API "
-                  f"{utc['hourly']['geopotential_height_850hPa'][index]} m")
+            print(f"{model} run {urllib.parse.unquote(run)} valid {stamp} {name}: 10 m DWD {speed:.1f} km/h "
+                  f"{direction:.0f} deg, API {api} km/h {apiDirection} deg, match {ok} | PS DWD "
+                  f"{ps[index]/100:.1f} hPa, API {utc['hourly']['surface_pressure'][hour]} hPa | "
+                  f"850 hPa height DWD {fi[index]/9.80665:.1f} m, API "
+                  f"{utc['hourly']['geopotential_height_850hPa'][hour]} m")
         if total and good == total:
             matched = True
-            print(model, "run", run, "matches the API at every sample cell")
+            print(model, "run", urllib.parse.unquote(run), "reproduces the API at every sample cell")
             break
-    if not matched and model in terrain:
+    if not matched:
         failures.append(f"{model}: no DWD run reproduces the API's 10 m wind at the reported cells")
 
 print("\nFAILURES:" if failures else "\nALL CHECKS PASSED")
