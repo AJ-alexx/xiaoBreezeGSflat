@@ -1,9 +1,7 @@
 name: Probe model terrain heights
 
 on:
-  push:
-    branches: [copilot/hourly-weather-icons]
-    paths: [tools/probe_model_heights.py, .github/workflows/height-probe.yml]
+  workflow_dispatch:
 
 permissions:
   contents: read
