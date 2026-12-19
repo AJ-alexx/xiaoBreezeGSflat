@@ -52,9 +52,9 @@ def tree(url, depth, shown=[0]):
     print(url, len(names), names[:60], flush=True)
     shown[0] += 1
     if depth:
-        for name in [name for name in names if name.endswith("/")][:6]:
-            if shown[0] < 60:
-                tree(url + name, depth - 1)
+        for name in [name for name in names if name.endswith("/")][-2:]:
+            if shown[0] < 12:
+                tree(url + name, depth - 1, shown)
 
 
 def meteo(lat, lon, model, **extra):
@@ -102,7 +102,12 @@ def same(a, b):
 
 terrain = {}
 if "--tree" in sys.argv:
-    tree("https://opendata.dwd.de/weather/nwp/v1/", 5)
+    for model in ("icon-d2", "icon-eu"):
+        base = f"https://opendata.dwd.de/weather/nwp/v1/m/{model}/p/"
+        print(model, re.findall(r'href="([^"]+)"', get(base).decode()))
+        for field in ("HSURF", "CLAT", "CLON", "U_10M", "FI", "PS"):
+            shown = [0]
+            tree(base + field + "/", 5, shown)
     sys.exit(0)
 
 cells = {}
