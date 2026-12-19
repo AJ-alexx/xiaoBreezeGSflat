@@ -273,8 +273,9 @@ bool poll(const Config& settings, uint32_t generation, time_t baseline,
   esp_http_client_close(client);
   esp_http_client_cleanup(client);
   for (const auto& reply : replies) {
-    if (!current(generation)) break;
-    publish(settings, reply);
+    // Long answers (the help) go out in parts that the push path does not cut.
+    for (const auto& part : flat::ntfyTextParts(reply))
+      if (!current(generation) || !publish(settings, part)) break;
   }
   return ok;
 }

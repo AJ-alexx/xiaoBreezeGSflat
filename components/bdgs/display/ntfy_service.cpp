@@ -69,27 +69,35 @@ NtfySend ntfyPublish(NtfyIo& io, const NtfyTarget& target, const std::string& ti
   }
 }
 
-NtfySend ntfySendBlocks(NtfyIo& io, const NtfyTarget& target, const std::string& title,
-                        const std::vector<std::string>& blocks, bool positions,
-                        int* httpStatus) {
-  const std::vector<std::string> parts = ntfyParts(blocks);
+NtfySend ntfySendParts(NtfyIo& io, const NtfyTarget& target, const std::string& title,
+                       const std::vector<std::string>& parts, bool positions, int* httpStatus) {
   for (size_t i = 0; i < parts.size(); ++i) {
     if (i) io.wait(NTFY_PART_PAUSE_MS);
     int http = 0;
     const NtfySend result = ntfyPublish(io, target, title, parts[i], &http);
     if (httpStatus) *httpStatus = http;
     if (result == NtfySend::Sent) continue;
-    // After the first delivered part the reader is told that the rest is
+    // After the first delivered message the reader is told that the rest is
     // missing. Never for favourite positions: they are produced again.
     if (result == NtfySend::Failed && i > 0 && !positions && io.active()) {
-      char note[160];
-      snprintf(note, sizeof(note), "Antwort abgebrochen: Teil %u von %u konnte nicht gesendet "
-               "werden. Bitte den Befehl erneut senden.", unsigned(i+1), unsigned(parts.size()));
+      char reason[48];
+      if (http) snprintf(reason, sizeof(reason), "HTTP %d", http);
+      else snprintf(reason, sizeof(reason), "keine Antwort des ntfy-Servers");
+      char note[240];
+      snprintf(note, sizeof(note), "Antwort abgebrochen: Nachricht %u von %u konnte nicht "
+               "gesendet werden (%s). Die Nachrichten ab %u fehlen. Bitte den Befehl erneut "
+               "senden.", unsigned(i+1), unsigned(parts.size()), reason, unsigned(i+1));
       ntfyPublish(io, target, title, note);
     }
     return result;
   }
   return NtfySend::Sent;
+}
+
+NtfySend ntfySendBlocks(NtfyIo& io, const NtfyTarget& target, const std::string& title,
+                        const std::vector<std::string>& blocks, bool positions,
+                        int* httpStatus) {
+  return ntfySendParts(io, target, title, ntfyParts(blocks), positions, httpStatus);
 }
 
 void NtfyResponder::run(NtfyIo& io, NtfyData& data, const NtfyTarget& target,
@@ -125,10 +133,24 @@ void NtfyResponder::run(NtfyIo& io, NtfyData& data, const NtfyTarget& target,
                        "(Dienst besch\xC3\xA4" "ftigt oder zu wenig freier Speicher). "
                        "Bitte sp\xC3\xA4ter erneut senden.");
     }
-    const NtfySend result = ntfySendBlocks(
+    // One message per site, so that no site shares a message's size with others.
+    int http = 0;
+    const NtfySend result = ntfySendParts(
         io, target, day ? "Bodenstation: Fluggel\xC3\xA4nde morgen"
-                        : "Bodenstation: Fluggel\xC3\xA4nde heute", blocks);
-    if (result == NtfySend::Failed) data.status("Fluggelaende-Antwort unvollstaendig gesendet");
+                        : "Bodenstation: Fluggel\xC3\xA4nde heute", ntfyMessages(blocks),
+        false, &http);
+    if (result == NtfySend::Failed) {
+      char text[96];
+      if (http == 429)
+        snprintf(text, sizeof(text), "Fluggelaende-Antwort unvollstaendig: Nachrichtenlimit "
+                 "des ntfy-Servers (HTTP 429)");
+      else if (http)
+        snprintf(text, sizeof(text), "Fluggelaende-Antwort unvollstaendig gesendet (HTTP %d)", http);
+      else
+        snprintf(text, sizeof(text), "Fluggelaende-Antwort unvollstaendig: ntfy-Server "
+                 "nicht erreichbar");
+      data.status(text);
+    }
   }
   if (!io.active()) return;
   static FavoriteSightings seen;  // one ntfy task

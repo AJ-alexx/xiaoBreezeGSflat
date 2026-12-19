@@ -51,10 +51,14 @@ enum class NtfySend { Sent, Failed, Cancelled };
 // server error repeats three times, any other refusal fails at once.
 NtfySend ntfyPublish(NtfyIo& io, const NtfyTarget& target, const std::string& title,
                      const std::string& message, int* httpStatus = nullptr);
-// All blocks, as numbered parts when needed, in order and complete. When a
-// part cannot be delivered the answer stops there (no gap in the numbering)
-// and, if the server still answers, a short notice says so.
+// Ready messages in order, with a pause between them. When one cannot be
+// delivered the answer stops there (no gap in the numbering) and, if the
+// server still answers, a short notice names the message and the HTTP status.
 // `httpStatus` receives the status of the last attempt (0 = no HTTP answer).
+NtfySend ntfySendParts(NtfyIo& io, const NtfyTarget& target, const std::string& title,
+                       const std::vector<std::string>& parts, bool positions = false,
+                       int* httpStatus = nullptr);
+// The blocks packed with ntfyParts() and sent with ntfySendParts().
 NtfySend ntfySendBlocks(NtfyIo& io, const NtfyTarget& target, const std::string& title,
                         const std::vector<std::string>& blocks, bool positions = false,
                         int* httpStatus = nullptr);

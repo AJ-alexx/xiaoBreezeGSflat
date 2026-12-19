@@ -16,9 +16,11 @@ namespace flat {
 // (ending 20 h) are covered, the same hours as the today page; of today only
 // the hours that have not ended yet.
 //
-// Every block is one paragraph: first the heading, then one block per site
-// (most passing hours first, then the nearer site), last what could not be
-// judged. Nothing is left out without a line saying so.
+// Every block becomes its own ntfy message (ntfyMessages): first the
+// heading with the rules, then one block per site (most passing hours first,
+// then the nearer site) that can be read alone, last one block per reason why
+// sites could not be judged, with their names. Sites of a kind the user
+// switched off are neither judged nor counted nor mentioned.
 void sitesReport(const SitesSelection& selection, bool stationValid, double lat, double lon,
                  const SiteForecast* forecasts, int forecastCount, int64_t now, int day,
                  std::vector<std::string>& blocks);

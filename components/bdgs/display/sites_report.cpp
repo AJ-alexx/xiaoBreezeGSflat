@@ -18,11 +18,15 @@ struct Entry {
 
 std::string format(const char* pattern, ...) __attribute__((format(printf, 1, 2)));
 std::string format(const char* pattern, ...) {
-  char text[320];
-  va_list arguments;
+  // Sized to the text, so that no name or list is ever cut.
+  va_list arguments, again;
   va_start(arguments, pattern);
-  vsnprintf(text, sizeof(text), pattern, arguments);
+  va_copy(again, arguments);
+  const int length = vsnprintf(nullptr, 0, pattern, arguments);
   va_end(arguments);
+  std::string text(length > 0 ? size_t(length) : 0, '\0');
+  if (length > 0) vsnprintf(&text[0], size_t(length)+1, pattern, again);
+  va_end(again);
   return text;
 }
 
@@ -105,7 +109,7 @@ void sitesReport(const SitesSelection& selection, bool stationValid, double lat,
   std::vector<Entry> entries;
   std::string noForecast, noDay, noDirections, pastOnly;
   int noForecastCount = 0, noDayCount = 0, noDirectionsCount = 0, pastOnlyCount = 0;
-  int hidden = 0, judged = 0, old = 0;
+  int shown = 0, judged = 0, old = 0;
   bool haveOffset = false, mixedOffsets = false;
   int32_t offset = 0;
   char shownDate[16] = "";
@@ -113,10 +117,9 @@ void sitesReport(const SitesSelection& selection, bool stationValid, double lat,
   for (int i = 0; i < count; ++i) {
     const EffectiveSite site = sitesEffectiveByIndex(active[i].index);
     if ((site.kind == SITE_SLOPE && (selection.hiddenKinds & SITE_HIDE_SLOPE)) ||
-        (site.kind == SITE_TOWING && (selection.hiddenKinds & SITE_HIDE_TOWING))) {
-      ++hidden;
-      continue;
-    }
+        (site.kind == SITE_TOWING && (selection.hiddenKinds & SITE_HIDE_TOWING)))
+      continue;  // a kind the user switched off: not judged, not counted, not mentioned
+    ++shown;
     if (!site.directions) { addName(noDirections, noDirectionsCount, site.name); continue; }
     const SiteForecast* local = forecastOf(site, forecasts, forecastCount);
     if (!local || !local->forecast.available || !local->timeline.available) {
@@ -129,8 +132,9 @@ void sitesReport(const SitesSelection& selection, bool stationValid, double lat,
     // The wanted calendar day and the running hour in the site's own time.
     const struct tm nowLocal = localDate(now, siteOffset);
     const struct tm wanted = localDate(now + (today ? 0 : 86400), siteOffset);
-    char date[11];
+    char date[11], siteDate[16];
     strftime(date, sizeof(date), "%Y-%m-%d", &wanted);
+    strftime(siteDate, sizeof(siteDate), "%d.%m.%Y", &wanted);
     if (!shownDate[0]) strftime(shownDate, sizeof(shownDate), "%d.%m.%Y", &wanted);
     const SiteForecastDay* hours = nullptr;
     for (const SiteForecastDay& candidate : local->timeline.days)
@@ -176,6 +180,7 @@ void sitesReport(const SitesSelection& selection, bool stationValid, double lat,
     char directions[80];
     siteDirectionsText(site.directions, directions, sizeof(directions));
     entry.text = format("%s (%.0f km, Start %s)", site.name, active[i].km, directions);
+    entry.text += format("\n%s, %s", today ? "Heute" : "Morgen", siteDate);
     entry.text += format("\n%d passende %s \xC2\xB7 Ortsprognose von %s%s", entry.passing,
                          entry.passing == 1 ? "Stunde" : "Stunden", fetchedText,
                          stale ? " \xE2\x9A\xA0\xEF\xB8\x8F \xC3\xA4lter als 3 h" : "");
@@ -186,16 +191,25 @@ void sitesReport(const SitesSelection& selection, bool stationValid, double lat,
           : "\n\xE2\x9D\x93 = kein Wetterwert geliefert.";
     if (!noWind.empty()) entry.text += "\nOhne Winddaten (nicht bewertet): " + noWind + " Uhr";
     if (!noGust.empty()) entry.text += "\nOhne B\xC3\xB6" "enwert (nicht bewertet): " + noGust + " Uhr";
+    // Each site is its own message and has to be readable alone.
+    entry.text += "\nWind in Startplatzh\xC3\xB6he, B\xC3\xB6" "en am Boden, Ortszeit (" +
+        offsetText(siteOffset) + "). Modellprognose, keine Flugfreigabe.";
     entries.push_back(entry);
   }
   // Most passing hours first; sites arrive nearest first and keep that order.
   std::stable_sort(entries.begin(), entries.end(),
                    [](const Entry& a, const Entry& b) { return a.passing > b.passing; });
 
+  if (!shown) return only("Es ist kein Gel\xC3\xA4nde zur Auswertung ausgew\xC3\xA4hlt.");
   std::string head = title;
   if (shownDate[0]) head += std::string(", ") + shownDate;
   head += format("\n%d von %d ausgew\xC3\xA4hlten Gel\xC3\xA4nden mit passenden Stunden.",
-                 int(entries.size()), count);
+                 int(entries.size()), shown);
+  if (entries.empty() && judged)
+    head += today ? "\nKein bewertetes Gel\xC3\xA4nde hat in den verbleibenden Stunden eine "
+                    "passende Stunde."
+                  : "\nKein bewertetes Gel\xC3\xA4nde hat eine passende Stunde.";
+  if (!entries.empty()) head += "\nJe Gel\xC3\xA4nde folgt eine eigene Mitteilung.";
   head += format("\nPassend = Wind %.0f\xE2\x80\x93%.0f km/h in Startplatzh\xC3\xB6he, "
                  "Bodenb\xC3\xB6" "en bis %.0f km/h, Wind aus einer Startrichtung%s.",
                  selection.minWind, selection.maxWind, selection.maxGust,
@@ -215,27 +229,21 @@ void sitesReport(const SitesSelection& selection, bool stationValid, double lat,
   blocks.push_back(head);
   for (const Entry& entry : entries) blocks.push_back(entry.text);
 
-  std::string rest;
-  const auto note = [&](const std::string& text) {
-    rest += rest.empty() ? "Hinweise:" : "";
-    rest += "\n" + text;
-  };
-  if (entries.empty() && judged)
-    note(today ? "Kein bewertetes Gel\xC3\xA4nde hat in den verbleibenden Stunden eine passende Stunde."
-               : "Kein bewertetes Gel\xC3\xA4nde hat eine passende Stunde.");
+  // What could not be judged, one message per reason, each with the names.
+  // Sites of a kind the user switched off are no gap and are not listed.
   if (pastOnlyCount)
-    note(format("Nur in bereits vergangenen Stunden passend (%d):\n", pastOnlyCount) + pastOnly);
+    blocks.push_back(format("Hinweis: Nur in bereits vergangenen Stunden passend (%d):\n",
+                            pastOnlyCount) + pastOnly);
   if (noForecastCount)
-    note(format("Ohne eigene Ortsprognose, nicht bewertet (%d):\n", noForecastCount) + noForecast);
+    blocks.push_back(format("Hinweis: Ohne eigene Ortsprognose, nicht bewertet (%d):\n",
+                            noForecastCount) + noForecast +
+                     "\nF\xC3\xBCr diese Gel\xC3\xA4nde hat die Station keine Ortsprognose geladen.");
   if (noDayCount)
-    note(format("Ortsprognose enth\xC3\xA4lt diesen Tag nicht, nicht bewertet (%d):\n", noDayCount) +
-         noDay);
+    blocks.push_back(format("Hinweis: Ortsprognose enth\xC3\xA4lt diesen Tag nicht, nicht "
+                            "bewertet (%d):\n", noDayCount) + noDay);
   if (noDirectionsCount)
-    note(format("Ohne Startrichtungen in der Datenbank, nicht bewertet (%d):\n",
-                noDirectionsCount) + noDirections);
-  if (hidden)
-    note(format("%d Gel\xC3\xA4nde einer ausgeblendeten Gel\xC3\xA4ndeart nicht bewertet.", hidden));
-  if (!rest.empty()) blocks.push_back(rest);
+    blocks.push_back(format("Hinweis: Ohne Startrichtungen in der Datenbank, nicht bewertet "
+                            "(%d):\n", noDirectionsCount) + noDirections);
 }
 
 }  // namespace flat

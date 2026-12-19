@@ -207,19 +207,48 @@ Alpha (6 km, Start S-SSW)
 - **❓ Wetter unbekannt:** Für diese Stunde wurde kein Wetterwert
   geliefert. Die Stunde ist dann nur nach Wind bewertet und wird nie als
   trocken bezeichnet.
-- Stunden ohne Wind- oder Böenwert werden als nicht bewertet genannt.
-  Gelände ohne eigene Ortsprognose, ohne den gefragten Tag, ohne
-  Startrichtungen oder mit ausgeblendeter Geländeart stehen am Ende unter
-  **Hinweise**. Die Abfrage lädt selbst nichts nach; nach einem Neustart
+- Stunden ohne Wind- oder Böenwert werden beim Gelände als nicht bewertet
+  genannt.
+- **Je Gelände eine eigene Mitteilung.** Die Antwort beginnt mit einer
+  Übersicht (Datum, Zahl der passenden Gelände, Regeln, Zeitzone,
+  Modellhinweis). Danach folgt für jedes Gelände mit passenden Stunden
+  eine eigene Nachricht mit Name, Entfernung, Startrichtungen, Tag,
+  allen passenden Stunden und der Zeile „Wind in Startplatzhöhe, Böen am
+  Boden, Ortszeit (…). Modellprognose, keine Flugfreigabe.“ Alle
+  Nachrichten einer Antwort sind durchnummeriert: **Mitteilung 1/7,
+  2/7 …**
+- **Hinweise** kommen am Ende als eigene Nachrichten, je Grund eine, mit
+  den Namen der betroffenen Gelände: nur in bereits vergangenen Stunden
+  passend, ohne eigene Ortsprognose, Ortsprognose ohne den gefragten
+  Tag, ohne Startrichtungen in der Datenbank. Gibt es nichts davon, kommt
+  kein Hinweis. Die Abfrage lädt selbst nichts nach; nach einem Neustart
   müssen die Ortsprognosen erst geladen sein.
-- Lange Antworten kommen als mehrere Nachrichten **Teil 1/3, 2/3 …**,
-  geteilt zwischen den Geländen, **vollständig und in Reihenfolge** – es
-  gibt keine Obergrenze für die Zahl der Teile. Zwischen den Teilen wartet
-  die Station eine Sekunde; meldet der ntfy-Server sein Sendelimit, wartet
-  sie je 30 Sekunden und setzt dann fort. Kann ein Teil trotz
-  Wiederholungen nicht zugestellt werden, endet die Antwort dort mit dem
-  Hinweis **Antwort abgebrochen: Teil n von m …** (sofern der Server noch
-  antwortet); es folgt nie ein späterer Teil mit einer Lücke davor.
+- Gelände einer **Geländeart, die du in den Fluggelände-Einstellungen
+  ausgeschaltet hast** (Hangstart oder Schlepp), werden nicht bewertet,
+  nicht mitgezählt und nicht erwähnt.
+- Passt ein einzelnes Gelände ausnahmsweise nicht in eine Nachricht, wird
+  es an einem Zeilenende fortgesetzt; die Stücke heißen **Teil 1/2 dieses
+  Abschnitts** und **Teil 2/2 von: <Name des Geländes>**. Es wird nichts
+  weggelassen.
+- Zwischen den Nachrichten wartet die Station eine Sekunde; meldet der
+  ntfy-Server sein Sendelimit (HTTP 429), wartet sie je 30 Sekunden und
+  setzt dann fort. Kann eine Nachricht trotz Wiederholungen nicht
+  zugestellt werden, endet die Antwort dort mit **Antwort abgebrochen:
+  Nachricht n von m konnte nicht gesendet werden (HTTP …)** (sofern der
+  Server noch antwortet), und die Statuszeile der ntfy-Einstellungen
+  nennt den Grund. Es folgt nie eine spätere Nachricht mit einer Lücke
+  davor.
+- **Viele Gelände = viele Nachrichten.** 20 Gelände ergeben über 20
+  Nachrichten je Befehl. Öffentliche ntfy-Server begrenzen Nachrichten
+  je Absender (ntfy.sh laut Voreinstellung des Servers: 60 auf einmal,
+  danach eine alle 5 Sekunden, dazu ein Tageslimit); bei sehr vielen
+  Geländen dauert die Antwort dann entsprechend länger.
+- **Warum so kleine Nachrichten:** Der ntfy-Server nimmt zwar bis 4096
+  Bytes an, kürzt aber den Text, den er als Push an die Apps weitergibt,
+  schon ab etwa 1,5 kB – byteweise, auch mitten in einem Umlaut oder
+  Symbol. Deshalb bleibt jede Nachricht der Station unter 1100 Bytes.
+  Das gilt auch für `Hilfe` (kommt in zwei Teilen) und die
+  Favoritenmeldungen.
   Während eine lange Antwort läuft, werden neue ntfy-Befehle und
   Favoritenmeldungen erst danach bearbeitet.
 

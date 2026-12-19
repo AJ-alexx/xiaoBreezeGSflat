@@ -125,10 +125,18 @@ void testReport() {
   assert(has(blocks[2], "kein Wetterwert geliefert.") && !has(blocks[2], "nur nach Wind"));
   assert(has(blocks[2], "Ohne Winddaten (nicht bewertet): 15, 16, 17, 18, 19 Uhr"));
   // Everything that was not judged is named.
-  assert(has(text, "Ohne eigene Ortsprognose, nicht bewertet (2):\nCharlie, Echo"));
-  assert(has(text, "Ortsprognose enth\xC3\xA4lt diesen Tag nicht, nicht bewertet (1):\nFoxtrot"));
-  assert(has(text, "Ohne Startrichtungen in der Datenbank, nicht bewertet (1):\nDelta"));
-  assert(blocks.size() == 4);
+  // Each site block can be read alone: day, units, time zone, model warning.
+  for (int site = 1; site <= 2; ++site) {
+    assert(has(blocks[site], "\nHeute, 15.11.2023\n"));
+    assert(has(blocks[site], "Wind in Startplatzh\xC3\xB6he, B\xC3\xB6" "en am Boden, Ortszeit (UTC+1). "
+                             "Modellprognose, keine Flugfreigabe."));
+  }
+  assert(has(blocks[0], "Je Gel\xC3\xA4nde folgt eine eigene Mitteilung."));
+  // Everything that was not judged is named, one block per reason.
+  assert(blocks.size() == 6);
+  assert(blocks[3].find("Hinweis: Ohne eigene Ortsprognose, nicht bewertet (2):\nCharlie, Echo\n") == 0);
+  assert(blocks[4] == "Hinweis: Ortsprognose enth\xC3\xA4lt diesen Tag nicht, nicht bewertet (1):\nFoxtrot");
+  assert(blocks[5] == "Hinweis: Ohne Startrichtungen in der Datenbank, nicht bewertet (1):\nDelta");
 
   // "Regen berücksichtigen": the rain hour drops out, the unknown hour stays
   // and says that only the wind was judged.
@@ -148,8 +156,9 @@ void testReport() {
   sitesReport(chosen, true, LAT, LON, local, 3, MORNING + 11*3600, 0, blocks);  // 19:00
   text = joined(blocks);
   assert(has(blocks[0], "0 von 6"));
-  assert(has(text, "Kein bewertetes Gel\xC3\xA4nde hat in den verbleibenden Stunden"));
-  assert(has(text, "Nur in bereits vergangenen Stunden passend (2):\nAlpha, Br\xC3\xA4uhang"));
+  assert(has(blocks[0], "Kein bewertetes Gel\xC3\xA4nde hat in den verbleibenden Stunden"));
+  assert(!has(blocks[0], "folgt eine eigene Mitteilung"));
+  assert(blocks[1] == "Hinweis: Nur in bereits vergangenen Stunden passend (2):\nAlpha, Br\xC3\xA4uhang");
 
   // Tomorrow, by the site's own calendar day.
   sitesReport(chosen, true, LAT, LON, local, 3, MORNING, 1, blocks);
@@ -157,19 +166,45 @@ void testReport() {
   assert(has(blocks[0], "Fluggel\xC3\xA4nde morgen, 16.11.2023") && has(blocks[0], "1 von 6"));
   assert(has(blocks[1], "19\xE2\x80\x93" "20 Uhr \xE2\x98\x81\xEF\xB8\x8F Bedeckt \xC2\xB7 S Wind 11 \xC2\xB7 B\xC3\xB6" "en 12 km/h"));
   assert(!has(text, "sind vorbei") && !has(text, "Br\xC3\xA4uhang ("));
+  assert(has(blocks[1], "\nMorgen, 16.11.2023\n"));
   // Just before local midnight "tomorrow" is still the next local day.
   sitesReport(chosen, true, LAT, LON, local, 3, MORNING + 15*3600 + 3540, 1, blocks);  // 23:59
   assert(has(blocks[0], "16.11.2023"));
   sitesReport(chosen, true, LAT, LON, local, 3, MORNING + 16*3600, 0, blocks);  // 00:00 next day
   assert(has(blocks[0], "heute, 16.11.2023"));
 
-  // A hidden kind is counted, not judged.
-  chosen.hiddenKinds = SITE_HIDE_TOWING;
+  // A kind the user switched off is not judged, not counted and not
+  // mentioned: that is a wish, not a gap. Real gaps stay named.
+  for (int amount = 1; amount <= 2; ++amount) {
+    chosen.hiddenKinds = SITE_HIDE_TOWING;
+    sitesReport(chosen, true, LAT, LON, local, 3, MORNING, 0, blocks);
+    text = joined(blocks);
+    assert(!has(text, "ausgeblendet") && !has(text, "Echo") && !has(text, "Schlepp"));
+    assert(has(blocks[0], "2 von 5 ausgew\xC3\xA4hlten") && blocks.size() == 6);
+    assert(has(text, "Ohne eigene Ortsprognose, nicht bewertet (1):\nCharlie\n"));
+    assert(has(text, "nicht bewertet (1):\nFoxtrot") && has(text, "nicht bewertet (1):\nDelta"));
+  }
+  // Slopes switched off: only the towing site is left, and it has no forecast.
+  chosen.hiddenKinds = SITE_HIDE_SLOPE;
   sitesReport(chosen, true, LAT, LON, local, 3, MORNING, 0, blocks);
   text = joined(blocks);
-  assert(has(text, "1 Gel\xC3\xA4nde einer ausgeblendeten Gel\xC3\xA4ndeart nicht bewertet"));
-  assert(has(text, "nicht bewertet (1):\nCharlie"));
+  assert(blocks.size() == 2 && has(blocks[0], "0 von 1 ausgew\xC3\xA4hlten"));
+  assert(has(blocks[1], "nicht bewertet (1):\nEcho") && !has(text, "Alpha") && !has(text, "ausgeblendet"));
+  // Everything selected is switched off: one plain sentence, no list.
+  chosen.hiddenKinds = SITE_HIDE_SLOPE | SITE_HIDE_TOWING;
+  sitesReport(chosen, true, LAT, LON, local, 3, MORNING, 0, blocks);
+  assert(blocks.size() == 1 && has(blocks[0], "kein Gel\xC3\xA4nde zur Auswertung ausgew\xC3\xA4hlt"));
   chosen.hiddenKinds = 0;
+  // Nothing to report beyond the sites: no note at all.
+  {
+    SitesSelection two = selection();
+    two.checkedCount = 2;
+    SiteForecast both[2] = {forecastFor(0, MORNING-600), forecastFor(1, MORNING-600)};
+    set(both[0], 0, 12, 180, 15, 20, 0);
+    set(both[1], 0, 12, 0, 15, 20, 0);
+    sitesReport(two, true, LAT, LON, both, 2, MORNING, 0, blocks);
+    assert(blocks.size() == 3 && !has(joined(blocks), "Hinweis"));
+  }
 
   // The station forecast is no input at all: without site forecasts nothing is judged.
   sitesReport(chosen, true, LAT, LON, nullptr, 0, MORNING, 0, blocks);
@@ -211,37 +246,124 @@ bool validUtf8(const std::string& text) {
   return true;
 }
 
-// A long answer is split between sites, numbered and loses nothing.
-void testParts() {
+std::string firstLine(const std::string& text) { return text.substr(0, text.find('\n')); }
+std::string afterFirstLine(const std::string& text) { return text.substr(text.find('\n')+1); }
+
+// Undoes ntfyMessages(): the blocks again, from the messages alone.
+std::vector<std::string> blocksOf(const std::vector<std::string>& messages, size_t limit) {
+  std::vector<std::string> blocks;
+  for (size_t i = 0; i < messages.size(); ++i) {
+    assert(validUtf8(messages[i]) && ntfyWireBytes(messages[i]) <= limit);
+    std::string body = messages[i];
+    if (messages.size() > 1) {
+      char head[32];
+      snprintf(head, sizeof(head), "Mitteilung %u/%u", unsigned(i+1), unsigned(messages.size()));
+      assert(firstLine(body) == head);
+      body = afterFirstLine(body);
+    }
+    unsigned piece = 0, pieces = 0;
+    if (sscanf(body.c_str(), "Teil %u/%u", &piece, &pieces) == 2) {
+      const std::string label = firstLine(body);
+      body = afterFirstLine(body);
+      if (piece == 1) {
+        assert(has(label, "dieses Abschnitts"));
+        blocks.push_back(body);
+      } else {
+        // The continuation names the block it belongs to.
+        const std::string name = label.substr(label.find(" von: ")+6);
+        const std::string start = name.substr(0, name.size() < 20 ? name.size() : 20);
+        assert(blocks.back().compare(0, start.size(), start) == 0);
+        blocks.back() += "\n" + body;
+      }
+      assert(piece <= pieces);
+    } else {
+      blocks.push_back(body);
+    }
+  }
+  return blocks;
+}
+
+// One message per site, numbered; nothing is lost and no site shares a message.
+void testMessages() {
   SitesSelection chosen = selection();
-  chosen.checkedCount = 2;
+  chosen.checkedCount = 3;
   SiteForecast local[2] = {forecastFor(0, MORNING), forecastFor(1, MORNING)};
   for (int hour = 9; hour <= 19; ++hour) {
-    set(local[0], 0, hour, 180, 15, 20, 80);
-    set(local[1], 0, hour, 0, 15, 20, 71);
+    set(local[0], 0, hour, 180, 15, 20, 80);   // the longest symbol and a long word
+    set(local[1], 0, hour, 0, 15, 20, 67);
   }
   std::vector<std::string> blocks;
   sitesReport(chosen, true, LAT, LON, local, 2, MORNING, 0, blocks);
-  assert(blocks.size() == 3);
-  std::vector<std::string> parts = ntfyParts(blocks);
-  assert(parts.size() == 1 && parts[0].size() <= NTFY_MESSAGE_BYTES && validUtf8(parts[0]));
-  assert(!has(parts[0], "Teil 1/"));
-  parts = ntfyParts(blocks, 1200);
-  assert(parts.size() == 3);
-  std::string all;
-  for (size_t i = 0; i < parts.size(); ++i) {
-    char head[16];
-    snprintf(head, sizeof(head), "Teil %u/3\n", unsigned(i+1));
-    assert(parts[i].compare(0, strlen(head), head) == 0);
-    assert(parts[i].size() <= 1200 && validUtf8(parts[i]));
-    all += parts[i];
+  assert(blocks.size() == 4);
+  std::vector<std::string> messages = ntfyMessages(blocks);
+  // A site with all eleven hours fits one message of the production size.
+  assert(messages.size() == 4);
+  assert(messages[0].find("Mitteilung 1/4\nFluggel\xC3\xA4nde heute, 15.11.2023") == 0);
+  assert(messages[1].find("Mitteilung 2/4\nAlpha (") == 0 && !has(messages[1], "Br\xC3\xA4uhang"));
+  assert(messages[2].find("Mitteilung 3/4\nBr\xC3\xA4uhang (") == 0 && !has(messages[2], "Alpha"));
+  assert(messages[3].find("Mitteilung 4/4\nHinweis: Ohne eigene Ortsprognose") == 0);
+  for (int site = 1; site <= 2; ++site) {
+    assert(has(messages[site], "09\xE2\x80\x93" "10 Uhr") && has(messages[site], "19\xE2\x80\x93" "20 Uhr"));
+    assert(has(messages[site], "keine Flugfreigabe"));
   }
-  // Every hour line of both sites arrived, each site in one piece.
-  size_t lines = 0;
-  for (size_t at = all.find(" km/h"); at != std::string::npos; at = all.find(" km/h", at+1)) ++lines;
-  assert(lines == 22 + 2);
-  assert(has(parts[1], "Alpha") && has(parts[1], "19\xE2\x80\x93" "20 Uhr"));
-  assert(has(parts[2], "Br\xC3\xA4uhang") && has(parts[2], "19\xE2\x80\x93" "20 Uhr"));
+  assert(blocksOf(messages, NTFY_MESSAGE_BYTES) == blocks);
+  // A single message has no numbering.
+  assert(ntfyMessages({"Nur eine"}) == std::vector<std::string>{"Nur eine"});
+  assert(ntfyMessages({}).empty() && ntfyMessages({"", ""}).empty());
+
+  // A site that does not fit one message continues at a line break; every
+  // piece says which site it belongs to. Tried at many sizes (every line of
+  // the report still fits a piece), so that the cut falls everywhere.
+  for (size_t limit = 450; limit <= 900; ++limit) {
+    messages = ntfyMessages(blocks, limit);
+    assert(blocksOf(messages, limit) == blocks);
+    bool continued = false;
+    for (const std::string& message : messages)
+      continued = continued || (has(message, "\nTeil 2/") &&
+                                has(message, " von: Alpha (6 km, Start S-SSW)\n"));
+    assert(continued || limit > 700);
+  }
+
+  // One line longer than a message: cut between characters, nothing dropped.
+  std::string line = "Kopf";
+  for (int i = 0; i < 300; ++i) line += "\xF0\x9F\x8C\xA6\xEF\xB8\x8F\xC3\xA4\"<&\\";
+  for (size_t limit = 256; limit <= 300; ++limit) {
+    messages = ntfyMessages({line}, limit);
+    std::string all;
+    for (const std::string& message : messages) {
+      assert(validUtf8(message) && ntfyWireBytes(message) <= limit);
+      all += afterFirstLine(afterFirstLine(message));
+    }
+    assert(all == line && messages.size() > 10);
+  }
+  // A very long first line is shortened in the label only, on a character.
+  std::string longName(400, 'x');
+  longName += "\xC3\xA4\nZeile\nZeile";
+  messages = ntfyMessages({longName + std::string(600, 'y')}, 400);
+  assert(has(messages[1], "\xE2\x80\xA6\n") && validUtf8(messages[1]));
+
+  // There is no upper number of messages.
+  std::vector<std::string> many(400, std::string(200, 'x'));
+  messages = ntfyMessages(many, 400);
+  assert(messages.size() == 400 && messages[399].compare(0, 19, "Mitteilung 400/400\n") == 0);
+}
+
+// What the server's push JSON costs, and ntfyParts for the other answers.
+void testParts() {
+  assert(ntfyWireBytes("") == 0 && ntfyWireBytes("abc") == 3);
+  assert(ntfyWireBytes("a\nb\tc\r") == 9 && ntfyWireBytes("\"\\") == 4);
+  assert(ntfyWireBytes("<>&") == 18 && ntfyWireBytes("\x01") == 6);
+  assert(ntfyWireBytes("\xC3\xA4\xE2\x80\x93\xF0\x9F\x8C\xA6\xEF\xB8\x8F") == 12);
+
+  std::vector<std::string> blocks = {"Kopf", std::string(500, 'a'), std::string(500, 'b'),
+                                     std::string(500, 'c')};
+  std::vector<std::string> parts = ntfyParts(blocks);
+  assert(parts.size() == 2 && parts[0].compare(0, 9, "Teil 1/2\n") == 0);
+  for (const std::string& part : parts) assert(ntfyWireBytes(part) <= NTFY_MESSAGE_BYTES);
+  assert(ntfyParts({"Eins", "Zwei"}) == std::vector<std::string>{"Eins\n\nZwei"});
+  // Line breaks count twice: the same bytes with many breaks need more parts.
+  const std::vector<std::string> breaks(3, std::string(350, '\n') + "x");
+  assert(ntfyParts(breaks).size() == 3 && ntfyParts({std::string(1053, 'x')}).size() == 1);
 
   // One block longer than a message continues at a line break, never inside a character.
   std::string longBlock;
@@ -250,7 +372,7 @@ void testParts() {
   assert(parts.size() > 1);
   size_t count = 0;
   for (const std::string& part : parts) {
-    assert(part.size() <= 400 && validUtf8(part));
+    assert(ntfyWireBytes(part) <= 400 && validUtf8(part));
     for (size_t at = part.find("Zeile"); at != std::string::npos; at = part.find("Zeile", at+1)) ++count;
   }
   assert(count == 60);
@@ -261,12 +383,25 @@ void testParts() {
   assert(parts.size() == 400 && parts[399].compare(0, 13, "Teil 400/400\n") == 0);
   for (const std::string& part : parts) assert(part.size() <= 400 && part.size() >= 200);
   assert(ntfyParts({}).empty());
+
+  // A plain text: split between paragraphs, complete.
+  const std::string help = ntfyHelp();
+  parts = ntfyTextParts(help);
+  assert(parts.size() == 2);
+  std::string all;
+  for (size_t i = 0; i < parts.size(); ++i) {
+    assert(ntfyWireBytes(parts[i]) <= NTFY_MESSAGE_BYTES && validUtf8(parts[i]));
+    all += (i ? "\n\n" : "") + afterFirstLine(parts[i]);
+  }
+  assert(all == help);
+  assert(ntfyTextParts("Kurz.") == std::vector<std::string>{"Kurz."});
 }
 }  // namespace
 
 int main() {
   testReport();
   testRefusals();
+  testMessages();
   testParts();
   printf("sites report ok\n");
 }

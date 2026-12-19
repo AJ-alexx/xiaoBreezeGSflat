@@ -89,6 +89,50 @@ Nicht auf Hardware getestet. Einzelheiten zur Bedienung stehen in der
   sind unverändert. Nach dem Ändern eines Bildes `tools/pack_group_images.py`
   ausführen; `tests/test_packed_images.py` prüft die Übereinstimmung.
 
+## flat.42, Nachtrag 5: ntfy – je Gelände eine Nachricht, keine abgeschnittenen Antworten
+
+Nicht auf Hardware und nicht gegen einen echten ntfy-Server getestet.
+
+- **Befund am Gerät (Test-BIN fb4d5fe):** Bei mehreren Geländen endete die
+  Antwort auf `Fluggelände heute` mitten in einer Zeile mit zwei
+  Ersatzzeichen; spätere Gelände und Hinweise fehlten.
+- **Ursache laut ntfy-Quelltext** (github.com/binwiederhier/ntfy, Stand
+  0e0540b; nicht am Server gemessen): Der Server nimmt 4096 Bytes je
+  Nachricht an, baut für den Push über Firebase aber eine Nachricht, die
+  den Text zweimal enthält (Android-Daten und iOS-Kopie) und insgesamt
+  höchstens 4000 Bytes haben darf. Ist sie größer, kürzt
+  `firebase/message.go TruncateMessage` den Text **byteweise** – auch
+  mitten in einem UTF-8-Zeichen. Die Station packte bisher mehrere
+  Gelände in Nachrichten bis 3600 Bytes; die Station selbst sendete sie
+  vollständig (HTTP 200), gekürzt wurde danach. Die bisherigen Tests
+  prüften nur bis zum Request-Body und konnten das nicht zeigen.
+  `tests/test_ntfy_wire.py` bildet die Kürzung jetzt nach und zeigt den
+  Fehler an der alten Packung.
+- **Änderung:** `NTFY_MESSAGE_BYTES` 1100 statt 3600, gezählt als
+  `ntfyWireBytes` (Kosten im JSON des Servers: Zeilenumbruch und
+  Anführungszeichen 2, `<`, `>`, `&` 6 Bytes). `ntfyMessages()`: jeder
+  Berichtsabschnitt ist eine eigene Nachricht „Mitteilung n/m“ –
+  Übersicht, je Gelände eine, je Hinweisgrund eine. Ein Abschnitt, der
+  allein zu lang ist, wird an Zeilen- bzw. Zeichengrenzen fortgesetzt
+  („Teil k/m von: <erste Zeile>“). Jede Geländenachricht nennt Tag,
+  Einheiten, Zeitzone und „Modellprognose, keine Flugfreigabe“. `Hilfe`
+  und die Favoritenmeldungen nutzen dieselbe Grenze (`ntfyTextParts`,
+  `ntfyParts`).
+- **Hinweise:** je Grund eine Nachricht mit den Namen (vergangene Stunden,
+  ohne Ortsprognose, Tag fehlt, ohne Startrichtungen); ohne Anlass kein
+  Hinweis. Gelände einer in den Einstellungen ausgeschalteten Geländeart
+  werden weder bewertet noch gezählt noch erwähnt (Nutzerwunsch).
+- **Fehleranzeige:** Abbruchnachricht und Statuszeile nennen den
+  HTTP-Code bzw. „nicht erreichbar“; 429 wird als Nachrichtenlimit
+  benannt. Wiederholungen und Pausen unverändert.
+- `sites_report.cpp`: Textbildung ohne feste 320-Byte-Grenze (ein langer
+  Name hätte dort abgeschnitten werden können).
+- **Grenzen:** Die Schwelle stammt aus dem Quelltext des Servers, nicht
+  aus einer Messung; andere Server oder App-Versionen können abweichen.
+  Mehr Nachrichten je Befehl stoßen früher an das Nachrichtenlimit
+  öffentlicher Server (ntfy.sh-Voreinstellung: 60 auf einmal, dann eine
+  je 5 s, Tageslimit).
+
 ## flat.42, Nachtrag 4: ntfy-Befehle für Fluggelände und Favoriten
 
 Nicht auf Hardware getestet. Bedienung in der
@@ -104,7 +148,8 @@ ntfy abfragen“ und „Favoriten per ntfy beobachten“.
   Zeitzone und dem Hinweis „Modellwerte, keine Flugfreigabe“; je Gelände
   Abrufzeit der Ortsprognose mit Warnung ab 3 h. Fehlender Wettercode
   = „❓ Wetter unbekannt“, nur nach Wind bewertet. Nicht bewertete
-  Gelände und Stunden werden benannt. Die Stationsvorhersage wird nicht
+  Gelände und Stunden werden benannt (ausgeschaltete Geländearten
+  ausgenommen, siehe Nachtrag 5). Die Stationsvorhersage wird nicht
   als Ersatz verwendet. Kein zusätzlicher Wetterabruf.
 - **`Informiere Favoriten` / `Favoriten stopp`:** aktueller Stand der
   jetzt per Funk oder OGN sichtbaren Favoriten (Name, gemeldeter Zustand,
@@ -129,9 +174,9 @@ ntfy abfragen“ und „Favoriten per ntfy beobachten“.
   HTTP-Code; eine so abgelehnte Befehlsantwort startet keine Beobachtung.
   Ein nicht beantwortbarer Befehl verfällt nach 15 Minuten. HTTPS mit
   Zertifikatsprüfung und ohne Umleitungen bleibt unverändert.
-- **Transport:** Antworten bis 3600 Bytes je Nachricht (ntfy-Grenze
-  4096), längere vollständig als „Teil n/m“ an Abschnittsgrenzen, ohne
-  Obergrenze der Teilzahl. Gegendruck: 1 s zwischen Teilen, bei HTTP 429
+- **Transport:** (Größe und Aufteilung siehe Nachtrag 5.) Antworten
+  vollständig in mehreren Nachrichten, ohne Obergrenze der Zahl.
+  Gegendruck: 1 s zwischen Teilen, bei HTTP 429
   bis zu zehnmal 30 s warten, bei Netz-/Serverfehlern drei Wiederholungen
   (3/10/30 s), andere Ablehnungen sofort Abbruch mit Hinweis. Jede Anfrage
   einzeln über den Netz-Task, damit Pilotenweiterleitung dazwischen an die

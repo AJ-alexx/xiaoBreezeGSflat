@@ -33,11 +33,49 @@ std::string commandWords(const std::string& text) {
   }
   return trim(words);
 }
-size_t utf8Cut(const std::string& text, size_t limit) {
-  if (text.size() <= limit) return text.size();
-  size_t cut = limit;
-  while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) --cut;
-  return cut;
+size_t charBytes(const std::string& text, size_t at) {
+  size_t next = at+1;
+  while (next < text.size() && (static_cast<unsigned char>(text[next]) & 0xC0) == 0x80) ++next;
+  return next-at;
+}
+
+size_t charCost(const std::string& text, size_t at, size_t bytes) {
+  const unsigned char c = static_cast<unsigned char>(text[at]);
+  if (c == '\n' || c == '\r' || c == '\t' || c == '"' || c == '\\') return 2;
+  if (c < 0x20 || c == '<' || c == '>' || c == '&') return 6;
+  return bytes;
+}
+
+// Takes the longest beginning of `block` that costs at most `room`: whole
+// lines when at least one fits, else whole characters. The line break at a
+// cut is dropped (`brokeAtLine`); a cut inside a line drops nothing.
+std::string takePiece(std::string& block, size_t room, bool* brokeAtLine = nullptr) {
+  size_t cost = 0, at = 0, line = 0;
+  while (at < block.size()) {
+    const size_t bytes = charBytes(block, at);
+    const size_t next = charCost(block, at, bytes);
+    if (cost+next > room) break;
+    if (block[at] == '\n') line = at;
+    cost += next;
+    at += bytes;
+  }
+  bool atLine = false;
+  if (at < block.size()) {
+    if (block[at] == '\n') atLine = true;
+    else if (line) { at = line; atLine = true; }
+    else if (!at) at = charBytes(block, 0);  // one character dearer than a message: never loop
+  }
+  const std::string piece = block.substr(0, at);
+  block.erase(0, at + (atLine ? 1 : 0));
+  if (brokeAtLine) *brokeAtLine = atLine;
+  return piece;
+}
+
+std::string shortLine(const std::string& block, size_t room) {
+  std::string line = block.substr(0, block.find('\n'));
+  if (ntfyWireBytes(line) <= room) return line;
+  std::string rest = line;
+  return takePiece(rest, room-3) + "\xE2\x80\xA6";
 }
 }
 
@@ -190,26 +228,34 @@ const char* ntfyHelp() {
       "Diese Anleitung.";
 }
 
+size_t ntfyWireBytes(const std::string& text) {
+  size_t cost = 0;
+  for (size_t at = 0; at < text.size();) {
+    const size_t bytes = charBytes(text, at);
+    cost += charCost(text, at, bytes);
+    at += bytes;
+  }
+  return cost;
+}
+
 std::vector<std::string> ntfyParts(const std::vector<std::string>& blocks, size_t limit) {
   std::vector<std::string> parts;
   if (limit < 64) return parts;
   const size_t room = limit-32;  // the "Teil n/m" line
+  size_t used = 0;               // cost of parts.back()
   for (size_t i = 0; i < blocks.size(); ++i) {
     std::string block = blocks[i];
     while (!block.empty()) {
-      if (!parts.empty() && parts.back().size()+2+block.size() <= room) {
+      const size_t cost = ntfyWireBytes(block);
+      if (!parts.empty() && used+4+cost <= room) {
         parts.back() += "\n\n"+block;
+        used += 4+cost;
         break;
       }
-      if (block.size() <= room) { parts.push_back(block); break; }
+      if (cost <= room) { parts.push_back(block); used = cost; break; }
       // A single block longer than one message continues in the next one.
-      size_t cut = utf8Cut(block, room);
-      const size_t line = block.rfind('\n', cut);
-      if (line != std::string::npos && line > 0) cut = line;
-      if (!cut) cut = room;  // unreachable with valid UTF-8; never loop forever
-      parts.push_back(block.substr(0, cut));
-      block.erase(0, cut);
-      if (!block.empty() && block[0] == '\n') block.erase(0, 1);
+      parts.push_back(takePiece(block, room));
+      used = room;  // nothing is added to a cut block
     }
   }
   if (parts.size() > 1) {
@@ -221,6 +267,48 @@ std::vector<std::string> ntfyParts(const std::vector<std::string>& blocks, size_
     }
   }
   return parts;
+}
+
+std::vector<std::string> ntfyMessages(const std::vector<std::string>& blocks, size_t limit) {
+  std::vector<std::string> messages;
+  if (limit < 256) return messages;
+  const size_t room = limit-32;  // the "Mitteilung n/m" line
+  const size_t label = 150;      // the line that says which block a piece belongs to
+  for (const std::string& whole : blocks) {
+    if (whole.empty()) continue;
+    if (ntfyWireBytes(whole) <= room) { messages.push_back(whole); continue; }
+    std::vector<std::string> pieces;
+    std::string block = whole;
+    while (!block.empty()) pieces.push_back(takePiece(block, room-label));
+    const std::string name = shortLine(whole, label-48);
+    for (size_t k = 0; k < pieces.size(); ++k) {
+      char head[48];
+      snprintf(head, sizeof(head), "Teil %u/%u", static_cast<unsigned>(k+1),
+               static_cast<unsigned>(pieces.size()));
+      messages.push_back(k ? std::string(head) + " von: " + name + "\n" + pieces[k]
+                           : std::string(head) + " dieses Abschnitts\n" + pieces[k]);
+    }
+  }
+  if (messages.size() > 1) {
+    for (size_t i = 0; i < messages.size(); ++i) {
+      char head[32];
+      snprintf(head, sizeof(head), "Mitteilung %u/%u\n", static_cast<unsigned>(i+1),
+               static_cast<unsigned>(messages.size()));
+      messages[i] = head+messages[i];
+    }
+  }
+  return messages;
+}
+
+std::vector<std::string> ntfyTextParts(const std::string& text, size_t limit) {
+  std::vector<std::string> blocks;
+  for (size_t from = 0; from <= text.size();) {
+    size_t to = text.find("\n\n", from);
+    if (to == std::string::npos) to = text.size();
+    if (to > from) blocks.push_back(text.substr(from, to-from));
+    from = to+2;
+  }
+  return ntfyParts(blocks, limit);
 }
 
 }

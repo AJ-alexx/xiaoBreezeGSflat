@@ -214,7 +214,8 @@ void testCompleteLongAnswer() {
   failing.postScript = {reply(200), reply(200), reply(403)};
   assert(ntfySendBlocks(failing, TARGET, "T", blocks) == NtfySend::Failed);
   assert(failing.posts() == 4);
-  assert(has(message(failing.requests[3]), "Antwort abgebrochen: Teil 3 von"));
+  assert(has(message(failing.requests[3]), "Antwort abgebrochen: Nachricht 3 von"));
+  assert(has(message(failing.requests[3]), "(HTTP 403)") && has(message(failing.requests[3]), "ab 3 fehlen"));
   // A short answer has no numbering.
   Server small;
   assert(ntfySendBlocks(small, TARGET, "T", {"Eins", "Zwei"}) == NtfySend::Sent);
@@ -238,11 +239,78 @@ void testFlows() {
     commands.push_back(commands[0]);  // sent twice: answered once
     commands.push_back(command(NoticeCommand::SitesTomorrow)[0]);
     responder.run(server, station, TARGET, commands);
-    assert(server.requests.size() == 2);
+    // Today: heading and site are two messages, never one. Tomorrow: one.
+    assert(server.requests.size() == 3);
     assert(has(server.requests[0].body, "\"title\":\"Bodenstation: Fluggel\xC3\xA4nde heute\""));
-    assert(has(message(server.requests[0]), "Alpha\n09"));
-    assert(has(server.requests[1].body, "Fluggel\xC3\xA4nde morgen, 16.11.2023"));
+    assert(message(server.requests[0]) == "Mitteilung 1/2\nFluggel\xC3\xA4nde heute, 15.11.2023");
+    assert(message(server.requests[1]) == "Mitteilung 2/2\nAlpha\n09\xE2\x80\x93" "10 Uhr");
+    assert(has(server.requests[1].body, "\"title\":\"Bodenstation: Fluggel\xC3\xA4nde heute\""));
+    assert(message(server.requests[2]) == "Fluggel\xC3\xA4nde morgen, 16.11.2023");
+    assert(server.waited == NTFY_PART_PAUSE_MS);
     assert(has(server.requests[0].body, "\"tags\":[\"breezegs-reply\"]"));
+    // Twenty sites and two notes: 23 messages in order, each site alone,
+    // paced; nothing else is asked of the server.
+    {
+      Server many;
+      Station sites;
+      sites.today.push_back("Kopf");
+      for (int i = 0; i < 20; ++i) {
+        char text[96];
+        snprintf(text, sizeof(text), "Gel\xC3\xA4nde %02d\n09\xE2\x80\x93" "10 Uhr \xE2\x9B\x85", i);
+        sites.today.push_back(text);
+      }
+      sites.today.push_back("Hinweis: A");
+      sites.today.push_back("Hinweis: B");
+      NtfyResponder fresh;
+      fresh.run(many, sites, TARGET, command(NoticeCommand::SitesToday));
+      assert(many.posts() == 23 && many.waited == 22*NTFY_PART_PAUSE_MS);
+      for (int i = 0; i < 23; ++i) {
+        char head[32];
+        snprintf(head, sizeof(head), "Mitteilung %d/23\n", i+1);
+        assert(message(many.requests[i]) == head + sites.today[i]);
+      }
+      assert(sites.lastStatus.empty());
+      // The server's message limit in the middle: waited for, then continued;
+      // the answer is complete and nothing is reported as failed.
+      Server limited;
+      limited.postScript = {reply(200), reply(200), reply(429), reply(429), reply(200), NONE, reply(503)};
+      fresh.run(limited, sites, TARGET, command(NoticeCommand::SitesToday));
+      std::string previous;
+      int distinct = 0;
+      for (const Server::Request& request : limited.requests) {
+        if (request.body == previous) continue;
+        previous = request.body;
+        char head[32];
+        snprintf(head, sizeof(head), "Mitteilung %d/23\n", distinct+1);
+        assert(message(request) == head + sites.today[distinct]);
+        ++distinct;
+      }
+      assert(distinct == 23 && limited.posts() == 27 && sites.lastStatus.empty());
+      assert(limited.waited == 22*NTFY_PART_PAUSE_MS + 2*NTFY_RATE_LIMIT_WAIT_MS + 3000 + 10000);
+      // The limit does not lift: the answer stops without a gap, the status
+      // names HTTP 429 and nothing after the failed message is sent as if
+      // it were complete.
+      Server blocked;
+      blocked.postScript.assign(5, reply(200));
+      blocked.postScript.insert(blocked.postScript.end(), 40, reply(429));
+      fresh.run(blocked, sites, TARGET, command(NoticeCommand::SitesToday));
+      assert(sites.lastStatus ==
+             "Fluggelaende-Antwort unvollstaendig: Nachrichtenlimit des ntfy-Servers (HTTP 429)");
+      assert(has(blocked.posted(), "Mitteilung 5/23") && !has(blocked.posted(), "Mitteilung 7/23"));
+      // Refused in the middle, the server still answers: a closing notice.
+      Server refusing;
+      refusing.postScript = {reply(200), reply(200), reply(413)};
+      fresh.run(refusing, sites, TARGET, command(NoticeCommand::SitesToday));
+      assert(refusing.posts() == 4 && sites.lastStatus == "Fluggelaende-Antwort unvollstaendig gesendet (HTTP 413)");
+      assert(message(refusing.requests[3]) == "Antwort abgebrochen: Nachricht 3 von 23 konnte nicht gesendet "
+             "werden (HTTP 413). Die Nachrichten ab 3 fehlen. Bitte den Befehl erneut senden.");
+      // No answer at all.
+      Server down;
+      down.postScript.assign(1, reply(200));
+      down.postScript.insert(down.postScript.end(), 40, NONE);
+      fresh.run(down, sites, TARGET, command(NoticeCommand::SitesToday));
+      assert(sites.lastStatus == "Fluggelaende-Antwort unvollstaendig: ntfy-Server nicht erreichbar");
+    }
     // Not available: said so.
     Server busy;
     station.available = false;
@@ -347,22 +415,22 @@ void testFlows() {
     std::vector<NtfyCommand> commands = command(NoticeCommand::SitesToday);
     commands.push_back(command(NoticeCommand::FavoritesInform)[0]);
     responder.run(server, station, open, commands);
-    assert(server.requests.size() == 2 && responder.watching());
-    assert(has(message(server.requests[0]), "Alpha\n09"));
-    assert(has(message(server.requests[1]), "Position 47.12345, 11.54321"));
-    assert(has(message(server.requests[1]), "Wer dieses ntfy-Thema lesen kann, sieht diese Standorte"));
+    assert(server.requests.size() == 3 && responder.watching());
+    assert(has(message(server.requests[1]), "Alpha\n09"));
+    assert(has(message(server.requests[2]), "Position 47.12345, 11.54321"));
+    assert(has(message(server.requests[2]), "Wer dieses ntfy-Thema lesen kann, sieht diese Standorte"));
     server.clock += 5000;
     station.show(server.clock, true, FAVORITE_STATE_WALKING);
     responder.run(server, station, open, {});
-    assert(server.requests.size() == 3 && has(message(server.requests[2]), "Zustand ge\xC3\xA4ndert"));
+    assert(server.requests.size() == 4 && has(message(server.requests[3]), "Zustand ge\xC3\xA4ndert"));
     for (const Server::Request& request : server.requests)
       assert(request.method == "POST" && request.token.empty() && request.url == "https://ntfy.example/");
     responder.run(server, station, open, command(NoticeCommand::FavoritesStop, server.epoch()));
-    assert(!responder.watching() && server.requests.size() == 4);
+    assert(!responder.watching() && server.requests.size() == 5);
     server.clock += 40*60000;
     station.show(server.clock, true, FAVORITE_STATE_GROUND);
     responder.run(server, station, open, {});
-    assert(server.requests.size() == 4);
+    assert(server.requests.size() == 5);
   }
 
   // The server refuses to accept the answer (no write permission): one
