@@ -14,4 +14,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: pip install eccodes
       - name: Compare single-model answers with the original DWD cell values
-        run: python tools/probe_model_heights.py
+        run: python tools/probe_model_heights.py --tree

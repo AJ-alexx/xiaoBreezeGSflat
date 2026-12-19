@@ -8,6 +8,8 @@ import json
 import math
 import re
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -27,8 +29,32 @@ failures = []
 
 def get(url, timeout=60):
     request = urllib.request.Request(url, headers={"User-Agent": "xiaoBreezeGSflat-probe"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read()
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.read()
+        except urllib.error.HTTPError:
+            raise
+        except Exception as error:  # noqa: BLE001
+            if attempt == 3:
+                raise
+            print("retry after", error, flush=True)
+            time.sleep(5)
+
+
+def tree(url, depth, shown=[0]):
+    try:
+        names = re.findall(r'href="([^"]+)"', get(url).decode())
+    except Exception as error:  # noqa: BLE001
+        print(url, "not readable:", error)
+        return
+    names = [name for name in names if not name.startswith("..")]
+    print(url, len(names), names[:60], flush=True)
+    shown[0] += 1
+    if depth:
+        for name in [name for name in names if name.endswith("/")][:6]:
+            if shown[0] < 60:
+                tree(url + name, depth - 1)
 
 
 def meteo(lat, lon, model, **extra):
@@ -75,27 +101,9 @@ def same(a, b):
 
 
 terrain = {}
-for model in DWD:
-    for root in ("https://opendata.dwd.de/", "https://opendata.dwd.de/weather/",
-                 "https://opendata.dwd.de/weather/nwp/", DWD[model][0][:-5], DWD[model][0]):
-        try:
-            print(root, re.findall(r'href="([^"]+)"', get(root).decode())[:40])
-        except Exception as error:  # noqa: BLE001
-            print(root, "not readable:", error)
-    for run in ("00", "03", "06", "09", "12", "15", "18", "21"):
-        try:
-            name, messages = dwd_messages(model, run, "hsurf", "time-invariant|_000_")
-        except Exception as error:  # noqa: BLE001
-            print(model, run, "hsurf not readable:", error)
-            continue
-        if messages:
-            terrain[model] = messages[0]
-            print(model, "terrain file", name, "grid",
-                  eccodes.codes_get(messages[0], "iDirectionIncrementInDegrees"),
-                  eccodes.codes_get(messages[0], "Ni"), "x", eccodes.codes_get(messages[0], "Nj"))
-            break
-    if model not in terrain:
-        failures.append(f"No DWD terrain for {model}")
+if "--tree" in sys.argv:
+    tree("https://opendata.dwd.de/weather/nwp/v1/", 5)
+    sys.exit(0)
 
 cells = {}
 for name, lat, lon, launch in SITES:
