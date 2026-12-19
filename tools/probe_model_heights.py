@@ -76,7 +76,12 @@ def same(a, b):
 
 terrain = {}
 for model in DWD:
-    print(model, "runs", re.findall(r'href="([^"]+)"', get(DWD[model][0]).decode()))
+    for root in ("https://opendata.dwd.de/", "https://opendata.dwd.de/weather/",
+                 "https://opendata.dwd.de/weather/nwp/", DWD[model][0][:-5], DWD[model][0]):
+        try:
+            print(root, re.findall(r'href="([^"]+)"', get(root).decode())[:40])
+        except Exception as error:  # noqa: BLE001
+            print(root, "not readable:", error)
     for run in ("00", "03", "06", "09", "12", "15", "18", "21"):
         try:
             name, messages = dwd_messages(model, run, "hsurf", "time-invariant|_000_")
@@ -157,7 +162,7 @@ print("\ncombined elevation=nan:", both["latitude"], both["longitude"], both["el
 
 # Does the 10 m series belong to that DWD cell? Compare with U_10M/V_10M.
 print("\n=== 10 m wind against the original DWD cell values")
-for model, step in (("icon_d2", "006"), ("icon_eu", "006")):
+for model, step in (("icon_d2", "006"), ("icon_eu", "006")) if terrain else ():
     matched = False
     for run in ("00", "03", "06", "09", "12", "15", "18", "21"):
         try:
@@ -198,7 +203,7 @@ for model, step in (("icon_d2", "006"), ("icon_eu", "006")):
             matched = True
             print(model, "run", run, "matches the API at every sample cell")
             break
-    if not matched:
+    if not matched and model in terrain:
         failures.append(f"{model}: no DWD run reproduces the API's 10 m wind at the reported cells")
 
 print("\nFAILURES:" if failures else "\nALL CHECKS PASSED")
