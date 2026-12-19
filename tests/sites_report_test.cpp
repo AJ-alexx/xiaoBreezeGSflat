@@ -256,7 +256,7 @@ std::vector<std::string> blocksOf(const std::vector<std::string>& messages, size
     assert(validUtf8(messages[i]) && ntfyWireBytes(messages[i]) <= limit);
     std::string body = messages[i];
     if (messages.size() > 1) {
-      char head[32];
+      char head[48];
       snprintf(head, sizeof(head), "Mitteilung %u/%u", unsigned(i+1), unsigned(messages.size()));
       assert(firstLine(body) == head);
       body = afterFirstLine(body);
@@ -348,6 +348,82 @@ void testMessages() {
   assert(messages.size() == 400 && messages[399].compare(0, 19, "Mitteilung 400/400\n") == 0);
 }
 
+std::string withoutBreaks(const std::string& text) {
+  std::string plain;
+  for (const char c : text) if (c != '\n') plain += c;
+  return plain;
+}
+
+// Random reports through both packers: no message above the limit, no broken
+// character, nothing lost, nothing twice, no two blocks in one message.
+void testRandomReports() {
+  const char* pieces[] = {"a", "Wind", " ", " ", "\xC3\xA4", "\xC3\x9F", "\xE2\x80\x93", "\xC2\xB7",
+                          "\xE2\x9B\x85", "\xF0\x9F\x8C\xA6\xEF\xB8\x8F", "\xE2\x9D\x93", "\"", "\\",
+                          "<", ">", "&", "\t", "12", "km/h", "(", ")"};
+  const int kinds = int(sizeof(pieces)/sizeof(pieces[0]));
+  uint32_t seed = 12345;
+  const auto next = [&](uint32_t below) {
+    seed = seed*1664525u + 1013904223u;
+    return (seed >> 8) % below;
+  };
+  for (int round = 0; round < 3000; ++round) {
+    std::vector<std::string> blocks;
+    const int count = 1 + int(next(8));
+    for (int b = 0; b < count; ++b) {
+      std::string block;
+      char name[40];
+      snprintf(name, sizeof(name), "Gel\xC3\xA4nde %d-%d", round, b);  // unlike any other block
+      block = name;
+      const int lines = int(next(40));
+      for (int l = 0; l < lines; ++l) {
+        block += '\n';
+        const int words = int(next(30));  // also empty lines
+        for (int w = 0; w < words; ++w) block += pieces[next(kinds)];
+      }
+      block += "\nEnde.";  // outer line breaks are no content, see below
+      blocks.push_back(block);
+    }
+    const size_t limit = 700 + next(700);
+    // One message per block; every line fits, so the blocks come back exactly.
+    const std::vector<std::string> messages = ntfyMessages(blocks, limit);
+    assert(messages.size() >= blocks.size());
+    assert(blocksOf(messages, limit) == blocks);
+    for (const std::string& message : messages) {
+      size_t names = 0;
+      for (size_t at = message.find("Gel\xC3\xA4nde "); at != std::string::npos;
+           at = message.find("Gel\xC3\xA4nde ", at+1)) ++names;
+      assert(names <= 2);  // the block's own name, and once more in a continuation label
+    }
+    // Packed: the same text, in order, when the numbering and the breaks are taken out.
+    const std::vector<std::string> parts = ntfyParts(blocks, limit);
+    std::string packed, plain;
+    for (const std::string& part : parts) {
+      assert(validUtf8(part) && ntfyWireBytes(part) <= limit);
+      packed += withoutBreaks(parts.size() > 1 ? afterFirstLine(part) : part);
+    }
+    for (const std::string& block : blocks) plain += withoutBreaks(block);
+    assert(packed == plain);
+  }
+  // Line breaks around a block are dropped (the server trims them), no more.
+  assert(ntfyMessages({"\n\nEins\nZwei\n\n", "\n", "Drei"}) ==
+         (std::vector<std::string>{"Mitteilung 1/2\nEins\nZwei", "Mitteilung 2/2\nDrei"}));
+  // Limits down to the smallest allowed, with lines longer than a message.
+  for (size_t limit = 256; limit < 420; ++limit) {
+    std::string block = "Kopf";
+    for (int i = 0; i < 40; ++i) {
+      block += i % 7 ? "" : "\n";
+      for (int w = 0; w < 25; ++w) block += pieces[next(kinds)];
+    }
+    std::string all;
+    for (const std::string& message : ntfyMessages({block, "Ende"}, limit)) {
+      assert(validUtf8(message) && ntfyWireBytes(message) <= limit);
+      const std::string body = afterFirstLine(message);
+      all += withoutBreaks(body.compare(0, 5, "Teil ") ? body : afterFirstLine(body));
+    }
+    assert(all == withoutBreaks(block) + "Ende");
+  }
+}
+
 // What the server's push JSON costs, and ntfyParts for the other answers.
 void testParts() {
   assert(ntfyWireBytes("") == 0 && ntfyWireBytes("abc") == 3);
@@ -402,6 +478,7 @@ int main() {
   testReport();
   testRefusals();
   testMessages();
+  testRandomReports();
   testParts();
   printf("sites report ok\n");
 }

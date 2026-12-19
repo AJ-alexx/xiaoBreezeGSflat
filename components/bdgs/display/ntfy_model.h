@@ -59,7 +59,8 @@ std::vector<std::string> ntfyParts(const std::vector<std::string>& blocks,
 // numbered "Mitteilung n/m". A block longer than one message is continued at
 // a line break (inside a line only when one line alone is too long) and each
 // of its pieces says "Teil k/m" and, from the second on, repeats the block's
-// first line. Nothing of a block is left out.
+// first line. Nothing of a block is left out; only line breaks at its very
+// start and end are dropped, as the server trims every message.
 std::vector<std::string> ntfyMessages(const std::vector<std::string>& blocks,
                                       size_t limit = NTFY_MESSAGE_BYTES);
 // A plain text answer (help, confirmations) as ntfyParts of its paragraphs.

@@ -272,10 +272,13 @@ std::vector<std::string> ntfyParts(const std::vector<std::string>& blocks, size_
 std::vector<std::string> ntfyMessages(const std::vector<std::string>& blocks, size_t limit) {
   std::vector<std::string> messages;
   if (limit < 256) return messages;
-  const size_t room = limit-32;  // the "Mitteilung n/m" line
+  const size_t room = limit-40;  // the "Mitteilung n/m" line, whatever the numbers
   const size_t label = 150;      // the line that says which block a piece belongs to
-  for (const std::string& whole : blocks) {
-    if (whole.empty()) continue;
+  for (const std::string& given : blocks) {
+    // Line breaks around a block are no content; the server trims them anyway.
+    const size_t first = given.find_first_not_of('\n');
+    if (first == std::string::npos) continue;
+    const std::string whole = given.substr(first, given.find_last_not_of('\n')-first+1);
     if (ntfyWireBytes(whole) <= room) { messages.push_back(whole); continue; }
     std::vector<std::string> pieces;
     std::string block = whole;
@@ -291,7 +294,7 @@ std::vector<std::string> ntfyMessages(const std::vector<std::string>& blocks, si
   }
   if (messages.size() > 1) {
     for (size_t i = 0; i < messages.size(); ++i) {
-      char head[32];
+      char head[48];
       snprintf(head, sizeof(head), "Mitteilung %u/%u\n", static_cast<unsigned>(i+1),
                static_cast<unsigned>(messages.size()));
       messages[i] = head+messages[i];
