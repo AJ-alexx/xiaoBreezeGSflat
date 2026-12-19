@@ -29,8 +29,9 @@ constexpr int FORECAST_PROFILE_LEVELS = 4;
 constexpr int SITE_FORECAST_FIRST_HOUR = 9, SITE_FORECAST_HOURS = 12;
 struct SiteForecastHour {
   ForecastWind wind;
-  // Wind at launch height with the ground gust: the values the launch-site
-  // limit check uses, here for every hour instead of 09/12/18 h only.
+  // The model's 10 m wind, direction and gust of the request made for the
+  // launch height, as delivered: the values the launch-site limit check
+  // uses. Not available without a stored launch height.
   ForecastWind launch;
   ForecastWind profile[FORECAST_PROFILE_LEVELS];
   ForecastSource source = ForecastSource::None;
@@ -94,5 +95,10 @@ const char* forecastModel(const ForecastDay& day);
 const char* weatherText(int code);
 void rollForecast(Forecast& forecast, int64_t now);
 int cloudForecastDay(const Forecast& forecast, int64_t now);
+// The hour `hour`:00 of the forecast day `date` (YYYY-MM-DD, local time of
+// the forecast) is over: the forecast's local clock shows a later hour or a
+// later day. Never true without a set clock, a valid date and a valid UTC
+// offset: an unknown time marks nothing as past.
+bool forecastHourPassed(const char* date, int hour, int64_t now, int32_t utcOffset);
 bool showForecast(int targets, int weather, uint32_t sequence);
 }

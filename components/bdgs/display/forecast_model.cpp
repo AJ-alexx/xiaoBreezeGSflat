@@ -138,6 +138,20 @@ int cloudForecastDay(const Forecast& forecast, int64_t now) {
   return date.tm_hour >= 12 ? 1 : 0;
 }
 
+bool forecastHourPassed(const char* date, int hour, int64_t now, int32_t utcOffset) {
+  if (!date || now <= 1700000000 || utcOffset < -50400 || utcOffset > 50400 ||
+      hour < 0 || hour > 23 || strlen(date) != 10) return false;
+  for (int i = 0; i < 10; ++i)
+    if (i == 4 || i == 7 ? date[i] != '-' : date[i] < '0' || date[i] > '9') return false;
+  const time_t local = static_cast<time_t>(now + utcOffset);
+  struct tm clock;
+  char today[11];
+  if (!gmtime_r(&local, &clock) || !strftime(today, sizeof(today), "%Y-%m-%d", &clock))
+    return false;
+  const int order = strcmp(date, today);
+  return order < 0 || (!order && hour < clock.tm_hour);
+}
+
 void rollForecast(Forecast& forecast, int64_t now) {
   if (!forecast.available) return;
   ForecastDay next[3];

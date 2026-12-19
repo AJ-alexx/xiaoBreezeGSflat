@@ -258,6 +258,17 @@ static int ink(const Pixels& pixels, int x, int y, int width, int height) {
   return count;
 }
 
+// Marking hours as past only adds ink: nothing that was drawn disappears.
+static bool keepsInk(const Pixels& plain, const Pixels& marked) {
+  for (size_t i = 0; i < plain.size(); ++i)
+    if (marked[i] & ~plain[i]) return false;
+  return true;
+}
+static bool hatched(const Pixels& plain, const Pixels& marked, int x, int y, int width,
+                    int height) {
+  return ink(marked, x, y, width, height) >= ink(plain, x, y, width, height) + height/2;
+}
+
 #include <Fonts/FlatSansBold18pt.h>
 #include <Fonts/FlatSansBold24pt.h>
 #include "reception_quiet_image.inc"
@@ -982,6 +993,56 @@ static void checkSitesRender(const char* examples) {
   find(flat::SitesPageKind::Today, 0);
   const Pixels today = image(frame);
   save("bedienung-fluggelaende.pbm", today);
+  {
+    // Hours that are over are hatched per site, in the local time of that
+    // site's forecast: 11:30 at UTC+1 leaves 09 and 10 h behind.
+    flat::Snapshot marked = frame;
+    const int64_t midnight = 1797120000;  // 2026-12-13 00:00 UTC
+    marked.now = midnight + 10*3600 + 1800;
+    marked.sites.today.rows[0].utcOffset = 3600;
+    const auto area = [&](const Pixels& pixels, int r, int column) {
+      return hatched(today, pixels, X0+column*CW+1, TOP+r*rowHeight+1, CW-1, rowHeight-1);
+    };
+    const auto untouched = [&](const Pixels& pixels, int r, int column) {
+      return sameArea(today, pixels, X0+column*CW+1, TOP+r*rowHeight+1, CW-1, rowHeight-1);
+    };
+    Pixels past = image(marked);
+    save("fluggelaende-heute-vergangen.pbm", past);
+    assert(keepsInk(today, past));
+    assert(area(past, 0, 0) && area(past, 0, 1));
+    for (int column = 2; column < 11; ++column) assert(untouched(past, 0, column));
+    // The second site's forecast has no known time: nothing is guessed.
+    for (int column = 0; column < 11; ++column) assert(untouched(past, 1, column));
+    // The running hour is not over until the next one starts.
+    marked.now = midnight + 11*3600 - 1;
+    assert(untouched(image(marked), 0, 2));
+    marked.now = midnight + 11*3600;
+    past = image(marked);
+    assert(area(past, 0, 2) && untouched(past, 0, 3));
+    // A site in another time zone has its own hours: 11:00 UTC is 06:00 there.
+    marked.sites.today.rows[1].utcOffset = -5*3600;
+    assert(untouched(image(marked), 1, 0));
+    marked.sites.today.rows[1].utcOffset = 0;
+    past = image(marked);
+    assert(area(past, 1, 1) && untouched(past, 1, 2));  // 11:00 there: 09 and 10 h over
+    // Before the day of the page nothing is over, after it everything is.
+    marked.now = midnight - 3600 - 1;  // 23:59:59 of the day before at UTC+1
+    assert(image(marked) == today);
+    marked.now = midnight + 86400;
+    past = image(marked);
+    for (int column = 0; column < 11; ++column) assert(area(past, 0, column));
+    // No set clock, no date or a broken offset: nothing is marked.
+    marked.now = 0;
+    assert(image(marked) == today);
+    marked.now = midnight + 86400;
+    marked.sites.today.rows[1].utcOffset = INT32_MIN;
+    marked.sites.today.rows[0].utcOffset = 99999;
+    assert(image(marked) == today);
+    marked.sites.today.rows[0].utcOffset = 3600;
+    marked.sites.days[0].date[0] = '\0';
+    past = image(marked);
+    for (int column = 0; column < 11; ++column) assert(untouched(past, 0, column));
+  }
   for (int column = 0; column < 11; ++column) {
     char hour[4];
     snprintf(hour, sizeof(hour), "%02d", 9+column);
@@ -1525,6 +1586,38 @@ static void checkSiteHourlyRender(const char* examples) {
     morning.night = false;
     assert(image(frame) == original);
   }
+  {
+    // 13:10 at UTC+1: the columns 09-12 h are hatched in both panels, the
+    // running 13 h column and the later ones are not.
+    detail.utcOffset = 3600;
+    const Pixels plain = image(frame);
+    frame.now = 1797120000 + 12*3600 + 600;
+    const Pixels past = image(frame);
+    assert(keepsInk(plain, past));
+    for (int hour = 0; hour < flat::SITE_FORECAST_HOURS; ++hour) {
+      const int x = 93 + hour*58;
+      if (hour < 4) {
+        assert(hatched(plain, past, x, 82, 58, 190) && hatched(plain, past, x, 283, 58, 174));
+      } else {
+        assert(sameArea(plain, past, x, 82, 58, 190) && sameArea(plain, past, x, 283, 58, 174));
+      }
+    }
+    assert(sameArea(plain, past, 0, 0, 800, 82));  // heading and legend
+    if (examples) {
+      std::ofstream output(std::string(examples)+"/fluggelaende-stunden-vergangen.pbm",
+                           std::ios::binary);
+      output << "P4\n800 480\n";
+      for (uint8_t pixel : past) output.put(char(~pixel));
+    }
+    frame.now = 1797120000 + 86400 + 3600;  // the day after
+    const Pixels over = image(frame);
+    for (int hour = 0; hour < flat::SITE_FORECAST_HOURS; ++hour)
+      assert(hatched(plain, over, 93 + hour*58, 82, 58, 190));
+    frame.now = 1797120000 - 7200;  // the evening before
+    assert(image(frame) == plain);
+    frame.now = 0;
+    detail.utcOffset = 0;
+  }
   if (examples) {
     const auto save = [examples](const char* name, const Pixels& pixels) {
       std::ofstream output(std::string(examples)+"/"+name, std::ios::binary);
@@ -2051,7 +2144,62 @@ int main(int argc, char** argv) {
     assert(image(changed) != image(snapshot));
     checkBackground(snapshot);
   }
+  for (auto view : {flat::ForecastView::Daily, flat::ForecastView::Periods}) {
+    // Weather report: a 09/12/18 h slot is hatched once its hour is over, on
+    // the forecast's own date and local time only.
+    snapshot.config.widgets.forecastView = view;
+    const bool daily = view == flat::ForecastView::Daily;
+    const Pixels original = image(snapshot);
+    flat::Snapshot later = snapshot;
+    strcpy(later.forecast.days[1].date, "2026-12-06");
+    strcpy(later.forecast.days[2].date, "2026-12-07");
+    const Pixels plain = image(later);
+    const auto slot = [&](const Pixels& pixels, int day, int index, bool marked) {
+      const int x = 14+day*263+16, y = (daily ? 306+index*34 : 208+index*68)-2;
+      const int height = daily ? 33 : 67;
+      return marked ? hatched(plain, pixels, x, y, 216, height) :
+          sameArea(plain, pixels, x, y, 216, height);
+    };
+    later.now += 12*3600 + 1800;  // 12:30
+    Pixels past = image(later);
+    assert(keepsInk(plain, past));
+    assert(slot(past, 0, 0, true) && slot(past, 0, 1, false) && slot(past, 0, 2, false));
+    for (int day = 1; day < 3; ++day)
+      for (int index = 0; index < 3; ++index) assert(slot(past, day, index, false));
+    const auto unmarked = [&](const Pixels& pixels) {
+      for (int day = 0; day < 3; ++day)
+        for (int index = 0; index < 3; ++index)
+          if (!slot(pixels, day, index, false)) return false;
+      return true;
+    };
+    later.forecast.utcOffset = -3*3600;  // 09:30 at the forecast's place
+    assert(unmarked(image(later)));
+    later.forecast.utcOffset = 7200;     // 14:30 there
+    past = image(later);
+    assert(slot(past, 0, 1, true) && slot(past, 0, 2, false));
+    later.forecast.utcOffset = 12*3600;  // 00:30 of the next day there
+    past = image(later);
+    assert(slot(past, 0, 2, true) && slot(past, 1, 0, false));
+    later.now = 0;
+    assert(unmarked(image(later)));
+    assert(image(snapshot) == original);
+  }
   snapshot.config.widgets.forecastView = flat::ForecastView::Periods;
+  {
+    // Cloud page: only the hour heading of a column that is over is hatched;
+    // the cells stay the raster of the cover.
+    flat::Snapshot clouds = snapshot;
+    clouds.elapsedMs = 90000;
+    assert(flat::displayPage(clouds).kind == flat::DisplayPageKind::Clouds);
+    const Pixels plain = image(clouds);
+    clouds.now += 11*3600 + 1800;  // 11:30: the 09 h column is over, 11 h is running
+    assert(flat::cloudForecastDay(clouds.forecast, clouds.now) == 0);
+    const Pixels past = image(clouds);
+    assert(keepsInk(plain, past));
+    assert(hatched(plain, past, 174, 170, 100, 30));
+    assert(sameArea(plain, past, 274, 170, 526, 30));
+    assert(sameArea(plain, past, 0, 200, 800, 280));
+  }
   {
     snapshot.elapsedMs = 90000;
     assert(flat::displayPage(snapshot).kind == flat::DisplayPageKind::Clouds);

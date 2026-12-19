@@ -512,6 +512,15 @@ static void forecastIcon(Adafruit_GFX& g, int x, int y, int code, double divisor
   }
 }
 
+// Marks an hour that is over: thin diagonal lines, 1/10 black, drawn before
+// the content of the area so that symbols and text stay on top and readable.
+// The lines run the other way than the ground hatch of the height diagram.
+static void pastHatch(Adafruit_GFX& g, int x, int y, int width, int height) {
+  for (int row = y; row < y+height; ++row)
+    for (int column = x; column < x+width; ++column)
+      if (!((column-row+800)%10)) g.drawPixel(column, row, BLACK);
+}
+
 static void forecastStamp(Adafruit_GFX& g, const Forecast& forecast) {
   char line[128];
   if (forecast.error[0]) snprintf(line, sizeof(line), "Abruf fehlgeschlagen: %.90s", forecast.error);
@@ -562,6 +571,9 @@ static void forecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot, Forecas
       for (int slot = 0; slot < 3; ++slot) {
         const ForecastWind& wind = day.winds[slot];
         const int y = daily ? 306+slot*34 : 208+slot*68;
+        if (forecastHourPassed(day.date, FORECAST_PERIOD_HOURS[slot], snapshot.now,
+                               forecast.utcOffset))
+          pastHatch(g, x+16, y-2, 216, daily ? 33 : 67);
         g.drawFastHLine(x+16, y-3, 216, BLACK);
         if (daily) {
           snprintf(line, sizeof(line), "%02d:00", FORECAST_PERIOD_HOURS[slot]);
@@ -610,13 +622,18 @@ static void cloudShade(Adafruit_GFX& g, int x, int y, int width, int height,
         g.drawPixel(x+column, y+row, BLACK);
 }
 
-static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day) {
+static void cloudDashboard(Adafruit_GFX& g, const ForecastDay& day, int64_t now,
+                           int32_t utcOffset) {
   char line[128];
   g.drawRoundRect(16, 116, 766, 44, 7, BLACK);
   titleText(g, 30, 146, "Modellbedeckung nach Wolkenschichten");
   const char* layers[] = {"hoch", "mittel", "tief"};
   for (int column = 0; column < 6; ++column) {
     const int x = 174+column*100;
+    // The cells below are a raster of the cover itself, so only the hour
+    // heading of a column that is over is hatched.
+    if (forecastHourPassed(day.date, FORECAST_CLOUD_HOURS[column], now, utcOffset))
+      pastHatch(g, x, 170, 100, 30);
     snprintf(line, sizeof(line), "%02d Uhr", FORECAST_CLOUD_HOURS[column]);
     smallText(g, x+13, 177, line, 2);
     const ForecastCloud& clouds = day.clouds[column];
@@ -659,7 +676,7 @@ static void extraForecastDashboard(Adafruit_GFX& g, const Snapshot& snapshot) {
   snprintf(label, sizeof(label), "%.2s.%.2s.%.4s | %s | Ortszeit",
            day.date+8, day.date+5, day.date, index ? "Morgen" : "Heute");
   titleText(g, 16, 103, label);
-  cloudDashboard(g, day);
+  cloudDashboard(g, day, snapshot.now, snapshot.forecast.utcOffset);
 }
 
 static void noticePage(Adafruit_GFX& g, const Notice& notice, const ReceptionHeader& reception) {
@@ -1441,6 +1458,13 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
     return bottom-int(lroundf((bottom-top)*speed/maximum));
   };
   g.drawRoundRect(6, 49, 788, 226, 6, BLACK);
+  // Hours that are over, in both panels: hatched before anything is drawn.
+  bool past[SITE_FORECAST_HOURS];
+  for (int hour = 0; hour < SITE_FORECAST_HOURS; ++hour) {
+    past[hour] = forecastHourPassed(data.date, hour+SITE_FORECAST_FIRST_HOUR, snapshot.now,
+                                    detail.utcOffset);
+    if (past[hour]) pastHatch(g, left+1+hour*58, 82, 58, 190);
+  }
   smallText(g, 84-4*6, top-3, "km/h");
   // The weather reported for this site and hour, with the symbols of the
   // 3-day weather report; hours without a delivered code show its "?".
@@ -1536,6 +1560,8 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
     fitTitle(g, x+SAMPLE+4, 76, legends[series], 768/legendCount-SAMPLE-5);
   }
   g.drawRoundRect(6, 280, 788, 180, 6, BLACK);
+  for (int hour = 0; hour < SITE_FORECAST_HOURS; ++hour)
+    if (past[hour]) pastHatch(g, left+1+hour*58, 283, 58, 174);
   constexpr int directionTop = 299, zeroY = 453;
   const auto heightY = [](int height) { return zeroY-height*(zeroY-directionTop)/2000; };
   const bool heightKnown = detail.elevationM != SITE_ELEVATION_UNKNOWN;
@@ -1714,9 +1740,9 @@ static void sitesPlanFooter(Adafruit_GFX& g, bool considerRain) {
 }
 
 // Rows of one list page with their cells; returns nothing, draws the grid.
-static void sitesPlanRows(Adafruit_GFX& g, const SitePlan& plan, int part, int top,
-                          int nameRight, int x0, int cw, int columns, bool hours,
-                          int daySplit) {
+static void sitesPlanRows(Adafruit_GFX& g, const Snapshot& snapshot, const SitePlan& plan,
+                          int part, int top, int nameRight, int x0, int cw, int columns,
+                          bool hours, int daySplit) {
   const int first = part*SITES_PLAN_PAGE_ROWS;
   const int count = std::max(0, std::min<int>(SITES_PLAN_PAGE_ROWS,
       std::min<int>(plan.count, SITES_MAX_ACTIVE) - first));
@@ -1738,8 +1764,16 @@ static void sitesPlanRows(Adafruit_GFX& g, const SitePlan& plan, int part, int t
     if (6*int(strlen(sub)) > nameRight-14)
       snprintf(sub, sizeof(sub), "Start %s | %s", directions, span);
     fitText(g, 12, cy+5, sub, nameRight-14);
-    for (int column = 0; column < columns; ++column)
+    for (int column = 0; column < columns; ++column) {
+      // The cell's own day and hour in the local time of that site's forecast.
+      const char* date = hours ? snapshot.sites.days[0].date :
+          snapshot.sites.days[1+column/SITES_AHEAD_TIMES].date;
+      const int hour = hours ? SITES_TODAY_FIRST_HOUR + column :
+          SITES_AHEAD_FIRST_HOUR + (column%SITES_AHEAD_TIMES)*SITES_AHEAD_STEP;
+      if (forecastHourPassed(date, hour, snapshot.now, row.utcOffset))
+        pastHatch(g, x0 + column*cw + 1, y0 + 1, cw - 1, rowHeight - 1);
       sitePlanCell(g, x0 + column*cw, y0, cw, rowHeight, row.directions, row.cells[column]);
+    }
   }
   const int end = top + count*rowHeight;
   for (int column = 0; column <= columns; ++column) {
@@ -1790,7 +1824,8 @@ static void sitesTodayPage(Adafruit_GFX& g, const Snapshot& snapshot, const Widg
     centredTitle(g, X0 + column*CW + CW/2, 68, hour, BLACK);
   }
   g.drawFastHLine(7, 73, 786, BLACK);
-  sitesPlanRows(g, view.today, part, 75, NAME_RIGHT, X0, CW, SITES_TODAY_HOURS, true, 0);
+  sitesPlanRows(g, snapshot, view.today, part, 75, NAME_RIGHT, X0, CW, SITES_TODAY_HOURS,
+                true, 0);
   sitesPlanFooter(g, view.considerRain);
 }
 
@@ -1820,8 +1855,8 @@ static void sitesAheadPage(Adafruit_GFX& g, const Snapshot& snapshot, const Widg
   }
   smallText(g, 12, 80, "Uhr, Ortszeit");
   g.drawFastHLine(7, 95, 786, BLACK);
-  sitesPlanRows(g, view.ahead, part, 97, NAME_RIGHT, X0, CW, SITES_AHEAD_CELLS, false,
-                SITES_AHEAD_TIMES);
+  sitesPlanRows(g, snapshot, view.ahead, part, 97, NAME_RIGHT, X0, CW, SITES_AHEAD_CELLS,
+                false, SITES_AHEAD_TIMES);
   sitesPlanFooter(g, view.considerRain);
 }
 

@@ -40,6 +40,38 @@ int main(int argc, char** argv) {
            !strstr(url, "geopotential_height"));
     return 0;
   }
+  if (argc == 2 && !strcmp(argv[1], "--passed")) {
+    const int64_t midnight = 1797120000;  // 2026-12-13 00:00 UTC
+    const char* day = "2026-12-13";
+    // An hour is over when the next one has started, in the forecast's time.
+    assert(!flat::forecastHourPassed(day, 9, midnight + 9*3600 + 3599, 0));
+    assert(flat::forecastHourPassed(day, 9, midnight + 10*3600, 0));
+    assert(flat::forecastHourPassed(day, 8, midnight + 9*3600, 0));
+    assert(!flat::forecastHourPassed(day, 10, midnight + 10*3600, 0));
+    assert(flat::forecastHourPassed(day, 9, midnight + 9*3600, 3600));     // 10:00 at UTC+1
+    assert(!flat::forecastHourPassed(day, 9, midnight + 10*3600, -3600));  // 09:00 at UTC-1
+    // Date changes: 23:30 UTC is already the next day at UTC+1.
+    assert(!flat::forecastHourPassed(day, 23, midnight + 23*3600 + 1800, 0));
+    assert(flat::forecastHourPassed(day, 23, midnight + 23*3600 + 1800, 3600));
+    assert(!flat::forecastHourPassed("2026-12-14", 0, midnight + 23*3600 + 1800, 3600));
+    assert(flat::forecastHourPassed("2026-12-12", 23, midnight, 0));
+    assert(!flat::forecastHourPassed(day, 0, midnight - 1, 0));
+    assert(!flat::forecastHourPassed("2026-12-14", 9, midnight + 23*3600, 0));
+    assert(flat::forecastHourPassed("2026-11-30", 20, midnight, 0));       // month boundary
+    assert(!flat::forecastHourPassed("2027-01-01", 9, midnight + 86399, 0));
+    // Unknown clock, date or offset: never past.
+    assert(!flat::forecastHourPassed(day, 9, 0, 0));
+    assert(!flat::forecastHourPassed(day, 9, 1700000000, 0));
+    assert(!flat::forecastHourPassed("", 9, midnight + 86400, 0));
+    assert(!flat::forecastHourPassed(nullptr, 9, midnight + 86400, 0));
+    assert(!flat::forecastHourPassed("2026-12-1", 9, midnight + 86400, 0));
+    assert(!flat::forecastHourPassed("13.12.2026", 9, midnight + 86400, 0));
+    assert(!flat::forecastHourPassed(day, 9, midnight + 86400, INT32_MIN));
+    assert(!flat::forecastHourPassed(day, 9, midnight + 86400, 50401));
+    assert(!flat::forecastHourPassed(day, 24, midnight + 86400, 0));
+    assert(!flat::forecastHourPassed(day, -1, midnight + 86400, 0));
+    return 0;
+  }
   assert(argc == 3);
   std::ifstream input(argv[1]);
   std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
@@ -49,7 +81,7 @@ int main(int argc, char** argv) {
   const std::string mode = argv[2];
   const int64_t now = mode == "live" || mode == "site_live" ? time(nullptr) : 1700000000;
   const bool site = mode.compare(0, 5, "site_") == 0;
-  const int elevation = mode == "site_unknown" ? INT16_MIN : mode == "site_example" ? 521 :
+  const int elevation = mode == "site_unknown" ? INT16_MIN :
       mode == "site_live" ? 520 :
       mode == "site_profile_high" ? 2500 : mode == "site_profile_ground500" ? 500 :
       mode == "site_profile_ground550" ? 550 : 700;
@@ -94,8 +126,8 @@ int main(int argc, char** argv) {
       assert(timeline.days[0].hours[0].wind.speed == 10);  // actual 10 m wind, not height interpolation
       assert(timeline.days[0].hours[0].source == flat::ForecastSource::IconD2);
       assert(timeline.days[1].hours[3].source == flat::ForecastSource::IconEU);
-      // Hourly launch-height wind: exactly the values of the daily limit
-      // check at 09, 12 and 18 h, including its gust rule; missing stays missing.
+      // Hourly launch-site wind: exactly the values of the daily limit
+      // check at 09, 12 and 18 h; missing stays missing.
       const int slotHours[] = {0, 3, 9};
       for (int d = 0; d < 3; ++d) {
         for (int slot = 0; slot < 3; ++slot) {
@@ -140,29 +172,50 @@ int main(int argc, char** argv) {
     const auto& wind = result.days[0].winds[0];
     for (const auto& day : timeline.days)
       for (const auto& hour : day.hours) {
-        assert(hour.weatherCode == 2);
+        assert(hour.weatherCode == 2 || mode == "site_models");
         assert(!hour.night);  // no day/night series delivered: never guessed
       }
-    if (mode == "site_missing" || mode == "site_unknown") {
-      assert(!wind.valid);
-    } else {
-      assert(wind.valid);
-      if (mode == "site_daily_max") {
-        assert(wind.speed == 30 && wind.gust == 40);
-        assert(result.days[0].winds[1].speed < 20 && result.days[0].winds[1].gust == 20);
-        assert(result.days[0].winds[2].speed == 30 && result.days[0].winds[2].gust == 30);
-        assert(result.days[1].winds[0].gust == 20);
-      } else if (mode == "site_example") {
-        assert(std::fabs(wind.speed - 21.8f) < 0.01f);
-        assert(wind.direction == 237 && std::fabs(wind.gust - 24.1f) < 0.01f);
-      } else if (mode == "site_nearest" || mode == "site_eu") {
-        assert(wind.speed == 10 && wind.direction == 10 && wind.gust == 20);
-        if (mode == "site_eu") assert(result.days[0].euHours > 0);
-      } else {
-        assert(wind.gust == 20);
-        assert(std::fabs(wind.speed - 9.848f) < 0.01f);
-        assert(wind.direction < 0.01f || wind.direction > 359.99f);
+    // Every hour: the limit check's values are the delivered 10 m values.
+    for (const auto& day : timeline.days)
+      for (const auto& hour : day.hours) {
+        assert(hour.launch.valid == (hour.wind.valid && mode != "site_unknown"));
+        if (!hour.launch.valid) continue;
+        assert(hour.launch.speed == hour.wind.speed && hour.launch.gust == hour.wind.gust &&
+               hour.launch.direction == hour.wind.direction);
       }
+    const auto& first = timeline.days[0].hours[0];
+    if (mode == "site_unknown") {
+      // No stored launch height: no launch-site wind, the 10 m series stays.
+      assert(!wind.valid && first.wind.valid && first.wind.speed == 14);
+    } else if (mode == "site_ground") {
+      // Not the 50 km/h of the pressure levels around the launch height.
+      assert(wind.valid && wind.speed == 14 && wind.direction == 135 && wind.gust == 20);
+      assert(first.source == flat::ForecastSource::IconD2);
+      const auto& later = result.days[2].winds[0];  // beyond ICON-D2
+      assert(later.valid && later.speed == 10 && later.direction == 270 && later.gust == 20);
+      assert(timeline.days[2].hours[0].source == flat::ForecastSource::IconEU);
+    } else if (mode == "site_raw_gust") {
+      // A gust below the wind stays as delivered; the day's 40 km/h hour
+      // replaces nothing.
+      assert(wind.valid && wind.speed == 30 && wind.gust == 12);
+      assert(first.launch.speed == 30 && first.launch.gust == 12);
+      assert(timeline.days[0].hours[6].launch.speed == 40 &&
+             timeline.days[0].hours[6].launch.gust == 20);
+      assert(result.days[0].winds[1].speed == 14 && result.days[0].winds[1].gust == 20);
+    } else if (mode == "site_models") {
+      // 09 h: ICON-D2 without gust, so all three values are ICON-EU's.
+      assert(wind.valid && wind.speed == 7 && wind.direction == 270 && wind.gust == 9);
+      assert(first.source == flat::ForecastSource::IconEU && first.launch.gust == 9);
+      // 12 h: neither model is complete, nothing is put together.
+      assert(!result.days[0].winds[1].valid);
+      assert(!timeline.days[0].hours[3].launch.valid && !timeline.days[0].hours[3].wind.valid);
+      // 18 h: ICON-D2 wind is complete although its weather code is missing.
+      const auto& evening = result.days[0].winds[2];
+      assert(evening.valid && evening.speed == 14 && evening.direction == 270 &&
+             evening.gust == 20);
+      assert(timeline.days[0].hours[9].source == flat::ForecastSource::IconD2);
+    } else {
+      assert(false);
     }
     return 0;
   }

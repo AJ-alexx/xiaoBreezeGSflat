@@ -835,13 +835,15 @@ Keine atomare Transaktion ueber die fuenf NVS-Gruppen.
   Open-Meteo; Modellhoehen sind keine Vermessungswerte. Im WLAN-Editor
   koennen Hoehen abgefragt, geprueft und angepasst werden. Eine gespeicherte
   Hoehe wird bei der jeweiligen Ortsprognose mit Koordinaten an Open-Meteo
-  uebergeben. Der Wind wird aus Druckniveaus interpoliert oder ersatzweise
-  vom naechsten hoeheren Niveau uebernommen. Ist die modellierte Bodenboee in
-  10 m Hoehe kleiner als der Hoehenwind der angezeigten Stunde, ersetzt sie
-  der hoechste verfuegbare stuendliche Hoehenwind desselben Tages. Dieser
-  Ersatzwert ist keine Boee; auch die Windgrenzen verwenden ihn. Fehlt die
-  Startplatzhoehe oder ein passendes Niveau, fehlt der
-  Hoehenwind. Ohne eigene Prognose ist ein gesondert mit `S` markierter
+  uebergeben. Wind, Windrichtung und Boee eines Gelaendes sind unveraendert
+  die 10-m-Werte dieser Antwort, je Stunde alle drei aus demselben Modell
+  (ICON-D2, sonst ICON-EU); es wird nichts interpoliert und keine Boee
+  ersetzt, ein unvollstaendiger Satz bleibt fehlend. Anzeige, Stundenwerte,
+  Tagesgrenzen, Diagramm-Grundwind und ntfy verwenden dieselben Werte. Die
+  Hoehe ist die Zielhoehe der Anfrage; der Wert bleibt der Wind einer
+  Modell-Gitterzelle und ist keine punktgenaue Bestimmung fuer den
+  Startplatz. Fehlt die Startplatzhoehe, wird kein Gelaendewind
+  ausgewertet. Druckniveaus speisen nur die Hoehenwind-Diagramme. Ohne eigene Prognose ist ein gesondert mit `S` markierter
   Stationsersatz moeglich. Weder Modellwerte noch Stationsersatz sind eine
   Flugfreigabe.
 - **Neue E-Paper-Seite "Windprognose & Fluggelände".** Direkt nach der
@@ -1222,7 +1224,7 @@ Gruppe **Kompass Fluggebiete** mit Windrose und Gelaendeliste, das Oeffnen
 und Schliessen einer Gruppe per Tastendruck von drei bis unter zehn Sekunden
 und die Stationsuebersicht nur noch per Zehn-Sekunden-Druck. Das Werbebild
 ist entfernt. Nach diesem Komplettflash sind alle Gruppen eingeschaltet.
-Es enthaelt weiterhin die Hoehenwind-Naeherung mit Bodenboeen. Es enthaelt auch die
+Gelaendewind, -richtung und -boee sind die 10-m-Modellwerte der Anfrage mit der Startplatzhoehe. Es enthaelt auch die
 **einseitige Hangstart-Windrose** mit Startbereichen an den Gelaendenamen,
 zusaetzlichen Favoriten ausserhalb des Umkreises am aeussersten Ring und
 deren echter Entfernung am Namen. Neu in flat.39: Die zuletzt geladene
@@ -1727,8 +1729,13 @@ Das freigegebene Fable-Layout nutzt gemeinsame Stundenspalten, die Legende im
 oberen Rahmen und ein vergrössertes Höhendiagramm; die Windskala passt sich
 an die vorhandenen Werte an. Ein direkt gerendertes 550-m-Beispiel steht in
 der Benutzeranleitung neben dem grafischen Entwurf.
-Das Band nutzt tatsächlichen 10-m-Wind/Bodenböen, nicht den
-Tages-Höhenwind-Ersatz. Stationsersatzdaten erzeugen keine geländebezogene
+Das Band nutzt den gelieferten 10-m-Wind und die gelieferten Böen, dieselben
+Werte wie die Auswertung des Geländes. Abgelaufene Stunden sind im
+Wetterbericht (09/12/18-Uhr-Felder), in der Wolkenverteilung (nur die
+Uhrzeit-Überschrift), auf **Heute Fluggelände** und in beiden Teilen des
+Höhenwind-Diagramms schräg schraffiert (1/10 schwarz, hinter dem Inhalt),
+nach Datum und Ortszeit der jeweiligen Prognose; ohne gültige Uhrzeit oder
+Zeitzone wird nichts markiert. Stationsersatzdaten erzeugen keine geländebezogene
 Stundenseite; fehlende Stunden unterbrechen die Kurven.
 Der begrenzte Gelände-PSRAM-Zustand inklusive 144 Ortsprognosen und aller
 Stundenseiten belegt im Hosttest 1.132.920 Bytes (vorher unter 200 KiB);

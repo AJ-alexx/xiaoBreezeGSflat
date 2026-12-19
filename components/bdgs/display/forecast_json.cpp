@@ -33,9 +33,11 @@ struct WindLevel {
   JsonArrayConst speed, direction, height;
 };
 
-static bool siteWind(const WindLevel* levels, JsonArrayConst surfacePressure, size_t hour,
-                     int elevationM, float& speed, float& direction, bool bracket = false) {
-  if (elevationM == INT16_MIN) return false;
+// Wind at one fixed height of the height-wind diagram, between the two model
+// levels around it. The launch site's own wind is not calculated here: it is
+// the model's 10 m wind as delivered.
+static bool profileWind(const WindLevel* levels, JsonArrayConst surfacePressure, size_t hour,
+                        int elevationM, float& speed, float& direction) {
   float surface;
   if (!number(surfacePressure, hour, 300, 1100, surface)) return false;
   struct Point { float height, speed, direction; };
@@ -56,8 +58,8 @@ static bool siteWind(const WindLevel* levels, JsonArrayConst surfacePressure, si
       hasAbove = true;
     }
   }
-  if (!hasAbove || (bracket && !hasBelow)) return false;
-  if (!hasBelow || above.height == below.height) {
+  if (!hasAbove || !hasBelow) return false;
+  if (above.height == below.height) {
     speed = above.speed;
     direction = above.direction == 360 ? 0 : above.direction;
     return true;
@@ -171,8 +173,6 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
   if (next.utcOffset < -50400 || next.utcOffset > 50400) return fail("Ungueltige Zeitzone");
   next.fetchedAt = now;
   int dayIndex = -1, validHours = 0;
-  float siteDailyWindMax[3] = {};
-  bool siteDailyWindAvailable[3] = {};
   char previous[17] = {};
   for (size_t hour = 0; hour < count; ++hour) {
     const char* stamp = times[hour] | "";
@@ -224,11 +224,6 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
           models[model].hasDirection = true;
         }
       }
-      if (siteForecast) {
-        models[model].hasDirection = siteWind(windLevels[model], surfacePressure[model],
-                                               hour, elevationM, models[model].wind,
-                                               models[model].direction);
-      }
       models[model].valid = true;
       for (int layer = 0; layer < 3; ++layer) {
         float cover = 0;
@@ -243,24 +238,26 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
     if (daytime && (models[0].valid || models[1].valid)) ++validHours;
     if (daytime) addForecastHour(next.days[dayIndex], models[0], models[1], localHour);
     if (siteForecast) {
-      const ForecastHour& wind = preferredForecastHour(models[0], models[1]);
+      // Wind, direction and gust of a launch site: the 10 m values of the
+      // request made for its launch height, all three from the same model
+      // (ICON-D2, else ICON-EU) and never completed from anything else.
+      const int groundModel = ground[0].valid ? 0 : 1;
+      const bool launchWind = ground[groundModel].valid && elevationM != INT16_MIN;
+      for (int period = 0; daytime && period < 3; ++period) {
+        if (localHour != FORECAST_PERIOD_HOURS[period]) continue;
+        next.days[dayIndex].winds[period] = launchWind ? ground[groundModel] : ForecastWind();
+      }
       if (timeline) {
         SiteForecastDay& day = timeline->days[dayIndex];
         memcpy(day.date, next.days[dayIndex].date, sizeof(day.date));
         if (localHour >= SITE_FORECAST_FIRST_HOUR &&
             localHour < SITE_FORECAST_FIRST_HOUR+SITE_FORECAST_HOURS) {
           SiteForecastHour& saved = day.hours[localHour-SITE_FORECAST_FIRST_HOUR];
-          const int groundModel = ground[0].valid ? 0 : 1;
           if (ground[groundModel].valid) {
             saved.wind = ground[groundModel];
             saved.source = groundModel ? ForecastSource::IconEU : ForecastSource::IconD2;
           }
-          if (wind.valid && wind.hasDirection) {
-            saved.launch.valid = true;
-            saved.launch.speed = wind.wind;
-            saved.launch.gust = wind.gust;
-            saved.launch.direction = wind.direction;
-          }
+          if (launchWind) saved.launch = ground[groundModel];
           for (int model = 0; model < 2 && saved.weatherCode < 0; ++model) {
             float code;
             if (number(values[model][2], hour, 0, 99, code) && code == int(code) &&
@@ -277,8 +274,8 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
             if (elevationM == INT16_MIN || height <= elevationM) continue;
             for (int model = 0; model < 2; ++model) {
               ForecastWind& profile = saved.profile[level];
-              if (!siteWind(windLevels[model], surfacePressure[model], hour, height,
-                            profile.speed, profile.direction, true)) continue;
+              if (!profileWind(windLevels[model], surfacePressure[model], hour, height,
+                               profile.speed, profile.direction)) continue;
               profile.valid = true;
               saved.profileSource[level] = model ? ForecastSource::IconEU : ForecastSource::IconD2;
               break;
@@ -286,28 +283,9 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
           }
         }
       }
-      if (daytime && wind.valid && wind.hasDirection) {
-        siteDailyWindMax[dayIndex] = fmaxf(siteDailyWindMax[dayIndex], wind.wind);
-        siteDailyWindAvailable[dayIndex] = true;
-      }
     }
   }
   if (dayIndex != 2 || !validHours) return fail("Keine nutzbare Dreitagesvorhersage");
-  if (siteForecast) {
-    for (int day = 0; day < 3; ++day) {
-      if (!siteDailyWindAvailable[day]) continue;
-      for (ForecastWind& wind : next.days[day].winds) {
-        if (wind.valid && wind.gust < wind.speed)
-          wind.gust = siteDailyWindMax[day];
-      }
-      // The same rule for every hour, so both checks see the same values.
-      if (!timeline) continue;
-      for (SiteForecastHour& hour : timeline->days[day].hours) {
-        if (hour.launch.valid && hour.launch.gust < hour.launch.speed)
-          hour.launch.gust = siteDailyWindMax[day];
-      }
-    }
-  }
   next.available = true;
   next.error[0] = '\0';
   rollForecast(next, now);

@@ -1146,6 +1146,14 @@ Stationsstandort. Normalerweise wird sie alle drei Stunden erneuert, nach Fehler
 fruehestens nach fuenf Minuten erneut versucht. Nach drei Stunden ohne
 erfolgreiche Aktualisierung gilt sie als veraltet.
 
+**Abgelaufene Zeiten sind schraffiert.** Ist die Stunde eines Feldes
+(09, 12 oder 18 Uhr) vorbei, liegt eine dünne Schrägschraffur hinter dem
+Feld; Symbol und Werte bleiben lesbar. Die laufende Stunde gilt noch nicht
+als abgelaufen: Das 12-Uhr-Feld wird ab 13:00 schraffiert. Maßgeblich sind
+Datum und Ortszeit der Prognose. Ohne gültige Uhrzeit wird nichts
+schraffiert. Dasselbe gilt für die Wolkenverteilung, die Seite **Heute
+Fluggelände** und die Höhenwind-Diagramme.
+
 Die bisherigen Thermik- und Sichtseiten entfallen. Wetterbericht und
 Wolkenverteilung bleiben erhalten; eine eigene Thermikhöhe wird nicht berechnet.
 
@@ -1163,6 +1171,9 @@ weiterhin unverändert.
 Die Graustufen werden auf dem Schwarzweißdisplay durch Punktmuster erzeugt.
 **?** mit Schraffur bedeutet fehlende Daten, nicht wolkenlos.
 `D2`/`EU` unter den Spalten benennt das jeweilige ICON-Modell.
+Ist die Stunde einer Spalte vorbei, ist nur ihre **Uhrzeit-Überschrift
+schräg schraffiert**; die Felder darunter bleiben unverändert, weil ihr
+Punktmuster die Bedeckung selbst darstellt.
 
 Die Schichten sind nur mit **tief**, **mittel** und **hoch** beschriftet;
 Hoehenangaben werden weder angezeigt noch gespeichert. Das Raster behauptet
@@ -1197,13 +1208,20 @@ vergleicht fuer jedes beobachtete Gelaende eine eigene Ortsprognose
 mit dessen Startrichtungen und den eingestellten Windgrenzen. Der
 Wetterbericht selbst bleibt die Prognose fuer den Stationsstandort. Fuer die
 Ortsprognosen gehen die Koordinaten und eine gespeicherte Startplatzhoehe in
-die jeweilige Open-Meteo-Anfrage ein. Windstaerke und Richtung werden aus
-verfuegbaren Druckniveaus zur Startplatzhoehe hin interpoliert; liegt kein
-geeigneter Wert darunter vor, wird das naechste Niveau oberhalb verwendet.
-Unter dem Modell-Bodendruck liegende Niveaus werden nicht verwendet. Das
-Niveau kann deutlich ueber dem Startplatz liegen: **Der Höhenwind ist nur
-eine Naeherung, keine Messung am Startplatz.** Wenn die Startplatzhoehe oder
-ein geeignetes Niveau fehlt, ist kein Hoehenwind verfuegbar. Fuer 971 der 982 eingebauten Gelaende
+die jeweilige Open-Meteo-Anfrage ein. Windstaerke, Windrichtung und Boee
+eines Gelaendes sind genau die Werte, die Open-Meteo auf diese Anfrage als
+Wind in 10 m ueber Grund liefert. Die Station rechnet daran nichts um und
+ersetzt nichts: Alle drei Werte einer Stunde stammen aus demselben Modell
+(ICON-D2, sonst ICON-EU); liefert kein Modell alle drei, fehlt der Wind
+dieser Stunde. Die Startplatzhoehe ist die Zielhoehe der Anfrage; der
+Wetterdienst waehlt damit eine moeglichst passende Modell-Gitterzelle. Der
+Wert bleibt der Wind 10 m ueber dem Gelaende dieser Zelle, und das
+Modellgelaende liegt gerade bei Bergstartplaetzen oft deutlich unter der
+Startplatzhoehe: **eine Modellnaeherung, keine
+Messung und keine punktgenaue Berechnung fuer den Startplatz.** Ohne
+gespeicherte Startplatzhoehe wird kein Gelaendewind ausgewertet. Die
+Druckniveaus des Modells dienen nur noch den Hoehenwind-Diagrammen.
+Fuer 971 der 982 eingebauten Gelaende
 ist eine Hoehe aus der hochgeladenen DHV-Datenbank hinterlegt; bei elf
 Gelaenden fehlt eine eindeutige Zuordnung oder Hoehenangabe.
 Die Ortsprognosen werden nacheinander abgerufen; jedes Gelaende wird drei
@@ -1257,7 +1275,10 @@ gestrichelt, 1.500 m lang gestrichelt, 2.000 m Strichpunkt**; die Legende
 zeigt jedes Muster in derselben Stärke. Alle vier Höhen gelten über Meeresspiegel,
 nicht über dem Startplatz; jede verfügbare Schicht hat auch Richtungspfeile.
 Der Böenbereich wird mit 1/16 schwarzen Rasterpunkten dargestellt, damit
-kreuzende Linien sichtbar bleiben. Kein Tages-Höhenwind-Ersatz im Böenband.
+kreuzende Linien sichtbar bleiben. Grundwind und Böenband sind dieselben
+Werte, mit denen das Gelände ausgewertet wird. Die Spalten abgelaufener
+Stunden sind in beiden Diagrammteilen schräg schraffiert; diese Schraffur
+läuft entgegengesetzt zur Schraffur unterhalb der Startplatzhöhe.
 
 Zwischen Legende und Kurven steht **über jeder Stundenspalte ein
 Wettersymbol**. Es zeigt das für genau dieses Gelände und diese Stunde
@@ -1380,10 +1401,15 @@ In jeder Zelle steht:
   keine Aussage über die Bedingungen.
 
 Ein `*` hinter dem Namen kennzeichnet eine Ortsprognose, die älter als drei
-Stunden ist. Ist die Bodenböe kleiner als der Wind in Startplatzhöhe dieser
-Stunde, steht an zweiter Stelle der höchste Höhenwind des Tages; mit diesem
-Wert werden auch die Grenzen geprüft. Beide Werte sind Modellnäherungen und
+Stunden ist. Wind und Böe sind die vom Wetterdienst für die Anfrage mit der
+Startplatzhöhe gelieferten Werte derselben Stunde und desselben Modells; die
+Böe wird nie durch einen anderen Wert ersetzt, auch wenn sie kleiner als der
+Wind gemeldet ist. Beide Werte sind Modellnäherungen und
 können die tatsächlichen Verhältnisse am Startplatz deutlich verfehlen.
+
+Felder abgelaufener Stunden sind schräg schraffiert, je Gelände nach Datum
+und Ortszeit seiner eigenen Prognose; die laufende Stunde noch nicht. Die
+Bewertung des Feldes bleibt lesbar und unverändert.
 
 **Höchstens sechs Gelände stehen auf einer Seite**, damit die Symbole lesbar
 bleiben. Bei mehr Geländen folgen weitere Seiten, und der Titel lautet dann

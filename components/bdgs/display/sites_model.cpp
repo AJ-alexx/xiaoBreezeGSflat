@@ -457,6 +457,7 @@ void addSitePlans(SitesView& view, const EffectiveSite& site, const ActiveSite& 
     row.km = active.km;
     row.directions = site.directions;
     row.localOld = localOld;
+    if (weather.available) row.utcOffset = weather.utcOffset;
   };
   if (const SiteForecastDay* day = timelineDay(timeline, view.days[0].date)) {
     start();

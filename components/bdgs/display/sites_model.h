@@ -213,6 +213,9 @@ struct SitePlanRow {
   uint8_t flyable = 0;    // flyable cells of this row
   bool localOld = false;  // from a local forecast older than 3 hours
   int16_t hourly = -1;    // SitesView::hourly entry of its diagram page, or none
+  // UTC offset of the site's own forecast, for marking hours that are over;
+  // INT32_MIN = not known, nothing is marked.
+  int32_t utcOffset = INT32_MIN;
   SitePlanCell cells[SITES_TODAY_HOURS];
 };
 static_assert(SITES_AHEAD_CELLS <= SITES_TODAY_HOURS, "Both pages share the row type.");
