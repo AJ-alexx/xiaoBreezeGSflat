@@ -45,6 +45,77 @@ bool forecastUrl(double latitude, double longitude, char* output, size_t capacit
   return true;
 }
 
+bool windColumnUrl(double latitude, double longitude, int model, char* output, size_t capacity) {
+  if (!isfinite(latitude) || !isfinite(longitude) || latitude < -90 || latitude > 90 ||
+      longitude < -180 || longitude > 180 || !capacity || model < 0 || model > 1) return false;
+  // elevation=nan: the nearest model cell, and its terrain height in the answer.
+  int length = snprintf(output, capacity,
+      "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&elevation=nan&"
+      "hourly=wind_speed_10m,wind_gusts_10m,wind_direction_10m,surface_pressure",
+      latitude, longitude);
+  if (length < 0 || static_cast<size_t>(length) >= capacity) return false;
+  for (size_t i = 0; i < SITE_COLUMN_LEVEL_COUNT; ++i) {
+    const int level = FORECAST_WIND_LEVELS[i];
+    const int added = snprintf(output + length, capacity - size_t(length),
+                               ",wind_speed_%dhPa,wind_direction_%dhPa,geopotential_height_%dhPa",
+                               level, level, level);
+    if (added < 0 || static_cast<size_t>(added) >= capacity - size_t(length)) return false;
+    length += added;
+  }
+  const int added = snprintf(output + length, capacity - size_t(length),
+      "&models=%s&forecast_days=3&timezone=auto&wind_speed_unit=kmh",
+      model ? "icon_eu" : "icon_d2");
+  return added >= 0 && static_cast<size_t>(added) < capacity - size_t(length);
+}
+
+const char* launchBasisMark(LaunchBasis basis) {
+  return basis == LaunchBasis::Ground ? "*" : basis == LaunchBasis::Station ? "**" : "";
+}
+
+bool launchWindFromColumn(int launchM, float modelElevationM, const ForecastWind& ground,
+                          float surfacePressure, const ColumnLevel* levels, size_t count,
+                          float& speed, float& direction) {
+  if (!ground.valid || !isfinite(modelElevationM) || !isfinite(ground.speed) ||
+      !isfinite(ground.direction) || ground.speed < 0) return false;
+  const float groundHeight = modelElevationM + MODEL_WIND_HEIGHT_M;
+  const float launch = float(launchM);
+  if (fabsf(launch - groundHeight) <= LAUNCH_GROUND_TOLERANCE_M) {
+    speed = ground.speed;
+    direction = ground.direction >= 360 ? 0 : ground.direction;
+    return true;
+  }
+  if (launch < groundHeight || !isfinite(surfacePressure)) return false;
+  // Upwards from the ground wind; the first known level at or above the
+  // launch height ends the search.
+  float belowHeight = groundHeight, belowSpeed = ground.speed, belowDirection = ground.direction;
+  for (size_t i = 0; i < count; ++i) {
+    const ColumnLevel& level = levels[i];
+    if (level.pressure >= surfacePressure) continue;  // below the model surface
+    if (!level.valid) return false;                   // a gap is not bridged
+    if (level.height <= groundHeight) continue;       // no higher than the ground wind
+    if (level.height <= belowHeight) return false;    // heights must rise
+    if (level.height < launch) {
+      belowHeight = level.height;
+      belowSpeed = level.speed;
+      belowDirection = level.direction;
+      continue;
+    }
+    const float fraction = (launch - belowHeight) / (level.height - belowHeight);
+    constexpr float radians = 0.017453292519943295f;
+    const float x = belowSpeed * sinf(belowDirection * radians) * (1 - fraction) +
+                    level.speed * sinf(level.direction * radians) * fraction;
+    const float y = belowSpeed * cosf(belowDirection * radians) * (1 - fraction) +
+                    level.speed * cosf(level.direction * radians) * fraction;
+    speed = hypotf(x, y);
+    if (speed < 0.001f) return false;
+    direction = atan2f(x, y) / radians;
+    if (direction < 0) direction += 360;
+    if (direction >= 360) direction = 0;
+    return true;
+  }
+  return false;
+}
+
 const char* forecastSource(ForecastSource source) {
   switch (source) {
     case ForecastSource::IconD2: return "ICON-D2";

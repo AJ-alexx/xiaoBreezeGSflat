@@ -47,6 +47,37 @@ Verdrahtung, Displayrevision, Funkempfang und Stromversorgung muessen am
 angeschlossenen Geraet kontrolliert werden. Kein Kollisionswarner und keine
 Flugwetterberatung.
 
+## flat.42, Nachtrag 6: Wind in Startplatzhöhe, Zeichen `*` / `**`, blasse letzte Werte
+
+Einzelheiten in der [Benutzeranleitung](docs/benutzeranleitung.md), Abschnitt
+„Wind in Startplatzhoehe – so wird er bestimmt“.
+
+- **Starthöhenwind aus einer Modellzelle.** Je Gelände mit Startplatzhöhe
+  zwei Zusatzabfragen (ICON-D2, ICON-EU, je eine, `elevation=nan`): Die
+  Antwort nennt die Modell-Geländehöhe der gewählten Gitterzelle und liefert
+  deren 10-m-Wind, Böe, Bodendruck und Druckflächen 1000–600 hPa gemeinsam.
+  Bezugshöhe des Bodenwinds = Modellhöhe + 10 m. Liegt der Startplatz
+  höchstens **±50 m** davon, gilt der Bodenwind direkt; sonst wird nur
+  zwischen dem nächsten bekannten Wind darunter und darüber interpoliert
+  (Windvektoren). Keine Extrapolation, keine Lücke wird überbrückt, Modelle
+  und Zellen werden nie gemischt. Die Böe ist immer die gemeldete Böe
+  derselben Quelle.
+- **Ersatz mit Zeichen:** `*` = Bodenwind der Ortsprognose des Geländes,
+  `**` = Wind, Richtung und Böe des Wetterberichts am Stationsort für dieselbe
+  Stunde (nur bei höchstens drei Stunden altem Wetterbericht). Beide werden
+  nach den Grenzwerten bewertet und tragen ihr Zeichen in Tabelle, Diagramm
+  und ntfy. Kein Wert und kein passender Ersatz = `?` „nicht verfügbar“,
+  getrennt von `-` „außerhalb der Grenzwerte“.
+- **Letzte Werte bleiben stehen:** Älter als drei Stunden werden sie auf dem
+  Display blass gezeichnet (feines Punktmuster im Wert, nicht im
+  Hintergrund), in ntfy mit `?` gekennzeichnet. Der frühere Stern hinter dem
+  Geländenamen für „ältere Prognose“ entfällt.
+- **Abrufe:** drei statt einem je Gelände, jeder einzeln mit dem bestehenden
+  20-Sekunden-Abstand bei Funkempfang, derselben Pause nach HTTP 429 und
+  demselben Vorrang von Update und RAM-Schutz. Erst alle Ortsprognosen, dann
+  die Zusatzabfragen.
+- **Nicht auf Hardware geprüft.** Modellschätzung, keine Flugfreigabe.
+
 ## flat.42 (Teststand): Gruppen, neue Fluggelände-Seiten, Kompass Fluggebiete
 
 Nicht auf Hardware getestet. Einzelheiten zur Bedienung stehen in der

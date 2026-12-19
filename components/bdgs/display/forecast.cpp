@@ -27,6 +27,9 @@ namespace {
 SemaphoreHandle_t mutex;
 flat::Forecast cache;
 flat::SiteForecastTimeline* siteTimeline;
+// The station's own hours, for launch-site hours without a wind of their own.
+flat::SiteForecastTimeline* stationTimeline;
+flat::SiteWindColumn* siteColumn;
 double cacheLat = 1000, cacheLon = 1000;
 // Why the latest launch-site forecast did not load; empty after a success.
 char siteNote[112];
@@ -79,10 +82,14 @@ bool deferForecast(char* error, size_t size) {
 
 bool download(double lat, double lon, flat::Forecast& result, char* error, size_t errorSize,
               bool& deferred, bool& throttled, int elevationM = INT16_MIN,
-              bool siteForecast = false, flat::SiteForecastTimeline* timeline = nullptr) {
+              bool siteForecast = false, flat::SiteForecastTimeline* timeline = nullptr,
+              flat::SiteWindColumn* column = nullptr, int columnModel = 0) {
+  // With `column`: one model's wind column above the site instead of a
+  // forecast; `result` stays untouched. Same pacing, limits and errors.
   if (deferForecastStart(error, errorSize)) { deferred = true; return false; }
   char url[flat::FORECAST_URL_CAPACITY];
-  if (!flat::forecastUrl(lat, lon, url, sizeof(url), elevationM, siteForecast)) {
+  if (column ? !flat::windColumnUrl(lat, lon, columnModel, url, sizeof(url))
+             : !flat::forecastUrl(lat, lon, url, sizeof(url), elevationM, siteForecast)) {
     snprintf(error, errorSize, "Wetter: Stationskoordinaten oder Anfrage ungueltig");
     return false;
   }
@@ -139,8 +146,11 @@ bool download(double lat, double lon, flat::Forecast& result, char* error, size_
           esp_timer_get_time()-started < REQUEST_BUDGET_US &&
           esp_http_client_is_complete_data_received(client)) {
         body[used] = '\0';
-        ok = flat::parseForecast(body, used, time(nullptr), result, error, errorSize,
-                                 elevationM, siteForecast, timeline);
+        ok = column
+            ? flat::parseWindColumn(body, used, time(nullptr), lat, lon, elevationM, *column,
+                                    error, errorSize)
+            : flat::parseForecast(body, used, time(nullptr), result, error, errorSize,
+                                  elevationM, siteForecast, timeline);
       } else if (!deferred) {
         snprintf(error, errorSize, "Wetterantwort unvollstaendig oder zu gross");
       }
@@ -198,7 +208,8 @@ void runForecast(void*) {
       bool ok = false;
       bool deferred = false, throttled = false;
       const bool ran = bd_net_run([&]() {
-        ok = download(lat, lon, next, error, sizeof(error), deferred, throttled);
+        ok = download(lat, lon, next, error, sizeof(error), deferred, throttled, INT16_MIN,
+                      false, stationTimeline);
       });
       if (!ran) snprintf(error, sizeof(error), "Wetterabruf: Netzwerk beschaeftigt");
       settings_lock();
@@ -211,6 +222,9 @@ void runForecast(void*) {
         else snprintf(cache.error, sizeof(cache.error), "%s", error);
       }
       xSemaphoreGive(mutex);
+      // A failed fetch keeps the station's last hourly winds; their age
+      // decides whether they may still stand in for a launch site.
+      if (ok && sameLocation) sitesSetStationWinds(lat, lon, next, stationTimeline);
       // A deferred attempt (RAM, update) comes again in 15 s and still
       // counts as the one asked for.
       if (!deferred) refreshOpen = false;
@@ -229,16 +243,28 @@ void runForecast(void*) {
           sitePollInterval = 3000;
           flat::Forecast next;
           bool ok = false, deferred = false, throttled = false;
+          const bool weather = request.kind == flat::SiteFetchKind::Weather;
+          // Every request is its own turn of the net task and keeps the
+          // spacing under live reception like any other download.
           const bool ran = bd_net_run([&]() {
-            ok = download(request.latE6 / 1e6, request.lonE6 / 1e6, next,
-                          error, sizeof(error), deferred, throttled, request.elevationM, true,
-                          siteTimeline);
+            if (weather)
+              ok = download(request.latE6 / 1e6, request.lonE6 / 1e6, next,
+                            error, sizeof(error), deferred, throttled, request.elevationM, true,
+                            siteTimeline);
+            else if (siteColumn)
+              ok = download(request.latE6 / 1e6, request.lonE6 / 1e6, next,
+                            error, sizeof(error), deferred, throttled, request.elevationM, true,
+                            nullptr, siteColumn,
+                            request.kind == flat::SiteFetchKind::ColumnEU ? 1 : 0);
+            else snprintf(error, sizeof(error), "Windprofil: kein PSRAM");
           });
           if (!ran) snprintf(error, sizeof(error), "Gelaendewetter: Netzwerk beschaeftigt");
           if (throttled) weatherThrottled();
-          sitesFinishForecast(request, ok ? &next : nullptr,
-                              ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 15000 : 300000,
-                              ok ? siteTimeline : nullptr);
+          const uint32_t retry =
+              ok ? flat::FORECAST_REFRESH_MS : throttled ? 3600000 : deferred ? 15000 : 300000;
+          if (weather) sitesFinishForecast(request, ok ? &next : nullptr, retry,
+                                           ok ? siteTimeline : nullptr);
+          else sitesFinishColumn(request, ok ? siteColumn : nullptr, retry);
           if (!ok) ESP_LOGW("forecast", "Gelaende %lu: %s",
                             static_cast<unsigned long>(request.id), error);
           xSemaphoreTake(mutex, portMAX_DELAY);
@@ -260,15 +286,26 @@ void forecastBegin() {
                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (timelineMemory) siteTimeline = new (timelineMemory) flat::SiteForecastTimeline();
   else ESP_LOGE("forecast", "Insufficient PSRAM for site hourly forecasts");
+  void* stationMemory = heap_caps_malloc(sizeof(flat::SiteForecastTimeline),
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (stationMemory) stationTimeline = new (stationMemory) flat::SiteForecastTimeline();
+  else ESP_LOGE("forecast", "Insufficient PSRAM for the station's hourly winds");
+  void* columnMemory = heap_caps_malloc(sizeof(flat::SiteWindColumn),
+                                       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (columnMemory) siteColumn = new (columnMemory) flat::SiteWindColumn();
+  else ESP_LOGE("forecast", "Insufficient PSRAM for launch-height wind columns");
   mutex = xSemaphoreCreateMutex();
   if (!mutex || xTaskCreate(runForecast, "forecast", 8192, nullptr, 1, nullptr) != pdPASS) {
     ESP_LOGE("forecast", "Insufficient RAM for forecast task");
     if (mutex) { vSemaphoreDelete(mutex); mutex = nullptr; }
-    if (siteTimeline) {
-      siteTimeline->~SiteForecastTimeline();
-      free(siteTimeline);
-      siteTimeline = nullptr;
+    for (flat::SiteForecastTimeline** timeline : {&siteTimeline, &stationTimeline}) {
+      if (!*timeline) continue;
+      (*timeline)->~SiteForecastTimeline();
+      free(*timeline);
+      *timeline = nullptr;
     }
+    free(siteColumn);
+    siteColumn = nullptr;
   }
 }
 

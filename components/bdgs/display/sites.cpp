@@ -37,6 +37,9 @@ struct SitesState {
   uint32_t forecastRevision = 0, cacheForecastRevision = 0;
   int64_t cacheExpiry = 0, cacheComputedAt = 0;
   flat::SiteForecast forecasts[flat::SITES_MAX_ACTIVE];
+  // The station's hourly winds and the coordinates they were fetched for.
+  flat::StationWinds stationWinds;
+  double stationLat = 1000, stationLon = 1000;
   flat::SitesView view;
 };
 SitesState* state = nullptr;
@@ -354,6 +357,29 @@ void sitesBegin(bool resetSettings) {
            unsigned(sizeof(SitesState)));
 }
 
+// The station's winds only stand in while they belong to these coordinates.
+static const flat::StationWinds* stationWindsFor(double latitude, double longitude) {
+  return state->stationWinds.available && state->stationLat == latitude &&
+      state->stationLon == longitude ? &state->stationWinds : nullptr;
+}
+
+void sitesSetStationWinds(double latitude, double longitude, const flat::Forecast& forecast,
+                          const flat::SiteForecastTimeline* timeline) {
+  if (!state) return;
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  flat::StationWinds& winds = state->stationWinds;
+  winds.available = timeline && timeline->available && forecast.available;
+  winds.fetchedAt = forecast.fetchedAt;
+  winds.utcOffset = forecast.utcOffset;
+  winds.timeline.~SiteForecastTimeline();
+  new (&winds.timeline) flat::SiteForecastTimeline();
+  if (winds.available) winds.timeline = *timeline;
+  state->stationLat = latitude;
+  state->stationLon = longitude;
+  ++state->forecastRevision;
+  xSemaphoreGive(mutex);
+}
+
 void sitesRead(flat::SitesView& view, double latitude, double longitude,
                bool stationValid, const flat::Forecast& forecast) {
   if (!state) { flat::sitesResetView(view); return; }
@@ -371,7 +397,7 @@ void sitesRead(flat::SitesView& view, double latitude, double longitude,
   if (!fresh) {
     flat::sitesComputeLocal(state->view, state->selection, stationValid, latitude, longitude,
                             forecast, state->forecasts, flat::SITES_MAX_ACTIVE, now,
-                            &state->diagrams);
+                            &state->diagrams, stationWindsFor(latitude, longitude));
     state->cacheValid = true;
     state->cacheRevision = state->revision;
     state->cacheLat = latitude;
@@ -417,33 +443,54 @@ bool sitesNextForecast(double latitude, double longitude, bool stationValid,
       ++state->forecastRevision;
     }
   }
-  for (int i = 0; i < count; ++i) {
-    const auto site = flat::sitesEffectiveByIndex(active[i].index);
-    flat::SiteForecast* cached = nullptr;
-    flat::SiteForecast* empty = nullptr;
-    for (auto& entry : state->forecasts) {
-      if (entry.id == site.id) cached = &entry;
-      if (!entry.id && !empty) empty = &entry;
+  // Every site's own forecast first, so that each site has values soon; the
+  // wind columns for the launch-height wind follow, one request per model,
+  // only for a site with a launch height and a loaded forecast.
+  for (int pass = 0; pass < 2; ++pass) {
+    for (int i = 0; i < count; ++i) {
+      const auto site = flat::sitesEffectiveByIndex(active[i].index);
+      flat::SiteForecast* cached = nullptr;
+      flat::SiteForecast* empty = nullptr;
+      for (auto& entry : state->forecasts) {
+        if (entry.id == site.id) cached = &entry;
+        if (!entry.id && !empty) empty = &entry;
+      }
+      if (!cached) {
+        if (pass) continue;
+        cached = empty;
+        if (!cached) break;
+        cached->id = site.id;
+        cached->latE6 = site.latE6;
+        cached->lonE6 = site.lonE6;
+        cached->elevationM = site.elevationM;
+      }
+      request.id = site.id;
+      request.latE6 = site.latE6;
+      request.lonE6 = site.lonE6;
+      request.elevationM = site.elevationM;
+      if (!pass) {
+        if (cached->attempted && nowMs - cached->attemptedMs < cached->retryMs) continue;
+        cached->refresh = false;
+        cached->attempted = true;
+        cached->attemptedMs = nowMs;
+        cached->retryMs = 300000;
+        request.kind = flat::SiteFetchKind::Weather;
+        xSemaphoreGive(mutex);
+        return true;
+      }
+      if (site.elevationM == flat::SITE_ELEVATION_UNKNOWN || !cached->forecast.available)
+        continue;
+      for (int model = 0; model < flat::SITE_WIND_MODELS; ++model) {
+        flat::SiteFetchState& fetch = cached->columnFetch[model];
+        if (fetch.attempted && nowMs - fetch.attemptedMs < fetch.retryMs) continue;
+        fetch.attempted = true;
+        fetch.attemptedMs = nowMs;
+        fetch.retryMs = 300000;
+        request.kind = model ? flat::SiteFetchKind::ColumnEU : flat::SiteFetchKind::ColumnD2;
+        xSemaphoreGive(mutex);
+        return true;
+      }
     }
-    if (!cached) {
-      cached = empty;
-      if (!cached) break;
-      cached->id = site.id;
-      cached->latE6 = site.latE6;
-      cached->lonE6 = site.lonE6;
-      cached->elevationM = site.elevationM;
-    }
-    if (cached->attempted && nowMs - cached->attemptedMs < cached->retryMs) continue;
-    cached->refresh = false;
-    cached->attempted = true;
-    cached->attemptedMs = nowMs;
-    cached->retryMs = 300000;
-    request.id = site.id;
-    request.latE6 = site.latE6;
-    request.lonE6 = site.lonE6;
-    request.elevationM = site.elevationM;
-    xSemaphoreGive(mutex);
-    return true;
   }
   xSemaphoreGive(mutex);
   return false;
@@ -465,6 +512,28 @@ void sitesFinishForecast(const SiteForecastRequest& request, const flat::Forecas
       entry.timeline.~SiteForecastTimeline();
       new (&entry.timeline) flat::SiteForecastTimeline();
       if (timeline) entry.timeline = *timeline;
+      flat::siteResolveLaunch(entry);
+      ++state->forecastRevision;
+    }
+    break;
+  }
+  xSemaphoreGive(mutex);
+}
+
+void sitesFinishColumn(const SiteForecastRequest& request, const flat::SiteWindColumn* column,
+                       uint32_t retryMs) {
+  if (!state || request.kind == flat::SiteFetchKind::Weather) return;
+  const int model = request.kind == flat::SiteFetchKind::ColumnEU ? 1 : 0;
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  for (auto& entry : state->forecasts) {
+    if (entry.id != request.id || entry.latE6 != request.latE6 || entry.lonE6 != request.lonE6 ||
+        entry.elevationM != request.elevationM)
+      continue;
+    entry.columnFetch[model].retryMs = retryMs;
+    entry.columnFetch[model].failed = !column;
+    if (column) {
+      entry.columns[model] = *column;
+      flat::siteResolveLaunch(entry);
       ++state->forecastRevision;
     }
     break;
@@ -481,6 +550,9 @@ void sitesRequestRefresh() {
     // use until the new one has loaded.
     entry.attempted = false;
     entry.refresh = true;
+    // Its wind columns are due again as well. They follow the forecast and
+    // are not counted on their own in sitesRefreshPending().
+    for (auto& fetch : entry.columnFetch) fetch.attempted = false;
   }
   xSemaphoreGive(mutex);
 }
@@ -504,7 +576,8 @@ bool sitesReportBlocks(double latitude, double longitude, bool stationValid, int
                        std::vector<std::string>& blocks) {
   if (!state || xSemaphoreTake(mutex, pdMS_TO_TICKS(2000)) != pdTRUE) return false;
   flat::sitesReport(state->selection, stationValid, latitude, longitude, state->forecasts,
-                    flat::SITES_MAX_ACTIVE, time(nullptr), day, blocks);
+                    flat::SITES_MAX_ACTIVE, time(nullptr), day, blocks,
+                    stationWindsFor(latitude, longitude));
   xSemaphoreGive(mutex);
   return true;
 }
@@ -520,28 +593,38 @@ void sitesReadStatus(JsonDocument& response) {
     else ++edited;
   }
   // Per-site forecast state: what is stored and whose latest fetch failed.
-  int loaded = 0, old = 0, failed = 0;
+  int loaded = 0, old = 0, failed = 0, calculated = 0, columnFailed = 0;
   const int64_t now = time(nullptr);
   for (const auto& entry : state->forecasts) {
     if (!entry.id) continue;
     if (entry.failed) ++failed;
     if (!entry.forecast.available) continue;
     ++loaded;
+    // Launch-height wind: calculated from a model column for at least one
+    // hour, otherwise every hour shows the ground wind with "*".
+    bool model = false;
+    for (const auto& day : entry.timeline.days)
+      for (const auto& hour : day.hours)
+        model |= hour.launch.valid && hour.launchBasis == flat::LaunchBasis::Model;
+    calculated += model;
+    columnFailed += entry.columnFetch[0].failed || entry.columnFetch[1].failed;
     if (now < entry.forecast.fetchedAt ||
         now - entry.forecast.fetchedAt > flat::FORECAST_VALID_SECONDS) ++old;
   }
-  char text[320];
+  char text[480];
   snprintf(text, sizeof(text),
            "%d Gelaende in der Datenbank, %d geaendert, %d eigene, %d geloescht. "
            "%u im Umkreis angehakt, %u Favoriten. %s "
            "Ortsprognosen (nur im RAM, nach Neustart neu): %d geladen, "
-           "%d nicht aktuell (aelter als 3 h), %d letzter Abruf ohne Ergebnis.",
+           "%d nicht aktuell (aelter als 3 h), %d letzter Abruf ohne Ergebnis. "
+           "Starthoehenwind: %d berechnet, %d nur Bodenwind (*), "
+           "%d Windprofil-Abruf ohne Ergebnis.",
            flat::kSiteDbCount, edited, custom, deleted,
            unsigned(state->selection.checkedCount),
            unsigned(state->selection.favoriteCount),
            state->selection.limitsConfigured ? "Windgrenzen gesetzt."
                                              : "Windgrenzen noch nicht gesetzt.",
-           loaded, old, failed);
+           loaded, old, failed, calculated, loaded - calculated, columnFailed);
   response["sitesStatus"] = text;
   xSemaphoreGive(mutex);
 }

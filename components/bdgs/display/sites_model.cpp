@@ -406,6 +406,78 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
   }
 }
 
+void siteResolveLaunch(SiteForecast& entry) {
+  entry.launchFetchedAt = 0;
+  if (!entry.timeline.available) return;
+  for (int d = 0; d < 3; ++d) {
+    SiteForecastDay& day = entry.timeline.days[d];
+    const SiteColumnHour* columnDay[SITE_WIND_MODELS] = {};
+    for (int model = 0; model < SITE_WIND_MODELS; ++model) {
+      const SiteWindColumn& column = entry.columns[model];
+      if (!column.available || !entry.forecast.available ||
+          column.utcOffset != entry.forecast.utcOffset || !day.date[0]) continue;
+      for (int i = 0; i < 3; ++i)
+        if (!strcmp(column.dates[i], day.date)) columnDay[model] = column.hours[i];
+    }
+    for (int h = 0; h < SITE_FORECAST_HOURS; ++h) {
+      SiteForecastHour& hour = day.hours[h];
+      hour.launch = ForecastWind();
+      hour.launchBasis = LaunchBasis::Model;
+      hour.launchSource = ForecastSource::None;
+      for (int model = 0; model < SITE_WIND_MODELS; ++model) {
+        if (!columnDay[model] || !columnDay[model][h].computed) continue;
+        hour.launch = columnDay[model][h].wind;
+        hour.launchBasis = LaunchBasis::Model;
+        hour.launchSource = model ? ForecastSource::IconEU : ForecastSource::IconD2;
+        const int64_t fetched = entry.columns[model].fetchedAt;
+        if (!entry.launchFetchedAt || fetched < entry.launchFetchedAt)
+          entry.launchFetchedAt = fetched;
+        break;
+      }
+      if (!hour.launch.valid && hour.wind.valid) {
+        hour.launch = hour.wind;
+        hour.launchBasis = LaunchBasis::Ground;
+        hour.launchSource = hour.source;
+      }
+    }
+    for (ForecastDay& summary : entry.forecast.days) {
+      if (strcmp(summary.date, day.date)) continue;
+      for (int period = 0; period < 3; ++period) {
+        const ForecastWind& launch =
+            day.hours[FORECAST_PERIOD_HOURS[period]-SITE_FORECAST_FIRST_HOUR].launch;
+        if (launch.valid) summary.winds[period] = launch;
+      }
+    }
+  }
+}
+
+SiteForecastHour siteShownHour(const SiteForecastHour* own, bool ownOld, const char* date,
+                               int hourIndex, int32_t siteOffset, const StationWinds* station,
+                               int64_t now) {
+  SiteForecastHour shown;
+  if (own) shown = *own;
+  shown.launchOld = false;
+  if (shown.launch.valid) {
+    shown.launchOld = ownOld;
+    return shown;
+  }
+  shown.launch = ForecastWind();
+  shown.launchBasis = LaunchBasis::Model;
+  shown.launchSource = ForecastSource::None;
+  if (!station || !station->available || !station->timeline.available || !date || !date[0] ||
+      hourIndex < 0 || hourIndex >= SITE_FORECAST_HOURS || station->fetchedAt <= 0 ||
+      now < station->fetchedAt || now - station->fetchedAt > FORECAST_VALID_SECONDS ||
+      (siteOffset != INT32_MIN && siteOffset != station->utcOffset)) return shown;
+  for (const SiteForecastDay& day : station->timeline.days) {
+    if (strcmp(day.date, date) || !day.hours[hourIndex].wind.valid) continue;
+    shown.launch = day.hours[hourIndex].wind;
+    shown.launchBasis = LaunchBasis::Station;
+    shown.launchSource = day.hours[hourIndex].source;
+    break;
+  }
+  return shown;
+}
+
 namespace {
 SitePlanCell planCell(const SiteForecastHour& hour, uint16_t directions,
                       const SitesSelection& selection) {
@@ -415,6 +487,9 @@ SitePlanCell planCell(const SiteForecastHour& hour, uint16_t directions,
   const SiteHourCheck check = siteHourCheck(hour, directions, selection);
   if (check.state == SlotState::Missing) return cell;
   cell.flags |= SITE_CELL_WIND;
+  if (hour.launchBasis == LaunchBasis::Ground) cell.flags |= SITE_CELL_GROUND;
+  if (hour.launchBasis == LaunchBasis::Station) cell.flags |= SITE_CELL_STATION;
+  if (hour.launchOld) cell.flags |= SITE_CELL_OLD;
   cell.speed = uint8_t(std::min(255L, lroundf(hour.launch.speed)));
   float direction = fmodf(hour.launch.direction, 360.0f);
   if (direction < 0) direction += 360.0f;
@@ -445,26 +520,44 @@ void addPlanRow(SitePlan& plan, const SitePlanRow& row) {
   plan.rows[at] = row;
 }
 
-// The site's own hourly forecast against the limits, for the today and the
-// two-day page.
+// The hours of one site against the limits, for the today and the two-day
+// page: its own forecast (`timeline`, null without one) and, for hours
+// without a wind of its own, the station's.
 void addSitePlans(SitesView& view, const EffectiveSite& site, const ActiveSite& active,
-                  const SiteForecastTimeline& timeline, const SitesSelection& selection,
-                  bool localOld, const Forecast& weather, bool diagram) {
+                  const SiteForecastTimeline* timeline, const SitesSelection& selection,
+                  bool localOld, const Forecast* weather, bool diagram,
+                  const StationWinds* station, int64_t now) {
   static SitePlanRow row;  // large; the display task builds one view at a time
+  static SiteForecastDay shown;
+  const int32_t siteOffset = weather ? weather->utcOffset : INT32_MIN;
   const auto start = [&]() {
     row = SitePlanRow();
     siteCopyName(row.name, sizeof(row.name), site.name);
     row.km = active.km;
     row.directions = site.directions;
     row.localOld = localOld;
-    if (weather.available) row.utcOffset = weather.utcOffset;
+    if (weather) row.utcOffset = weather->utcOffset;
+    else if (station && station->available) row.utcOffset = station->utcOffset;
   };
-  if (const SiteForecastDay* day = timelineDay(timeline, view.days[0].date)) {
+  // False when neither the site nor the station has this day.
+  const auto resolve = [&](const char* date) {
+    const SiteForecastDay* own = timeline ? timelineDay(*timeline, date) : nullptr;
+    shown = SiteForecastDay();
+    snprintf(shown.date, sizeof(shown.date), "%s", date);
+    bool any = own != nullptr;
+    for (int h = 0; h < SITE_FORECAST_HOURS; ++h) {
+      shown.hours[h] = siteShownHour(own ? &own->hours[h] : nullptr, localOld, date, h,
+                                     siteOffset, station, now);
+      any |= shown.hours[h].launch.valid;
+    }
+    return any;
+  };
+  if (view.days[0].date[0] && resolve(view.days[0].date)) {
     start();
     bool delivered = false;
     for (int i = 0; i < SITES_TODAY_HOURS; ++i) {
       const int index = SITES_TODAY_FIRST_HOUR + i - SITE_FORECAST_FIRST_HOUR;
-      row.cells[i] = planCell(day->hours[index], site.directions, selection);
+      row.cells[i] = planCell(shown.hours[index], site.directions, selection);
       delivered |= (row.cells[i].flags & SITE_CELL_WIND) != 0;
       row.flyable += row.cells[i].flyable();
     }
@@ -472,23 +565,22 @@ void addSitePlans(SitesView& view, const EffectiveSite& site, const ActiveSite& 
     if (diagram && row.flyable >= SITES_DIAGRAM_MIN_HOURS && view.hourlyCount < SITES_DAY_ROWS) {
       row.hourly = int16_t(view.hourlyCount++);
       SiteHourly& detail = view.hourly[row.hourly];
-      detail.forecast = *day;
+      detail.forecast = shown;
       detail.latE6 = site.latE6;
       detail.lonE6 = site.lonE6;
       detail.elevationM = site.elevationM;
-      detail.utcOffset = weather.utcOffset;
-      detail.fetchedAt = weather.fetchedAt;
+      detail.utcOffset = row.utcOffset == INT32_MIN ? 0 : row.utcOffset;
+      detail.fetchedAt = weather ? weather->fetchedAt : 0;
     }
     addPlanRow(view.today, row);
   }
   start();
   for (int d = 0; d < 2; ++d) {
-    const SiteForecastDay* day = timelineDay(timeline, view.days[d+1].date);
-    if (!day) continue;
+    if (!view.days[d+1].date[0] || !resolve(view.days[d+1].date)) continue;
     for (int i = 0; i < SITES_AHEAD_TIMES; ++i) {
       const int index = SITES_AHEAD_FIRST_HOUR + i*SITES_AHEAD_STEP - SITE_FORECAST_FIRST_HOUR;
       SitePlanCell& cell = row.cells[d*SITES_AHEAD_TIMES + i];
-      cell = planCell(day->hours[index], site.directions, selection);
+      cell = planCell(shown.hours[index], site.directions, selection);
       row.flyable += cell.flyable();
     }
   }
@@ -511,7 +603,7 @@ int sitesPlanPageCount(const SitePlan& plan) {
 void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool stationValid,
                        double lat, double lon, const Forecast& station,
                        const SiteForecast* forecasts, int forecastCount, int64_t now,
-                       const SitesDiagrams* diagrams) {
+                       const SitesDiagrams* diagrams, const StationWinds* stationWinds) {
   sitesResetView(view);
   view.enabled = selection.enabled;
   view.stationValid = stationValid;
@@ -546,12 +638,14 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
     sitesAddRose(view, site, active[i]);
     const Forecast* weather = nullptr;
     const SiteForecastTimeline* timeline = nullptr;
+    int64_t launchFetchedAt = 0;
     for (int j = 0; j < forecastCount; ++j) {
       if (forecasts[j].id == site.id && forecasts[j].latE6 == site.latE6 &&
           forecasts[j].lonE6 == site.lonE6 &&
           forecasts[j].elevationM == site.elevationM) {
         weather = &forecasts[j].forecast;
         timeline = &forecasts[j].timeline;
+        launchFetchedAt = forecasts[j].launchFetchedAt;
         break;
       }
     }
@@ -563,14 +657,28 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
         for (const SitesDay& shown : view.days)
           usable = usable || (shown.date[0] && !strcmp(candidate.date, shown.date));
     }
+    const auto aged = [now](int64_t fetched) {
+      return now < fetched || now - fetched > FORECAST_VALID_SECONDS;
+    };
     bool stationFallback = false, localOld = false;
     if (usable) {
-      localOld = now < weather->fetchedAt ||
-          now - weather->fetchedAt > FORECAST_VALID_SECONDS;
+      localOld = aged(weather->fetchedAt) || (launchFetchedAt && aged(launchFetchedAt));
       if (localOld) ++view.forecastOld;
     } else {
       ++view.forecastMissing;
       stale |= weather && weather->available;
+    }
+    const bool shownKind = site.directions &&
+        !((site.kind == SITE_SLOPE && (selection.hiddenKinds & SITE_HIDE_SLOPE)) ||
+          (site.kind == SITE_TOWING && (selection.hiddenKinds & SITE_HIDE_TOWING)));
+    // Hours without a wind of the site's own are filled from the station's
+    // hourly wind ("**"); a site without any forecast of its own is "?".
+    const bool ownTimeline = usable && timeline && timeline->available;
+    if (shownKind && (ownTimeline || stationWinds))
+      addSitePlans(view, site, active[i], ownTimeline ? timeline : nullptr, selection,
+                   ownTimeline ? localOld : true, ownTimeline ? weather : nullptr,
+                   sitesDiagramSelected(diagrams, site.id), stationWinds, now);
+    if (!usable) {
       if (!stationFresh) continue;
       weather = &station;
       stationFallback = true;
@@ -579,12 +687,7 @@ void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool st
     view.forecastAvailable = true;
     if (!view.forecastFetchedAt || weather->fetchedAt < view.forecastFetchedAt)
       view.forecastFetchedAt = weather->fetchedAt;
-    if (!site.directions) continue;
-    if ((site.kind == SITE_SLOPE && (selection.hiddenKinds & SITE_HIDE_SLOPE)) ||
-        (site.kind == SITE_TOWING && (selection.hiddenKinds & SITE_HIDE_TOWING))) continue;
-    if (!stationFallback && timeline && timeline->available)
-      addSitePlans(view, site, active[i], *timeline, selection, localOld, *weather,
-                   sitesDiagramSelected(diagrams, site.id));
+    if (!shownKind) continue;
     bool incomplete = false;
     for (int day = 0; day < 3; ++day) {
       SitesDay& target = view.days[day];

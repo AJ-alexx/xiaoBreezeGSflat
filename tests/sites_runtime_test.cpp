@@ -22,6 +22,19 @@ std::map<std::string, std::string> nvsStore;
 bool nvsOpenable = true;
 
 namespace {
+// The next due site forecast. Wind-column requests that come first are
+// answered as failed and not asked again, so the checks written for the
+// forecasts alone see exactly those; checkLaunchColumns() covers the columns.
+bool nextSiteWeather(double lat, double lon, bool valid, uint32_t nowMs,
+                     SiteForecastRequest& request) {
+  while (sitesNextForecast(lat, lon, valid, nowMs, request)) {
+    if (request.kind == flat::SiteFetchKind::Weather) return true;
+    sitesFinishColumn(request, nullptr, 0x7FFFFFFF);
+  }
+  return false;
+}
+}
+namespace {
 
 // Zugspitze region; the database is Germany-wide, so plenty of sites around.
 const double LAT = 47.5, LON = 11.0;
@@ -438,13 +451,13 @@ void checkViewAndInvalidation() {
 
   flat::SitesView view;
   SiteForecastRequest weatherRequest;
-  assert(sitesNextForecast(LAT, LON, true, 100, weatherRequest));
+  assert(nextSiteWeather(LAT, LON, true, 100, weatherRequest));
   assert(weatherRequest.id == site.id);
   assert(weatherRequest.elevationM == 1340);
   sitesFinishForecast(weatherRequest, nullptr, 15000);
   SiteForecastRequest retry;
-  assert(!sitesNextForecast(LAT, LON, true, 15099, retry));
-  assert(sitesNextForecast(LAT, LON, true, 15100, retry));
+  assert(!nextSiteWeather(LAT, LON, true, 15099, retry));
+  assert(nextSiteWeather(LAT, LON, true, 15100, retry));
   assert(retry.id == weatherRequest.id);
   sitesFinishForecast(weatherRequest, &forecast, 10800000);
   sitesRead(view, LAT, LON, true, forecast);
@@ -474,7 +487,7 @@ void checkViewAndInvalidation() {
   request["sitesShowSlope"] = true;
   request["sitesShowTowing"] = true;
   assert(save(request, error, sizeof(error)));
-  assert(sitesNextForecast(LAT, LON, true, 15100, weatherRequest));
+  assert(nextSiteWeather(LAT, LON, true, 15100, weatherRequest));
   sitesFinishForecast(weatherRequest, &forecast, 10800000);
   sitesRead(view, LAT, LON, true, forecast);
   assert(view.days[0].matched == 1);
@@ -527,7 +540,7 @@ void checkViewAndInvalidation() {
   assert(sitesSaveSite(changedElevation.as<JsonVariantConst>(), changedElevationResponse,
                        error, sizeof(error)));
   SiteForecastRequest updatedElevationRequest;
-  assert(sitesNextForecast(LAT, LON, true, 20000, updatedElevationRequest));
+  assert(nextSiteWeather(LAT, LON, true, 20000, updatedElevationRequest));
   assert(updatedElevationRequest.elevationM == 1341);
 }
 
@@ -589,7 +602,7 @@ void checkForecastRetention() {
 
   // Nearest first. A was loaded more than three hours ago, B fails at once.
   SiteForecastRequest first, second, none;
-  assert(sitesNextForecast(LAT, LON, true, 1000, first) && first.id == siteA.id);
+  assert(nextSiteWeather(LAT, LON, true, 1000, first) && first.id == siteA.id);
   const flat::Forecast oldA = weather(siteA, 15, now - flat::FORECAST_VALID_SECONDS - 1);
   flat::SiteForecastTimeline timelineA;
   timelineA.available = true;
@@ -597,9 +610,9 @@ void checkForecastRetention() {
   timelineA.days[0].hours[7].wind.valid = true;
   timelineA.days[0].hours[7].wind.speed = 17;
   sitesFinishForecast(first, &oldA, flat::FORECAST_REFRESH_MS, &timelineA);
-  assert(sitesNextForecast(LAT, LON, true, 1000, second) && second.id == siteB.id);
+  assert(nextSiteWeather(LAT, LON, true, 1000, second) && second.id == siteB.id);
   sitesFinishForecast(second, nullptr, 300000);
-  assert(!sitesNextForecast(LAT, LON, true, 1000, none));
+  assert(!nextSiteWeather(LAT, LON, true, 1000, none));
   sitesRead(view, LAT, LON, true, station);
   // A keeps its own old values with the mark instead of the station's.
   assert(row(siteA) && row(siteA)->localOld && !row(siteA)->stationFallback);
@@ -618,11 +631,11 @@ void checkForecastRetention() {
     sitesRead(view, LAT, LON, true, station);
     assert(row(siteA) && row(siteA)->winds[0].speed == 15);
     SiteForecastRequest again, other, nothing;
-    assert(sitesNextForecast(LAT, LON, true, 2000, again) && again.id == siteA.id);
+    assert(nextSiteWeather(LAT, LON, true, 2000, again) && again.id == siteA.id);
     assert(sitesRefreshPending() == 1);
-    assert(sitesNextForecast(LAT, LON, true, 2000, other) && other.id == siteB.id);
+    assert(nextSiteWeather(LAT, LON, true, 2000, other) && other.id == siteB.id);
     assert(sitesRefreshPending() == 0);
-    assert(!sitesNextForecast(LAT, LON, true, 2000, nothing));
+    assert(!nextSiteWeather(LAT, LON, true, 2000, nothing));
     // The outcome is recorded as for every fetch: A fails and keeps its old
     // forecast, B stays without one.
     sitesFinishForecast(again, nullptr, 300000);
@@ -634,16 +647,16 @@ void checkForecastRetention() {
     sitesCancelRefresh();
     assert(sitesRefreshPending() == 0);
     // Restore the times the following checks build on.
-    assert(sitesNextForecast(LAT, LON, true, 1000, again) && again.id == siteA.id);
+    assert(nextSiteWeather(LAT, LON, true, 1000, again) && again.id == siteA.id);
     sitesFinishForecast(again, &oldA, flat::FORECAST_REFRESH_MS, &timelineA);
-    assert(sitesNextForecast(LAT, LON, true, 1000, other) && other.id == siteB.id);
+    assert(nextSiteWeather(LAT, LON, true, 1000, other) && other.id == siteB.id);
     sitesFinishForecast(other, nullptr, 300000);
-    assert(!sitesNextForecast(LAT, LON, true, 1000, nothing));
+    assert(!nextSiteWeather(LAT, LON, true, 1000, nothing));
     sitesRead(view, LAT, LON, true, station);
   }
   // B is retried on its own after five minutes; A is not asked again yet.
-  assert(!sitesNextForecast(LAT, LON, true, 300999, none));
-  assert(sitesNextForecast(LAT, LON, true, 301000, second) && second.id == siteB.id);
+  assert(!nextSiteWeather(LAT, LON, true, 300999, none));
+  assert(nextSiteWeather(LAT, LON, true, 301000, second) && second.id == siteB.id);
   const flat::Forecast freshB = weather(siteB, 18, now);
   sitesFinishForecast(second, &freshB, flat::FORECAST_REFRESH_MS);
   sitesRead(view, LAT, LON, true, station);
@@ -652,8 +665,8 @@ void checkForecastRetention() {
   assert(row(siteA) && row(siteA)->localOld && row(siteA)->winds[0].speed == 15);
 
   // Three hours after its last attempt A is due - not one millisecond earlier.
-  assert(!sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS - 1, none));
-  assert(sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS, first));
+  assert(!nextSiteWeather(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS - 1, none));
+  assert(nextSiteWeather(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS, first));
   assert(first.id == siteA.id);
   // The reload fails (no answer, empty or invalid data): nothing is lost,
   // neither A's old forecast nor B's successful update.
@@ -666,10 +679,10 @@ void checkForecastRetention() {
   assert(status("2 geladen, 1 nicht aktuell") && status("1 letzter Abruf ohne Ergebnis"));
 
   // A deferred attempt (15 s) and a second failure change nothing either.
-  assert(!sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS + 299999, none));
-  assert(sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS + 300000, first));
+  assert(!nextSiteWeather(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS + 299999, none));
+  assert(nextSiteWeather(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS + 300000, first));
   sitesFinishForecast(first, nullptr, 15000);
-  assert(sitesNextForecast(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS + 315000, first));
+  assert(nextSiteWeather(LAT, LON, true, 1000 + flat::FORECAST_REFRESH_MS + 315000, first));
   assert(first.id == siteA.id);
   sitesRead(view, LAT, LON, true, station);
   assert(row(siteA) && row(siteA)->localOld && row(siteA)->winds[0].speed == 15);
@@ -689,7 +702,259 @@ void checkForecastRetention() {
   sitesRead(view, LAT, LON, true, station);
   assert(view.watched == 2 && view.forecastOld == 0 && view.forecastFallback == 2);
   assert(status("0 geladen"));
-  assert(sitesNextForecast(LAT, LON, true, 0, first) && first.id == siteA.id);
+  assert(nextSiteWeather(LAT, LON, true, 0, first) && first.id == siteA.id);
+}
+
+// The launch-height wind needs two more requests per site: the ICON-D2 and
+// the ICON-EU wind column. They follow the site's forecast, need a known
+// launch height, keep their last result when a fetch fails, and the
+// station's hourly winds only stand in for the coordinates they belong to.
+void checkLaunchColumns() {
+  sitesBegin(true);
+  const auto km = [](int i) {
+    return flat::siteDistanceKm(LAT, LON, flat::kSiteDb[i].latE6 / 1e6,
+                                flat::kSiteDb[i].lonE6 / 1e6);
+  };
+  int a = -1, b = -1;
+  for (int i = 0; i < flat::kSiteDbCount; ++i) {
+    const auto& site = flat::kSiteDb[i];
+    if (!site.directions || site.directions == 0xFFFF || km(i) > 30 ||
+        site.elevationM == flat::SITE_ELEVATION_UNKNOWN) continue;
+    if (a < 0 || km(i) < km(a)) { b = a; a = i; }
+    else if (b < 0 || km(i) < km(b)) b = i;
+  }
+  assert(a >= 0 && b >= 0 && km(a) < km(b));
+  const auto& siteA = flat::kSiteDb[a];
+  const auto& siteB = flat::kSiteDb[b];
+  const auto bearing = [](const flat::SiteRecord& site) {
+    int sector = 0;
+    while (!(site.directions & (1u << sector))) ++sector;
+    return sector * 22.5f;
+  };
+  char error[160];
+  JsonDocument request;
+  request["sitesEnabled"] = true;
+  request["sitesRadius"] = 30;
+  request["sitesChecked"].to<JsonArray>().add(siteA.id);
+  request["sitesChecked"].add(siteB.id);
+  request["sitesMinWind"] = 5;
+  request["sitesMaxWind"] = 40;
+  request["sitesMaxGust"] = 60;
+  assert(save(request, error, sizeof(error)));
+
+  const int64_t now = time(nullptr);
+  flat::Forecast station;
+  station.available = true;
+  station.fetchedAt = now;
+  station.error[0] = '\0';
+  strcpy(station.days[0].date, "2024-05-01");
+  // A site forecast with the ground wind at 09 h and nothing later.
+  const auto weather = [&](const flat::SiteRecord& site, flat::SiteForecastTimeline& timeline) {
+    flat::Forecast forecast = station;
+    timeline = flat::SiteForecastTimeline();
+    timeline.available = true;
+    strcpy(timeline.days[0].date, "2024-05-01");
+    flat::SiteForecastHour& hour = timeline.days[0].hours[0];
+    hour.wind.valid = true;
+    hour.wind.speed = 12;
+    hour.wind.gust = 20;
+    hour.wind.direction = bearing(site);
+    hour.launch = hour.wind;
+    hour.launchBasis = flat::LaunchBasis::Ground;
+    return forecast;
+  };
+  const auto column = [&](const flat::SiteRecord& site, float speed, float gust) {
+    flat::SiteWindColumn result;
+    result.available = true;
+    result.fetchedAt = now;
+    result.modelElevationM = 900;
+    strcpy(result.dates[0], "2024-05-01");
+    result.hours[0][0].computed = result.hours[0][0].wind.valid = true;
+    result.hours[0][0].wind.speed = speed;
+    result.hours[0][0].wind.gust = gust;
+    result.hours[0][0].wind.direction = bearing(site);
+    return result;
+  };
+  flat::SitesView view;
+  const auto row = [&](const flat::SiteRecord& site) -> const flat::SitePlanRow* {
+    for (int i = 0; i < view.today.count; ++i)
+      if (!strcmp(view.today.rows[i].name, site.name)) return &view.today.rows[i];
+    return nullptr;
+  };
+  const auto status = [&](const char* text) {
+    JsonDocument response;
+    sitesReadStatus(response);
+    return strstr(response["sitesStatus"].as<const char*>(), text) != nullptr;
+  };
+  using Kind = flat::SiteFetchKind;
+  const uint8_t marks = flat::SITE_CELL_GROUND | flat::SITE_CELL_STATION | flat::SITE_CELL_OLD;
+
+  // A's forecast fails: no column is asked for a site without a forecast.
+  SiteForecastRequest ask, none;
+  assert(sitesNextForecast(LAT, LON, true, 1000, ask) && ask.id == siteA.id &&
+         ask.kind == Kind::Weather);
+  sitesFinishForecast(ask, nullptr, 300000);
+  // B: forecast first, then ICON-D2, then ICON-EU - one request each, for
+  // the same site, coordinates and launch height.
+  flat::SiteForecastTimeline timeline;
+  assert(sitesNextForecast(LAT, LON, true, 1000, ask) && ask.id == siteB.id &&
+         ask.kind == Kind::Weather);
+  const flat::Forecast forecastB = weather(siteB, timeline);
+  sitesFinishForecast(ask, &forecastB, flat::FORECAST_REFRESH_MS, &timeline);
+  // Only the ground wind so far: judged, marked "*", and said so in the status.
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteB) && row(siteB)->cells[0].flyable() && row(siteB)->cells[0].speed == 12 &&
+         (row(siteB)->cells[0].flags & marks) == flat::SITE_CELL_GROUND);
+  assert(status("Starthoehenwind: 0 berechnet, 1 nur Bodenwind (*)"));
+  SiteForecastRequest d2, eu;
+  assert(sitesNextForecast(LAT, LON, true, 1000, d2) && d2.id == siteB.id &&
+         d2.kind == Kind::ColumnD2 && d2.latE6 == siteB.latE6 && d2.lonE6 == siteB.lonE6 &&
+         d2.elevationM == siteB.elevationM);
+  assert(sitesNextForecast(LAT, LON, true, 1000, eu) && eu.id == siteB.id &&
+         eu.kind == Kind::ColumnEU);
+  assert(!sitesNextForecast(LAT, LON, true, 1000, none));
+  // ICON-EU answers first, then ICON-D2: ICON-D2 is used once it is there.
+  const flat::SiteWindColumn columnEU = column(siteB, 25, 35);
+  sitesFinishColumn(eu, &columnEU, flat::FORECAST_REFRESH_MS);
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteB)->cells[0].speed == 25 && row(siteB)->cells[0].gust == 35 &&
+         !(row(siteB)->cells[0].flags & marks));
+  const flat::SiteWindColumn columnD2 = column(siteB, 22, 30);
+  sitesFinishColumn(d2, &columnD2, flat::FORECAST_REFRESH_MS);
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteB)->cells[0].speed == 22 && row(siteB)->cells[0].gust == 30 &&
+         !(row(siteB)->cells[0].flags & marks) && !row(siteB)->localOld);
+  assert(status("Starthoehenwind: 1 berechnet, 0 nur Bodenwind (*), 0 Windprofil-Abruf ohne"));
+  // A has neither forecast nor station winds: not listed.
+  assert(!row(siteA) && view.today.count == 1);
+
+  // The station's hourly winds stand in for A ("**") - for these coordinates only.
+  flat::SiteForecastTimeline stationHours;
+  stationHours.available = true;
+  strcpy(stationHours.days[0].date, "2024-05-01");
+  stationHours.days[0].hours[1].wind.valid = true;
+  stationHours.days[0].hours[1].wind.speed = 18;
+  stationHours.days[0].hours[1].wind.gust = 26;
+  stationHours.days[0].hours[1].wind.direction = bearing(siteA);
+  sitesSetStationWinds(LAT, LON, station, &stationHours);
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteA) && row(siteA)->localOld && row(siteA)->cells[1].flyable() &&
+         row(siteA)->cells[1].speed == 18 && row(siteA)->cells[1].gust == 26 &&
+         (row(siteA)->cells[1].flags & marks) == flat::SITE_CELL_STATION);
+  assert(!(row(siteA)->cells[0].flags & flat::SITE_CELL_WIND));  // no station hour at 09 h
+  assert(row(siteB)->cells[0].speed == 22);                      // B keeps its own wind
+  {
+    std::vector<std::string> blocks;
+    assert(sitesReportBlocks(LAT, LON, true, 0, blocks));  // the same sources reach ntfy
+  }
+  sitesRead(view, LAT + 0.0001, LON, true, station);  // the station was moved
+  assert(!row(siteA) && row(siteB));
+  sitesSetStationWinds(LAT, LON, station, nullptr);   // no hourly winds available
+  sitesRead(view, LAT, LON, true, station);
+  assert(!row(siteA));
+  sitesSetStationWinds(LAT, LON, station, &stationHours);
+
+  // Three hours later everything of B is due again, in the same order. The
+  // ICON-D2 column fails (no answer, invalid cell, ...): the stored column
+  // stays in use and the failure is counted.
+  const uint32_t due = 1000 + flat::FORECAST_REFRESH_MS;
+  assert(!sitesNextForecast(LAT, LON, true, 300999, none));
+  assert(sitesNextForecast(LAT, LON, true, due, ask) && ask.id == siteA.id);
+  sitesFinishForecast(ask, nullptr, 0x7FFFFFFF);
+  assert(sitesNextForecast(LAT, LON, true, due, ask) && ask.id == siteB.id &&
+         ask.kind == Kind::Weather);
+  sitesFinishForecast(ask, &forecastB, flat::FORECAST_REFRESH_MS, &timeline);
+  // The new forecast alone changes nothing about the calculated wind.
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteB)->cells[0].speed == 22 && !(row(siteB)->cells[0].flags & marks));
+  assert(sitesNextForecast(LAT, LON, true, due, d2) && d2.kind == Kind::ColumnD2);
+  sitesFinishColumn(d2, nullptr, 300000);
+  assert(sitesNextForecast(LAT, LON, true, due, eu) && eu.kind == Kind::ColumnEU);
+  sitesFinishColumn(eu, &columnEU, flat::FORECAST_REFRESH_MS);
+  assert(!sitesNextForecast(LAT, LON, true, due, none));
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteB)->cells[0].speed == 22 && row(siteB)->cells[0].gust == 30);
+  assert(status("1 Windprofil-Abruf ohne Ergebnis"));
+  // The failed column alone is retried after five minutes.
+  assert(!sitesNextForecast(LAT, LON, true, due + 299999, none));
+  assert(sitesNextForecast(LAT, LON, true, due + 300000, d2) && d2.id == siteB.id &&
+         d2.kind == Kind::ColumnD2);
+  sitesFinishColumn(d2, &columnD2, flat::FORECAST_REFRESH_MS);
+  assert(status("0 Windprofil-Abruf ohne Ergebnis"));
+
+  // "Jetzt aktualisieren": the forecasts count as open, the columns follow
+  // them without being counted on their own.
+  sitesRequestRefresh();
+  assert(sitesRefreshPending() == 2);
+  int weatherAsked = 0, columnsAsked = 0;
+  while (sitesNextForecast(LAT, LON, true, due + 400000, ask)) {
+    if (ask.kind == Kind::Weather) {
+      ++weatherAsked;
+      sitesFinishForecast(ask, ask.id == siteB.id ? &forecastB : nullptr, 0x7FFFFFFF,
+                          ask.id == siteB.id ? &timeline : nullptr);
+    } else {
+      assert(ask.id == siteB.id);
+      ++columnsAsked;
+      sitesFinishColumn(ask, ask.kind == Kind::ColumnD2 ? &columnD2 : &columnEU, 0x7FFFFFFF);
+    }
+    assert(weatherAsked + columnsAsked <= 4);
+  }
+  assert(weatherAsked == 2 && columnsAsked == 2 && sitesRefreshPending() == 0);
+
+  // A changed launch height drops the forecast and both columns: a wind
+  // calculated for another height is never shown.
+  JsonDocument edit, edited;
+  edit["id"] = siteB.id;
+  edit["name"] = siteB.name;
+  edit["lat"] = siteB.latE6 / 1e6;
+  edit["lon"] = siteB.lonE6 / 1e6;
+  edit["kind"] = siteB.kind;
+  edit["dirs"] = siteB.directions;
+  edit["elevation"] = siteB.elevationM + 300;
+  assert(sitesSaveSite(edit.as<JsonVariantConst>(), edited, error, sizeof(error)));
+  SiteForecastRequest fresh;
+  bool asked = false;
+  while (sitesNextForecast(LAT, LON, true, due + 500000, fresh)) {
+    if (fresh.id != siteB.id) { sitesFinishForecast(fresh, nullptr, 0x7FFFFFFF); continue; }
+    asked = true;
+    break;
+  }
+  assert(asked && fresh.kind == Kind::Weather && fresh.elevationM == siteB.elevationM + 300);
+  sitesRead(view, LAT, LON, true, station);
+  assert(!row(siteB));  // nothing of the old height is left
+  // A column answer that arrives for the old height is not stored.
+  sitesFinishColumn(d2, &columnD2, flat::FORECAST_REFRESH_MS);
+  sitesFinishForecast(fresh, &forecastB, flat::FORECAST_REFRESH_MS, &timeline);
+  sitesRead(view, LAT, LON, true, station);
+  assert(row(siteB) && (row(siteB)->cells[0].flags & marks) == flat::SITE_CELL_GROUND);
+
+  // A site without a stored launch height: its forecast only, never a column.
+  sitesBegin(true);
+  int unknown = -1;
+  for (int i = 0; i < flat::kSiteDbCount && unknown < 0; ++i)
+    if (flat::kSiteDb[i].elevationM == flat::SITE_ELEVATION_UNKNOWN && flat::kSiteDb[i].directions)
+      unknown = i;
+  assert(unknown >= 0);
+  const auto& bare = flat::kSiteDb[unknown];
+  const double lat = bare.latE6 / 1e6, lon = bare.lonE6 / 1e6;
+  JsonDocument only;
+  only["sitesEnabled"] = true;
+  only["sitesRadius"] = 5;
+  only["sitesChecked"].to<JsonArray>().add(bare.id);
+  only["sitesMinWind"] = 5;
+  only["sitesMaxWind"] = 40;
+  only["sitesMaxGust"] = 60;
+  assert(save(only, error, sizeof(error)));
+  int requests = 0;
+  while (sitesNextForecast(lat, lon, true, 1000, ask)) {
+    assert(ask.kind == Kind::Weather && ++requests < 50);
+    if (ask.id != bare.id) { sitesFinishForecast(ask, nullptr, 0x7FFFFFFF); continue; }
+    const flat::Forecast forecast = weather(bare, timeline);
+    sitesFinishForecast(ask, &forecast, flat::FORECAST_REFRESH_MS, &timeline);
+  }
+  sitesRead(view, lat, lon, true, station);
+  assert(row(bare) && row(bare)->cells[0].flyable() &&
+         (row(bare)->cells[0].flags & marks) == flat::SITE_CELL_GROUND);
 }
 
 void checkFullSelection() {
@@ -775,11 +1040,11 @@ void checkFullSelection() {
   flat::SitesView view;
   for (int i = 0; i < count; ++i) {
     SiteForecastRequest weatherRequest;
-    assert(sitesNextForecast(lat, lon, true, 100, weatherRequest));
+    assert(nextSiteWeather(lat, lon, true, 100, weatherRequest));
     sitesFinishForecast(weatherRequest, &forecast, 10800000);
   }
   SiteForecastRequest none;
-  assert(!sitesNextForecast(lat, lon, true, 100, none));
+  assert(!nextSiteWeather(lat, lon, true, 100, none));
   const size_t before = psramLive;
   for (int iteration = 0; iteration < 20; ++iteration) {
     sitesRead(view, lat, lon, true, forecast);
@@ -1226,6 +1491,7 @@ int main() {
   checkNearbyAndSearch();
   checkViewAndInvalidation();
   checkForecastRetention();
+  checkLaunchColumns();
   checkFullSelection();
   checkEditorPersistence();
   checkLegacyUserDbUpgrade();

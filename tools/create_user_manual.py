@@ -12,7 +12,7 @@ from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import (
-    Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+    Image, Paragraph, Preformatted, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +28,9 @@ STYLES.add(ParagraphStyle(
 ))
 STYLES.add(ParagraphStyle(
     "List", parent=STYLES["Manual"], leftIndent=15, bulletIndent=1, spaceAfter=5,
+))
+STYLES.add(ParagraphStyle(
+    "Example", fontName="Courier", fontSize=7.5, leading=10, leftIndent=8,
 ))
 STYLES["Title"].textColor = colors.black
 for level in range(1, 4):
@@ -140,6 +143,13 @@ def main():
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ]))
             story.extend([table, Spacer(1, 10)])
+        elif token.type == "fence":
+            # Example text. The built-in PDF fonts have no emoji: characters
+            # outside their character set are left out here.
+            text = token.content.rstrip("\n").encode("cp1252", "ignore").decode("cp1252")
+            lines = [re.sub(r"  +", " ", line) for line in text.split("\n")]
+            story.extend([Preformatted("\n".join(lines), STYLES["Example"], maxLineLength=92),
+                          Spacer(1, 8)])
         elif token.type not in ("list_item_close",):
             raise ValueError(f"Unsupported block token: {token.type}")
         index += 1

@@ -28,6 +28,30 @@ uint64_t displayFrameSignature(const uint8_t* pixels, const Snapshot& snapshot) 
 }
 
 static constexpr uint16_t BLACK = 0x0000, WHITE = 0xFFFF;
+
+// A last value older than three hours is drawn pale: what is drawn through
+// this goes to the panel with every fourth black pixel left out, in a fine
+// pattern in which no two gaps touch, so every stroke of a symbol or a large
+// digit stays recognisable. Only the value itself is thinned, never its
+// background, so it differs from the diagonal hatch behind hours that are
+// over and stands on that hatch as well. Text in the small font is too fine
+// to be thinned and stays black next to its pale value.
+bool renderFadeGap(int x, int y) {
+  return (((x + 2*y) % 4) + 4) % 4 == 0;
+}
+namespace {
+class FadedGfx : public Adafruit_GFX {
+ public:
+  explicit FadedGfx(Adafruit_GFX& target)
+      : Adafruit_GFX(target.width(), target.height()), target_(target) { setTextWrap(false); }
+  void drawPixel(int16_t x, int16_t y, uint16_t color) override {
+    if (color == BLACK && renderFadeGap(x, y)) return;
+    target_.drawPixel(x, y, color);
+  }
+ private:
+  Adafruit_GFX& target_;
+};
+}  // namespace
 static const uint8_t BAYER[4][4] = {
     {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
 
@@ -1431,17 +1455,25 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
     struct tm local;
     char stand[24] = "unbekannt";
     if (gmtime_r(&stamp, &local)) strftime(stand, sizeof(stand), "%d.%m. %H:%M", &local);
-    snprintf(line, sizeof(line), "Stand %s%s", stand, row.localOld ? " | * alt" : "");
+    if (!detail.fetchedAt) snprintf(line, sizeof(line), "Keine Ortsprognose geladen");
+    else snprintf(line, sizeof(line), "Stand %s%s", stand,
+                  row.localOld ? " | \u00e4lter als 3 h: blass" : "");
     fitText(g, 535, 33, line, 251);
   }
   g.fillRect(0, 44, 800, 2, BLACK);
   float maximum = 20;
   bool eu = false;
+  // What is older than three hours is drawn pale: the site's own weather
+  // and height winds with its forecast, each hour's wind with its source.
+  FadedGfx pale(g);
+  Adafruit_GFX& own = row.localOld ? static_cast<Adafruit_GFX&>(pale) : g;
+  const auto windCanvas = [&](const SiteForecastHour& hour) -> Adafruit_GFX& {
+    return hour.launchOld ? static_cast<Adafruit_GFX&>(pale) : g;
+  };
   for (const SiteForecastHour& hour : data.hours) {
-    if (hour.wind.valid) {
-      maximum = std::max(maximum, std::max(hour.wind.speed, hour.wind.gust));
-      eu |= hour.source == ForecastSource::IconEU;
-    }
+    if (hour.launch.valid)
+      maximum = std::max(maximum, std::max(hour.launch.speed, hour.launch.gust));
+    if (hour.launch.valid) eu |= hour.launchSource == ForecastSource::IconEU;
     for (int level = 0; level < FORECAST_PROFILE_LEVELS; ++level) {
       if (detail.elevationM == SITE_ELEVATION_UNKNOWN ||
           FORECAST_PROFILE_HEIGHTS[level] <= detail.elevationM) continue;
@@ -1471,14 +1503,14 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
   for (int hour = 0; hour < SITE_FORECAST_HOURS; ++hour) {
     const SiteForecastHour& sample = data.hours[hour];
     // A lone sun or moon sits left of the symbol origin; centre it on the hour.
-    forecastIcon(g, xAt(hour)+(sample.weatherCode == 0 ? 6 : 0), iconY, sample.weatherCode, 3,
-                 sample.night);
+    forecastIcon(sample.weatherCode < 0 ? g : own, xAt(hour)+(sample.weatherCode == 0 ? 6 : 0),
+                 iconY, sample.weatherCode, 3, sample.night);
   }
   // 1/16 black pixels is a light grey on the monochrome panel. Curves are
   // drawn afterwards so even crossing height winds remain clearly visible.
   for (int hour = 1; hour < SITE_FORECAST_HOURS; ++hour) {
-    const ForecastWind& a = data.hours[hour-1].wind;
-    const ForecastWind& b = data.hours[hour].wind;
+    const ForecastWind& a = data.hours[hour-1].launch;
+    const ForecastWind& b = data.hours[hour].launch;
     if (!a.valid || !b.valid) continue;
     const int x0 = xAt(hour-1), x1 = xAt(hour);
     for (int x = x0; x <= x1; ++x) {
@@ -1507,9 +1539,13 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
     snprintf(line, sizeof(line), "%02d", hour+SITE_FORECAST_FIRST_HOUR);
     g.drawFastVLine(xAt(hour), bottom, 5, BLACK);
     centredTitle(g, xAt(hour), 267, line, BLACK);
+    // The source of this hour's wind when it is not the wind at launch height.
+    const SiteForecastHour& sample = data.hours[hour];
+    if (sample.launch.valid)
+      encodedSmallText(g, xAt(hour)+13, 258, launchBasisMark(sample.launchBasis), 1);
   }
   int windHours = 0;
-  // Ground wind, gust band edge, then 500 / 1000 / 1500 / 2000 m.
+  // Launch wind, gust band edge, then 500 / 1000 / 1500 / 2000 m.
   const int lineStyles[] = {5, 0, 1, 2, 4, 3};
   for (int series = 0; series < FORECAST_PROFILE_LEVELS+2; ++series) {
     if (series >= 2 && (detail.elevationM == SITE_ELEVATION_UNKNOWN ||
@@ -1519,25 +1555,29 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
     int phase = 0;
     for (int hour = 0; hour < SITE_FORECAST_HOURS; ++hour) {
       const SiteForecastHour& sample = data.hours[hour];
-      const ForecastWind& wind = series < 2 ? sample.wind : sample.profile[series-2];
+      const ForecastWind& wind = series < 2 ? sample.launch : sample.profile[series-2];
       if (!wind.valid) { previous = false; phase = 0; continue; }
       const float value = series == 1 ? wind.gust : wind.speed;
       const Point point(xAt(hour), yAt(value));
-      if (previous) forecastLine(g, last, point, lineStyles[series], phase);
-      else g.drawPixel(point.x, point.y, BLACK);
-      if (!series) { ++windHours; g.fillCircle(point.x, point.y, 4, BLACK); }
+      // A line to or from a pale hour is pale.
+      Adafruit_GFX& here = series < 2 ? windCanvas(sample) : own;
+      Adafruit_GFX& lineCanvas = series < 2 && previous && data.hours[hour-1].launchOld ? pale : here;
+      if (previous) forecastLine(lineCanvas, last, point, lineStyles[series], phase);
+      else here.drawPixel(point.x, point.y, BLACK);
+      if (!series) { ++windHours; here.fillCircle(point.x, point.y, 4, BLACK); }
       last = point;
       previous = true;
     }
   }
   for (int hour = 0; hour < SITE_FORECAST_HOURS; ++hour) {
-    const ForecastWind& wind = data.hours[hour].wind;
-    if (wind.valid && (!hour || !data.hours[hour-1].wind.valid ||
-        hour == SITE_FORECAST_HOURS-1 || !data.hours[hour+1].wind.valid))
-      g.drawLine(xAt(hour), yAt(wind.speed), xAt(hour), yAt(wind.gust), BLACK);
+    const ForecastWind& wind = data.hours[hour].launch;
+    if (wind.valid && (!hour || !data.hours[hour-1].launch.valid ||
+        hour == SITE_FORECAST_HOURS-1 || !data.hours[hour+1].launch.valid))
+      windCanvas(data.hours[hour]).drawLine(xAt(hour), yAt(wind.speed), xAt(hour),
+                                            yAt(wind.gust), BLACK);
   }
-  if (!windHours) smallText(g, 230, 166, "Bodenwinddaten fehlen", 2);
-  const char* legends[] = {"Boden", "B\u00f6en", "500 m", "1000 m", "1500 m", "2000 m"};
+  if (!windHours) smallText(g, 230, 166, "? Winddaten fehlen", 2);
+  const char* legends[] = {"Start", "B\u00f6en", "500 m", "1000 m", "1500 m", "2000 m"};
   int legendCount = 2, legend = 0;
   for (int height : FORECAST_PROFILE_HEIGHTS)
     if (detail.elevationM != SITE_ELEVATION_UNKNOWN && height > detail.elevationM) ++legendCount;
@@ -1606,14 +1646,15 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
         groundInRange && abs(y-surfaceY) < arrowLength+2 ? 12 : 0;
     const int arrowY = std::max(282+halfArrow, std::min(458-halfArrow, y));
     for (int hour = 0; hour < SITE_FORECAST_HOURS; ++hour) {
-      const ForecastWind& wind = level < 0 ? data.hours[hour].wind : data.hours[hour].profile[level];
+      const ForecastWind& wind = level < 0 ? data.hours[hour].launch : data.hours[hour].profile[level];
+      Adafruit_GFX& arrow = level < 0 ? windCanvas(data.hours[hour]) : own;
       const int x = xAt(hour)+offset;
       const int haloLeft = x-halfArrow, haloRight = x+halfArrow;
       const int haloTop = arrowY-halfArrow, haloBottom = arrowY+halfArrow;
       g.fillRect(haloLeft, haloTop, haloRight-haloLeft+1, haloBottom-haloTop+1, WHITE);
       if (wind.valid) {
-        if (arrowY != y) g.drawLine(x, y, x, arrowY, BLACK);
-        forecastDirection(g, x, arrowY, wind.direction, arrowLength);
+        if (arrowY != y) arrow.drawLine(x, y, x, arrowY, BLACK);
+        forecastDirection(arrow, x, arrowY, wind.direction, arrowLength);
       } else smallText(g, x-3, arrowY-4, "-");
     }
   }
@@ -1622,8 +1663,10 @@ static void sitesHourlyPage(Adafruit_GFX& g, const Snapshot& snapshot,
     snprintf(line, sizeof(line), "%d m", detail.elevationM);
     smallText(g, 84-int(strlen(line))*6, surfaceY+23 <= 458 ? surfaceY+15 : surfaceY-29, line);
   } else smallText(g, 100, 441, heightKnown ? "Boden ausserhalb 0-2000 m" : "Startplatzhoehe fehlt");
-  smallText(g, 14, 465, eu ? "ICON-D2/EU | m \u00fc. M. | Pfeile: Stroemung | L\u00fccken: keine Daten | keine Flugfreigabe" :
-                                    "ICON-D2 | m \u00fc. M. | Pfeile: Stroemung | L\u00fccken: keine Daten | keine Flugfreigabe");
+  snprintf(line, sizeof(line), "%s | m \u00fc. M. | Pfeile: Stroemung | L\u00fccken: keine Daten | "
+           "* Bodenwind ** Stationsort | blass: > 3 h alt | keine Flugfreigabe",
+           eu ? "ICON-D2/EU" : "ICON-D2");
+  smallText(g, 14, 465, line);
 }
 
 static int titleWidth(Adafruit_GFX& g, const char* raw, const GFXfont* font) {
@@ -1647,8 +1690,12 @@ static void smallTextRight(Adafruit_GFX& g, int right, int y, const char* raw) {
 // with the wind arrow, and wind at launch height / ground gust. Out of the
 // limits shows a dash, a value that was not delivered a question mark.
 constexpr int SITE_CELL_HEIGHT = 54;
-static void sitePlanCell(Adafruit_GFX& g, int x0, int y0, int cw, int rowHeight,
-                         uint16_t directions, const SitePlanCell& cell) {
+// "*" the site's ground wind stands in, "**" the station's wind.
+static const char* siteCellMarks(const SitePlanCell& cell) {
+  return cell.flags & SITE_CELL_STATION ? "**" : cell.flags & SITE_CELL_GROUND ? "*" : "";
+}
+static void sitePlanCell(Adafruit_GFX& panel, int x0, int y0, int cw, int rowHeight,
+                         uint16_t directions, const SitePlanCell& cell, bool weatherOld) {
   // In the hourly columns the weather symbol is drawn a little smaller
   // (28 instead of 33 px wide) so that the sector circle with its wind wedge
   // gets a box of 25 px beside it (ring 19 px across); the wider columns of
@@ -1660,24 +1707,32 @@ static void sitePlanCell(Adafruit_GFX& g, int x0, int y0, int cw, int rowHeight,
   const int line = top + 15, base = top + SITE_CELL_HEIGHT - 3, cx = x0 + cw/2;
   const int iconX = x0 + (wide ? 21 : 14);
   const double boxX = x0 + (wide ? 56 : 44), boxY = top + (wide ? 16.5 : 15);
-  if (cell.weatherCode < 0) smallText(g, iconX-5, line-7, "?", 2);
-  else forecastIcon(g, iconX + (cell.weatherCode == 0 ? 5 : 0), line, cell.weatherCode, symbol,
-                    cell.flags & SITE_CELL_NIGHT);
+  // Last values older than three hours are drawn pale; a value that was
+  // never delivered is a full "?", not a pale one.
+  FadedGfx pale(panel);
+  Adafruit_GFX& weather = weatherOld ? static_cast<Adafruit_GFX&>(pale) : panel;
+  if (cell.weatherCode < 0) smallText(panel, iconX-5, line-7, "?", 2);
+  else forecastIcon(weather, iconX + (cell.weatherCode == 0 ? 5 : 0), line, cell.weatherCode,
+                    symbol, cell.flags & SITE_CELL_NIGHT);
   const bool wind = cell.flags & SITE_CELL_WIND, gust = cell.flags & SITE_CELL_GUST;
   if (!wind || !gust) {
     // Never a dash for a missing value: it was not checked against the limits.
-    smallText(g, cx-5, base-13, "?", 2);
+    smallText(panel, cx-5, base-13, "?", 2);
     return;
   }
+  Adafruit_GFX& g = cell.flags & SITE_CELL_OLD ? static_cast<Adafruit_GFX&>(pale) : panel;
+  const char* marks = siteCellMarks(cell);
   if (!cell.flyable()) {
+    // Judged with a substitute wind: the dash carries the source's mark.
     g.drawFastHLine(cx-4, base-6, 9, BLACK);
+    if (marks[0]) encodedSmallText(panel, cx+7, base-11, marks, 1);
     return;
   }
   SitesSlot slot;
   slot.valid = true;
   slot.state = SlotState::Eligible;
   slot.direction = cell.direction;
-  g.fillRect(x0+3, base-15, cw-5, 17, WHITE);  // clear of a thunderbolt
+  panel.fillRect(x0+3, base-15, cw-5, 17, WHITE);  // clear of a thunderbolt
   // Ring and wedge together are centred in the box: the ring gives way by
   // half the wedge, away from the wind, so nothing reaches the weather
   // symbol on the left or the column border on the right.
@@ -1685,17 +1740,30 @@ static void sitePlanCell(Adafruit_GFX& g, int x0, int y0, int cw, int rowHeight,
   const double give = (siteCompassArrow(r) + 1) / 2.0;
   siteCompass(g, int(lround(boxX - give * sin(bearing))), int(lround(boxY + give * cos(bearing))),
               r, directions, slot);
-  char speed[8], gustText[8], both[16];
+  char speed[8], gustText[8], both[20];
   snprintf(speed, sizeof(speed), "%u", unsigned(cell.speed));
   snprintf(gustText, sizeof(gustText), "/%u", unsigned(cell.gust));
   if (wide) {
     snprintf(both, sizeof(both), "%s%s", speed, gustText);
-    centredTitle(g, cx, base, both, BLACK);
+    if (!marks[0]) { centredTitle(g, cx, base, both, BLACK); return; }
+    const int width = titleWidth(g, both, &FlatSansBold12pt) + 1 + 6*int(strlen(marks));
+    titleText(g, cx - width/2, base, both);
+    encodedSmallText(panel, g.getCursorX()+1, base-12, marks, 1);
     return;
   }
+  // Hourly column: the marks stand above the small gust value and take no
+  // width of their own.
   const int width = titleWidth(g, speed, &FlatSansBold12pt) + 6*int(strlen(gustText));
+  if (width > cw-3) {
+    // Three-digit values do not fit the column in the large font.
+    snprintf(both, sizeof(both), "%s%s%s", speed, gustText, marks);
+    encodedSmallText(panel, cx - 3*int(strlen(both)), base-8, both, 1);
+    return;
+  }
   titleText(g, cx - width/2, base, speed);
-  encodedSmallText(g, g.getCursorX(), base-7, gustText, 1);
+  const int gustX = g.getCursorX();
+  encodedSmallText(panel, gustX, base-7, gustText, 1);
+  if (marks[0]) encodedSmallText(panel, gustX, base-15, marks, 1);
 }
 
 static void sitesPlanHeader(Adafruit_GFX& g, const Snapshot& snapshot, const WidgetPage& page,
@@ -1724,18 +1792,22 @@ static void sitesPlanHeader(Adafruit_GFX& g, const Snapshot& snapshot, const Wid
 
 constexpr int SITES_PLAN_BOTTOM = 425;  // bottom of the table frame
 static void sitesPlanFooter(Adafruit_GFX& g, bool considerRain) {
-  smallText(g, 10, SITES_PLAN_BOTTOM+5,
+  // Five lines below the table, 10 px apart.
+  smallText(g, 10, SITES_PLAN_BOTTOM+3,
       "Wettersymbol = Ortsprognose des jeweiligen Gel\u00e4ndes | Kreis, Nord oben: schwarz = "
       "Startrichtungen, Ring = Rundumstart");
-  smallText(g, 10, SITES_PLAN_BOTTOM+16,
+  smallText(g, 10, SITES_PLAN_BOTTOM+13,
       "Pfeil au\u00dfen = Wind: steht dort, woher er kommt, Spitze zeigt wohin er weht | "
       "23/30 = Wind in Startplatzh\u00f6he / Bodenb\u00f6e, km/h");
-  smallText(g, 10, SITES_PLAN_BOTTOM+27, considerRain ?
+  smallText(g, 10, SITES_PLAN_BOTTOM+23, considerRain ?
       "- au\u00dferhalb der Grenzwerte oder Regen/Schnee | ? keine Daten: Wetter unbekannt, nur nach "
-      "Wind bewertet | * \u00e4ltere Prognose" :
-      "- au\u00dferhalb der Grenzwerte | ? keine Daten (Wetter bzw. Wind) | * \u00e4ltere Prognose");
-  g.drawFastHLine(0, 463, 800, BLACK);
-  smallText(g, 10, 469, "Modellprognose (Open-Meteo) mit Grenzwertpr\u00fcfung | "
+      "Wind bewertet" :
+      "- au\u00dferhalb der Grenzwerte | ? keine Daten (Wetter bzw. Wind)");
+  smallText(g, 10, SITES_PLAN_BOTTOM+33,
+      "* Bodenwind des Gel\u00e4ndes statt Starth\u00f6henwind | ** Wind vom Wetterbericht des "
+      "Stationsorts | blass = letzter Wert, \u00e4lter als 3 h");
+  g.drawFastHLine(0, 468, 800, BLACK);
+  smallText(g, 10, 471, "Modellprognose (Open-Meteo), Sch\u00e4tzung mit Grenzwertpr\u00fcfung | "
                         "keine Flugfreigabe, keine Flugwetterberatung");
 }
 
@@ -1753,7 +1825,7 @@ static void sitesPlanRows(Adafruit_GFX& g, const Snapshot& snapshot, const SiteP
     const int y0 = top + i*rowHeight, cy = y0 + rowHeight/2;
     if (i) for (int x = 10; x <= x0 + columns*cw; x += 3) g.drawPixel(x, y0, BLACK);
     char name[SITE_ROW_NAME_BYTES+4], directions[40], sub[96], span[16];
-    snprintf(name, sizeof(name), "%s%s", row.name, row.localOld ? " *" : "");
+    snprintf(name, sizeof(name), "%s", row.name);
     fitTitle(g, 12, cy-1, name, nameRight-14);
     siteDirectionsText(row.directions, directions, sizeof(directions));
     if (hours) snprintf(span, sizeof(span), "%u h", unsigned(row.flyable));
@@ -1772,7 +1844,8 @@ static void sitesPlanRows(Adafruit_GFX& g, const Snapshot& snapshot, const SiteP
           SITES_AHEAD_FIRST_HOUR + (column%SITES_AHEAD_TIMES)*SITES_AHEAD_STEP;
       if (forecastHourPassed(date, hour, snapshot.now, row.utcOffset))
         pastHatch(g, x0 + column*cw + 1, y0 + 1, cw - 1, rowHeight - 1);
-      sitePlanCell(g, x0 + column*cw, y0, cw, rowHeight, row.directions, row.cells[column]);
+      sitePlanCell(g, x0 + column*cw, y0, cw, rowHeight, row.directions, row.cells[column],
+                   row.localOld);
     }
   }
   const int end = top + count*rowHeight;

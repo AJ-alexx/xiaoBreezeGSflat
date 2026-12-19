@@ -54,3 +54,44 @@ with tempfile.TemporaryDirectory() as directory:
                for value in hours["is_day_" + model]), "Unexpected day/night value"
     path.write_bytes(body)
     subprocess.run([str(binary), str(path), "site_live"], check=True)
+    # Launch-height wind: one request per model without a given height. The
+    # firmware relies on the answer naming the terrain height of the single
+    # model cell it took, on unsuffixed series in the requested units, and on
+    # the time axis and UTC offset of the site's own forecast request.
+    request = json.loads(subprocess.check_output([str(binary), "--column-request"]))
+    with urllib.request.urlopen(request["site"], timeout=30) as response:
+        site = json.loads(response.read(request["max_body"]+1))
+    for model in ("d2", "eu"):
+        with urllib.request.urlopen(request[model], timeout=30) as response:
+            body = response.read(request["max_body"]+1)
+        assert len(body) <= request["max_body"], "Wind column exceeds the firmware's body limit"
+        column = json.loads(body)
+        fields = parse_qs(urlsplit(request[model]).query)["hourly"][0].split(",")
+        hours = column["hourly"]
+        elevation = column.get("elevation")
+        assert isinstance(elevation, (int, float)) and elevation == elevation, (
+            f"icon_{model}: no terrain height of the model cell: {elevation!r}")
+        assert abs(column["latitude"] - request["latitude"]) <= 0.1 and \
+            abs(column["longitude"] - request["longitude"]) <= 0.2, "Cell is not around the site"
+        assert not any(key.endswith(("_icon_d2", "_icon_eu")) for key in hours), (
+            "Single-model answer carries model suffixes")
+        for field in fields:
+            assert field in hours and len(hours[field]) == len(hours["time"]), (
+                f"icon_{model}: requested series absent or of another length: {field}")
+        for field in ("wind_speed_10m", "wind_gusts_10m", "wind_direction_10m",
+                      "surface_pressure", "geopotential_height_850hPa", "wind_speed_850hPa"):
+            assert any(value is not None for value in hours[field]), (
+                f"icon_{model} supplies nothing for {field}")
+        assert hours["time"] == site["hourly"]["time"], (
+            f"icon_{model}: time axis differs from the site's forecast request")
+        assert column["utc_offset_seconds"] == site["utc_offset_seconds"], "UTC offsets differ"
+        units = column["hourly_units"]
+        print(f"icon_{model} column: {len(body)} bytes, cell {column['latitude']:.5f},"
+              f"{column['longitude']:.5f}, model terrain {elevation} m, units "
+              f"{units['wind_speed_10m']} / {units['wind_direction_10m']} / "
+              f"{units['surface_pressure']} / {units['geopotential_height_850hPa']}, "
+              f"{sum(v is not None for v in hours['wind_speed_10m'])} of "
+              f"{len(hours['time'])} hours with ground wind", flush=True)
+        path.write_bytes(body)
+        subprocess.run([str(binary), str(path), "column_live", str(request["launch"])],
+                       check=True)

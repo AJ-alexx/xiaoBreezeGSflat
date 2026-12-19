@@ -183,7 +183,18 @@ Alpha (6 km, Start S-SSW)
 09–10 Uhr ⛅ Wolkig · SSW Wind 15 · Böen 23 km/h
 10–11 Uhr 🌧️ Regen · S Wind 15 · Böen 23 km/h
 14–15 Uhr ❓ Wetter unbekannt · S Wind 12 · Böen 19 km/h
+15–16 Uhr ⛅ Wolkig · S Wind 14* · Böen 21* km/h
+16–17 Uhr ❓ Wetter unbekannt · S Wind 16** · Böen 24** km/h
 ```
+
+- **Zeichen an Wind und Böe:** ohne Zeichen = Wind in Startplatzhöhe;
+  **`*`** = Bodenwind der Ortsprognose des Geländes statt Starthöhenwind;
+  **`**`** = Wind, Richtung und Böe vom Wetterbericht des Stationsorts für
+  dieselbe Stunde (nur wenn dieser nicht älter als drei Stunden ist);
+  **`?`** = letzter geladener Wert, älter als drei Stunden (auch kombiniert,
+  z. B. `14*?`). Die Nachricht des Geländes und die Übersicht erklären die
+  vorkommenden Zeichen. Auch solche Stunden sind nach deinen Grenzwerten
+  bewertet, aber unsicherer.
 
 - **Passend** bedeutet dasselbe wie auf den Fluggelände-Seiten: Wind in
   Startplatzhöhe und Bodenböe liegen in deinen Grenzen und der Wind kommt
@@ -194,8 +205,9 @@ Alpha (6 km, Start S-SSW)
   und -beschreibung, Windrichtung als 16-teilige Himmelsrichtung, Wind in
   Startplatzhöhe und Bodenböe. Die Werte sind stündliche Modellwerte der
   **Ortsprognose des jeweiligen Geländes**; sie gelten nicht zugesichert
-  für die ganze Stunde. Die Vorhersage der Station wird nie als Ersatz
-  für ein Gelände verwendet.
+  für die ganze Stunde. Der Wind vom Stationsort steht nur dort, wo das
+  Gelände für die Stunde keinen eigenen Wind hat, und ist dann mit `**`
+  gekennzeichnet.
 - Reihenfolge wie auf dem Display: die meisten passenden Stunden zuerst,
   bei Gleichstand das nähere Gelände.
 - Ausgewertet werden die Stunden **09 bis 20 Uhr**, andere Stunden liegen
@@ -213,8 +225,9 @@ Alpha (6 km, Start S-SSW)
   Übersicht (Datum, Zahl der passenden Gelände, Regeln, Zeitzone,
   Modellhinweis). Danach folgt für jedes Gelände mit passenden Stunden
   eine eigene Nachricht mit Name, Entfernung, Startrichtungen, Tag,
-  allen passenden Stunden und der Zeile „Wind in Startplatzhöhe, Böen am
-  Boden, Ortszeit (…). Modellprognose, keine Flugfreigabe.“ Alle
+  allen passenden Stunden und der Zeile „Wind für Startplatzhöhe geschätzt,
+  Böen wie gemeldet (Boden), Ortszeit (…). Modellprognose, keine
+  Flugfreigabe.“ Alle
   Nachrichten einer Antwort sind durchnummeriert: **Mitteilung 1/7,
   2/7 …**
 - **Hinweise** kommen am Ende als eigene Nachrichten, je Grund eine, mit
@@ -1208,24 +1221,75 @@ vergleicht fuer jedes beobachtete Gelaende eine eigene Ortsprognose
 mit dessen Startrichtungen und den eingestellten Windgrenzen. Der
 Wetterbericht selbst bleibt die Prognose fuer den Stationsstandort. Fuer die
 Ortsprognosen gehen die Koordinaten und eine gespeicherte Startplatzhoehe in
-die jeweilige Open-Meteo-Anfrage ein. Windstaerke, Windrichtung und Boee
-eines Gelaendes sind genau die Werte, die Open-Meteo auf diese Anfrage als
-Wind in 10 m ueber Grund liefert. Die Station rechnet daran nichts um und
-ersetzt nichts: Alle drei Werte einer Stunde stammen aus demselben Modell
-(ICON-D2, sonst ICON-EU); liefert kein Modell alle drei, fehlt der Wind
-dieser Stunde. Die Startplatzhoehe ist die Zielhoehe der Anfrage; der
-Wetterdienst waehlt damit eine moeglichst passende Modell-Gitterzelle. Der
-Wert bleibt der Wind 10 m ueber dem Gelaende dieser Zelle, und das
-Modellgelaende liegt gerade bei Bergstartplaetzen oft deutlich unter der
-Startplatzhoehe: **eine Modellnaeherung, keine
-Messung und keine punktgenaue Berechnung fuer den Startplatz.** Ohne
-gespeicherte Startplatzhoehe wird kein Gelaendewind ausgewertet. Die
-Druckniveaus des Modells dienen nur noch den Hoehenwind-Diagrammen.
+die jeweilige Open-Meteo-Anfrage ein.
+
+**Wind in Startplatzhoehe – so wird er bestimmt.** Das Wettermodell kennt
+den Startplatz nicht, sondern nur Gitterzellen mit einer eigenen
+Modell-Gelaendehoehe, die bei Bergstartplaetzen oft deutlich unter dem
+Startplatz liegt. Der „Bodenwind“ des Modells ist der Wind **10 m ueber
+dieser Modellhoehe**. Die Station holt deshalb fuer jedes Gelaende mit
+gespeicherter Startplatzhoehe zusaetzlich je Modell (ICON-D2 und ICON-EU,
+jedes fuer sich) **eine eigene Abfrage der naechstgelegenen Gitterzelle**.
+Diese eine Antwort enthaelt zusammen die Modellhoehe der Zelle, ihren
+Bodenwind mit Boee, den Bodendruck und die Hoehenwinde der Druckflaechen
+1000 bis 600 hPa. Daraus gilt je Stunde:
+
+1. Liegt die Startplatzhoehe **hoechstens 50 m** ueber oder unter der
+   Bezugshoehe des Bodenwinds (Modellhoehe + 10 m), wird der **Bodenwind
+   dieser Zelle direkt** verwendet.
+2. Liegt der Startplatz hoeher, wird **zwischen dem naechsten bekannten Wind
+   darunter und dem naechsten bekannten Wind darueber** nach der Hoehe
+   interpoliert. Der untere Punkt ist der Bodenwind oder eine Druckflaeche,
+   der obere eine Druckflaeche. Gerechnet wird mit den Windvektoren, damit
+   z. B. 350° und 10° Nord ergeben und nicht Sued.
+3. **Es wird nie extrapoliert und nichts gemischt.** Liegt der Startplatz
+   mehr als 50 m unter der Bezugshoehe, ueber der hoechsten gelieferten
+   Flaeche, fehlt eine Flaeche zwischen den beiden Punkten, fehlt der
+   Bodendruck oder ein Wert der Zelle, gibt es fuer diese Stunde keinen
+   berechneten Wind. Werte verschiedener Modelle oder Zellen werden nie
+   miteinander verrechnet: ICON-D2 wird verwendet, wenn es die Stunde
+   liefern kann, sonst ICON-EU, jeweils vollstaendig.
+4. **Die Boee wird nie berechnet.** Sie ist immer die gemeldete 10-m-Boee
+   derselben Quelle, aus der auch Wind und Richtung der Stunde stammen, und
+   bleibt so, wie sie gemeldet ist – auch wenn sie kleiner als der Wind ist.
+
+**Ersatzwerte und ihre Zeichen.** Kann der Wind in Startplatzhoehe fuer eine
+Stunde nicht bestimmt werden, wird ein Ersatz verwendet und **immer
+gekennzeichnet**:
+
+| Zeichen | Bedeutung |
+|---|---|
+| kein Zeichen | Wind in Startplatzhoehe, wie oben bestimmt |
+| `*` | **Bodenwind der Ortsprognose des Gelaendes** (Wind, Richtung und Boee des Modells 10 m ueber dessen Gelaende) statt Starthoehenwind. Auch bei Gelaenden ohne gespeicherte Startplatzhoehe und solange die Zusatzabfrage noch nicht geladen ist |
+| `**` | Das Gelaende hat fuer diese Stunde keinen eigenen Wind: **Wind, Richtung und Boee aus dem Wetterbericht des Bodenstations-Standorts** fuer dieselbe Stunde desselben Tages. Nur solange dieser Wetterbericht nicht aelter als drei Stunden ist und dieselbe Zeitzone gilt |
+| blass (Display) / `?` (ntfy) | **letzter geladener Wert, aelter als drei Stunden** – der Abruf ist seither nicht gelungen. Kann zusaetzlich zu `*` stehen |
+| `?` (Display) | **nicht verfuegbar**: weder Wert noch passender Ersatz. Das ist keine Aussage „nicht fliegbar“ |
+
+Auch Stunden mit `*` oder `**` werden nach deinen Grenzwerten und den
+Startrichtungen bewertet; das Zeichen bleibt in der Tabelle, im Diagramm und
+in den ntfy-Antworten am Wert stehen. Solche Stunden sind **unsicherer**:
+Der Bodenwind einer tiefer liegenden Modellzelle oder der Wind am
+Stationsort kann am Startplatz deutlich anders sein. Wettersymbol und
+Hoehenwind-Kurven bleiben immer die des Gelaendes; vom Stationsort werden
+nur Wind, Richtung und Boee uebernommen. Alles zusammen bleibt **eine
+Modellschaetzung, keine Messung und keine Flugfreigabe.**
+
+Die Druckflaechen der Ortsprognose selbst dienen weiterhin nur den
+Hoehenwind-Diagrammen (500/1.000/1.500/2.000 m).
 Fuer 971 der 982 eingebauten Gelaende
 ist eine Hoehe aus der hochgeladenen DHV-Datenbank hinterlegt; bei elf
 Gelaenden fehlt eine eindeutige Zuordnung oder Hoehenangabe.
 Die Ortsprognosen werden nacheinander abgerufen; jedes Gelaende wird drei
-Stunden nach seinem letzten Abruf erneut geladen.
+Stunden nach seinem letzten Abruf erneut geladen. Zuerst kommen die
+Ortsprognosen aller Gelaende, danach die Zusatzabfragen fuer den
+Starthoehenwind (zwei je Gelaende mit Startplatzhoehe). Bis diese geladen
+sind, steht der Bodenwind mit `*` da. **Jede Abfrage ist ein eigener Abruf**
+und haelt bei laufendem Funkempfang den Abstand von 20 Sekunden ein; bei
+vielen Gelaenden dauert es deshalb entsprechend laenger, bis alle
+Starthoehenwinde berechnet sind (rund eine Minute je Gelaende). Die
+Statuszeile unter **Fluggelände** im WLAN-Menue nennt, fuer wie viele
+Gelaende der Starthoehenwind berechnet ist, wie viele nur den Bodenwind
+haben und wie viele Zusatzabfragen zuletzt ohne Ergebnis blieben.
 
 **Abrufe bei laufendem Funkempfang.** Der Funkempfang und die Weiterleitung
 der empfangenen Daten behalten Vorrang. Solange Piloten oder OGN-Favoriten
@@ -1267,9 +1331,13 @@ Die Diagramme zeigen **09–20 Uhr Ortszeit**.
 *Beispielwerte zur Darstellung.*
 
 Im oberen Diagramm stehen zwölf stündliche Werte von 09 bis 20 Uhr. Alle
-Windkurven sind drei Pixel stark gezeichnet. Der tatsächliche 10-m-Bodenwind
-ist durchgezogen mit einem dicken Punkt je Stunde, die Bodenböen bilden ein
-sehr helles, dünn umrandetes Band bis zum Grundwind. Die Höhenwindkurven
+Windkurven sind drei Pixel stark gezeichnet. Die Kurve **Start** ist der Wind,
+mit dem das Gelände bewertet wird (Wind in Startplatzhöhe, ersatzweise mit
+`*` oder `**` neben der Stundenzahl, siehe „Ersatzwerte und ihre Zeichen“):
+durchgezogen mit einem dicken Punkt je Stunde. Die gemeldeten Böen derselben
+Quelle bilden ein sehr helles, dünn umrandetes Band bis zu dieser Kurve.
+Werte, die älter als drei Stunden sind, sind blass gezeichnet; im Kopf steht
+dann „älter als 3 h: blass“. Die Höhenwindkurven
 liegen darüber: **500 m aus dicken quadratischen Punkten, 1.000 m kurz
 gestrichelt, 1.500 m lang gestrichelt, 2.000 m Strichpunkt**; die Legende
 zeigt jedes Muster in derselben Stärke. Alle vier Höhen gelten über Meeresspiegel,
@@ -1293,7 +1361,7 @@ erscheint `?`; es wird kein Symbol geschätzt und nichts vom Stationsstandort
 Darunter zeigen Pfeile die Strömungsrichtung je Stunde und Höhe. Die
 Bezeichnung **Boden meint den Boden des jeweiligen Geländes**, also dessen
 gespeicherte Startplatzhöhe, nicht den Meeresspiegel oder die Bodenstation.
-Der Bodenwind ist die 10-m-Prognose über diesem Gelände-Boden.
+Die Pfeile an dieser Linie zeigen die Richtung des Winds der Kurve **Start**.
 Das untere Diagramm nutzt immer die feste Höhenachse **0–2.000 m über
 Meeresspiegel**. Die Fläche von 0 bis zur gespeicherten Startplatzhöhe ist
 schraffiert und die Gelände-Oberkante markiert. Bodenwindpfeile stehen an
@@ -1334,11 +1402,16 @@ synthetischen Beispieldaten und Gelände-Boden auf 550 m:
 erhalten und wird weiter angezeigt und ausgewertet**, bis eine neuere
 Ortsprognose dieses Gelaendes erfolgreich geladen ist. Ein fehlgeschlagener,
 leerer oder ungueltiger Abruf und das blosse Aelterwerden loeschen sie nicht
-und ersetzen sie nicht durch die Stationsprognose. Ist sie aelter als drei
-Stunden, steht ein **`*` direkt hinter dem Gelaendenamen: Der Wetterbericht
-dieses Gelaendes ist nicht aktuell.** Der Stern ist ein Hinweis, kein
-Ausschluss: Das Gelaende wird mit den aelteren Werten weiter nach Windgrenzen
-und Startrichtung beurteilt und angezeigt. **Aeltere Prognosen koennen von
+und ersetzen sie nicht durch die Stationsprognose. Dasselbe gilt fuer die
+Zusatzabfragen des Starthoehenwinds. Sind die Werte aelter als drei
+Stunden, werden sie auf dem Display **blass gezeichnet** (feines
+Punktmuster in Symbol, Zahl und Pfeil; der Hintergrund bleibt frei, anders
+als bei der Schraffur abgelaufener Stunden) und in ntfy mit **`?`**
+gekennzeichnet: **Der letzte Wert wird weiter gezeigt, ist aber nicht
+aktuell.** Das ist ein Hinweis, kein Ausschluss: Das Gelaende wird mit den
+aelteren Werten weiter nach Windgrenzen und Startrichtung beurteilt und
+angezeigt. Der Stern `*` bedeutet seit diesem Stand nicht mehr „aelter“,
+sondern „Bodenwind statt Starthoehenwind“ (siehe oben). **Aeltere Prognosen koennen von
 den tatsaechlichen Bedingungen deutlich abweichen.** Im Seitenkopf steht der
 Stand der aeltesten verwendeten Prognose.
 
@@ -1397,15 +1470,28 @@ In jeder Zelle steht:
 - `-`, wenn die Stunde geprüft wurde und außerhalb der Grenzwerte oder der
   Startrichtungen liegt, oder wenn mit **Regen berücksichtigen** für diese
   Stunde Regen oder Schnee gemeldet ist. Das Wettersymbol zeigt den Grund.
-- `?`, wenn Wind oder Böe für diese Stunde nicht geliefert wurden. Das ist
-  keine Aussage über die Bedingungen.
+- `?`, wenn Wind oder Böe für diese Stunde **nicht verfügbar** sind – auch
+  kein passender Ersatz. Das ist keine Aussage über die Bedingungen und
+  nicht dasselbe wie `-`.
+- **`*` oder `**` am Wert** (über der kleinen Böenzahl bzw. neben dem
+  Strich): Die Stunde ist mit einem Ersatzwind bewertet – `*` Bodenwind des
+  Geländes statt Starthöhenwind, `**` Wind vom Wetterbericht des
+  Stationsorts. Die Erklärung steht auch unten auf der Seite.
+- **Blass gezeichnete Felder** zeigen den letzten geladenen Wert, der älter
+  als drei Stunden ist. Die kleine Böenzahl und die Sternchen bleiben
+  schwarz, damit sie lesbar sind.
 
-Ein `*` hinter dem Namen kennzeichnet eine Ortsprognose, die älter als drei
-Stunden ist. Wind und Böe sind die vom Wetterdienst für die Anfrage mit der
-Startplatzhöhe gelieferten Werte derselben Stunde und desselben Modells; die
-Böe wird nie durch einen anderen Wert ersetzt, auch wenn sie kleiner als der
-Wind gemeldet ist. Beide Werte sind Modellnäherungen und
-können die tatsächlichen Verhältnisse am Startplatz deutlich verfehlen.
+![Beispiel: Zeichen und blasse letzte Werte](images/fluggelaende-heute-zeichen.png)
+
+*Beispielwerte: in der zweiten Zeile ein Gelände mit über drei Stunden alten
+Werten, 18 Uhr zusätzlich mit `*`.*
+
+Wie der Wind in Startplatzhöhe bestimmt wird, steht oben unter „Wind in
+Startplatzhöhe – so wird er bestimmt“. Wind, Richtung und Böe einer Stunde
+stammen immer aus derselben Quelle; die Böe wird nie berechnet oder durch
+einen anderen Wert ersetzt, auch wenn sie kleiner als der Wind gemeldet ist.
+Alle Werte sind Modellschätzungen und können die tatsächlichen Verhältnisse
+am Startplatz deutlich verfehlen.
 
 Felder abgelaufener Stunden sind schräg schraffiert, je Gelände nach Datum
 und Ortszeit seiner eigenen Prognose; die laufende Stunde noch nicht. Die
@@ -1426,9 +1512,11 @@ derselben Sortierung. Ihr Titel trägt immer eine eigene Teilzählung:
 1/2**, **Teil 2/2** usw. Die Zählungen von „Heute“ und „Vorausschau“ sind
 getrennt. Ohne ein Gelände mit fliegbarem Termin entfällt auch diese Seite.
 
-Ein Gelände ohne eigene Ortsprognose erscheint auf keiner der beiden Seiten;
-der Wetterbericht der Bodenstation wird dort nicht als Ersatz verwendet.
-Lange Namen werden notfalls gekürzt.
+Ein Gelände ohne eigene Ortsprognose wird stundenweise mit dem Wind aus dem
+Wetterbericht des Stationsorts bewertet (`**`), solange dieser nicht älter
+als drei Stunden ist; sein Wettersymbol bleibt dann `?`. Gibt es auch den
+nicht, erscheint das Gelände auf keiner der beiden Seiten – es ist dann
+nicht bewertet, nicht „nicht fliegbar“. Lange Namen werden notfalls gekürzt.
 
 Weder aktuelle noch aeltere Prognosen sind eine Flugfreigabe oder eine Aussage
 zur Flugsicherheit; es gibt keine Gewaehr fuer die tatsaechlichen Bedingungen.

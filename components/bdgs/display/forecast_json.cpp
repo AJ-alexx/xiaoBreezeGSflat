@@ -237,49 +237,62 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
         localHour < SITE_FORECAST_FIRST_HOUR+SITE_FORECAST_HOURS;
     if (daytime && (models[0].valid || models[1].valid)) ++validHours;
     if (daytime) addForecastHour(next.days[dayIndex], models[0], models[1], localHour);
+    // The 10 m wind, direction and gust of the request, all three from the
+    // same model (ICON-D2, else ICON-EU) and never completed from anything else.
+    const int groundModel = ground[0].valid ? 0 : 1;
     if (siteForecast) {
-      // Wind, direction and gust of a launch site: the 10 m values of the
-      // request made for its launch height, all three from the same model
-      // (ICON-D2, else ICON-EU) and never completed from anything else.
-      const int groundModel = ground[0].valid ? 0 : 1;
-      const bool launchWind = ground[groundModel].valid && elevationM != INT16_MIN;
+      // Until the wind at launch height has been calculated from a model
+      // column (siteResolveLaunch), the site's ground wind stands in.
       for (int period = 0; daytime && period < 3; ++period) {
         if (localHour != FORECAST_PERIOD_HOURS[period]) continue;
-        next.days[dayIndex].winds[period] = launchWind ? ground[groundModel] : ForecastWind();
+        next.days[dayIndex].winds[period] =
+            ground[groundModel].valid ? ground[groundModel] : ForecastWind();
       }
-      if (timeline) {
-        SiteForecastDay& day = timeline->days[dayIndex];
-        memcpy(day.date, next.days[dayIndex].date, sizeof(day.date));
-        if (localHour >= SITE_FORECAST_FIRST_HOUR &&
-            localHour < SITE_FORECAST_FIRST_HOUR+SITE_FORECAST_HOURS) {
-          SiteForecastHour& saved = day.hours[localHour-SITE_FORECAST_FIRST_HOUR];
-          if (ground[groundModel].valid) {
-            saved.wind = ground[groundModel];
-            saved.source = groundModel ? ForecastSource::IconEU : ForecastSource::IconD2;
+    }
+    if (timeline) {
+      SiteForecastDay& day = timeline->days[dayIndex];
+      memcpy(day.date, next.days[dayIndex].date, sizeof(day.date));
+      if (daytime) {
+        SiteForecastHour& saved = day.hours[localHour-SITE_FORECAST_FIRST_HOUR];
+        if (!siteForecast) {
+          // The station's hours: exactly the hour its weather report uses,
+          // so wind, direction and gust are the ones shown there.
+          const ForecastHour& report = preferredForecastHour(models[0], models[1]);
+          if (report.valid && report.hasDirection) {
+            saved.wind.speed = report.wind;
+            saved.wind.gust = report.gust;
+            saved.wind.direction = report.direction;
+            saved.wind.valid = true;
+            saved.source = &report == &models[0] ? ForecastSource::IconD2 : ForecastSource::IconEU;
           }
-          if (launchWind) saved.launch = ground[groundModel];
-          for (int model = 0; model < 2 && saved.weatherCode < 0; ++model) {
-            float code;
-            if (number(values[model][2], hour, 0, 99, code) && code == int(code) &&
-                knownWeatherCode(int(code))) saved.weatherCode = int8_t(code);
-          }
+        } else if (ground[groundModel].valid) {
+          saved.wind = ground[groundModel];
+          saved.source = groundModel ? ForecastSource::IconEU : ForecastSource::IconD2;
+          saved.launch = saved.wind;
+          saved.launchBasis = LaunchBasis::Ground;
+          saved.launchSource = saved.source;
+        }
+        for (int model = 0; model < 2 && saved.weatherCode < 0; ++model) {
+          float code;
+          if (number(values[model][2], hour, 0, 99, code) && code == int(code) &&
+              knownWeatherCode(int(code))) saved.weatherCode = int8_t(code);
+        }
+        for (int model = 0; model < 2; ++model) {
+          float daylight;
+          if (!number(isDay[model], hour, 0, 1, daylight)) continue;
+          saved.night = daylight == 0;
+          break;
+        }
+        for (int level = 0; siteForecast && level < FORECAST_PROFILE_LEVELS; ++level) {
+          const int height = FORECAST_PROFILE_HEIGHTS[level];
+          if (elevationM == INT16_MIN || height <= elevationM) continue;
           for (int model = 0; model < 2; ++model) {
-            float daylight;
-            if (!number(isDay[model], hour, 0, 1, daylight)) continue;
-            saved.night = daylight == 0;
+            ForecastWind& profile = saved.profile[level];
+            if (!profileWind(windLevels[model], surfacePressure[model], hour, height,
+                             profile.speed, profile.direction)) continue;
+            profile.valid = true;
+            saved.profileSource[level] = model ? ForecastSource::IconEU : ForecastSource::IconD2;
             break;
-          }
-          for (int level = 0; level < FORECAST_PROFILE_LEVELS; ++level) {
-            const int height = FORECAST_PROFILE_HEIGHTS[level];
-            if (elevationM == INT16_MIN || height <= elevationM) continue;
-            for (int model = 0; model < 2; ++model) {
-              ForecastWind& profile = saved.profile[level];
-              if (!profileWind(windLevels[model], surfacePressure[model], hour, height,
-                               profile.speed, profile.direction)) continue;
-              profile.valid = true;
-              saved.profileSource[level] = model ? ForecastSource::IconEU : ForecastSource::IconD2;
-              break;
-            }
           }
         }
       }
@@ -290,7 +303,121 @@ bool parseForecast(char* json, size_t length, int64_t now, Forecast& result,
   next.error[0] = '\0';
   rollForecast(next, now);
   result = next;
-  if (timeline && siteForecast) timeline->available = true;
+  if (timeline) timeline->available = true;
+  return true;
+}
+
+bool parseWindColumn(char* json, size_t length, int64_t now, double latitude, double longitude,
+                     int launchElevationM, SiteWindColumn& result, char* error,
+                     size_t errorSize) {
+#ifdef ESP_PLATFORM
+  ForecastAllocator allocator;
+  JsonDocument doc(&allocator);
+#else
+  JsonDocument doc;
+#endif
+  const DeserializationError status = deserializeJson(doc, json, length);
+  const auto fail = [&](const char* message) {
+    snprintf(error, errorSize, "%s", message);
+    return false;
+  };
+  if (status) return fail(status.c_str());
+  if (doc["error"] | false) return fail(doc["reason"] | "Wetterdienst meldet einen Fehler");
+  if (!doc["utc_offset_seconds"].is<int>()) return fail("Windprofil: UTC-Offset fehlt");
+  SiteWindColumn next;
+  next.utcOffset = doc["utc_offset_seconds"].as<int>();
+  if (next.utcOffset < -50400 || next.utcOffset > 50400) return fail("Windprofil: ungueltige Zeitzone");
+  // The cell the service took: its terrain height is what the 10 m wind
+  // stands on, and it has to be the cell around the site.
+  JsonVariantConst elevation = doc["elevation"];
+  if (!elevation.is<float>() || !isfinite(elevation.as<float>()) ||
+      elevation.as<float>() < -500 || elevation.as<float>() > 9000)
+    return fail("Windprofil: Modellhoehe der Gitterzelle fehlt");
+  next.modelElevationM = int16_t(lroundf(elevation.as<float>()));
+  JsonVariantConst cellLat = doc["latitude"], cellLon = doc["longitude"];
+  if (!cellLat.is<float>() || !cellLon.is<float>() ||
+      !(fabs(cellLat.as<double>() - latitude) <= 0.1) ||
+      !(fabs(cellLon.as<double>() - longitude) <= 0.2))
+    return fail("Windprofil: Gitterzelle passt nicht zum Gelaende");
+  JsonArrayConst times = doc["hourly"]["time"].as<JsonArrayConst>();
+  const size_t count = times.size();
+  if (count < 48 || count > 75) return fail("Windprofil: unerwarteter Zeitraum");
+  // Required and of one size with the time axis; a wrong unit is refused.
+  const auto series = [&](const char* key, const char* expected, JsonArrayConst& array,
+                          bool required) {
+    JsonVariantConst raw = doc["hourly"][key];
+    if (raw.isNull()) return !required;
+    const char* unit = doc["hourly_units"][key].as<const char*>();
+    if (!unit || strcmp(unit, expected) || !raw.is<JsonArrayConst>()) return false;
+    array = raw.as<JsonArrayConst>();
+    return array.size() == count;
+  };
+  JsonArrayConst speed10, gust10, direction10, surfacePressure;
+  if (!series("wind_speed_10m", "km/h", speed10, true) ||
+      !series("wind_gusts_10m", "km/h", gust10, true) ||
+      !series("wind_direction_10m", "\xc2\xb0", direction10, true))
+    return fail("Windprofil: Bodenwind fehlt oder Einheit ungueltig");
+  if (!series("surface_pressure", "hPa", surfacePressure, false))
+    return fail("Windprofil: Luftdruck ungueltig");
+  WindLevel windLevels[SITE_COLUMN_LEVEL_COUNT];
+  for (size_t level = 0; level < SITE_COLUMN_LEVEL_COUNT; ++level) {
+    const char* names[] = {"wind_speed", "wind_direction", "geopotential_height"};
+    const char* levelUnits[] = {"km/h", "\xc2\xb0", "m"};
+    JsonArrayConst* arrays[] = {&windLevels[level].speed, &windLevels[level].direction,
+                                &windLevels[level].height};
+    for (int field = 0; field < 3; ++field) {
+      char key[64];
+      snprintf(key, sizeof(key), "%s_%dhPa", names[field], FORECAST_WIND_LEVELS[level]);
+      if (!series(key, levelUnits[field], *arrays[field], false))
+        return fail("Windprofil: Hoehenwind-Zeitachse oder Einheit ungueltig");
+    }
+  }
+  next.fetchedAt = now;
+  int dayIndex = -1;
+  char previous[17] = {};
+  for (size_t hour = 0; hour < count; ++hour) {
+    const char* stamp = times[hour] | "";
+    if (strlen(stamp) != 16 || stamp[4] != '-' || stamp[7] != '-' ||
+        stamp[10] != 'T' || stamp[13] != ':' || strcmp(stamp + 13, ":00") ||
+        stamp[11] < '0' || stamp[11] > '2' || stamp[12] < '0' || stamp[12] > '9' ||
+        (hour && strcmp(stamp, previous) <= 0)) return fail("Windprofil: ungueltige Zeitachse");
+    const int localHour = (stamp[11] - '0') * 10 + stamp[12] - '0';
+    if (localHour > 23) return fail("Windprofil: ungueltige Zeitachse");
+    snprintf(previous, sizeof(previous), "%s", stamp);
+    if (dayIndex < 0 || strncmp(stamp, next.dates[dayIndex], 10)) {
+      if (++dayIndex >= 3) return fail("Windprofil: mehr als drei Kalendertage");
+      memcpy(next.dates[dayIndex], stamp, 10);
+    }
+    if (localHour < SITE_FORECAST_FIRST_HOUR ||
+        localHour >= SITE_FORECAST_FIRST_HOUR+SITE_FORECAST_HOURS ||
+        launchElevationM == INT16_MIN) continue;
+    // Wind, direction and gust of this cell together, or nothing.
+    ForecastWind ground;
+    ground.valid = number(speed10, hour, 0, 500, ground.speed) &&
+        number(gust10, hour, 0, 600, ground.gust) &&
+        number(direction10, hour, 0, 360, ground.direction);
+    if (!ground.valid) continue;
+    float pressure = NAN;
+    if (!number(surfacePressure, hour, 300, 1100, pressure)) pressure = NAN;
+    ColumnLevel column[SITE_COLUMN_LEVEL_COUNT];
+    for (size_t level = 0; level < SITE_COLUMN_LEVEL_COUNT; ++level) {
+      column[level].pressure = float(FORECAST_WIND_LEVELS[level]);
+      column[level].valid =
+          number(windLevels[level].height, hour, -1000, 20000, column[level].height) &&
+          number(windLevels[level].speed, hour, 0, 500, column[level].speed) &&
+          number(windLevels[level].direction, hour, 0, 360, column[level].direction);
+    }
+    SiteColumnHour& saved = next.hours[dayIndex][localHour-SITE_FORECAST_FIRST_HOUR];
+    if (!launchWindFromColumn(launchElevationM, float(next.modelElevationM), ground, pressure,
+                              column, SITE_COLUMN_LEVEL_COUNT, saved.wind.speed,
+                              saved.wind.direction)) continue;
+    saved.wind.gust = ground.gust;
+    saved.wind.valid = true;
+    saved.computed = true;
+  }
+  if (dayIndex != 2) return fail("Windprofil: keine drei Kalendertage");
+  next.available = true;
+  result = next;
   return true;
 }
 }

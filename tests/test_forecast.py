@@ -95,10 +95,98 @@ class ForecastTest(unittest.TestCase):
     def test_url_validation(self):
         subprocess.run([str(self.binary), "--url"], check=True)
 
+    def test_wind_column_request_is_one_model_without_a_given_height(self):
+        subprocess.run([str(self.binary), "--column-url"], check=True)
+
+    def test_launch_wind_tolerance_interpolation_gaps_and_no_extrapolation(self):
+        subprocess.run([str(self.binary), "--launch"], check=True)
+
+    def column_fixture(self):
+        start = datetime.datetime(2023, 11, 14)
+        times = [(start + datetime.timedelta(hours=i)).isoformat(timespec="minutes")
+                 for i in range(72)]
+        data = {"latitude": 47.01, "longitude": 11.02, "elevation": 1000.0,
+                "utc_offset_seconds": 3600, "hourly": {"time": times}, "hourly_units": {}}
+        series = {"wind_speed_10m": ("km/h", 10), "wind_gusts_10m": ("km/h", 33),
+                  "wind_direction_10m": ("\u00b0", 350), "surface_pressure": ("hPa", 905)}
+        heights = {1000: 110, 975: 320, 950: 540, 925: 760, 900: 1005, 850: 1510,
+                   800: 2010, 700: 3010, 600: 4200}
+        winds = {850: (30, 10), 800: (50, 90), 700: (60, 180), 600: (70, 200)}
+        for level, height in heights.items():
+            speed, direction = winds.get(level, (99, 90))
+            series[f"wind_speed_{level}hPa"] = ("km/h", speed)
+            series[f"wind_direction_{level}hPa"] = ("\u00b0", direction)
+            series[f"geopotential_height_{level}hPa"] = ("m", height)
+        for key, (unit, value) in series.items():
+            data["hourly_units"][key] = unit
+            data["hourly"][key] = [value] * 72
+        return data
+
+    def check_column(self, data, mode, launch):
+        path = self.directory / "column.json"
+        path.write_text(json.dumps(data))
+        subprocess.run([str(self.binary), str(path), mode, str(launch)], check=True)
+
+    def test_wind_column_of_one_cell_with_its_terrain_height(self):
+        data = self.column_fixture()
+        for launch in [960, 1010, 1060]:
+            self.check_column(data, "column_direct", launch)
+        # Levels are not needed inside the tolerance.
+        bare = copy.deepcopy(data)
+        for key in list(bare["hourly"]):
+            if "hPa" in key or key == "surface_pressure":
+                del bare["hourly"][key]
+        self.check_column(bare, "column_direct", 1010)
+        self.check_column(bare, "column_none", 1260)
+
+        between = copy.deepcopy(data)
+        between["hourly"]["wind_gusts_10m"][12] = None
+        between["hourly"]["wind_speed_850hPa"][15] = None
+        between["hourly"]["surface_pressure"][18] = None
+        self.check_column(between, "column_between", 1260)
+
+        for launch in [959, 4201, -32768]:
+            self.check_column(data, "column_none", launch)
+
+    def test_wind_column_rejects_what_does_not_prove_its_cell_units_or_time_axis(self):
+        def changed(change):
+            data = self.column_fixture()
+            change(data)
+            return data
+        cases = {
+            "no terrain height": lambda d: d.pop("elevation"),
+            "terrain height nan": lambda d: d.update(elevation=None),
+            "terrain height text": lambda d: d.update(elevation="nan"),
+            "cell far north": lambda d: d.update(latitude=47.2),
+            "cell far east": lambda d: d.update(longitude=11.3),
+            "no cell": lambda d: d.pop("latitude"),
+            "m/s": lambda d: d["hourly_units"].update(wind_speed_10m="m/s"),
+            "gust unit": lambda d: d["hourly_units"].update(wind_gusts_10m="kn"),
+            "radians": lambda d: d["hourly_units"].update(wind_direction_10m="rad"),
+            "feet": lambda d: d["hourly_units"].update(geopotential_height_850hPa="ft"),
+            "level m/s": lambda d: d["hourly_units"].update(wind_speed_800hPa="m/s"),
+            "pressure unit": lambda d: d["hourly_units"].update(surface_pressure="Pa"),
+            "no gusts": lambda d: d["hourly"].pop("wind_gusts_10m"),
+            "two models": lambda d: d["hourly"].update(
+                wind_speed_10m_icon_d2=d["hourly"].pop("wind_speed_10m")),
+            "short series": lambda d: d["hourly"]["wind_direction_10m"].pop(),
+            "short level": lambda d: d["hourly"]["wind_speed_850hPa"].pop(),
+            "duplicate hour": lambda d: d["hourly"]["time"].__setitem__(
+                12, d["hourly"]["time"][11]),
+            "half hours": lambda d: d["hourly"]["time"].__setitem__(5, "2023-11-14T05:30"),
+            "two days": lambda d: [series.__delitem__(slice(47, None))
+                                   for series in d["hourly"].values()],
+            "no offset": lambda d: d.pop("utc_offset_seconds"),
+            "service error": lambda d: d.update(error=True, reason="Too many requests"),
+        }
+        for name, change in cases.items():
+            with self.subTest(case=name):
+                self.check_column(changed(change), "column_invalid", 1260)
+
     def test_hour_is_past_only_by_the_forecast_date_and_local_time(self):
         subprocess.run([str(self.binary), "--passed"], check=True)
 
-    def test_site_wind_is_the_delivered_10m_wind_direction_and_gust_of_one_model(self):
+    def test_site_ground_wind_is_the_delivered_10m_wind_direction_and_gust_of_one_model(self):
         data = copy.deepcopy(self.fixture)
         levels = [1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250]
         for model in ["d2", "eu"]:

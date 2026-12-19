@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <initializer_list>
 #include <new>
 
 using esp_err_t = int;
@@ -71,19 +72,45 @@ struct { double latitude = 47, longitude = 11; } settings;
 static void settings_lock() {}
 static void settings_unlock() {}
 static bool isRequiredSetupComplete() { return true; }
+namespace flat { enum class SiteFetchKind : uint8_t { Weather, ColumnD2, ColumnEU }; }
 struct SiteForecastRequest {
   uint32_t id = 0;
   int32_t latE6 = 0, lonE6 = 0;
   int16_t elevationM = INT16_MIN;
+  flat::SiteFetchKind kind = flat::SiteFetchKind::Weather;
 };
+// With columnsPerSite = 2 every site asks for its forecast, then for the
+// ICON-D2 and the ICON-EU wind column, each as its own request.
+static int columnsPerSite, columnsAsked, columnsLoaded, columnsFailed, columnUrls[2];
+static int stationWindsSet;
+static bool expectColumn;
+static void sitesSetStationWinds(double, double, const flat::Forecast& forecast,
+                                 const flat::SiteForecastTimeline* timeline) {
+  assert(forecast.available && timeline);
+  ++stationWindsSet;
+}
+static void sitesFinishColumn(const SiteForecastRequest& request, const flat::SiteWindColumn* column,
+                              uint32_t) {
+  assert(request.kind != flat::SiteFetchKind::Weather);
+  if (column) ++columnsLoaded;
+  else ++columnsFailed;
+}
 static int siteRefreshRequests, siteRefreshCancels;
 static void sitesRequestRefresh() { ++siteRefreshRequests; }
 static void sitesCancelRefresh() { ++siteRefreshCancels; }
 static bool sitesNextForecast(double, double, bool, uint32_t, SiteForecastRequest& request) {
-  if (sitesAsked >= sitesPending) return false;
-  request.id = uint32_t(++sitesAsked);
   request.latE6 = 47000000;
   request.lonE6 = 11000000;
+  request.elevationM = 1340;
+  if (columnsAsked < sitesAsked * columnsPerSite) {
+    request.id = uint32_t(sitesAsked);
+    request.kind = columnsAsked++ % 2 ? flat::SiteFetchKind::ColumnEU
+                                      : flat::SiteFetchKind::ColumnD2;
+    return true;
+  }
+  if (sitesAsked >= sitesPending) return false;
+  request.id = uint32_t(++sitesAsked);
+  request.kind = flat::SiteFetchKind::Weather;
   return true;
 }
 static void sitesFinishForecast(const SiteForecastRequest&, const flat::Forecast* forecast, uint32_t,
@@ -107,7 +134,17 @@ static Client client;
 static int esp_crt_bundle_attach(void*) { return 0; }
 static Client* esp_http_client_init(const esp_http_client_config_t* config) {
   assert(config->timeout_ms == 5000 && config->disable_auto_redirect);
+  const bool column = strstr(config->url, "elevation=nan") != nullptr;
+  if (column) {
+    // A column asks one model only and never the launch height.
+    const bool eu = strstr(config->url, "models=icon_eu&") != nullptr;
+    assert(eu != (strstr(config->url, "models=icon_d2&") != nullptr));
+    assert(!strstr(config->url, "elevation=1340") && !strstr(config->url, "weather_code"));
+    ++columnUrls[eu];
+  }
+  assert(column == expectColumn || taskRun);
   if (taskRun) {
+  } else if (column) {
   } else if (expectSiteElevation) {
     assert(strstr(config->url,
                   "latitude=47.123456&longitude=11.654321&elevation=1340&"));
@@ -147,6 +184,14 @@ bool parseForecast(char*, size_t, int64_t, Forecast& result, char*, size_t,
   result.available = true;
   return true;
 }
+static int columnsParsed;
+bool parseWindColumn(char*, size_t, int64_t, double latitude, double longitude, int launch,
+                     SiteWindColumn& result, char*, size_t) {
+  assert(latitude == 47 && longitude == 11 && launch == 1340);
+  ++columnsParsed;
+  result.available = true;
+  return true;
+}
 }
 #define free mockFree
 #include "forecast_runtime.inc"
@@ -154,6 +199,10 @@ bool parseForecast(char*, size_t, int64_t, Forecast& result, char*, size_t,
 
 int main() {
   refreshHook = []() { forecastRequestRefresh(); };
+  static flat::SiteForecastTimeline stationHours;
+  static flat::SiteWindColumn columnScratch;
+  stationTimeline = &stationHours;
+  siteColumn = &columnScratch;
   flat::Forecast forecast;
   char error[112];
   bool deferred = false, throttled = false;
@@ -216,6 +265,40 @@ int main() {
                   deferred, throttled, 1340, true));
   assert(parsed == 7 && !allocated);
   expectSiteElevation = false;
+  // A wind column is a download like any other: its own model in the
+  // request, the same spacing under reception, the same stop for an update.
+  {
+    flat::SiteWindColumn column;
+    flat::Forecast untouched;
+    expectColumn = true;
+    for (int model = 0; model < 2; ++model) {
+      deferred = throttled = false;
+      assert(download(47, 11, untouched, error, sizeof(error), deferred, throttled, 1340, true,
+                      nullptr, &column, model));
+      assert(columnUrls[model] == 1 && flat::columnsParsed == model + 1 && !allocated);
+    }
+    assert(column.available && !untouched.available && parsed == 7);
+    tracking = true;
+    const int connected = connections;
+    assert(!download(47, 11, untouched, error, sizeof(error), deferred, throttled, 1340, true,
+                     nullptr, &column, 0) && deferred && strstr(error, "Funkempfang"));
+    clockMs += flat::FETCH_TRACKING_SPACING_MS;
+    ota = true; deferred = false;
+    assert(!download(47, 11, untouched, error, sizeof(error), deferred, throttled, 1340, true,
+                     nullptr, &column, 0) && deferred && strstr(error, "Update"));
+    ota = false; deferred = false;
+    assert(connections == connected);
+    assert(download(47, 11, untouched, error, sizeof(error), deferred, throttled, 1340, true,
+                    nullptr, &column, 0) && connections == connected + 1);
+    httpStatus = 429; deferred = false;
+    clockMs += flat::FETCH_TRACKING_SPACING_MS;
+    assert(!download(47, 11, untouched, error, sizeof(error), deferred, throttled, 1340, true,
+                     nullptr, &column, 1) && throttled && !deferred);
+    httpStatus = 200; throttled = false;
+    tracking = false;
+    expectColumn = false;
+    columnUrls[0] = columnUrls[1] = 0;
+  }
   failPsram = true;
   assert(!fetch() && !deferred);
   assert(!allocated && strstr(error, "error"));
@@ -282,6 +365,48 @@ int main() {
   try { runForecast(nullptr); } catch (int) {}
   forecastSiteNote(note, sizeof(note));
   assert(sitesLoaded == 21 && !note[0]);
+
+  // Launch-height wind: every site needs three requests (forecast, ICON-D2
+  // column, ICON-EU column). Under reception without a break each of them
+  // is its own download with the full spacing before it; none rides along
+  // with another, and the net task is free in between.
+  {
+    tracking = true;
+    sitesPending = sitesAsked + 4;
+    columnsPerSite = 2;
+    columnsAsked = sitesAsked * 2;  // the sites before have none outstanding
+    columnsLoaded = columnsFailed = flat::columnsParsed = 0;
+    columnUrls[0] = columnUrls[1] = 0;
+    const int connectedBefore = connections, loaded = sitesLoaded;
+    const uint32_t from = clockMs;
+    delayAdvance = 1000;
+    delayRemaining = 14 * 30;
+    try { runForecast(nullptr); } catch (int) {}
+    assert(sitesLoaded - loaded == 4 && columnsLoaded == 8 && !columnsFailed);
+    assert(columnUrls[0] == 4 && columnUrls[1] == 4 && flat::columnsParsed == 8);
+    assert(connections - connectedBefore == 13);  // and the station forecast of this start
+    assert(clockMs - from >= 12 * flat::FETCH_TRACKING_SPACING_MS);
+    // "Too many requests" silences every weather request for the hour, the
+    // outstanding forecasts and columns included.
+    sitesPending = sitesAsked + 2;
+    httpStatus = 429;
+    const int before429 = connections, cancels = siteRefreshCancels;
+    delayRemaining = 20 * 60;
+    try { runForecast(nullptr); } catch (int) {}
+    assert(connections - before429 == 1 && siteRefreshCancels == cancels + 1);
+    httpStatus = 200;
+    clockMs += 3600000;
+    delayRemaining = 8 * 30;
+    try { runForecast(nullptr); } catch (int) {}
+    assert(connections - before429 >= 6);
+    sitesPending = sitesAsked;
+    columnsAsked = sitesAsked * 2;
+    columnsPerSite = 0;
+    tracking = false;
+    delayRemaining = 5;
+    try { runForecast(nullptr); } catch (int) {}
+    assert(stationWindsSet > 0);
+  }
 
   // "Jetzt aktualisieren". Every start of the task loads the station
   // forecast once; after that it is due again in three hours.

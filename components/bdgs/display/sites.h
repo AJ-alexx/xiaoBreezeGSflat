@@ -12,6 +12,8 @@ struct SiteForecastRequest {
   uint32_t id = 0;
   int32_t latE6 = 0, lonE6 = 0;
   int16_t elevationM = flat::SITE_ELEVATION_UNKNOWN;
+  // The site's forecast, or one model's wind column for its launch-height wind.
+  flat::SiteFetchKind kind = flat::SiteFetchKind::Weather;
 };
 
 void sitesBegin(bool resetSettings);
@@ -21,6 +23,14 @@ bool sitesNextForecast(double latitude, double longitude, bool stationValid,
                        uint32_t nowMs, SiteForecastRequest& request);
 void sitesFinishForecast(const SiteForecastRequest& request, const flat::Forecast* forecast,
                          uint32_t retryMs, const flat::SiteForecastTimeline* timeline = nullptr);
+// Result of a wind-column request (kind ColumnD2 / ColumnEU); null = failed.
+// A failed fetch keeps the stored column.
+void sitesFinishColumn(const SiteForecastRequest& request, const flat::SiteWindColumn* column,
+                       uint32_t retryMs);
+// The station's own hourly winds from its latest weather report, for hours a
+// site has no wind of its own ("**"). Null timeline: none available.
+void sitesSetStationWinds(double latitude, double longitude, const flat::Forecast& forecast,
+                          const flat::SiteForecastTimeline* timeline);
 // "Jetzt aktualisieren": every stored site forecast is due again at once;
 // they are still fetched one by one through sitesNextForecast().
 void sitesRequestRefresh();

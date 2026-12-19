@@ -14,6 +14,11 @@ constexpr int FORECAST_WIND_LEVELS[] = {
     1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250};
 constexpr size_t FORECAST_WIND_LEVEL_COUNT =
     sizeof(FORECAST_WIND_LEVELS) / sizeof(FORECAST_WIND_LEVELS[0]);
+// Levels asked for in a launch site's wind column: 1000 to 600 hPa, about
+// 4200 m. A launch above the highest delivered level has no calculated wind.
+constexpr size_t SITE_COLUMN_LEVEL_COUNT = 9;
+static_assert(SITE_COLUMN_LEVEL_COUNT <= FORECAST_WIND_LEVEL_COUNT &&
+              FORECAST_WIND_LEVELS[SITE_COLUMN_LEVEL_COUNT-1] == 600, "Column levels end at 600 hPa.");
 enum class ForecastSource : uint8_t { None, IconD2, IconEU };
 struct ForecastCloud {
   uint8_t cover[3] = {};
@@ -27,12 +32,32 @@ struct ForecastWind {
 constexpr int FORECAST_PROFILE_HEIGHTS[] = {500, 1000, 1500, 2000};
 constexpr int FORECAST_PROFILE_LEVELS = 4;
 constexpr int SITE_FORECAST_FIRST_HOUR = 9, SITE_FORECAST_HOURS = 12;
+// Where the wind a launch site is judged and shown with comes from.
+//   Model:   the model's wind at launch height: its 10 m wind when the launch
+//            lies within LAUNCH_GROUND_TOLERANCE_M of the model cell's 10 m
+//            height, else between the two nearest known winds of the same
+//            cell below and above. Never extrapolated.
+//   Ground:  not calculable; the 10 m wind of the site's forecast stands in.
+//            Marked "*" wherever it is shown or judged.
+//   Station: the site has no wind of its own for the hour; the wind of the
+//            station's weather report for the same hour stands in. Marked "**".
+// Only meaningful while the hour's `launch` wind is valid.
+enum class LaunchBasis : uint8_t { Model, Ground, Station };
+const char* launchBasisMark(LaunchBasis basis);  // "", "*" or "**"
+constexpr int LAUNCH_GROUND_TOLERANCE_M = 50;
+constexpr int MODEL_WIND_HEIGHT_M = 10;  // the model's ground wind is its wind 10 m above the cell
 struct SiteForecastHour {
+  // The model's 10 m wind, direction and gust of the site's forecast request,
+  // as delivered, all three from one model.
   ForecastWind wind;
-  // The model's 10 m wind, direction and gust of the request made for the
-  // launch height, as delivered: the values the launch-site limit check
-  // uses. Not available without a stored launch height.
+  // The wind the launch-site limit check uses, with its gust: the gust is
+  // always the 10 m gust the source of this wind reports, never calculated.
   ForecastWind launch;
+  LaunchBasis launchBasis = LaunchBasis::Model;
+  ForecastSource launchSource = ForecastSource::None;  // the model `launch` is from
+  // The source of `launch` is older than FORECAST_VALID_SECONDS. Set when a
+  // view or report is built, not stored.
+  bool launchOld = false;
   ForecastWind profile[FORECAST_PROFILE_LEVELS];
   ForecastSource source = ForecastSource::None;
   ForecastSource profileSource[FORECAST_PROFILE_LEVELS] = {};
@@ -50,6 +75,44 @@ struct SiteForecastTimeline {
   SiteForecastDay days[3];
   bool available = false;
 };
+// One model's wind column above the grid cell nearest to a launch site: the
+// answer to one single-model request without a given height, in which the
+// weather service names the terrain height of the cell it took. Ground wind,
+// gust, surface pressure and pressure levels all belong to that one cell.
+struct SiteColumnHour {
+  ForecastWind wind;      // wind at launch height with the cell's 10 m gust
+  bool computed = false;  // false: this cell has no wind at launch height
+};
+struct SiteWindColumn {
+  bool available = false;
+  int16_t modelElevationM = INT16_MIN;  // terrain height of the model cell
+  int32_t utcOffset = 0;
+  int64_t fetchedAt = 0;
+  char dates[3][11] = {};
+  SiteColumnHour hours[3][SITE_FORECAST_HOURS];
+};
+// One pressure level of a column for one hour, in the order of
+// FORECAST_WIND_LEVELS (falling pressure). `valid`: height, speed and
+// direction were all delivered within their ranges.
+struct ColumnLevel {
+  float pressure = 0, height = 0, speed = 0, direction = 0;
+  bool valid = false;
+};
+// Wind speed and direction at `launchM` above sea level from one cell.
+// `ground` is the cell's 10 m wind at modelElevationM + MODEL_WIND_HEIGHT_M.
+// Within LAUNCH_GROUND_TOLERANCE_M of that height (both ends included) the
+// ground wind is the answer. Above, the wind vectors of the nearest known
+// point below (the ground wind or a level) and the nearest known level above
+// are interpolated linearly by height. False when that is not possible: the
+// launch lies below the tolerance, a level above the surface between the two
+// points was not delivered, the surface pressure is unknown, heights do not
+// rise with falling pressure, no level lies above, or the result is calm
+// without a direction.
+bool launchWindFromColumn(int launchM, float modelElevationM, const ForecastWind& ground,
+                          float surfacePressure, const ColumnLevel* levels, size_t count,
+                          float& speed, float& direction);
+// Request for one model's column: model 0 = ICON-D2, 1 = ICON-EU.
+bool windColumnUrl(double latitude, double longitude, int model, char* output, size_t capacity);
 struct ForecastHour {
   float temperature = 0, precipitation = 0, wind = 0, gust = 0;
   float direction = 0;

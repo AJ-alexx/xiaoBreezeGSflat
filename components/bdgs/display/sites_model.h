@@ -173,6 +173,11 @@ struct SiteRow {
   bool localOld = false;  // shown from a local forecast older than 3 hours
 };
 
+constexpr int SITE_WIND_MODELS = 2;  // ICON-D2, ICON-EU
+struct SiteFetchState {
+  uint32_t attemptedMs = 0, retryMs = 0;
+  bool attempted = false, failed = false;
+};
 // The last successfully fetched forecast of one watched site. A failed,
 // empty or invalid fetch never changes `forecast`; only a later successful
 // fetch replaces it. RAM only: nothing here survives a restart.
@@ -186,7 +191,44 @@ struct SiteForecast {
   bool attempted = false;
   bool failed = false;  // the latest finished fetch did not deliver a forecast
   bool refresh = false;  // asked to fetch again now ("Jetzt aktualisieren"), not started yet
+  // The wind columns of ICON-D2 and ICON-EU above the model cell nearest to
+  // the site, each from its own request and kept like `forecast`: a failed
+  // fetch never changes the stored column.
+  SiteWindColumn columns[SITE_WIND_MODELS];
+  SiteFetchState columnFetch[SITE_WIND_MODELS];
+  // Fetch time of the oldest column a launch wind of `timeline` was taken
+  // from; 0 when none is in use.
+  int64_t launchFetchedAt = 0;
 };
+// Writes the wind every hour of entry.timeline is judged with: the wind at
+// launch height from the ICON-D2 column, else from the ICON-EU column, else
+// the site's ground wind (LaunchBasis::Ground). A column is only used when
+// its UTC offset is the forecast's and it has the hour's date; speed,
+// direction and gust always come from the same source. Also refreshes the
+// 09/12/18 h winds of entry.forecast. Call after any of the three changed.
+void siteResolveLaunch(SiteForecast& entry);
+// Which request of a site is due next: its forecast first, then the columns,
+// which need a known launch height and a loaded forecast.
+enum class SiteFetchKind : uint8_t { Weather, ColumnD2, ColumnEU };
+
+// The station's own hourly wind of its weather report, for hours a site has
+// no wind of its own. Never mixed with a site's values within one hour.
+struct StationWinds {
+  bool available = false;
+  int64_t fetchedAt = 0;
+  int32_t utcOffset = 0;
+  SiteForecastTimeline timeline;
+};
+// The hour as it is judged and shown. `own` (may be null) is the site's hour
+// with its resolved launch wind; `ownOld` says its sources are older than
+// FORECAST_VALID_SECONDS. Without a wind of its own the station's wind,
+// direction and gust of the same date and hour stand in (LaunchBasis::Station)
+// when the station forecast is not older than FORECAST_VALID_SECONDS and its
+// UTC offset is the site's (`siteOffset`; INT32_MIN = the site has none).
+// Weather code and profiles stay the site's own. Nothing fitting: no wind.
+SiteForecastHour siteShownHour(const SiteForecastHour* own, bool ownOld, const char* date,
+                               int hourIndex, int32_t siteOffset, const StationWinds* station,
+                               int64_t now);
 
 // Today and two-day pages: one row per site whose own forecast has at least
 // one flyable hour, one cell per shown hour. Station forecasts never fill
@@ -198,7 +240,10 @@ constexpr int SITES_PLAN_PAGE_ROWS = 6;
 constexpr uint8_t SITE_CELL_WIND = 1,     // wind at launch height delivered
     SITE_CELL_GUST = 2,                   // ground gust delivered
     SITE_CELL_FLYABLE = 4,                // inside the limits and a launch sector
-    SITE_CELL_NIGHT = 8;                  // the weather service reports night
+    SITE_CELL_NIGHT = 8,                  // the weather service reports night
+    SITE_CELL_GROUND = 16,                // "*": the site's ground wind stands in
+    SITE_CELL_STATION = 32,               // "**": the station's wind stands in
+    SITE_CELL_OLD = 64;                   // "?": the wind's source is older than 3 hours
 struct SitePlanCell {
   uint8_t speed = 0, gust = 0;   // km/h, rounded
   uint16_t direction = 0;        // degrees the wind comes from
@@ -211,7 +256,8 @@ struct SitePlanRow {
   float km = 0;
   uint16_t directions = 0;
   uint8_t flyable = 0;    // flyable cells of this row
-  bool localOld = false;  // from a local forecast older than 3 hours
+  // "?": the site's own forecast is older than 3 hours or was never loaded.
+  bool localOld = false;
   int16_t hourly = -1;    // SitesView::hourly entry of its diagram page, or none
   // UTC offset of the site's own forecast, for marking hours that are over;
   // INT32_MIN = not known, nothing is marked.
@@ -243,7 +289,7 @@ struct SiteHourly {
   SiteForecastDay forecast;
   int32_t latE6 = 0, lonE6 = 0, utcOffset = 0;
   int16_t elevationM = SITE_ELEVATION_UNKNOWN;
-  int64_t fetchedAt = 0;
+  int64_t fetchedAt = 0;  // 0: the site has no forecast of its own
 };
 
 // One watched site of the list in the group "Kompass Fluggebiete": what the
@@ -354,7 +400,8 @@ void sitesCompute(SitesView& view, const SitesSelection& selection, bool station
 void sitesComputeLocal(SitesView& view, const SitesSelection& selection, bool stationValid,
                        double lat, double lon, const Forecast& station,
                        const SiteForecast* forecasts, int forecastCount, int64_t now,
-                       const SitesDiagrams* diagrams = nullptr);
+                       const SitesDiagrams* diagrams = nullptr,
+                       const StationWinds* stationWinds = nullptr);
 
 // Fingerprint of the forecast fields this feature depends on: availability,
 // staleness, dates and per-hour wind validity/direction/speed/gust. A re-fetch

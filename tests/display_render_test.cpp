@@ -958,7 +958,10 @@ static void checkSitesRender(const char* examples) {
   second.cells[9].flags |= flat::SITE_CELL_NIGHT;
   second.cells[10] = cell(95, 16, 22, 90, true);
   second.flyable = 2;
+  // Its forecast is older than three hours: every value of the row is a
+  // last value.
   second.localOld = true;
+  for (flat::SitePlanCell& value : second.cells) value.flags |= flat::SITE_CELL_OLD;
 
   const auto find = [&](flat::SitesPageKind kind, int part) {
     frame.manualPage = 0;
@@ -1082,7 +1085,146 @@ static void checkSitesRender(const char* examples) {
     return same == total;
   };
   assert(shifted(today, 0, 0, 1) && !shifted(today, 0, 1, 2));   // 11 h rain
-  assert(shifted(today, 1, 0, 1) && !shifted(today, 1, 8, 9));   // clear night at 18 h
+  assert(!shifted(today, 1, 8, 9));                               // clear night at 18 h
+  {
+    // The second site's forecast is older than three hours. Its last values
+    // stay on the page and are drawn pale: symbol, compass, the large wind
+    // value and the dash lose every fourth pixel in a fine pattern. The
+    // small gust value is too fine for that and stays black. Nothing else
+    // changes, and the name carries no mark.
+    flat::Snapshot current = frame;
+    flat::SitePlanRow& now = current.sites.today.rows[1];
+    now.localOld = false;
+    for (flat::SitePlanCell& value : now.cells) value.flags &= ~flat::SITE_CELL_OLD;
+    const Pixels fresh = image(current);
+    const auto dark = [](const Pixels& pixels, int x, int y) {
+      return !(pixels[y*100+x/8] & (0x80 >> (x%8)));
+    };
+    const int y1 = TOP+rowHeight+1;
+    assert(shifted(fresh, 1, 0, 1));  // the same symbol in both columns when not pale
+    assert(sameArea(today, fresh, 0, 0, 800, y1));            // the first site
+    assert(sameArea(today, fresh, 0, y1, X0, rowHeight-1));   // the name, without a mark
+    assert(sameArea(today, fresh, 0, TOP+2*rowHeight, 800, 480-TOP-2*rowHeight));
+    assert(keepsInk(today, fresh));                           // pale only takes ink away
+    for (int column = 0; column < 11; ++column) {
+      const int x0 = X0+column*CW+1;
+      const int full = ink(fresh, x0, y1, CW-1, rowHeight-1);
+      const int pale = ink(today, x0, y1, CW-1, rowHeight-1);
+      assert(full >= 9 && pale < full && pale*100 >= full*60 && pale*100 <= full*90);
+      const bool value = column == 9 || column == 10;  // flyable: wind / gust
+      for (int y = y1; y < y1+rowHeight-1; ++y)
+        for (int x = x0; x < x0+CW-1; ++x) {
+          // Right of the large digits stands the small gust value.
+          const bool small = value && y >= base(1)-15 && x >= X0+column*CW+CW/2+4;
+          if (flat::renderFadeGap(x, y) && !small) assert(!dark(today, x, y));
+          else assert(dark(today, x, y) == dark(fresh, x, y));
+        }
+      if (value) assert(ink(today, X0+column*CW+CW/2+4, base(1)-8, CW/2-5, 9) ==
+                        ink(fresh, X0+column*CW+CW/2+4, base(1)-8, CW/2-5, 9));
+    }
+    // Readable, no coarse raster: no two left-out pixels touch, not even
+    // diagonally, and along every row, column and diagonal exactly one of
+    // four (a column: of two) is left out, so no stroke disappears.
+    for (int y = -8; y < 20; ++y)
+      for (int x = -8; x < 20; ++x) {
+        if (flat::renderFadeGap(x, y))
+          for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+              assert((!dx && !dy) || !flat::renderFadeGap(x+dx, y+dy));
+        int row = 0, column = 0, rising = 0, falling = 0;
+        for (int i = 0; i < 4; ++i) {
+          row += flat::renderFadeGap(x+i, y);
+          column += flat::renderFadeGap(x, y+i);
+          rising += flat::renderFadeGap(x+i, y-i);
+          falling += flat::renderFadeGap(x+i, y+i);
+        }
+        assert(row == 1 && rising == 1 && falling == 1 && (column == 0 || column == 2));
+      }
+    // A value that was never delivered is a full "?", not a pale one, also
+    // in a row whose other values are old.
+    flat::Snapshot gone = frame;
+    gone.sites.today.rows[1].cells[3].flags = 0;
+    gone.sites.today.rows[1].cells[4].weatherCode = -1;
+    const Pixels unknown = image(gone);
+    const int base1 = base(1);
+    assert(shows(unknown, X0+3*CW+CW/2-5, base1-13, 2, "?"));
+    assert(shows(unknown, X0+4*CW+14-5, base1-51+15-7, 2, "?"));
+    // Hours that are over: the hatch runs behind the pale values at full
+    // strength, so "over" and "old" stay apart and both can be seen.
+    flat::Snapshot over = frame;
+    over.now = 1797120000 + 86400;
+    over.sites.today.rows[1].utcOffset = 0;
+    const Pixels hatchedPale = image(over);
+    assert(keepsInk(today, hatchedPale));
+    for (int column = 0; column < 11; ++column) {
+      const int x0 = X0+column*CW+1;
+      assert(hatched(today, hatchedPale, x0, y1, CW-1, rowHeight-1));
+      const bool cleared = column == 9 || column == 10;  // a value clears its own background
+      // The hatch is not thinned: its pixels are there also where the pale
+      // pattern leaves a value's pixels out. (A weather symbol covers the
+      // few hatch pixels behind its own white parts.)
+      int lines = 0, inked = 0, gaps = 0, gapsInked = 0;
+      for (int y = y1; y < y1+rowHeight-1; ++y)
+        for (int x = x0; x < x0+CW-1; ++x) {
+          const bool valueBox = cleared && x >= X0+column*CW+3 && x < X0+column*CW+CW-2 &&
+              y >= base1-15 && y < base1+2;
+          if ((x-y+800)%10 || valueBox) continue;
+          ++lines;
+          inked += dark(hatchedPale, x, y);
+          if (!flat::renderFadeGap(x, y)) continue;
+          ++gaps;
+          gapsInked += dark(hatchedPale, x, y);
+        }
+      assert(inked*100 >= lines*80 && gaps > 50 && gapsInked*100 >= gaps*80);
+    }
+  }
+  {
+    // Marks of the wind's source stay with the value and with the dash:
+    // "*" the site's ground wind, "**" the station's wind.
+    const auto withMarks = [&](int column, uint8_t flag) {
+      flat::Snapshot marked = frame;
+      marked.sites.today.rows[0].cells[column].flags |= flag;
+      return image(marked);
+    };
+    for (int column : {0, 5}) {  // a flyable hour, an hour outside the limits
+      const Pixels one = withMarks(column, flat::SITE_CELL_GROUND);
+      const Pixels two = withMarks(column, flat::SITE_CELL_STATION);
+      const int x0 = X0+column*CW+1, y0 = TOP+1;
+      assert(ink(one, x0, y0, CW-1, rowHeight-1) > ink(today, x0, y0, CW-1, rowHeight-1) + 5);
+      assert(ink(two, x0, y0, CW-1, rowHeight-1) > ink(one, x0, y0, CW-1, rowHeight-1) + 5);
+      // Nothing outside this cell changes, and its symbol and compass stay.
+      for (const Pixels* marked : {&one, &two}) {
+        assert(sameArea(today, *marked, 0, 0, X0+column*CW+1, 480));
+        assert(sameArea(today, *marked, X0+(column+1)*CW, 0, 800-X0-(column+1)*CW, 480));
+        assert(sameArea(today, *marked, x0, y0, CW-1, base(0)-17-y0));
+      }
+      // Still judged: the flyable hour keeps its compass, the other its dash.
+      assert(compassInk(two, 0, column) == compassInk(today, 0, column));
+    }
+    // A dash with its mark is not mistaken for a missing value's "?".
+    const Pixels dash = withMarks(5, flat::SITE_CELL_STATION);
+    assert(!shows(dash, X0+5*CW+CW/2-5, base(0)-13, 2, "?"));
+    assert(shows(dash, X0+5*CW+CW/2+7, base(0)-11, 1, "**"));
+    // Three-digit values with marks still fit their column.
+    flat::Snapshot wideValue = frame;
+    wideValue.sites.today.rows[0].cells[0] = cell(2, 105, 120, 200, true);
+    wideValue.sites.today.rows[0].cells[0].flags |= flat::SITE_CELL_STATION;
+    const Pixels fitted = image(wideValue);
+    assert(shows(fitted, X0+CW/2-3*9, base(0)-8, 1, "105/120**"));
+    assert(sameArea(today, fitted, X0+CW, 0, 800-X0-CW, 480));
+    assert(sameArea(today, fitted, 0, 0, X0+1, 480));
+    // Pale and marked together: an old substitute value keeps its marks.
+    flat::Snapshot both = frame;
+    both.sites.today.rows[1].cells[9].flags |= flat::SITE_CELL_GROUND;
+    const Pixels paleMarked = image(both);
+    const int x9 = X0+9*CW+1, yRow = TOP+rowHeight+1;
+    assert(ink(paleMarked, x9, yRow, CW-1, rowHeight-1) > ink(today, x9, yRow, CW-1, rowHeight-1));
+    for (int y = yRow; y < base(1)-15; ++y)  // symbol and compass stay pale
+      for (int x = x9; x < x9+CW-1; ++x)
+        if (flat::renderFadeGap(x, y))
+          assert(paleMarked[y*100+x/8] & (0x80 >> (x%8)));
+    save("fluggelaende-heute-zeichen.pbm", paleMarked);
+  }
   assert(!shifted(today, 1, 9, 10));                              // thunderstorm at 19 h
   // The all-round site draws a ring, the S-SW site filled sectors.
   assert(compassInk(today, 1, 9) != compassInk(today, 0, 0));
@@ -1094,8 +1236,11 @@ static void checkSitesRender(const char* examples) {
     view.considerRain = false;
     assert(shows(rain, 788-6*57, 18, 1, "Grenzwerte: Wind 8-25, B\x94""e bis 35 km/h, ohne Regen/Schnee"));
     assert(shows(today, 788-6*38, 18, 1, "Grenzwerte: Wind 8-25, B\x94""e bis 35 km/h"));
-    assert(shows(rain, 10, 452, 1, "- au\xe1""erhalb der Grenzwerte oder Regen/Schnee | ? keine Daten: Wetter "
+    assert(shows(rain, 10, 448, 1, "- au\xe1""erhalb der Grenzwerte oder Regen/Schnee | ? keine Daten: Wetter "
                                    "unbekannt, nur nach Wind bewertet"));
+    // The marks are explained on the page itself.
+    assert(shows(today, 10, 458, 1, "* Bodenwind des Gel\x84""ndes statt Starth\x94""henwind | ** Wind vom "
+                                    "Wetterbericht des Stationsorts | blass = letzter Wert, \x84""lter als 3 h"));
     // The table itself shows what the model decided; drawing does not change.
     assert(sameArea(rain, today, 0, 46, 800, 400));
   }
@@ -1479,11 +1624,11 @@ static void checkSiteHourlyRender(const char* examples) {
     auto& hour = detail.forecast.hours[i];
     hour.weatherCode = codes[i];
     hour.night = i >= 8;
-    hour.wind.valid = true;
-    hour.wind.speed = 12+5*sinf(i*0.4f);
-    hour.wind.gust = hour.wind.speed+10+4*cosf(i*0.5f);
-    hour.wind.direction = 240+i*5;
-    hour.source = i < 6 ? flat::ForecastSource::IconD2 : flat::ForecastSource::IconEU;
+    hour.launch.valid = true;
+    hour.launch.speed = 12+5*sinf(i*0.4f);
+    hour.launch.gust = hour.launch.speed+10+4*cosf(i*0.5f);
+    hour.launch.direction = 240+i*5;
+    hour.launchSource = i < 6 ? flat::ForecastSource::IconD2 : flat::ForecastSource::IconEU;
     for (int level = 0; level < flat::FORECAST_PROFILE_LEVELS; ++level) {
       auto& wind = hour.profile[level];
       wind.valid = true;
@@ -1629,6 +1774,84 @@ static void checkSiteHourlyRender(const char* examples) {
     save("fluggelaende-stunden-boden550.pbm", image(frame));
     detail.elevationM = 400;
   }
+  {
+    // Sources and age on the diagram. 11 h is the site's ground wind ("*"),
+    // 12 h the station's wind ("**"): the mark stands beside the hour.
+    const auto xAt = [](int hour) { return 92+29+hour*58; };
+    detail.forecast.hours[2].launchBasis = flat::LaunchBasis::Ground;
+    detail.forecast.hours[3].launchBasis = flat::LaunchBasis::Station;
+    const Pixels marked = image(frame);
+    assert(shows(marked, xAt(2)+13, 258, 1, "*") && shows(marked, xAt(3)+13, 258, 1, "**"));
+    assert(keepsInk(original, marked));
+    assert(sameArea(original, marked, 0, 0, 800, 250) && sameArea(original, marked, 0, 268, 800, 196));
+    assert(sameArea(original, marked, 0, 250, xAt(2)+12, 18));
+    // An hour without any wind has no mark: nothing stands in for it.
+    detail.forecast.hours[3].launch.valid = false;
+    const Pixels gap = image(frame);
+    assert(ink(gap, xAt(3)+13, 258, 12, 8) == 0);
+    detail.forecast.hours[3].launch.valid = true;
+    // The site's forecast is older than three hours: its last values stay
+    // and are drawn pale - symbols, curves, dots and arrows - while frame,
+    // axes, labels and marks stay black. The 12 h wind is the station's
+    // fresh one and stays black.
+    row.localOld = true;
+    for (int i = 0; i < flat::SITE_FORECAST_HOURS; ++i)
+      detail.forecast.hours[i].launchOld = i != 3;
+    const Pixels pale = image(frame);
+    const auto dark = [](const Pixels& pixels, int x, int y) {
+      return !(pixels[y*100+x/8] & (0x80 >> (x%8)));
+    };
+    for (int y = 47; y < 460; ++y)  // below the heading, pale only takes ink away
+      for (int x = 0; x < 800; ++x) assert(!dark(pale, x, y) || dark(marked, x, y));
+    // Weather symbols: every left-out pixel of the pattern is white.
+    for (int y = 84; y < 122; ++y)
+      for (int x = 93; x < 788; ++x)
+        if (flat::renderFadeGap(x, y)) assert(!dark(pale, x, y));
+    assert(ink(pale, 93, 84, 695, 38)*100 >= ink(marked, 93, 84, 695, 38)*60);
+    assert(ink(pale, 93, 84, 695, 38) < ink(marked, 93, 84, 695, 38));
+    // The hour dots of the launch wind: pale at 11 h, black at 12 h.
+    const auto dot = [&](const Pixels& pixels, int hour) {
+      int count = 0;
+      for (int y = 128; y < 241; ++y)
+        for (int x = xAt(hour)-4; x <= xAt(hour)+4; ++x)
+          count += dark(pixels, x, y) && flat::renderFadeGap(x, y);
+      return count;
+    };
+    assert(dot(marked, 2) > 10 && dot(marked, 3) > 10);
+    assert(dot(pale, 3) >= 10 && dot(pale, 2) < dot(marked, 2));
+    // Direction arrows of the height winds are pale, the labels are not.
+    assert(ink(pale, 93, 283, 695, 174) < ink(marked, 93, 283, 695, 174));
+    assert(sameArea(pale, marked, 0, 250, 800, 18));   // hour labels and marks
+    assert(sameArea(pale, marked, 0, 283, 90, 174));   // height axis labels
+    assert(sameArea(pale, marked, 0, 47, 800, 34));    // legend
+    assert(!sameArea(pale, marked, 535, 33, 251, 8));  // "Stand ... aelter als 3 h: blass"
+    // Over and old together: the hatch behind is full, the values pale.
+    detail.utcOffset = 3600;
+    frame.now = 1797120000 + 12*3600 + 600;
+    const Pixels both = image(frame);
+    for (int y = 47; y < 480; ++y)
+      for (int x = 0; x < 800; ++x) assert(!dark(pale, x, y) || dark(both, x, y));
+    assert(hatched(pale, both, 93, 82, 58, 190) && sameArea(pale, both, 93+4*58, 82, 58, 190));
+    if (examples) {
+      std::ofstream output(std::string(examples)+"/fluggelaende-stunden-zeichen.pbm",
+                           std::ios::binary);
+      output << "P4\n800 480\n";
+      for (uint8_t pixel : both) output.put(char(~pixel));
+    }
+    frame.now = 0;
+    detail.utcOffset = 0;
+    // No forecast of the site's own (only station hours): said in the heading.
+    const int64_t fetched = detail.fetchedAt;
+    detail.fetchedAt = 0;
+    assert(!sameArea(image(frame), pale, 535, 33, 251, 8));
+    detail.fetchedAt = fetched;
+    row.localOld = false;
+    for (auto& hour : detail.forecast.hours) {
+      hour.launchOld = false;
+      hour.launchBasis = flat::LaunchBasis::Model;
+    }
+    assert(image(frame) == original);
+  }
   auto& at1500 = detail.forecast.hours[5].profile[2];
   const float originalDirection = at1500.direction;
   at1500.direction = 0;
@@ -1640,22 +1863,22 @@ static void checkSiteHourlyRender(const char* examples) {
   at1500.speed += 3;
   assert(!sameArea(original, image(frame), 92, 127, 697, 115));
   at1500.speed = originalSpeed;
-  detail.forecast.hours[5].wind.speed += 5;
+  detail.forecast.hours[5].launch.speed += 5;
   const Pixels changed = image(frame);
   assert(!sameArea(original, changed, 92, 127, 697, 115));
   assert(sameArea(original, changed, 92, 280, 697, 180));
-  detail.forecast.hours[5].wind.direction = 90;
+  detail.forecast.hours[5].launch.direction = 90;
   assert(!sameArea(changed, image(frame), 389, 413, 21, 21));
-  detail.forecast.hours[5].wind.valid = false;
+  detail.forecast.hours[5].launch.valid = false;
   for (auto& hour : detail.forecast.hours)
     for (auto& level : hour.profile) level.valid = false;
   const Pixels missing = image(frame);
   assert(shows(missing, 396, 419, 1, "-"));
   checkBackground(frame);
   for (auto& hour : detail.forecast.hours) {
-    hour.wind.valid = true;
-    hour.wind.speed = 10;
-    hour.wind.gust = 60;
+    hour.launch.valid = true;
+    hour.launch.speed = 10;
+    hour.launch.gust = 60;
   }
   const Pixels band = image(frame);
   assert(ink(band, 130, 172, 20, 8) == 10);  // exactly 1/16 grey, no dark fill

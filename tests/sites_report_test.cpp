@@ -110,7 +110,13 @@ void testReport() {
   // Order: most passing hours first.
   assert(has(blocks[1], "Br\xC3\xA4uhang (11 km, Start N)") && has(blocks[1], "4 passende Stunden"));
   assert(has(blocks[1], "Ortsprognose von 04:00 Uhr") && has(blocks[1], "\xC3\xA4lter als 3 h"));
-  assert(has(blocks[1], "15\xE2\x80\x93" "16 Uhr \xE2\x98\x80\xEF\xB8\x8F Sonnig \xC2\xB7 N Wind 20 \xC2\xB7 B\xC3\xB6" "en 25 km/h"));
+  // Its forecast is four hours old: the last loaded values stay and are
+  // judged, each with "?" at wind and gust, and the mark is explained.
+  assert(has(blocks[1], "15\xE2\x80\x93" "16 Uhr \xE2\x98\x80\xEF\xB8\x8F Sonnig \xC2\xB7 N Wind 20? \xC2\xB7 B\xC3\xB6" "en 25? km/h"));
+  assert(has(blocks[1], "? \xC3\xA4lter als 3 h") &&
+         has(blocks[1], "? = letzter geladener Wert, \xC3\xA4lter als 3 h."));
+  assert(has(blocks[0], "? = letzter Wert, \xC3\xA4lter als 3 h."));
+  assert(!has(blocks[2], "?") && !has(blocks[2], "*"));  // fresh model wind: no mark
   assert(has(blocks[1], "17\xE2\x80\x93" "18 Uhr \xF0\x9F\x8C\x99 Klar"));
   assert(has(blocks[2], "Alpha (6 km, Start S-SSW)") && has(blocks[2], "3 passende Stunden"));
   assert(has(blocks[2], "Ortsprognose von 07:50 Uhr") && !has(blocks[2], "\xC3\xA4lter"));
@@ -128,8 +134,8 @@ void testReport() {
   // Each site block can be read alone: day, units, time zone, model warning.
   for (int site = 1; site <= 2; ++site) {
     assert(has(blocks[site], "\nHeute, 15.11.2023\n"));
-    assert(has(blocks[site], "Wind in Startplatzh\xC3\xB6he, B\xC3\xB6" "en am Boden, Ortszeit (UTC+1). "
-                             "Modellprognose, keine Flugfreigabe."));
+    assert(has(blocks[site], "Wind f\xC3\xBCr Startplatzh\xC3\xB6he gesch\xC3\xA4tzt, B\xC3\xB6" "en wie "
+                             "gemeldet (Boden), Ortszeit (UTC+1). Modellprognose, keine Flugfreigabe."));
   }
   assert(has(blocks[0], "Je Gel\xC3\xA4nde folgt eine eigene Mitteilung."));
   // Everything that was not judged is named, one block per reason.
@@ -474,7 +480,107 @@ void testParts() {
 }
 }  // namespace
 
+// Sources of the judged wind in the ntfy answer: "*" the site's ground wind,
+// "**" the station's wind of the same hour, "?" a last value older than
+// three hours. Marked hours are judged; missing ones are named as missing.
+void testSources() {
+  SitesSelection chosen = selection();
+  chosen.checkedCount = 3;  // Alpha (S, SSW), Bräuhang (N), Charlie (N)
+  SiteForecast local[2] = {forecastFor(0, MORNING-600), forecastFor(1, MORNING-4*3600)};
+  // Alpha: 09 h the wind at launch height, 10 h only its ground wind,
+  // 11 h nothing of its own.
+  set(local[0], 0, 9, 180, 15, 23, 2);
+  set(local[0], 0, 10, 180, 14, 21, 2);
+  local[0].timeline.days[0].hours[1].launchBasis = LaunchBasis::Ground;
+  // Bräuhang, four hours old: ground wind at 15 h, nothing at 16 h.
+  set(local[1], 0, 15, 0, 20, 25, 0);
+  local[1].timeline.days[0].hours[6].launchBasis = LaunchBasis::Ground;
+
+  StationWinds station;
+  station.available = station.timeline.available = true;
+  station.fetchedAt = MORNING - 1800;  // 07:30
+  station.utcOffset = 3600;
+  strcpy(station.timeline.days[0].date, "2023-11-15");
+  strcpy(station.timeline.days[1].date, "2023-11-16");
+  // The station's hours: 11 h south 16/24, 16 h north 18/27, 12 h north.
+  station.timeline.days[0].hours[2].wind = wind(180, 16, 24);
+  station.timeline.days[0].hours[7].wind = wind(0, 18, 27);
+  station.timeline.days[0].hours[3].wind = wind(0, 19, 28);
+  station.timeline.days[0].hours[2].weatherCode = 61;  // never the site's weather
+
+  std::vector<std::string> blocks;
+  sitesReport(chosen, true, LAT, LON, local, 2, MORNING, 0, blocks, &station);
+  const std::string text = joined(blocks);
+  // Charlie has no forecast of its own: judged by the station's wind alone.
+  assert(has(blocks[0], "3 von 3 ausgew\xC3\xA4hlten"));
+  assert(has(blocks[0], "* = Bodenwind des Gel\xC3\xA4ndes statt Starth\xC3\xB6henwind."));
+  assert(has(blocks[0], "** = Wind vom Wetterbericht des Stationsorts."));
+  assert(has(blocks[0], "? = letzter Wert, \xC3\xA4lter als 3 h."));
+  assert(has(blocks[0], "unsicherer") && has(blocks[0], "keine Flugfreigabe"));
+  std::string alpha, brau, charlie;
+  for (const std::string& block : blocks) {
+    if (block.rfind("Alpha", 0) == 0) alpha = block;
+    if (block.rfind("Br\xC3\xA4uhang", 0) == 0) brau = block;
+    if (block.rfind("Charlie", 0) == 0) charlie = block;
+  }
+  assert(has(alpha, "3 passende Stunden"));
+  assert(has(alpha, "\xC2\xB7 S Wind 15 \xC2\xB7 B\xC3\xB6" "en 23 km/h"));       // unmarked
+  assert(has(alpha, "\xC2\xB7 S Wind 14* \xC2\xB7 B\xC3\xB6" "en 21* km/h"));     // ground wind
+  // 11 h: the station's wind, direction and gust together, the weather unknown.
+  assert(has(alpha, "11\xE2\x80\x93" "12 Uhr \xE2\x9D\x93 Wetter unbekannt \xC2\xB7 S Wind 16** \xC2\xB7 "
+                    "B\xC3\xB6" "en 24** km/h"));
+  assert(!has(alpha, "Regen"));
+  assert(has(alpha, "* = Wind in Startplatzh\xC3\xB6he nicht berechenbar") &&
+         has(alpha, "** = kein Wind des Gel\xC3\xA4ndes") &&
+         has(alpha, "Stationsort von 07:30 Uhr"));
+  assert(!has(alpha, "\xC3\xA4lter") && !has(alpha, "*?"));
+  // 12 h: the station's north wind is judged and does not fit Alpha: not listed.
+  assert(!has(alpha, "12\xE2\x80\x93" "13 Uhr"));
+  assert(has(alpha, "Ohne Winddaten (nicht bewertet): 13, 14, 15, 17, 18, 19 Uhr"));
+  // Bräuhang: its old ground wind keeps both marks, the fresh station hours none of "?".
+  assert(has(brau, "15\xE2\x80\x93" "16 Uhr") && has(brau, "N Wind 20*? \xC2\xB7 B\xC3\xB6" "en 25*? km/h"));
+  assert(has(brau, "N Wind 18** \xC2\xB7 B\xC3\xB6" "en 27** km/h") && !has(brau, "**?"));
+  assert(has(brau, "N Wind 19** \xC2\xB7 B\xC3\xB6" "en 28** km/h"));
+  assert(has(brau, "? = letzter geladener Wert, \xC3\xA4lter als 3 h."));
+  // Charlie: only station hours, said so.
+  assert(has(charlie, "2 passende Stunden \xC2\xB7 ? keine eigene Ortsprognose geladen"));
+  assert(has(charlie, "N Wind 19** \xC2\xB7 B\xC3\xB6" "en 28** km/h") && !has(charlie, "Wind 16"));
+  assert(has(charlie, "Wind f\xC3\xBCr Startplatzh\xC3\xB6he gesch\xC3\xA4tzt") &&
+         has(charlie, "keine Flugfreigabe"));
+  assert(!has(text, "Ohne eigene Ortsprognose"));
+  for (const std::string& message : ntfyMessages(blocks))
+    assert(ntfyWireBytes(message) <= NTFY_MESSAGE_BYTES);
+
+  // A station forecast older than three hours stands in for nothing: the
+  // hours are missing again and Charlie is named as not judged.
+  station.fetchedAt = MORNING - FORECAST_VALID_SECONDS - 1;
+  sitesReport(chosen, true, LAT, LON, local, 2, MORNING, 0, blocks, &station);
+  const std::string stale = joined(blocks);
+  assert(!has(stale, "**") && has(blocks[0], "2 von 3 ausgew\xC3\xA4hlten"));
+  assert(has(stale, "Ohne eigene Ortsprognose, nicht bewertet (1):\nCharlie"));
+  assert(has(stale, "Wind 14* ") && has(stale, "Wind 20*? "));
+  // Another time zone at the station: its hours are other hours.
+  station.fetchedAt = MORNING - 1800;
+  station.utcOffset = 7200;
+  sitesReport(chosen, true, LAT, LON, local, 2, MORNING, 0, blocks, &station);
+  for (const std::string& block : blocks) {
+    // Sites with their own forecast take nothing from it; Charlie, which has
+    // only the station's hours, is shown in the station's time.
+    if (block.rfind("Alpha", 0) == 0 || block.rfind("Br\xC3\xA4uhang", 0) == 0)
+      assert(!has(block, "**"));
+    if (block.rfind("Charlie", 0) == 0) assert(has(block, "**") && has(block, "UTC+2"));
+  }
+  assert(has(blocks[0], "Ortszeit des jeweiligen Gel\xC3\xA4ndes"));
+  // Without station winds nothing changes for sites with their own values.
+  sitesReport(chosen, true, LAT, LON, local, 2, MORNING, 0, blocks);
+  assert(has(joined(blocks), "Wind 14* ") && !has(joined(blocks), "**"));
+  // Tomorrow: the station has the day but no hour: nothing is invented.
+  sitesReport(chosen, true, LAT, LON, local, 2, MORNING, 1, blocks, &station);
+  assert(!has(joined(blocks), "**") && has(blocks[0], "0 von 3"));
+}
+
 int main() {
+  testSources();
   testReport();
   testRefusals();
   testMessages();

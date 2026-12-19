@@ -952,6 +952,218 @@ void testOldLocalForecasts() {
 
 }  // namespace
 
+// Where the wind a site is judged with comes from, hour by hour: the wind at
+// launch height from the ICON-D2 column, else from the ICON-EU column, else
+// the site's ground wind ("*"), else the station's wind of the same hour
+// ("**"), else nothing. Speed, direction and gust always come from one source.
+void testLaunchSources() {
+  SiteForecast entry;
+  entry.id = 9;  // Echo, launch S
+  entry.latE6 = kSiteDb[4].latE6;
+  entry.lonE6 = kSiteDb[4].lonE6;
+  entry.forecast = baseForecast();
+  entry.forecast.utcOffset = 3600;
+  entry.timeline.available = true;
+  for (int d = 0; d < 3; ++d) strcpy(entry.timeline.days[d].date, entry.forecast.days[d].date);
+  // The site's own ground wind 09-12 h: from the south-west, 12 with gust 18.
+  for (int h = 0; h < 4; ++h) {
+    SiteForecastHour& hour = entry.timeline.days[0].hours[h];
+    hour.wind = wind(225, 12, 18);
+    hour.source = ForecastSource::IconD2;
+    hour.weatherCode = 1;
+  }
+  const auto column = [&](int model, int day, int h, float direction, float speed, float gust) {
+    SiteWindColumn& target = entry.columns[model];
+    target.available = true;
+    target.utcOffset = 3600;
+    target.fetchedAt = 1700000000 + model;
+    for (int d = 0; d < 3; ++d) strcpy(target.dates[d], entry.forecast.days[d].date);
+    target.hours[day][h].wind = wind(direction, speed, gust);
+    target.hours[day][h].computed = true;
+  };
+  column(0, 0, 0, 180, 20, 31);   // 09 h: ICON-D2 has the wind at launch height
+  column(1, 0, 0, 90, 99, 99);    //       ICON-EU as well, but ICON-D2 goes first
+  column(1, 0, 1, 190, 22, 33);   // 10 h: only ICON-EU
+  //                                 11 h: no column, the ground wind stands in
+  //                                 13 h: nothing of the site's own
+  siteResolveLaunch(entry);
+  const SiteForecastDay& day = entry.timeline.days[0];
+  assert(day.hours[0].launchBasis == LaunchBasis::Model &&
+         day.hours[0].launchSource == ForecastSource::IconD2);
+  // All three values are the ICON-D2 column's: its gust, not the site's 18
+  // and not ICON-EU's 99.
+  assert(day.hours[0].launch.speed == 20 && day.hours[0].launch.direction == 180 &&
+         day.hours[0].launch.gust == 31);
+  assert(day.hours[0].wind.speed == 12 && day.hours[0].wind.gust == 18);  // ground wind kept
+  assert(day.hours[1].launchBasis == LaunchBasis::Model &&
+         day.hours[1].launchSource == ForecastSource::IconEU);
+  assert(day.hours[1].launch.speed == 22 && day.hours[1].launch.gust == 33);
+  assert(day.hours[2].launch.valid && day.hours[2].launchBasis == LaunchBasis::Ground);
+  assert(day.hours[2].launch.speed == 12 && day.hours[2].launch.direction == 225 &&
+         day.hours[2].launch.gust == 18 && day.hours[2].launchSource == ForecastSource::IconD2);
+  assert(!day.hours[4].launch.valid);
+  assert(entry.launchFetchedAt == 1700000000);  // the older of the columns in use
+  // The 09 h summary wind is the judged one.
+  assert(entry.forecast.days[0].winds[0].speed == 20 && entry.forecast.days[0].winds[0].gust == 31);
+
+  // A column of another time zone or another day never supplies an hour.
+  SiteForecast shifted = entry;
+  shifted.columns[0].utcOffset = 7200;
+  siteResolveLaunch(shifted);
+  assert(shifted.timeline.days[0].hours[0].launchSource == ForecastSource::IconEU &&
+         shifted.timeline.days[0].hours[0].launch.speed == 99);
+  shifted.columns[1].utcOffset = 0;
+  siteResolveLaunch(shifted);
+  assert(shifted.timeline.days[0].hours[0].launchBasis == LaunchBasis::Ground &&
+         shifted.timeline.days[0].hours[0].launch.speed == 12 && !shifted.launchFetchedAt);
+  SiteForecast otherDay = entry;
+  for (auto& model : otherDay.columns) strcpy(model.dates[0], "2024-04-30");
+  siteResolveLaunch(otherDay);
+  assert(otherDay.timeline.days[0].hours[0].launchBasis == LaunchBasis::Ground);
+  // Resolving again after a column is gone falls back, it keeps nothing stale.
+  SiteForecast without = entry;
+  without.columns[0] = SiteWindColumn();
+  without.columns[1] = SiteWindColumn();
+  siteResolveLaunch(without);
+  assert(without.timeline.days[0].hours[1].launchBasis == LaunchBasis::Ground &&
+         without.timeline.days[0].hours[1].launch.gust == 18);
+
+  // The station's hourly winds: 09-13 h from the south, 15 with gust 22.
+  StationWinds station;
+  station.available = station.timeline.available = true;
+  station.fetchedAt = 1700000000;
+  station.utcOffset = 3600;
+  for (int d = 0; d < 3; ++d) strcpy(station.timeline.days[d].date, entry.forecast.days[d].date);
+  for (int h = 0; h < 5; ++h) {
+    station.timeline.days[0].hours[h].wind = wind(180, 15, 22);
+    station.timeline.days[0].hours[h].source = ForecastSource::IconEU;
+    station.timeline.days[0].hours[h].weatherCode = 61;
+  }
+  const int64_t now = 1700000100;
+  const char* date = entry.forecast.days[0].date;
+  // An hour with a wind of the site's own never takes the station's.
+  SiteForecastHour shown = siteShownHour(&day.hours[2], false, date, 2, 3600, &station, now);
+  assert(shown.launchBasis == LaunchBasis::Ground && shown.launch.speed == 12 && !shown.launchOld);
+  shown = siteShownHour(&day.hours[2], true, date, 2, 3600, &station, now);
+  assert(shown.launchBasis == LaunchBasis::Ground && shown.launchOld);  // old stays the site's
+  // 13 h: the station's wind, direction and gust together; the weather is
+  // not the station's.
+  shown = siteShownHour(&day.hours[4], false, date, 4, 3600, &station, now);
+  assert(shown.launch.valid && shown.launchBasis == LaunchBasis::Station && !shown.launchOld);
+  assert(shown.launch.speed == 15 && shown.launch.direction == 180 && shown.launch.gust == 22);
+  assert(shown.launchSource == ForecastSource::IconEU && shown.weatherCode == -1);
+  // A site without any forecast of its own.
+  shown = siteShownHour(nullptr, true, date, 4, INT32_MIN, &station, now);
+  assert(shown.launchBasis == LaunchBasis::Station && shown.launch.speed == 15 && !shown.launchOld);
+  // Only the same hour of the same day, in the same time zone, from a
+  // station forecast that is not older than three hours.
+  assert(!siteShownHour(&day.hours[4], false, date, 5, 3600, &station, now).launch.valid);
+  assert(!siteShownHour(&day.hours[4], false, "2024-05-02", 4, 3600, &station, now).launch.valid);
+  assert(!siteShownHour(&day.hours[4], false, date, 4, 7200, &station, now).launch.valid);
+  assert(siteShownHour(nullptr, true, date, 4, INT32_MIN, &station,
+                       station.fetchedAt + FORECAST_VALID_SECONDS).launch.valid);
+  assert(!siteShownHour(nullptr, true, date, 4, INT32_MIN, &station,
+                        station.fetchedAt + FORECAST_VALID_SECONDS + 1).launch.valid);
+  assert(!siteShownHour(nullptr, true, date, 4, INT32_MIN, &station, station.fetchedAt - 1)
+              .launch.valid);
+  assert(!siteShownHour(nullptr, true, date, 4, INT32_MIN, nullptr, now).launch.valid);
+  StationWinds off = station;
+  off.available = false;
+  assert(!siteShownHour(nullptr, true, date, 4, INT32_MIN, &off, now).launch.valid);
+
+  // The pages: every source is judged by the same limits and carries its
+  // mark; a missing hour is neither flyable nor "outside the limits".
+  SitesSelection selection = limits_10_30_40();
+  selection.checked[0] = 9;
+  selection.checkedCount = 1;
+  Forecast weather = baseForecast();
+  weather.utcOffset = 3600;
+  SitesView view;
+  sitesComputeLocal(view, selection, true, LAT, LON, weather, &entry, 1, now, nullptr, &station);
+  assert(view.today.count == 1 && view.todayChecked == 1);
+  const SitePlanRow& row = view.today.rows[0];
+  const uint8_t marks = SITE_CELL_GROUND | SITE_CELL_STATION | SITE_CELL_OLD;
+  assert(row.cells[0].flyable() && !(row.cells[0].flags & marks) && row.cells[0].gust == 31);
+  assert(row.cells[1].flyable() && !(row.cells[1].flags & marks) && row.cells[1].speed == 22);
+  // 11 and 12 h: the ground wind from the south-west is judged and does not
+  // fit the launch to the south - "outside", with its "*".
+  for (int cell = 2; cell < 4; ++cell) {
+    assert((row.cells[cell].flags & marks) == SITE_CELL_GROUND && !row.cells[cell].flyable());
+    assert((row.cells[cell].flags & SITE_CELL_WIND) && row.cells[cell].speed == 12 &&
+           row.cells[cell].gust == 18 && row.cells[cell].direction == 225);
+  }
+  // 13 h: the station's south wind fits: flyable, with its "**" and
+  // without the station's rain.
+  assert((row.cells[4].flags & marks) == SITE_CELL_STATION && row.cells[4].flyable());
+  assert(row.cells[4].speed == 15 && row.cells[4].gust == 22 && row.cells[4].weatherCode == -1);
+  // 14 h: nobody has a wind: not available, which is not "not flyable".
+  assert(!(row.cells[5].flags & (SITE_CELL_WIND | marks)) && !row.cells[5].flyable());
+  assert(row.flyable == 3 && !row.localOld && row.utcOffset == 3600);
+  // A marked hour that fits counts like any other: a site flyable only by
+  // its ground wind is listed.
+  SiteForecast ground = without;
+  for (int h = 0; h < 4; ++h) ground.timeline.days[0].hours[h].wind = wind(180, 12, 18);
+  siteResolveLaunch(ground);
+  sitesComputeLocal(view, selection, true, LAT, LON, weather, &ground, 1, now);
+  assert(view.today.count == 1 && view.today.rows[0].flyable == 4);
+  for (int cell = 0; cell < 4; ++cell)
+    assert((view.today.rows[0].cells[cell].flags & marks) == SITE_CELL_GROUND &&
+           view.today.rows[0].cells[cell].flyable());
+  assert(!(view.today.rows[0].cells[4].flags & SITE_CELL_WIND));  // no station: 13 h missing
+
+  // The diagram page shows the same hours with the same sources.
+  SitesDiagrams diagrams;
+  diagrams.ids[diagrams.count++] = 9;
+  sitesComputeLocal(view, selection, true, LAT, LON, weather, &entry, 1, now, &diagrams, &station);
+  assert(view.hourlyCount == 1 && view.today.rows[0].hourly == 0);
+  const SiteForecastDay& detail = view.hourly[0].forecast;
+  assert(detail.hours[0].launchBasis == LaunchBasis::Model && detail.hours[0].launch.gust == 31);
+  assert(detail.hours[2].launchBasis == LaunchBasis::Ground);
+  assert(detail.hours[4].launchBasis == LaunchBasis::Station && detail.hours[4].launch.speed == 15);
+  assert(!detail.hours[5].launch.valid);
+
+  // Old data. The site's forecast and its columns are kept and marked old;
+  // the old station forecast no longer stands in, so 13 h is missing.
+  const int64_t later = now + FORECAST_VALID_SECONDS + 1;
+  sitesComputeLocal(view, selection, true, LAT, LON, weather, &entry, 1, later, nullptr, &station);
+  assert(view.today.count == 1 && view.today.rows[0].localOld && view.forecastOld == 1);
+  assert(view.today.rows[0].cells[0].flyable() &&
+         (view.today.rows[0].cells[0].flags & marks) == SITE_CELL_OLD);
+  assert((view.today.rows[0].cells[2].flags & marks) == (SITE_CELL_GROUND | SITE_CELL_OLD));
+  assert(!(view.today.rows[0].cells[4].flags & SITE_CELL_WIND));
+  // Only the column is old (the forecast was reloaded, the column fetch
+  // failed): the calculated winds are last values and the row says so.
+  SiteForecast staleColumn = entry;
+  staleColumn.forecast.fetchedAt = later - 60;
+  sitesComputeLocal(view, selection, true, LAT, LON, weather, &staleColumn, 1, later);
+  assert(view.today.count == 1 && view.today.rows[0].localOld);
+  assert(view.today.rows[0].cells[0].flags & SITE_CELL_OLD);
+
+  // No forecast of the site's own at all: the station's hours stand in
+  // where they fit, the row is marked as not loaded, nothing else is made up.
+  sitesComputeLocal(view, selection, true, LAT, LON, weather, nullptr, 0, now, &diagrams, &station);
+  assert(view.today.count == 1 && view.today.rows[0].localOld && view.forecastMissing == 1);
+  for (int cell = 0; cell < 5; ++cell) {
+    const SitePlanCell& value = view.today.rows[0].cells[cell];
+    assert((value.flags & marks) == SITE_CELL_STATION && value.flyable() &&
+           value.speed == 15 && value.gust == 22 && value.weatherCode == -1);
+  }
+  for (int cell = 5; cell < SITES_TODAY_HOURS; ++cell)
+    assert(!(view.today.rows[0].cells[cell].flags & SITE_CELL_WIND));
+  assert(view.hourlyCount == 1 && view.hourly[0].fetchedAt == 0 &&
+         view.hourly[0].utcOffset == 3600);
+  // Neither the site nor the station: no row, and the site is counted as
+  // without forecast - not as "nothing flyable".
+  sitesComputeLocal(view, selection, true, LAT, LON, weather, nullptr, 0, now);
+  assert(view.today.count == 0 && view.todayChecked == 0 && view.forecastMissing == 1);
+  assert(sitesTodayNoForecast(view));
+  // The station's wind does not fit the launch: judged, not listed, but checked.
+  StationWinds north = station;
+  for (auto& hour : north.timeline.days[0].hours) hour.wind.direction = 0;
+  sitesComputeLocal(view, selection, true, LAT, LON, weather, nullptr, 0, now, nullptr, &north);
+  assert(view.today.count == 0 && view.todayChecked == 1 && !sitesTodayNoForecast(view));
+}
+
 int main() {
   testSectors();
   testDirectionsText();
@@ -969,6 +1181,7 @@ int main() {
   testSitePlans();
   testConsiderRain();
   testOldLocalForecasts();
+  testLaunchSources();
   printf("sites model tests passed\n");
   return 0;
 }
