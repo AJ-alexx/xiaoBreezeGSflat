@@ -42,6 +42,12 @@ def meteo(lat, lon, model, **extra):
 
 def dwd_messages(model, run, field, pattern):
     base, _ = DWD[model]
+    fields = re.findall(r'href="([^"/]+)/"', get(f"{base}{run}/").decode())
+    folder = next((name for name in fields if name.lower() == field), None)
+    if not folder:
+        print(model, run, "has no", field, "among", " ".join(fields))
+        return None, []
+    field = folder
     listing = get(f"{base}{run}/{field}/").decode()
     names = sorted(set(re.findall(r'href="([^"]*regular-lat-lon[^"]*\.grib2\.bz2)"', listing)))
     names = [name for name in names if re.search(pattern, name)]
@@ -70,9 +76,10 @@ def same(a, b):
 
 terrain = {}
 for model in DWD:
-    for run in ("00", "03", "06", "12"):
+    print(model, "runs", re.findall(r'href="([^"]+)"', get(DWD[model][0]).decode()))
+    for run in ("00", "03", "06", "09", "12", "15", "18", "21"):
         try:
-            name, messages = dwd_messages(model, run, "hsurf", "time-invariant")
+            name, messages = dwd_messages(model, run, "hsurf", "time-invariant|_000_")
         except Exception as error:  # noqa: BLE001
             print(model, run, "hsurf not readable:", error)
             continue
@@ -82,7 +89,8 @@ for model in DWD:
                   eccodes.codes_get(messages[0], "iDirectionIncrementInDegrees"),
                   eccodes.codes_get(messages[0], "Ni"), "x", eccodes.codes_get(messages[0], "Nj"))
             break
-    assert model in terrain, f"No DWD terrain for {model}"
+    if model not in terrain:
+        failures.append(f"No DWD terrain for {model}")
 
 cells = {}
 for name, lat, lon, launch in SITES:
@@ -102,6 +110,10 @@ for name, lat, lon, launch in SITES:
                              ("launch", {"elevation": launch}), ("dem", {}),
                              ("launch+nearest", {"elevation": launch, "cell_selection": "nearest"})):
             variants[label], _ = meteo(lat, lon, model, **extra)
+        if model not in terrain:
+            for label, answer in variants.items():
+                print(f"{label:15s} cell {answer['latitude']},{answer['longitude']} elevation {answer['elevation']}")
+            continue
         gridLat, gridLon, gridHeight = nearest(terrain[model], lat, lon)
         print(f"DWD nearest cell {gridLat:.4f},{gridLon:.4f} HSURF {gridHeight:.1f} m")
         for label, answer in variants.items():
