@@ -1,0 +1,19 @@
+name: Probe model terrain heights
+
+on:
+  push:
+    branches: [copilot/hourly-weather-icons]
+    paths: [tools/probe_model_heights.py, .github/workflows/height-probe.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install eccodes
+      - name: Compare single-model answers with the original DWD cell values
+        run: python tools/probe_model_heights.py
